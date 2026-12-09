@@ -5,6 +5,7 @@ members = [
     "crates/aoe-sim",
     "crates/aoe-assets",
     "crates/aoe-net",
+    "crates/aoe-server",
 ]
 
 [workspace.package]
