@@ -1,0 +1,10 @@
+target/
+.git/
+.github/
+godot-client/
+data/
+docs/
+*.md
+*.db
+*.db-shm
+*.db-wal

@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**", "fix/**", "ci/**"]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  guardrails:
+    name: Determinism & BYOA Guardrails
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify zero floats or non-deterministic HashMap/HashSet in aoe-sim
+        run: |
+          if find crates/aoe-sim/src -name '*.rs' -exec sh -c 'grep -nE "\b(f32|f64|HashMap|HashSet)\b" "$1" | grep -vE "^[0-9]+:\s*//"' _ {} \; | grep -q .; then
+            echo "ERROR: Non-deterministic type found in aoe-sim!"
+            exit 1
+          fi
+          echo "Determinism check passed."
+      - name: Verify no copyrighted original AoE CD assets committed
+        run: |
+          if find . -not -path './.git/*' -iregex '.*\.\(drs\|slp\|dat\)$' | grep -q .; then
+            echo "ERROR: Original AoE CD asset file detected in repository!"
+            exit 1
+          fi
+          echo "BYOA hygiene check passed."
+
+  lint-and-test:
+    name: Rust Lint & Test Suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run workspace unit & 4-player E2E multiplayer tests
+        run: cargo test --workspace --locked
+
+  build-client-bridge:
+    name: Build aoe-godot (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build GDExtension (release)
+        run: cargo build --release --locked -p aoe-godot
+      - name: Upload GDExtension artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aoe-godot-${{ matrix.os }}
+          path: |
+            target/release/libaoe_godot.so
+            target/release/aoe_godot.dll
+            target/release/libaoe_godot.dylib
+          if-no-files-found: error

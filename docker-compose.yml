@@ -1,0 +1,28 @@
+services:
+  aoe-server:
+    image: ${AOE_IMAGE:-ghcr.io/kingjjburger/aoe-server:latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: aoe-server
+    restart: unless-stopped
+    ports:
+      - "${AOE_HOST_PORT:-7777}:7777"
+    environment:
+      AOE_BIND_ADDR: "0.0.0.0:7777"
+      AOE_DB_PATH: "/data/aoe.db"
+      AOE_REPLAY_DIR: "/data/replays"
+      AOE_TURN_INTERVAL_MS: "${AOE_TURN_INTERVAL_MS:-100}"
+      RUST_LOG: "${RUST_LOG:-aoe_server=info,tower_http=info}"
+    volumes:
+      - aoe_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:7777/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  aoe_data:
+    name: aoe_remake_data
