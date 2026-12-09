@@ -45,7 +45,7 @@ pub enum ResourceKind {
     Stone = 3,
 }
 
-/// Unit types faithful to AoE 1 core roster.
+/// Unit types faithful to AoE 1 + Rise of Rome roster.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum UnitKind {
@@ -56,9 +56,14 @@ pub enum UnitKind {
     Scout = 4,
     Swordsman = 5,
     Cavalry = 6,
+    Slinger = 7,
+    Hoplite = 8,
+    Priest = 9,
+    Catapult = 10,
+    Ballista = 11,
 }
 
-/// Building types faithful to AoE 1 core roster.
+/// Building types faithful to AoE 1 + Rise of Rome roster.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum BuildingKind {
@@ -70,6 +75,32 @@ pub enum BuildingKind {
     ArcheryRange = 5,
     Stable = 6,
     WatchTower = 7,
+    Market = 8,
+    Farm = 9,
+    StoneWall = 10,
+    Temple = 11,
+    Academy = 12,
+    SiegeWorkshop = 13,
+    GovernmentCenter = 14,
+    Wonder = 15,
+}
+
+/// Researchable technologies faithful to AoE 1 tech tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum TechId {
+    Toolworking = 0,
+    LeatherArmor = 1,
+    BronzeShield = 2,
+    HuntingDogs = 3,
+    Woodworking = 4,
+    Domestication = 5,
+    GoldMining = 6,
+    StoneMining = 7,
+    GuardTower = 8,
+    MediumWall = 9,
+    Architecture = 10,
+    Medicine = 11,
 }
 
 /// Commands a player can issue during a lockstep turn.
@@ -80,7 +111,7 @@ pub enum PlayerCommand {
         unit_ids: Vec<EntityId>,
         target: TileCoord,
     },
-    /// Order villagers to gather from a specific resource node.
+    /// Order villagers to gather from a specific resource node (berries, trees, gold, stone, hunt, fish, farm).
     GatherResource {
         unit_ids: Vec<EntityId>,
         resource_id: EntityId,
@@ -90,15 +121,38 @@ pub enum PlayerCommand {
         unit_ids: Vec<EntityId>,
         target_id: EntityId,
     },
+    /// Order Priests to heal a friendly unit or convert an enemy unit.
+    HealOrConvert {
+        priest_ids: Vec<EntityId>,
+        target_id: EntityId,
+    },
     /// Queue a new unit at a production building.
     TrainUnit {
         building_id: EntityId,
         unit_kind: UnitKind,
     },
-    /// Place a new building foundation and assign builder villagers.
+    /// Place a new building foundation (or Farm/Wall) and assign builder villagers.
     ConstructBuilding {
         builder_ids: Vec<EntityId>,
         kind: BuildingKind,
+        tile: TileCoord,
+    },
+    /// Order villagers to repair a damaged friendly building.
+    RepairBuilding {
+        builder_ids: Vec<EntityId>,
+        building_id: EntityId,
+    },
+    /// Research a technology at a tech building.
+    ResearchTech { building_id: EntityId, tech: TechId },
+    /// Exchange resources at a completed Market.
+    MarketTrade {
+        sell: ResourceKind,
+        buy: ResourceKind,
+        amount: u32,
+    },
+    /// Set rally point for newly trained units at a production building.
+    SetRallyPoint {
+        building_id: EntityId,
         tile: TileCoord,
     },
     /// Research next Age at a Town Center.

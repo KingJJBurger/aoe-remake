@@ -1,7 +1,4 @@
 //! Thin `godot-rust` (`gdext`) GDExtension bridge connecting Godot 4.4 to `aoe-sim`, `aoe-net`, and `aoe-assets`.
-//!
-//! Architectural guardrail: ALL simulation logic, Fog of War filtering, and lockstep networking
-//! stay strictly inside Rust. GDScript only renders snapshots and forwards player input commands.
 
 use aoe_assets::{AssetProvider, DummyPixelProvider, SpriteSurface};
 use aoe_net::{LockstepBuffer, NetEvent, ThreadedNetClient};
@@ -9,8 +6,8 @@ use aoe_protocol::auth::{LoginRequest, RegisterRequest};
 use aoe_protocol::lobby::{CivilizationId, LobbyConfig, MapSize, PlayerColor};
 use aoe_protocol::messages::{ClientMessage, ServerMessage};
 use aoe_protocol::sim_types::{
-    BuildingKind, MatchInit, MatchPlayerConfig, PlayerCommand, PlayerId, TileCoord, TurnCommand,
-    UnitKind,
+    BuildingKind, MatchInit, MatchPlayerConfig, PlayerCommand, PlayerId, ResourceKind, TechId,
+    TileCoord, TurnCommand, UnitKind,
 };
 use aoe_sim::SimWorld;
 use aoe_sim::ids::{SpriteId, TileTypeId};
@@ -21,7 +18,6 @@ struct AoeExtension;
 #[gdextension]
 unsafe impl ExtensionLibrary for AoeExtension {}
 
-/// Godot `Node` bridging the Rust RTS core (`aoe-sim` + `aoe-net` + `aoe-assets`) to Godot 4.
 #[derive(GodotClass)]
 #[class(base=Node)]
 pub struct AoeGameBridge {
@@ -55,7 +51,6 @@ impl INode for AoeGameBridge {
 
 #[godot_api]
 impl AoeGameBridge {
-    /// Starts an offline deterministic Singleplayer Skirmish match (Player 0 = Human, 1..N = AI).
     #[func]
     fn start_local_sandbox(&mut self, map_size_idx: i32, player_count: i32, seed: i64) {
         let map_size = map_size_from_index(map_size_idx);
@@ -96,7 +91,6 @@ impl AoeGameBridge {
         self.lockstep = LockstepBuffer::new();
     }
 
-    /// Advances the local offline skirmish by one deterministic turn (no-op in multiplayer).
     #[func]
     fn step_local_sandbox(&mut self) {
         if !self.is_multiplayer
@@ -106,7 +100,6 @@ impl AoeGameBridge {
         }
     }
 
-    /// Connects asynchronously to an `aoe-server` WebSocket endpoint (e.g. `ws://host:7777/ws`).
     #[func]
     fn connect_server(&mut self, ws_url: GString) -> bool {
         match ThreadedNetClient::connect_nonblocking(ws_url.to_string()) {
@@ -187,7 +180,6 @@ impl AoeGameBridge {
         self.send_net(ClientMessage::StartMatch)
     }
 
-    /// Polls incoming network events without blocking Godot's main loop.
     #[func]
     fn poll_network(&mut self) -> PackedStringArray {
         let mut out = PackedStringArray::new();
@@ -247,7 +239,6 @@ impl AoeGameBridge {
         out
     }
 
-    /// Issues a unit movement command (routed to local skirmish OR authoritative lockstep server).
     #[func]
     fn issue_move_units(&mut self, unit_ids: PackedInt32Array, tile_x: i32, tile_y: i32) {
         let ids: Vec<u32> = unit_ids.as_slice().iter().map(|&v| v as u32).collect();
@@ -276,6 +267,15 @@ impl AoeGameBridge {
     }
 
     #[func]
+    fn issue_heal_or_convert(&mut self, priest_ids: PackedInt32Array, target_id: i32) {
+        let ids: Vec<u32> = priest_ids.as_slice().iter().map(|&v| v as u32).collect();
+        self.dispatch_command(PlayerCommand::HealOrConvert {
+            priest_ids: ids,
+            target_id: target_id as u32,
+        });
+    }
+
+    #[func]
     fn issue_construct_building(
         &mut self,
         builder_ids: PackedInt32Array,
@@ -292,19 +292,44 @@ impl AoeGameBridge {
     }
 
     #[func]
+    fn issue_repair_building(&mut self, builder_ids: PackedInt32Array, building_id: i32) {
+        let ids: Vec<u32> = builder_ids.as_slice().iter().map(|&v| v as u32).collect();
+        self.dispatch_command(PlayerCommand::RepairBuilding {
+            builder_ids: ids,
+            building_id: building_id as u32,
+        });
+    }
+
+    #[func]
     fn issue_train_unit(&mut self, building_id: i32, unit_kind_idx: i32) {
-        let unit_kind = match unit_kind_idx {
-            1 => UnitKind::Clubman,
-            2 => UnitKind::Axeman,
-            3 => UnitKind::Bowman,
-            4 => UnitKind::Scout,
-            5 => UnitKind::Swordsman,
-            6 => UnitKind::Cavalry,
-            _ => UnitKind::Villager,
-        };
         self.dispatch_command(PlayerCommand::TrainUnit {
             building_id: building_id as u32,
-            unit_kind,
+            unit_kind: unit_kind_from_index(unit_kind_idx),
+        });
+    }
+
+    #[func]
+    fn issue_research_tech(&mut self, building_id: i32, tech_idx: i32) {
+        self.dispatch_command(PlayerCommand::ResearchTech {
+            building_id: building_id as u32,
+            tech: tech_from_index(tech_idx),
+        });
+    }
+
+    #[func]
+    fn issue_market_trade(&mut self, sell_idx: i32, buy_idx: i32, amount: i32) {
+        self.dispatch_command(PlayerCommand::MarketTrade {
+            sell: resource_from_index(sell_idx),
+            buy: resource_from_index(buy_idx),
+            amount: amount.max(0) as u32,
+        });
+    }
+
+    #[func]
+    fn issue_set_rally_point(&mut self, building_id: i32, tile_x: i32, tile_y: i32) {
+        self.dispatch_command(PlayerCommand::SetRallyPoint {
+            building_id: building_id as u32,
+            tile: TileCoord::new(tile_x, tile_y),
         });
     }
 
@@ -357,7 +382,6 @@ impl AoeGameBridge {
         self.world.as_ref().map_or(0, |w| i32::from(w.map.height))
     }
 
-    /// Flat byte buffer of `TileTypeId`s (`width * height`) for fast isometric rendering.
     #[func]
     fn get_map_tiles(&self) -> PackedByteArray {
         match &self.world {
@@ -369,8 +393,6 @@ impl AoeGameBridge {
         }
     }
 
-    /// Flat byte buffer of Fog of War states (`0 = Unexplored, 1 = Explored, 2 = Visible`)
-    /// for the local player's team.
     #[func]
     fn get_fog_of_war(&self) -> PackedByteArray {
         match &self.world {
@@ -379,7 +401,6 @@ impl AoeGameBridge {
         }
     }
 
-    /// Returns the Fog-of-War-filtered `RenderSnapshot` encoded as JSON for the local player.
     #[func]
     fn get_render_snapshot_json(&self) -> GString {
         match &self.world {
@@ -392,13 +413,11 @@ impl AoeGameBridge {
         }
     }
 
-    /// Returns active Rust fallback ThemeProvider metadata.
     #[func]
     fn get_active_theme_name(&self) -> GString {
         self.assets.provider_name().into()
     }
 
-    /// Loads an isometric tile RGBA8 buffer from the Rust fallback `DummyPixelProvider`.
     #[func]
     fn get_tile_surface(&self, tile_type_id: i32) -> VarDictionary {
         let tile = match tile_type_id {
@@ -414,7 +433,6 @@ impl AoeGameBridge {
         }
     }
 
-    /// Loads a team-tinted entity sprite RGBA8 buffer from the Rust fallback `DummyPixelProvider`.
     #[func]
     fn get_sprite_surface(&self, sprite_id: i32, r: i32, g: i32, b: i32) -> VarDictionary {
         let sprite = match sprite_id {
@@ -425,6 +443,11 @@ impl AoeGameBridge {
             104 => SpriteId::UnitScout,
             105 => SpriteId::UnitSwordsman,
             106 => SpriteId::UnitCavalry,
+            107 => SpriteId::UnitSlinger,
+            108 => SpriteId::UnitHoplite,
+            109 => SpriteId::UnitPriest,
+            110 => SpriteId::UnitCatapult,
+            111 => SpriteId::UnitBallista,
             200 => SpriteId::BuildingTownCenter,
             201 => SpriteId::BuildingHouse,
             202 => SpriteId::BuildingGranary,
@@ -433,10 +456,23 @@ impl AoeGameBridge {
             205 => SpriteId::BuildingArcheryRange,
             206 => SpriteId::BuildingStable,
             207 => SpriteId::BuildingWatchTower,
+            208 => SpriteId::BuildingMarket,
+            209 => SpriteId::BuildingFarm,
+            210 => SpriteId::BuildingStoneWall,
+            211 => SpriteId::BuildingTemple,
+            212 => SpriteId::BuildingAcademy,
+            213 => SpriteId::BuildingSiegeWorkshop,
+            214 => SpriteId::BuildingGovernmentCenter,
+            215 => SpriteId::BuildingWonder,
             300 => SpriteId::ResourceBerryBush,
             301 => SpriteId::ResourceTree,
             302 => SpriteId::ResourceGoldMine,
             303 => SpriteId::ResourceStoneMine,
+            304 => SpriteId::ResourceGazelle,
+            305 => SpriteId::ResourceElephant,
+            306 => SpriteId::ResourceFish,
+            307 => SpriteId::ResourceFarmPlot,
+            308 => SpriteId::MapArtifact,
             _ => SpriteId::UnitVillager,
         };
         let team = Some([r as u8, g as u8, b as u8]);
@@ -480,6 +516,23 @@ fn map_size_from_index(idx: i32) -> MapSize {
     }
 }
 
+fn unit_kind_from_index(idx: i32) -> UnitKind {
+    match idx {
+        1 => UnitKind::Clubman,
+        2 => UnitKind::Axeman,
+        3 => UnitKind::Bowman,
+        4 => UnitKind::Scout,
+        5 => UnitKind::Swordsman,
+        6 => UnitKind::Cavalry,
+        7 => UnitKind::Slinger,
+        8 => UnitKind::Hoplite,
+        9 => UnitKind::Priest,
+        10 => UnitKind::Catapult,
+        11 => UnitKind::Ballista,
+        _ => UnitKind::Villager,
+    }
+}
+
 fn building_kind_from_index(idx: i32) -> BuildingKind {
     match idx {
         0 => BuildingKind::TownCenter,
@@ -489,7 +542,42 @@ fn building_kind_from_index(idx: i32) -> BuildingKind {
         4 => BuildingKind::Barracks,
         5 => BuildingKind::ArcheryRange,
         6 => BuildingKind::Stable,
-        _ => BuildingKind::WatchTower,
+        7 => BuildingKind::WatchTower,
+        8 => BuildingKind::Market,
+        9 => BuildingKind::Farm,
+        10 => BuildingKind::StoneWall,
+        11 => BuildingKind::Temple,
+        12 => BuildingKind::Academy,
+        13 => BuildingKind::SiegeWorkshop,
+        14 => BuildingKind::GovernmentCenter,
+        15 => BuildingKind::Wonder,
+        _ => BuildingKind::House,
+    }
+}
+
+fn tech_from_index(idx: i32) -> TechId {
+    match idx {
+        0 => TechId::Toolworking,
+        1 => TechId::LeatherArmor,
+        2 => TechId::BronzeShield,
+        3 => TechId::HuntingDogs,
+        4 => TechId::Woodworking,
+        5 => TechId::Domestication,
+        6 => TechId::GoldMining,
+        7 => TechId::StoneMining,
+        8 => TechId::GuardTower,
+        9 => TechId::MediumWall,
+        10 => TechId::Architecture,
+        _ => TechId::Medicine,
+    }
+}
+
+fn resource_from_index(idx: i32) -> ResourceKind {
+    match idx {
+        1 => ResourceKind::Wood,
+        2 => ResourceKind::Gold,
+        3 => ResourceKind::Stone,
+        _ => ResourceKind::Food,
     }
 }
 

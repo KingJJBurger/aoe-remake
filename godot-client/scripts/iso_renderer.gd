@@ -2,10 +2,10 @@ class_name IsoRenderer
 extends Node2D
 
 ## Frustum-culled HQ / Classic Pixel Isometric Renderer with:
-## - 3-State Fog of War & Shroud (Unexplored = Black, Explored = Dimmed, Visible = Lit)
-## - Painter's Algorithm Y-sorting for crisp depth occlusion
-## - Procedural animations (Walk bob, Gather/Build swing, Attack lunge, Facing flip)
-## - In-flight arrows/projectiles & Ghost Building Placement preview
+## - 3-State Fog of War & Shroud
+## - Painter's Algorithm Y-sorting (with walkable Farms rendered beneath units)
+## - Animations (Walk, Gather, Build, Attack, Heal, Convert) + Facing flip
+## - Arrows, Sling Stones, Catapult Boulders, Ballista Bolts, Rally Flags & Artifacts
 
 const TILE_W := 64.0
 const TILE_H := 32.0
@@ -27,7 +27,6 @@ var selected_building_id: int = -1
 var drag_box_active: bool = false
 var drag_box_rect: Rect2 = Rect2()
 
-# Building placement ghost state
 var build_ghost_kind: int = -1
 var build_ghost_footprint: int = 2
 var build_ghost_tile: Vector2i = Vector2i.ZERO
@@ -73,7 +72,6 @@ func _draw() -> void:
 	if bridge == null or theme_loader == null or map_width <= 0 or map_height <= 0:
 		return
 
-	# Match texture filtering cleanly to active theme
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if theme_loader.is_hq() else CanvasItem.TEXTURE_FILTER_NEAREST
 
 	var vis_rect := _visible_world_rect()
@@ -88,7 +86,7 @@ func _draw() -> void:
 	var min_y: int = clampi(mini(mini(corners[0].y, corners[1].y), mini(corners[2].y, corners[3].y)) - 3, 0, map_height - 1)
 	var max_y: int = clampi(maxi(maxi(corners[0].y, corners[1].y), maxi(corners[2].y, corners[3].y)) + 3, 0, map_height - 1)
 
-	# 1. Draw visible isometric ground tiles with 3-state Fog of War (Unexplored = hidden dark shroud)
+	# 1. Ground tiles (Fog of War: Unexplored = omitted dark shroud)
 	for ty in range(min_y, max_y + 1):
 		var row_off := ty * map_width
 		for tx in range(min_x, max_x + 1):
@@ -112,10 +110,26 @@ func _draw() -> void:
 	for p in snapshot.get("players", []):
 		player_colors[int(p["player_id"])] = p.get("color_rgb", [200, 200, 200])
 
-	# 2. Collect all entities into a Y-sorted draw queue for crisp isometric occlusion
+	# 2. Draw flat walkable Farms first so units stand ON TOP of wheat fields
+	for b in snapshot.get("buildings", []):
+		if str(b["kind"]) != "Farm":
+			continue
+		var t: Dictionary = b["tile"]
+		var tx: int = int(t["x"])
+		var ty: int = int(t["y"])
+		if tx < min_x - 3 or tx > max_x + 3 or ty < min_y - 3 or ty > max_y + 3:
+			continue
+		var fog_val := maxi(_fog_at(tx + 1, ty + 1), 1)
+		var fog_tint := Color.WHITE if fog_val == 2 else Color(0.45, 0.47, 0.54, 1.0)
+		_draw_building(b, player_colors, fog_tint)
+
+	# 3. Collect all upright entities into a Y-sorted draw queue
 	var draw_items: Array[Dictionary] = []
 
 	for r in snapshot.get("resources", []):
+		# Farm plots are already drawn as the Farm building above
+		if str(r.get("sprite", "")) == "ResourceFarmPlot":
+			continue
 		var t: Dictionary = r["tile"]
 		var tx: int = int(t["x"])
 		var ty: int = int(t["y"])
@@ -131,7 +145,22 @@ func _draw() -> void:
 			"data": r,
 		})
 
+	for a in snapshot.get("artifacts", []):
+		var t: Dictionary = a["tile"]
+		var tx: int = int(t["x"])
+		var ty: int = int(t["y"])
+		if tx < min_x - 2 or tx > max_x + 2 or ty < min_y - 2 or ty > max_y + 2:
+			continue
+		draw_items.append({
+			"kind": "artifact",
+			"depth": float(tx + ty),
+			"fog": maxi(_fog_at(tx, ty), 1),
+			"data": a,
+		})
+
 	for b in snapshot.get("buildings", []):
+		if str(b["kind"]) == "Farm":
+			continue
 		var t: Dictionary = b["tile"]
 		var tx: int = int(t["x"])
 		var ty: int = int(t["y"])
@@ -160,38 +189,62 @@ func _draw() -> void:
 
 	draw_items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["depth"] < b["depth"])
 
-	# 3. Render Y-sorted objects
 	for item in draw_items:
 		var fog_val: int = int(item["fog"])
 		var fog_tint := Color.WHITE if fog_val == 2 else Color(0.45, 0.47, 0.54, 1.0)
 		match item["kind"]:
 			"resource":
 				_draw_resource(item["data"], fog_tint)
+			"artifact":
+				_draw_artifact(item["data"], fog_tint)
 			"building":
 				_draw_building(item["data"], player_colors, fog_tint)
 			"unit":
 				_draw_unit(item["data"], player_colors)
 
-	# 4. Draw flying arrows / projectiles
+	# 4. Draw Rally Point Flag if selected building has one
+	if selected_building_id >= 0:
+		for b in snapshot.get("buildings", []):
+			if int(b["id"]) == selected_building_id and b.get("rally_point") != null:
+				var rp: Dictionary = b["rally_point"]
+				var rpos := tile_to_iso(float(rp["x"]) + 0.5, float(rp["y"]) + 0.5)
+				draw_line(rpos, rpos + Vector2(0, -24), Color(0.95, 0.85, 0.3), 2.0)
+				draw_polygon(
+					PackedVector2Array([rpos + Vector2(0, -24), rpos + Vector2(14, -19), rpos + Vector2(0, -14)]),
+					PackedColorArray([Color(0.25, 0.85, 1.0)])
+				)
+				break
+
+	# 5. Draw Projectiles (Arrows, Stones, Catapult Boulders, Ballista Bolts)
 	for proj in snapshot.get("projectiles", []):
 		var p_pos := tile_to_iso(float(proj["pos_x_milli"]) / 1000.0, float(proj["pos_y_milli"]) / 1000.0) + Vector2(0, -18)
 		var t_pos := tile_to_iso(float(proj["target_x_milli"]) / 1000.0, float(proj["target_y_milli"]) / 1000.0) + Vector2(0, -14)
 		var dir := (t_pos - p_pos).normalized()
 		if dir.length() < 0.01:
 			dir = Vector2.RIGHT
-		var tail := p_pos - dir * 13.0
-		var tip := p_pos + dir * 5.0
-		# Soft trail + crisp arrow shaft + steel tip + white fletching
-		draw_line(tail - dir * 8.0, tail, Color(1.0, 0.95, 0.75, 0.45), 1.5)
-		draw_line(tail, tip, Color(0.48, 0.30, 0.14, 1.0), 2.2)
-		draw_circle(tip, 2.2, Color(0.92, 0.94, 0.98, 1.0))
-		draw_circle(tail, 2.0, Color(0.95, 0.92, 0.85, 0.95))
+		match str(proj.get("kind", "Arrow")):
+			"Boulder":
+				draw_line(p_pos - dir * 18.0, p_pos, Color(0.85, 0.78, 0.65, 0.42), 5.0)
+				draw_circle(p_pos, 6.5, Color(0.58, 0.56, 0.52, 1.0))
+				draw_circle(p_pos + Vector2(-1.5, -1.5), 2.5, Color(0.82, 0.80, 0.76, 1.0))
+			"Bolt":
+				var tail := p_pos - dir * 18.0
+				var tip := p_pos + dir * 7.0
+				draw_line(tail, tip, Color(0.35, 0.24, 0.14, 1.0), 3.0)
+				draw_circle(tip, 3.0, Color(0.92, 0.95, 1.0, 1.0))
+			"Stone":
+				draw_circle(p_pos, 3.2, Color(0.68, 0.68, 0.72, 1.0))
+			_:
+				var tail := p_pos - dir * 13.0
+				var tip := p_pos + dir * 5.0
+				draw_line(tail - dir * 8.0, tail, Color(1.0, 0.95, 0.75, 0.45), 1.5)
+				draw_line(tail, tip, Color(0.48, 0.30, 0.14, 1.0), 2.2)
+				draw_circle(tip, 2.2, Color(0.92, 0.94, 0.98, 1.0))
 
-	# 5. Draw Ghost Building Placement preview
+	# 6. Build Ghost & Selection Box
 	if build_ghost_kind >= 0:
 		_draw_build_ghost()
 
-	# 6. Box-select rectangle
 	if drag_box_active:
 		draw_rect(drag_box_rect, Color(0.25, 0.9, 0.35, 0.16), true)
 		draw_rect(drag_box_rect, Color(0.35, 1.0, 0.45, 0.92), false, 1.8)
@@ -206,11 +259,24 @@ func _draw_resource(r: Dictionary, tint: Color) -> void:
 		return
 	var pivot: Vector2 = entry["pivot"]
 	var draw_size: Vector2 = entry["draw_size"]
-	# Ground contact shadow
-	draw_set_transform(world_p + Vector2(0, 2), 0.0, Vector2(1.0, 0.5))
-	draw_circle(Vector2.ZERO, draw_size.x * 0.28, Color(0, 0, 0, 0.26 * tint.r))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	draw_texture_rect(entry["texture"], Rect2(world_p - pivot, draw_size), false, tint)
+	if sprite_id != 306: # No ground shadow under swimming fish
+		draw_set_transform(world_p + Vector2(0, 2), 0.0, Vector2(1.0, 0.5))
+		draw_circle(Vector2.ZERO, draw_size.x * 0.28, Color(0, 0, 0, 0.24 * tint.r))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var bob := sin(_anim_time * 3.0 + float(int(r["id"]))) * 2.0 if (bool(r.get("is_huntable", false)) or sprite_id == 306) else 0.0
+	draw_texture_rect(entry["texture"], Rect2(world_p - pivot + Vector2(0, bob), draw_size), false, tint)
+
+
+func _draw_artifact(a: Dictionary, tint: Color) -> void:
+	var t: Dictionary = a["tile"]
+	var world_p := tile_to_iso(float(t["x"]) + 0.5, float(t["y"]) + 0.5)
+	var pulse := 0.7 + 0.3 * sin(_anim_time * 4.0)
+	draw_circle(world_p + Vector2(0, -14), 22.0 * pulse, Color(1.0, 0.86, 0.25, 0.22))
+	var entry := theme_loader.get_sprite_texture(bridge, 308, [235, 195, 50])
+	if not entry.is_empty():
+		var pivot: Vector2 = entry["pivot"]
+		var draw_size: Vector2 = entry["draw_size"]
+		draw_texture_rect(entry["texture"], Rect2(world_p - pivot, draw_size), false, tint)
 
 
 func _draw_building(b: Dictionary, player_colors: Dictionary, fog_tint: Color) -> void:
@@ -222,7 +288,6 @@ func _draw_building(b: Dictionary, player_colors: Dictionary, fog_tint: Color) -
 	var team_col := Color(float(col_arr[0]) / 255.0, float(col_arr[1]) / 255.0, float(col_arr[2]) / 255.0)
 	var world_p := tile_to_iso(float(t["x"]) + fp * 0.5, float(t["y"]) + fp * 0.5)
 
-	# Selection diamond under building
 	if bid == selected_building_id:
 		var r := fp * 22.0
 		var poly := PackedVector2Array([
@@ -243,7 +308,6 @@ func _draw_building(b: Dictionary, player_colors: Dictionary, fog_tint: Color) -
 	var draw_size: Vector2 = entry["draw_size"]
 	var build_pct: int = int(b.get("build_percent", 100))
 
-	# Construction scaffolding alpha/scale effect while being built
 	var tint := fog_tint
 	var eff_size := draw_size
 	if build_pct < 100:
@@ -254,18 +318,17 @@ func _draw_building(b: Dictionary, player_colors: Dictionary, fog_tint: Color) -
 	var top_left := Vector2(world_p.x - pivot.x, world_p.y - (eff_size.y - (draw_size.y - pivot.y)))
 	draw_texture_rect(entry["texture"], Rect2(top_left, eff_size), false, tint)
 
-	# Crisp team-colored diamond crest near the building base entrance
-	var crest := world_p + Vector2(0, fp * 9.0)
-	var diamond := PackedVector2Array([
-		crest + Vector2(0, -6),
-		crest + Vector2(7, 0),
-		crest + Vector2(0, 6),
-		crest + Vector2(-7, 0),
-	])
-	draw_colored_polygon(diamond, team_col)
-	draw_polyline(PackedVector2Array([diamond[0], diamond[1], diamond[2], diamond[3], diamond[0]]), Color(0.92, 0.80, 0.45, 0.95), 1.4)
+	if str(b["kind"]) != "Farm" and str(b["kind"]) != "StoneWall":
+		var crest := world_p + Vector2(0, fp * 9.0)
+		var diamond := PackedVector2Array([
+			crest + Vector2(0, -6),
+			crest + Vector2(7, 0),
+			crest + Vector2(0, 6),
+			crest + Vector2(-7, 0),
+		])
+		draw_colored_polygon(diamond, team_col)
+		draw_polyline(PackedVector2Array([diamond[0], diamond[1], diamond[2], diamond[3], diamond[0]]), Color(0.92, 0.80, 0.45, 0.95), 1.4)
 
-	# HP bar or construction progress bar
 	var bar_pos := world_p + Vector2(-26, -pivot.y + 2)
 	if build_pct < 100:
 		_draw_bar(bar_pos, 52.0, float(build_pct) / 100.0, Color(0.95, 0.76, 0.18))
@@ -289,7 +352,6 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary) -> void:
 	var anim := str(u.get("anim_state", "Idle"))
 	var facing_left: bool = bool(u.get("facing_left", false))
 
-	# Procedural animation offsets (bobbing stride, work swing, combat lunge)
 	var phase := _anim_time * 10.0 + float(uid) * 1.37
 	var bob_y := 0.0
 	var tilt := 0.0
@@ -305,17 +367,23 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary) -> void:
 			var strike := maxf(0.0, sin(phase * 1.6))
 			lunge_x = strike * 5.0 * (-1.0 if facing_left else 1.0)
 			tilt = strike * 0.22 * (-1.0 if facing_left else 1.0)
+		"Heal", "Convert":
+			bob_y = -3.0 + sin(phase * 0.8) * 2.5
 		_:
 			bob_y = sin(phase * 0.3) * 0.8
 
-	# Soft elliptical ground shadow
 	draw_set_transform(world_p + Vector2(0, 1), 0.0, Vector2(1.0, 0.5))
 	draw_circle(Vector2.ZERO, 12.0, Color(0, 0, 0, 0.34))
-	# Team color ground ring (always readable in battle!)
 	draw_arc(Vector2.ZERO, 12.0, 0.0, TAU, 18, Color(team_col.r, team_col.g, team_col.b, 0.72), 2.0)
 	if selected_unit_ids.has(uid):
 		draw_arc(Vector2.ZERO, 15.5, 0.0, TAU, 20, Color(0.25, 1.0, 0.4, 0.98), 2.4)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# Priest Heal / Convert aura rings
+	if anim == "Heal":
+		draw_circle(world_p + Vector2(0, -24), 18.0 + sin(phase) * 4.0, Color(0.2, 0.95, 0.45, 0.25))
+	elif anim == "Convert":
+		draw_circle(world_p + Vector2(0, -24), 20.0 + sin(phase) * 5.0, Color(1.0, 0.85, 0.2, 0.30))
 
 	var sprite_id := _sprite_enum_to_id(str(u["sprite"]))
 	var entry := theme_loader.get_sprite_texture(bridge, sprite_id, col_arr)
@@ -327,7 +395,6 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary) -> void:
 		draw_texture_rect(entry["texture"], Rect2(-pivot, draw_size), false, Color.WHITE)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-		# Action sparkle cue for Gather / Build / Attack
 		if anim == "Attack" and sin(phase * 1.6) > 0.72:
 			draw_circle(world_p + Vector2(14.0 * flip_x, -26.0), 4.5, Color(1.0, 0.85, 0.3, 0.85))
 		elif (anim == "Gather" or anim == "Build") and sin(phase * 1.4) > 0.78:
@@ -389,6 +456,11 @@ func _sprite_enum_to_id(name_str: String) -> int:
 		"UnitScout": return 104
 		"UnitSwordsman": return 105
 		"UnitCavalry": return 106
+		"UnitSlinger": return 107
+		"UnitHoplite": return 108
+		"UnitPriest": return 109
+		"UnitCatapult": return 110
+		"UnitBallista": return 111
 		"BuildingTownCenter": return 200
 		"BuildingHouse": return 201
 		"BuildingGranary": return 202
@@ -397,8 +469,21 @@ func _sprite_enum_to_id(name_str: String) -> int:
 		"BuildingArcheryRange": return 205
 		"BuildingStable": return 206
 		"BuildingWatchTower": return 207
+		"BuildingMarket": return 208
+		"BuildingFarm": return 209
+		"BuildingStoneWall": return 210
+		"BuildingTemple": return 211
+		"BuildingAcademy": return 212
+		"BuildingSiegeWorkshop": return 213
+		"BuildingGovernmentCenter": return 214
+		"BuildingWonder": return 215
 		"ResourceBerryBush": return 300
 		"ResourceTree": return 301
 		"ResourceGoldMine": return 302
 		"ResourceStoneMine": return 303
+		"ResourceGazelle": return 304
+		"ResourceElephant": return 305
+		"ResourceFish": return 306
+		"ResourceFarmPlot": return 307
+		"MapArtifact": return 308
 		_: return 100

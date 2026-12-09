@@ -1,14 +1,16 @@
-//! Simulation entities: units, buildings, projectiles, resource nodes, and player states.
+//! Simulation entities: units, buildings, projectiles, resource nodes, artifacts, and player states.
+
+use std::collections::BTreeSet;
 
 use aoe_protocol::lobby::{CivilizationId, PlayerColor};
 use aoe_protocol::sim_types::{
-    Age, BuildingKind, EntityId, PlayerId, ResourceKind, TileCoord, UnitKind,
+    Age, BuildingKind, EntityId, PlayerId, ResourceKind, TechId, TileCoord, UnitKind,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::data::ResourceCost;
 use crate::fixed::FixedVec2;
-use crate::ids::{SoundId, UnitAnimState};
+use crate::ids::{ProjectileKind, SoundId, SpriteId, UnitAnimState};
 
 /// High-level state machine for a unit's current order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,8 +29,18 @@ pub enum UnitOrder {
     Build {
         building_id: EntityId,
     },
+    Repair {
+        building_id: EntityId,
+    },
     Attack {
         target_id: EntityId,
+    },
+    Heal {
+        target_id: EntityId,
+    },
+    Convert {
+        target_id: EntityId,
+        progress: u16,
     },
 }
 
@@ -72,6 +84,7 @@ pub struct Building {
     pub build_required: u16,
     pub train_queue: Vec<TrainQueueItem>,
     pub attack_timer: u16,
+    pub rally_point: Option<TileCoord>,
 }
 
 impl Building {
@@ -87,16 +100,19 @@ impl Building {
     }
 }
 
-/// Ranged projectile flying through fixed-point space (arrows from Bowmen & Watch Towers).
+/// Ranged projectile flying through fixed-point space (arrows, stones, boulders, ballista bolts).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Projectile {
     pub id: EntityId,
     pub owner: PlayerId,
+    pub attacker_kind: UnitKind,
+    pub kind: ProjectileKind,
     pub start: FixedVec2,
     pub pos: FixedVec2,
     pub target_id: EntityId,
     pub target_pos: FixedVec2,
     pub damage: i32,
+    pub splash_radius: i64,
 }
 
 /// One-shot audio/visual event emitted during simulation ticks for the renderer.
@@ -107,16 +123,30 @@ pub struct SimEvent {
     pub owner: Option<PlayerId>,
 }
 
-/// A gatherable resource node on the map (trees, berry bushes, gold & stone mines).
+/// Gatherable resource node (berries, trees, gold, stone, huntable gazelle/elephant, shore fish, farms).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResourceNode {
     pub id: EntityId,
     pub kind: ResourceKind,
+    pub sprite: SpriteId,
     pub tile: TileCoord,
     pub remaining: u32,
+    /// True for roamable wild animals (Gazelle / Elephant).
+    pub is_huntable: bool,
+    /// Optional owner for player-built Farms.
+    pub owner: Option<PlayerId>,
 }
 
-/// Per-player economy, age, stats, and match status.
+/// Controllable Ancient Artifact objective on the map (AoE 1 Artifact Victory).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Artifact {
+    pub id: EntityId,
+    pub tile: TileCoord,
+    pub controller_team: Option<u8>,
+    pub hold_ticks: u64,
+}
+
+/// Per-player economy, age, researched techs, stats, and match status.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayerState {
     pub player_id: PlayerId,
@@ -130,6 +160,7 @@ pub struct PlayerState {
     pub wood: u32,
     pub gold: u32,
     pub stone: u32,
+    pub techs: BTreeSet<TechId>,
     pub defeated: bool,
     pub units_killed: u32,
     pub units_lost: u32,
@@ -137,6 +168,11 @@ pub struct PlayerState {
 }
 
 impl PlayerState {
+    #[must_use]
+    pub fn has_tech(&self, tech: TechId) -> bool {
+        self.techs.contains(&tech)
+    }
+
     #[must_use]
     pub const fn can_afford(&self, cost: ResourceCost) -> bool {
         self.food >= cost.food
@@ -167,7 +203,10 @@ impl PlayerState {
     }
 
     #[must_use]
-    pub const fn score(&self) -> u64 {
-        (self.resources_gathered / 10) + (self.units_killed as u64 * 50) + ((self.age as u64) * 200)
+    pub fn score(&self) -> u64 {
+        (self.resources_gathered / 10)
+            + (u64::from(self.units_killed) * 50)
+            + ((self.age as u64) * 200)
+            + (self.techs.len() as u64 * 100)
     }
 }

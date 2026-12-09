@@ -23,13 +23,22 @@ const SFX_PATHS := {
 	"AgeAdvance": "res://assets/audio/sfx_age_up.mp3",
 	"UnitDeath": "res://assets/audio/sfx_sword.mp3",
 	"Victory": "res://assets/audio/sfx_age_up.mp3",
+	"CatapultHit": "res://assets/audio/sfx_catapult.mp3",
+	"PriestHeal": "res://assets/audio/sfx_heal.mp3",
+	"PriestConvert": "res://assets/audio/sfx_convert.mp3",
+	"FishSplash": "res://assets/audio/sfx_fish.mp3",
+	"MarketTrade": "res://assets/audio/sfx_trade.mp3",
 }
 
 const SFX_COOLDOWN_MS := {
 	"GatherChop": 360,
 	"BuildHammer": 420,
+	"FishSplash": 420,
 	"AttackHit": 180,
 	"BowShoot": 160,
+	"CatapultHit": 280,
+	"PriestHeal": 500,
+	"PriestConvert": 800,
 	"UnitMove": 220,
 	"UnitSelect": 120,
 }
@@ -40,7 +49,7 @@ func _ready() -> void:
 	_music_player.volume_db = -14.0
 	add_child(_music_player)
 
-	for _i in range(8):
+	for _i in range(10):
 		var p := AudioStreamPlayer.new()
 		p.volume_db = -6.0
 		add_child(p)

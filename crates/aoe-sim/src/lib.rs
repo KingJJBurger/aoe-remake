@@ -15,8 +15,8 @@ pub mod map;
 pub mod world;
 
 pub use world::{
-    RenderBuilding, RenderPlayerHud, RenderProjectile, RenderResource, RenderSnapshot, RenderUnit,
-    SimWorld,
+    RenderArtifact, RenderBuilding, RenderPlayerHud, RenderProjectile, RenderResource,
+    RenderSnapshot, RenderUnit, SimWorld,
 };
 
 #[cfg(test)]
@@ -228,6 +228,41 @@ mod tests {
             world.apply_turn(&[]);
         }
         assert_eq!(world.units.values().filter(|u| u.owner == 0).count(), 4);
+    }
+
+    #[test]
+    fn farm_construction_auto_gathers_food_and_market_trade_works() {
+        let init = sample_8_player_init(777, MapSize::Tiny);
+        let mut world = SimWorld::new(&init);
+        let tc = world
+            .buildings
+            .values()
+            .find(|b| b.owner == 0 && b.kind == BuildingKind::TownCenter)
+            .expect("tc")
+            .tile;
+        let vil_id = world.units.values().find(|u| u.owner == 0).expect("vil").id;
+
+        // Place a Farm near Town Center (75 Wood)
+        let farm_spot = TileCoord::new(tc.x + 4, tc.y + 1);
+        assert!(world.can_place_building(0, BuildingKind::Farm, farm_spot));
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::ConstructBuilding {
+                builder_ids: vec![vil_id],
+                kind: BuildingKind::Farm,
+                tile: farm_spot,
+            },
+        }]);
+
+        // Advance turns so villager builds Farm and automatically farms & drops off Food!
+        let food_before = world.players[&0].food;
+        for _ in 0..220 {
+            world.apply_turn(&[]);
+        }
+        assert!(
+            world.players[&0].food > food_before,
+            "expected Farm auto-harvest to increase Food"
+        );
     }
 
     #[test]

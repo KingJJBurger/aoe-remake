@@ -2,7 +2,7 @@ class_name ThemeLoader
 extends RefCounted
 
 ## Interchangeable ThemeLoader supporting live runtime switching:
-## - `hq_generated`: High-Quality painted ancient-world PNG sprites (Higgsfield + AI)
+## - `hq_generated`: 41 High-Quality painted ancient-world PNG sprites & terrain tiles
 ## - `pixel_classic`: Crisp procedural Nearest-Neighbor sprites from Rust `aoe-assets`
 ## - Future M4: `original_cd` via `genie-rs` BYOA importer
 
@@ -22,6 +22,7 @@ const HQ_TILE_FILES := {
 }
 
 const HQ_SPRITE_FILES := {
+	# Units (100..111)
 	100: "res://assets/themes/hq/unit_villager.png",
 	101: "res://assets/themes/hq/unit_clubman.png",
 	102: "res://assets/themes/hq/unit_axeman.png",
@@ -29,6 +30,12 @@ const HQ_SPRITE_FILES := {
 	104: "res://assets/themes/hq/unit_scout.png",
 	105: "res://assets/themes/hq/unit_swordsman.png",
 	106: "res://assets/themes/hq/unit_cavalry.png",
+	107: "res://assets/themes/hq/unit_slinger.png",
+	108: "res://assets/themes/hq/unit_hoplite.png",
+	109: "res://assets/themes/hq/unit_priest.png",
+	110: "res://assets/themes/hq/unit_catapult.png",
+	111: "res://assets/themes/hq/unit_ballista.png",
+	# Buildings (200..215)
 	200: "res://assets/themes/hq/building_town_center.png",
 	201: "res://assets/themes/hq/building_house.png",
 	202: "res://assets/themes/hq/building_granary.png",
@@ -37,25 +44,31 @@ const HQ_SPRITE_FILES := {
 	205: "res://assets/themes/hq/building_archery_range.png",
 	206: "res://assets/themes/hq/building_stable.png",
 	207: "res://assets/themes/hq/building_watch_tower.png",
+	208: "res://assets/themes/hq/building_market.png",
+	209: "res://assets/themes/hq/building_farm.png",
+	210: "res://assets/themes/hq/building_stone_wall.png",
+	211: "res://assets/themes/hq/building_temple.png",
+	212: "res://assets/themes/hq/building_academy.png",
+	213: "res://assets/themes/hq/building_siege_workshop.png",
+	214: "res://assets/themes/hq/building_government_center.png",
+	215: "res://assets/themes/hq/building_wonder.png",
+	# Resources, Wildlife & Map Objectives (300..308)
 	300: "res://assets/themes/hq/resource_berry_bush.png",
 	301: "res://assets/themes/hq/resource_tree.png",
 	302: "res://assets/themes/hq/resource_gold_mine.png",
 	303: "res://assets/themes/hq/resource_stone_mine.png",
+	304: "res://assets/themes/hq/resource_gazelle.png",
+	305: "res://assets/themes/hq/resource_elephant.png",
+	306: "res://assets/themes/hq/resource_fish.png",
+	307: "res://assets/themes/hq/building_farm.png",
+	308: "res://assets/themes/hq/map_artifact.png",
 }
 
 
 func toggle_theme() -> String:
-	if active_theme == THEME_HQ:
-		active_theme = THEME_PIXEL_CLASSIC
-	else:
-		active_theme = THEME_HQ
+	active_theme = THEME_PIXEL_CLASSIC if active_theme == THEME_HQ else THEME_HQ
 	clear_cache()
 	return active_theme
-
-
-func set_theme(theme_id: String) -> void:
-	active_theme = theme_id
-	clear_cache()
 
 
 func clear_cache() -> void:
@@ -98,7 +111,6 @@ func get_sprite_texture(bridge: AoeGameBridge, sprite_id: int, color_rgb: Array)
 			var sz := tex.get_size()
 			var scale := _hq_display_scale(sprite_id)
 			var draw_size := sz * scale
-			# Anchor sprites neatly at feet / isometric base center
 			var pivot := Vector2(draw_size.x * 0.5, draw_size.y * _hq_pivot_y(sprite_id))
 			var entry := {
 				"texture": tex,
@@ -121,30 +133,43 @@ func get_sprite_texture(bridge: AoeGameBridge, sprite_id: int, color_rgb: Array)
 
 
 func _hq_display_scale(sprite_id: int) -> float:
+	if sprite_id == 110 or sprite_id == 111:
+		return 0.72  # Catapult / Ballista
 	if sprite_id >= 100 and sprite_id < 200:
-		# Units: crisp readable scale (~52-68px tall on screen)
-		return 0.56
+		return 0.56  # Infantry & Cavalry
+	if sprite_id == 209 or sprite_id == 307:
+		return 0.85  # Farm 2x2 wheat plot
+	if sprite_id == 210:
+		return 0.92  # Stone Wall 1x1
+	if sprite_id == 215:
+		return 0.96  # Monumental Wonder (4x4)
 	if sprite_id == 200:
 		return 0.78  # Town Center (3x3)
 	if sprite_id == 201:
 		return 0.74  # House (2x2)
 	if sprite_id == 207:
-		return 0.72  # Watch Tower (2x2 tall)
+		return 0.72  # Watch Tower
 	if sprite_id >= 200 and sprite_id < 300:
 		return 0.76  # 3x3 Buildings
 	if sprite_id == 301:
 		return 0.66  # Tree cluster
-	return 0.62      # Berry bush / Gold / Stone
+	if sprite_id == 305:
+		return 0.68  # Elephant
+	if sprite_id == 304 or sprite_id == 306 or sprite_id == 308:
+		return 0.64  # Gazelle / Fish / Artifact
+	return 0.62
 
 
 func _hq_pivot_y(sprite_id: int) -> float:
+	if sprite_id == 209 or sprite_id == 307:
+		return 0.52  # Flat isometric Farm plot
 	if sprite_id >= 100 and sprite_id < 200:
-		return 0.90  # Feet on ground
-	if sprite_id == 207:
-		return 0.86  # Tall watch tower base
+		return 0.90  # Feet / Wheels on ground
+	if sprite_id == 207 or sprite_id == 210:
+		return 0.84  # Tower & Wall base
 	if sprite_id >= 200 and sprite_id < 300:
 		return 0.72  # Isometric building base center
-	return 0.78      # Resource base
+	return 0.76
 
 
 func _load_png_texture(res_path: String) -> ImageTexture:

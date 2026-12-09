@@ -37,13 +37,25 @@ pub enum UnitAnimState {
     Gather = 2,
     Build = 3,
     Attack = 4,
+    Heal = 5,
+    Convert = 6,
+}
+
+/// Abstract projectile visual type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum ProjectileKind {
+    Arrow = 0,
+    Stone = 1,
+    Boulder = 2,
+    Bolt = 3,
 }
 
 /// Abstract sprite identifier for entities and props.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(u16)]
 pub enum SpriteId {
-    // Units
+    // Units (100..111)
     UnitVillager = 100,
     UnitClubman = 101,
     UnitAxeman = 102,
@@ -51,8 +63,13 @@ pub enum SpriteId {
     UnitScout = 104,
     UnitSwordsman = 105,
     UnitCavalry = 106,
+    UnitSlinger = 107,
+    UnitHoplite = 108,
+    UnitPriest = 109,
+    UnitCatapult = 110,
+    UnitBallista = 111,
 
-    // Buildings
+    // Buildings (200..215)
     BuildingTownCenter = 200,
     BuildingHouse = 201,
     BuildingGranary = 202,
@@ -61,12 +78,25 @@ pub enum SpriteId {
     BuildingArcheryRange = 205,
     BuildingStable = 206,
     BuildingWatchTower = 207,
+    BuildingMarket = 208,
+    BuildingFarm = 209,
+    BuildingStoneWall = 210,
+    BuildingTemple = 211,
+    BuildingAcademy = 212,
+    BuildingSiegeWorkshop = 213,
+    BuildingGovernmentCenter = 214,
+    BuildingWonder = 215,
 
-    // Resources
+    // Resources & Map Objectives (300..308)
     ResourceBerryBush = 300,
     ResourceTree = 301,
     ResourceGoldMine = 302,
     ResourceStoneMine = 303,
+    ResourceGazelle = 304,
+    ResourceElephant = 305,
+    ResourceFish = 306,
+    ResourceFarmPlot = 307,
+    MapArtifact = 308,
 }
 
 impl From<UnitKind> for SpriteId {
@@ -79,6 +109,11 @@ impl From<UnitKind> for SpriteId {
             UnitKind::Scout => Self::UnitScout,
             UnitKind::Swordsman => Self::UnitSwordsman,
             UnitKind::Cavalry => Self::UnitCavalry,
+            UnitKind::Slinger => Self::UnitSlinger,
+            UnitKind::Hoplite => Self::UnitHoplite,
+            UnitKind::Priest => Self::UnitPriest,
+            UnitKind::Catapult => Self::UnitCatapult,
+            UnitKind::Ballista => Self::UnitBallista,
         }
     }
 }
@@ -94,6 +129,14 @@ impl From<BuildingKind> for SpriteId {
             BuildingKind::ArcheryRange => Self::BuildingArcheryRange,
             BuildingKind::Stable => Self::BuildingStable,
             BuildingKind::WatchTower => Self::BuildingWatchTower,
+            BuildingKind::Market => Self::BuildingMarket,
+            BuildingKind::Farm => Self::BuildingFarm,
+            BuildingKind::StoneWall => Self::BuildingStoneWall,
+            BuildingKind::Temple => Self::BuildingTemple,
+            BuildingKind::Academy => Self::BuildingAcademy,
+            BuildingKind::SiegeWorkshop => Self::BuildingSiegeWorkshop,
+            BuildingKind::GovernmentCenter => Self::BuildingGovernmentCenter,
+            BuildingKind::Wonder => Self::BuildingWonder,
         }
     }
 }
@@ -124,4 +167,9 @@ pub enum SoundId {
     AgeAdvance = 9,
     UnitDeath = 10,
     Victory = 11,
+    CatapultHit = 12,
+    PriestHeal = 13,
+    PriestConvert = 14,
+    FishSplash = 15,
+    MarketTrade = 16,
 }
