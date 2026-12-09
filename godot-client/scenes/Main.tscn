@@ -1,0 +1,117 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://scripts/camera_controller.gd" id="2_cam"]
+[ext_resource type="Script" path="res://scripts/iso_renderer.gd" id="3_iso"]
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1_main")
+
+[node name="AoeGameBridge" type="AoeGameBridge" parent="."]
+
+[node name="Camera2D" type="Camera2D" parent="."]
+script = ExtResource("2_cam")
+
+[node name="IsoRenderer" type="Node2D" parent="."]
+script = ExtResource("3_iso")
+
+[node name="CanvasLayer" type="CanvasLayer" parent="."]
+
+[node name="TopBar" type="HBoxContainer" parent="CanvasLayer"]
+anchors_preset = 10
+anchor_right = 1.0
+offset_bottom = 36.0
+
+[node name="HudLabel" type="Label" parent="CanvasLayer/TopBar"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "AoE 1 Remake - Initializing Rust Simulation..."
+
+[node name="MpToggleBtn" type="Button" parent="CanvasLayer/TopBar"]
+layout_mode = 2
+text = "Multiplayer (Tab)"
+
+[node name="MpPanel" type="PanelContainer" parent="CanvasLayer"]
+visible = false
+offset_left = 20.0
+offset_top = 48.0
+offset_right = 420.0
+offset_bottom = 440.0
+
+[node name="VBox" type="VBoxContainer" parent="CanvasLayer/MpPanel"]
+layout_mode = 2
+
+[node name="Title" type="Label" parent="CanvasLayer/MpPanel/VBox"]
+layout_mode = 2
+text = "AoE 1 Dedicated Server (LAN / VPN)"
+
+[node name="ServerUrl" type="LineEdit" parent="CanvasLayer/MpPanel/VBox"]
+layout_mode = 2
+text = "ws://127.0.0.1:7777/ws"
+placeholder_text = "ws://<server-ip>:7777/ws"
+
+[node name="ConnectBtn" type="Button" parent="CanvasLayer/MpPanel/VBox"]
+layout_mode = 2
+text = "Connect"
+
+[node name="Username" type="LineEdit" parent="CanvasLayer/MpPanel/VBox"]
+layout_mode = 2
+placeholder_text = "Username"
+
+[node name="Password" type="LineEdit" parent="CanvasLayer/MpPanel/VBox"]
+layout_mode = 2
+placeholder_text = "Password (min 6 chars)"
+secret = true
+
+[node name="AuthRow" type="HBoxContainer" parent="CanvasLayer/MpPanel/VBox"]
+layout_mode = 2
+
+[node name="RegisterBtn" type="Button" parent="CanvasLayer/MpPanel/VBox/AuthRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Register"
+
+[node name="LoginBtn" type="Button" parent="CanvasLayer/MpPanel/VBox/AuthRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Login"
+
+[node name="LobbyRow" type="HBoxContainer" parent="CanvasLayer/MpPanel/VBox"]
+layout_mode = 2
+
+[node name="RefreshBtn" type="Button" parent="CanvasLayer/MpPanel/VBox/LobbyRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Lobbies"
+
+[node name="CreateBtn" type="Button" parent="CanvasLayer/MpPanel/VBox/LobbyRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Create 8P XL"
+
+[node name="JoinBtn" type="Button" parent="CanvasLayer/MpPanel/VBox/LobbyRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Join"
+
+[node name="LobbyList" type="ItemList" parent="CanvasLayer/MpPanel/VBox"]
+custom_minimum_size = Vector2(0, 110)
+layout_mode = 2
+
+[node name="StartBtn" type="Button" parent="CanvasLayer/MpPanel/VBox"]
+layout_mode = 2
+text = "Ready & Start Match"
+
+[node name="StatusLabel" type="Label" parent="CanvasLayer/MpPanel/VBox"]
+layout_mode = 2
+text = "Status: Offline Sandbox (WASD pan, Wheel zoom, LMB select, RMB move/gather, V train)"
+autowrap_mode = 2
+
+[connection signal="pressed" from="CanvasLayer/TopBar/MpToggleBtn" to="." method="_on_toggle_mp_pressed"]
+[connection signal="pressed" from="CanvasLayer/MpPanel/VBox/ConnectBtn" to="." method="_on_connect_pressed"]
+[connection signal="pressed" from="CanvasLayer/MpPanel/VBox/AuthRow/RegisterBtn" to="." method="_on_register_pressed"]
+[connection signal="pressed" from="CanvasLayer/MpPanel/VBox/AuthRow/LoginBtn" to="." method="_on_login_pressed"]
+[connection signal="pressed" from="CanvasLayer/MpPanel/VBox/LobbyRow/RefreshBtn" to="." method="_on_refresh_lobbies_pressed"]
+[connection signal="pressed" from="CanvasLayer/MpPanel/VBox/LobbyRow/CreateBtn" to="." method="_on_create_lobby_pressed"]
+[connection signal="pressed" from="CanvasLayer/MpPanel/VBox/LobbyRow/JoinBtn" to="." method="_on_join_lobby_pressed"]
+[connection signal="pressed" from="CanvasLayer/MpPanel/VBox/StartBtn" to="." method="_on_start_match_pressed"]

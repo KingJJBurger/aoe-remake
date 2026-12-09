@@ -1,0 +1,25 @@
+; Engine configuration file.
+; Age of Empires 1 Remake - Godot 4.4 Compatibility (OpenGL 3 / GLES3) Pixel Client
+
+config_version=5
+
+[application]
+
+config/name="AoE 1 Remake"
+config/description="Cross-Platform Deterministic Pixel-Art RTS (Rust Core + Godot 4 Renderer)"
+run/main_scene="res://scenes/Main.tscn"
+config/features=PackedStringArray("4.4", "GL Compatibility")
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="disabled"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/canvas_textures/default_texture_filter=0
+2d/snap/snap_2d_transforms_to_pixel=true
+2d/snap/snap_2d_vertices_to_pixel=true
