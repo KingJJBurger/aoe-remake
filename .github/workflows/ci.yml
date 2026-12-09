@@ -60,7 +60,7 @@ jobs:
       - name: Build GDExtension (release)
         run: cargo build --release --locked -p aoe-godot
       - name: Upload GDExtension artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: aoe-godot-${{ matrix.os }}
           path: |

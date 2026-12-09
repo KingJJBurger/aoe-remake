@@ -36,7 +36,9 @@ async fn four_player_lockstep_match_persists_stats_and_replay() {
         turn_interval_ms: 25,
     };
 
-    let (listener, router) = prepare_server(config.clone()).await.expect("prepare server");
+    let (listener, router) = prepare_server(config.clone())
+        .await
+        .expect("prepare server");
     let addr = listener.local_addr().expect("local addr");
     tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
@@ -52,7 +54,10 @@ async fn four_player_lockstep_match_persists_stats_and_replay() {
         }))
         .unwrap();
         let resp = recv_msg(&mut c).await;
-        assert!(matches!(resp, ServerMessage::AuthOk(_)), "expected AuthOk, got {resp:?}");
+        assert!(
+            matches!(resp, ServerMessage::AuthOk(_)),
+            "expected AuthOk, got {resp:?}"
+        );
         clients.push(c);
     }
 
@@ -178,7 +183,11 @@ async fn four_player_lockstep_match_persists_stats_and_replay() {
 
     // Verify replay JSON file written
     let replay_file = config.replay_dir.join(format!("{match_id}.replay.json"));
-    assert!(replay_file.exists(), "expected replay at {}", replay_file.display());
+    assert!(
+        replay_file.exists(),
+        "expected replay at {}",
+        replay_file.display()
+    );
 
     let _ = tokio::fs::remove_dir_all(&tmp_dir).await;
 }

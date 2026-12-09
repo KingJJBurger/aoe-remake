@@ -59,10 +59,18 @@ impl AssetProvider for DummyPixelProvider {
 
     fn load_tile(&self, tile: TileTypeId) -> Result<SpriteSurface, AssetError> {
         let surface = match tile {
-            TileTypeId::Grass => Self::draw_iso_diamond([92, 148, 66], [76, 126, 54], [108, 164, 78]),
-            TileTypeId::Dirt => Self::draw_iso_diamond([150, 120, 82], [128, 100, 68], [166, 134, 94]),
-            TileTypeId::Sand => Self::draw_iso_diamond([214, 194, 132], [190, 170, 112], [228, 208, 148]),
-            TileTypeId::Water => Self::draw_iso_diamond([42, 108, 176], [34, 92, 154], [62, 134, 204]),
+            TileTypeId::Grass => {
+                Self::draw_iso_diamond([92, 148, 66], [76, 126, 54], [108, 164, 78])
+            }
+            TileTypeId::Dirt => {
+                Self::draw_iso_diamond([150, 120, 82], [128, 100, 68], [166, 134, 94])
+            }
+            TileTypeId::Sand => {
+                Self::draw_iso_diamond([214, 194, 132], [190, 170, 112], [228, 208, 148])
+            }
+            TileTypeId::Water => {
+                Self::draw_iso_diamond([42, 108, 176], [34, 92, 154], [62, 134, 204])
+            }
             TileTypeId::ForestFloor => {
                 Self::draw_iso_diamond([64, 112, 52], [52, 92, 42], [78, 128, 62])
             }

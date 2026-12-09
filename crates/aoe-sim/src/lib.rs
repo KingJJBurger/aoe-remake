@@ -12,7 +12,9 @@ pub mod ids;
 pub mod map;
 pub mod world;
 
-pub use world::{RenderBuilding, RenderPlayerHud, RenderResource, RenderSnapshot, RenderUnit, SimWorld};
+pub use world::{
+    RenderBuilding, RenderPlayerHud, RenderResource, RenderSnapshot, RenderUnit, SimWorld,
+};
 
 #[cfg(test)]
 mod tests {
@@ -154,10 +156,7 @@ mod tests {
         for _ in 0..60 {
             world.apply_turn(&[]);
         }
-        assert_eq!(
-            world.units.values().filter(|u| u.owner == 0).count(),
-            4
-        );
+        assert_eq!(world.units.values().filter(|u| u.owner == 0).count(), 4);
     }
 
     #[test]
@@ -201,7 +200,21 @@ mod tests {
         assert_eq!(world.winner_team, Some(1));
         let summary = world.match_summary();
         assert_eq!(summary.winner_team, Some(1));
-        assert!(summary.players.iter().find(|p| p.player_id == 0).unwrap().won);
-        assert!(!summary.players.iter().find(|p| p.player_id == 1).unwrap().won);
+        assert!(
+            summary
+                .players
+                .iter()
+                .find(|p| p.player_id == 0)
+                .unwrap()
+                .won
+        );
+        assert!(
+            !summary
+                .players
+                .iter()
+                .find(|p| p.player_id == 1)
+                .unwrap()
+                .won
+        );
     }
 }

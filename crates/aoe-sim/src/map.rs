@@ -14,6 +14,30 @@ use crate::ids::TileTypeId;
 /// Maximum A* expanded nodes per search to guarantee bounded CPU on older hardware.
 const MAX_ASTAR_NODES: usize = 2048;
 
+/// 8 symmetric points around the circle (milli-cos, milli-sin) for deterministic spacing.
+const ANGLES_8: [(i32, i32); 8] = [
+    (1000, 0),
+    (-1000, 0),
+    (0, 1000),
+    (0, -1000),
+    (707, 707),
+    (-707, -707),
+    (707, -707),
+    (-707, 707),
+];
+
+/// Cardinal = cost 10, Diagonal = cost 14
+const ASTAR_DIRS: [(i32, i32, i32); 8] = [
+    (0, -1, 10),
+    (1, 0, 10),
+    (0, 1, 10),
+    (-1, 0, 10),
+    (1, -1, 14),
+    (1, 1, 14),
+    (-1, 1, 14),
+    (-1, -1, 14),
+];
+
 /// Isometric tile grid with walkability and static obstacle flags.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IsoMap {
@@ -110,18 +134,6 @@ impl IsoMap {
         let rx = (i32::from(self.width) * 33) / 100;
         let ry = (i32::from(self.height) * 33) / 100;
 
-        // 8 symmetric points around the circle (milli-cos, milli-sin) for deterministic spacing.
-        const ANGLES_8: [(i32, i32); 8] = [
-            (1000, 0),
-            (-1000, 0),
-            (0, 1000),
-            (0, -1000),
-            (707, 707),
-            (-707, -707),
-            (707, -707),
-            (-707, 707),
-        ];
-
         (0..player_count.min(8))
             .map(|i| {
                 let (cos_m, sin_m) = ANGLES_8[i];
@@ -178,18 +190,6 @@ impl IsoMap {
         let mut best_h = h0;
         let mut expanded = 0usize;
 
-        // Cardinal = cost 10, Diagonal = cost 14
-        const DIRS: [(i32, i32, i32); 8] = [
-            (0, -1, 10),
-            (1, 0, 10),
-            (0, 1, 10),
-            (-1, 0, 10),
-            (1, -1, 14),
-            (1, 1, 14),
-            (-1, 1, 14),
-            (-1, -1, 14),
-        ];
-
         while let Some(Reverse((_, _, cy, cx))) = open.pop() {
             let current = TileCoord::new(cx, cy);
             if current == goal {
@@ -202,7 +202,7 @@ impl IsoMap {
             }
 
             let cur_g = g_score.get(&current).copied().unwrap_or(i32::MAX);
-            for (dx, dy, step_cost) in DIRS {
+            for (dx, dy, step_cost) in ASTAR_DIRS {
                 let next = TileCoord::new(current.x + dx, current.y + dy);
                 if next != goal && !self.is_walkable(next) {
                     continue;

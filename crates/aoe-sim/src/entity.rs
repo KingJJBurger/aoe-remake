@@ -143,8 +143,6 @@ impl PlayerState {
 
     #[must_use]
     pub const fn score(&self) -> u64 {
-        (self.resources_gathered / 10)
-            + (self.units_killed as u64 * 50)
-            + ((self.age as u64) * 200)
+        (self.resources_gathered / 10) + (self.units_killed as u64 * 50) + ((self.age as u64) * 200)
     }
 }

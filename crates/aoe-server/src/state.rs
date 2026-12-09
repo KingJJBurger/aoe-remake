@@ -105,7 +105,10 @@ impl AppState {
         }
     }
 
-    pub async fn register_connection(&self, tx: mpsc::UnboundedSender<ServerMessage>) -> ConnectionId {
+    pub async fn register_connection(
+        &self,
+        tx: mpsc::UnboundedSender<ServerMessage>,
+    ) -> ConnectionId {
         let mut g = self.coord.lock().await;
         let id = g.next_conn_id;
         g.next_conn_id += 1;
@@ -143,8 +146,7 @@ impl AppState {
                     .slots
                     .iter()
                     .find(|s| s.is_host)
-                    .map(|s| s.username.clone())
-                    .unwrap_or_else(|| "Unknown".to_string());
+                    .map_or_else(|| "Unknown".to_string(), |s| s.username.clone());
                 LobbySummary {
                     lobby_id: room.state.lobby_id.clone(),
                     name: room.state.config.name.clone(),
@@ -405,19 +407,16 @@ impl AppState {
             players: players.clone(),
         };
 
-        let member_conns: Vec<(i64, ConnectionId)> = room
-            .members
-            .iter()
-            .map(|(&uid, &cid)| (uid, cid))
-            .collect();
+        let member_conns: Vec<(i64, ConnectionId)> =
+            room.members.iter().map(|(&uid, &cid)| (uid, cid)).collect();
 
         let mut player_senders = BTreeMap::new();
         for p in &players {
-            if let Some((_, cid)) = member_conns.iter().find(|(uid, _)| *uid == p.user_id) {
-                if let Some(c) = g.connections.get_mut(cid) {
-                    c.match_id = Some(match_id.clone());
-                    player_senders.insert(p.player_id, c.tx.clone());
-                }
+            if let Some((_, cid)) = member_conns.iter().find(|(uid, _)| *uid == p.user_id)
+                && let Some(c) = g.connections.get_mut(cid)
+            {
+                c.match_id = Some(match_id.clone());
+                player_senders.insert(p.player_id, c.tx.clone());
             }
         }
 
@@ -500,32 +499,28 @@ impl AppState {
         client_hash: [u8; 32],
     ) {
         let g = self.coord.lock().await;
-        if let Some(conn) = g.connections.get(&conn_id) {
-            if let (Some(id), Some(mid)) = (&conn.identity, &conn.match_id) {
-                if let Some(handle) = g.matches.get(mid) {
-                    if let Some(&player_id) = handle.user_to_player.get(&id.user_id) {
-                        let _ = handle.tx.send(MatchInput::ReportDesync {
-                            player_id,
-                            turn,
-                            client_hash,
-                        });
-                    }
-                }
-            }
+        if let Some(conn) = g.connections.get(&conn_id)
+            && let (Some(id), Some(mid)) = (&conn.identity, &conn.match_id)
+            && let Some(handle) = g.matches.get(mid)
+            && let Some(&player_id) = handle.user_to_player.get(&id.user_id)
+        {
+            let _ = handle.tx.send(MatchInput::ReportDesync {
+                player_id,
+                turn,
+                client_hash,
+            });
         }
     }
 
     pub async fn disconnect(&self, conn_id: ConnectionId) {
         let mut g = self.coord.lock().await;
         Self::remove_from_lobby_locked(&mut g, conn_id);
-        if let Some(conn) = g.connections.remove(&conn_id) {
-            if let (Some(id), Some(mid)) = (conn.identity, conn.match_id) {
-                if let Some(handle) = g.matches.get(&mid) {
-                    if let Some(&player_id) = handle.user_to_player.get(&id.user_id) {
-                        let _ = handle.tx.send(MatchInput::PlayerDisconnected { player_id });
-                    }
-                }
-            }
+        if let Some(conn) = g.connections.remove(&conn_id)
+            && let (Some(id), Some(mid)) = (conn.identity, conn.match_id)
+            && let Some(handle) = g.matches.get(&mid)
+            && let Some(&player_id) = handle.user_to_player.get(&id.user_id)
+        {
+            let _ = handle.tx.send(MatchInput::PlayerDisconnected { player_id });
         }
     }
 
@@ -542,24 +537,24 @@ impl AppState {
         let mut remove_empty = false;
         let mut broadcast_update: Option<(LobbyState, Vec<ConnectionId>)> = None;
 
-        if let Some(room) = g.lobbies.get_mut(&lobby_id) {
-            if !room.state.in_progress {
-                room.members.remove(&user_id);
-                room.state.slots.retain(|s| s.user_id != user_id);
-                for (i, slot) in room.state.slots.iter_mut().enumerate() {
-                    slot.slot_index = i as u8;
+        if let Some(room) = g.lobbies.get_mut(&lobby_id)
+            && !room.state.in_progress
+        {
+            room.members.remove(&user_id);
+            room.state.slots.retain(|s| s.user_id != user_id);
+            for (i, slot) in room.state.slots.iter_mut().enumerate() {
+                slot.slot_index = i as u8;
+            }
+            if room.state.slots.is_empty() {
+                remove_empty = true;
+            } else {
+                // Promote new host if original host left
+                if !room.state.slots.iter().any(|s| s.is_host) {
+                    room.state.slots[0].is_host = true;
+                    room.state.host_user_id = room.state.slots[0].user_id;
                 }
-                if room.state.slots.is_empty() {
-                    remove_empty = true;
-                } else {
-                    // Promote new host if original host left
-                    if !room.state.slots.iter().any(|s| s.is_host) {
-                        room.state.slots[0].is_host = true;
-                        room.state.host_user_id = room.state.slots[0].user_id;
-                    }
-                    let conns = room.members.values().copied().collect();
-                    broadcast_update = Some((room.state.clone(), conns));
-                }
+                let conns = room.members.values().copied().collect();
+                broadcast_update = Some((room.state.clone(), conns));
             }
         }
 

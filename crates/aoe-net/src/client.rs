@@ -91,9 +91,10 @@ impl AsyncNetClient {
                         }
                     }
                     Ok(Message::Close(frame)) => {
-                        let reason = frame
-                            .map(|f| f.reason.to_string())
-                            .unwrap_or_else(|| "server closed connection".to_string());
+                        let reason = frame.map_or_else(
+                            || "server closed connection".to_string(),
+                            |f| f.reason.to_string(),
+                        );
                         let _ = in_tx.send(NetEvent::Disconnected(reason));
                         return;
                     }
@@ -149,32 +150,27 @@ impl ThreadedNetClient {
 
         runtime.spawn(async move {
             match AsyncNetClient::connect(&ws_url).await {
-                Ok(mut client) => {
-                    loop {
-                        tokio::select! {
-                            Some(cmd) = out_rx.recv() => {
-                                if client.send(cmd).is_err() {
+                Ok(mut client) => loop {
+                    tokio::select! {
+                        Some(cmd) = out_rx.recv() => {
+                            if client.send(cmd).is_err() {
+                                break;
+                            }
+                        }
+                        ev = client.recv() => {
+                            if let Some(event) = ev {
+                                let done = matches!(event, NetEvent::Disconnected(_));
+                                let _ = in_tx.send(event);
+                                if done {
                                     break;
                                 }
-                            }
-                            ev = client.recv() => {
-                                match ev {
-                                    Some(event) => {
-                                        let done = matches!(event, NetEvent::Disconnected(_));
-                                        let _ = in_tx.send(event);
-                                        if done {
-                                            break;
-                                        }
-                                    }
-                                    None => {
-                                        let _ = in_tx.send(NetEvent::Disconnected("EOF".to_string()));
-                                        break;
-                                    }
-                                }
+                            } else {
+                                let _ = in_tx.send(NetEvent::Disconnected("EOF".to_string()));
+                                break;
                             }
                         }
                     }
-                }
+                },
                 Err(e) => {
                     let _ = in_tx.send(NetEvent::Disconnected(e.to_string()));
                 }
