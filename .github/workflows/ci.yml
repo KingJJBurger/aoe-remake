@@ -14,7 +14,7 @@ jobs:
     name: Determinism & BYOA Guardrails
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Verify zero floats or non-deterministic HashMap/HashSet in aoe-sim
         run: |
           if find crates/aoe-sim/src -name '*.rs' -exec sh -c 'grep -nE "\b(f32|f64|HashMap|HashSet)\b" "$1" | grep -vE "^[0-9]+:\s*//"' _ {} \; | grep -q .; then
@@ -34,7 +34,7 @@ jobs:
     name: Rust Lint & Test Suite
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -54,7 +54,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build GDExtension (release)
