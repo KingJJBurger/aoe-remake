@@ -5,15 +5,18 @@
 //! - Zero non-deterministic collections (`HashMap`/`HashSet`).
 //! - Canonical Blake3 `state_hash()` for lockstep cross-architecture parity (x86_64 <-> ARM64).
 
+pub mod ai;
 pub mod data;
 pub mod entity;
 pub mod fixed;
+pub mod fog;
 pub mod ids;
 pub mod map;
 pub mod world;
 
 pub use world::{
-    RenderBuilding, RenderPlayerHud, RenderResource, RenderSnapshot, RenderUnit, SimWorld,
+    RenderBuilding, RenderPlayerHud, RenderProjectile, RenderResource, RenderSnapshot, RenderUnit,
+    SimWorld,
 };
 
 #[cfg(test)]
@@ -25,6 +28,7 @@ mod tests {
     };
 
     use crate::fixed::{Fixed, FixedVec2, isqrt_u128};
+    use crate::fog::{FOG_UNEXPLORED, FOG_VISIBLE};
     use crate::world::SimWorld;
 
     fn sample_8_player_init(seed: u64, map_size: MapSize) -> MatchInit {
@@ -34,7 +38,7 @@ mod tests {
                 user_id: i64::from(i) + 1,
                 username: format!("Player{}", i + 1),
                 color: PlayerColor::ALL[usize::from(i)],
-                team: i,
+                team: i + 1,
                 civ: CivilizationId::Greek,
             })
             .collect();
@@ -70,7 +74,6 @@ mod tests {
         assert_eq!(world_a.players.len(), 8);
         assert_eq!(world_a.state_hash(), world_b.state_hash());
 
-        // Issue synchronized move & gather commands across all 8 players for 100 turns
         let mut p0_units: Vec<u32> = world_a
             .units
             .values()
@@ -112,8 +115,79 @@ mod tests {
             assert_eq!(world_a.state_hash(), world_b.state_hash());
         }
 
-        // Verify food was gathered and dropped off by Player 0's villager
         assert!(world_a.players[&0].resources_gathered >= 10);
+    }
+
+    #[test]
+    fn fog_of_war_hides_distant_enemies_and_keeps_base_visible() {
+        let init = sample_8_player_init(42, MapSize::Medium);
+        let world = SimWorld::new(&init);
+
+        // Player 0 snapshot must ONLY show Player 0's units (enemies across the map are hidden!)
+        let snap_p0 = world.render_snapshot_for(Some(0));
+        assert!(snap_p0.units.iter().all(|u| u.owner == 0));
+        assert!(snap_p0.buildings.iter().all(|b| b.owner == 0));
+
+        // Player 0's TC tile is Visible, while opposite corner is Unexplored
+        let tc = world
+            .buildings
+            .values()
+            .find(|b| b.owner == 0)
+            .expect("p0 tc");
+        let p0_team = world.players[&0].team;
+        assert_eq!(
+            world.fog.visibility_at(p0_team, tc.center().to_tile()),
+            FOG_VISIBLE
+        );
+        assert_eq!(
+            world.fog.visibility_at(p0_team, TileCoord::new(0, 0)),
+            FOG_UNEXPLORED
+        );
+    }
+
+    #[test]
+    fn skirmish_ai_gathers_builds_and_trains_deterministically() {
+        let init = MatchInit {
+            match_id: "ai-test".to_string(),
+            seed: 999,
+            map_size: MapSize::Tiny,
+            pop_limit: 50,
+            ticks_per_turn: 2,
+            turn_delay: 0,
+            players: vec![
+                MatchPlayerConfig {
+                    player_id: 0,
+                    user_id: 1,
+                    username: "Human".to_string(),
+                    color: PlayerColor::Blue,
+                    team: 1,
+                    civ: CivilizationId::Roman,
+                },
+                MatchPlayerConfig {
+                    player_id: 1,
+                    user_id: 2,
+                    username: "AI_Bot".to_string(),
+                    color: PlayerColor::Red,
+                    team: 2,
+                    civ: CivilizationId::Greek,
+                },
+            ],
+        };
+
+        let mut world = SimWorld::new(&init);
+        world.set_player_ai(1, true);
+
+        for _ in 0..300 {
+            world.apply_turn(&[]);
+        }
+
+        // AI gathered resources and built at least one new building (House or Barracks)
+        assert!(world.players[&1].resources_gathered > 0);
+        let ai_buildings = world.buildings.values().filter(|b| b.owner == 1).count();
+        assert!(
+            ai_buildings >= 2,
+            "expected AI to construct buildings, got {ai_buildings}"
+        );
     }
 
     #[test]
@@ -127,7 +201,6 @@ mod tests {
             .find(|b| b.owner == 0 && b.kind == BuildingKind::TownCenter)
             .expect("tc")
             .id;
-        // Starting state: 3 villagers, TC provides 4 pop capacity -> 1 slot left
         assert_eq!(world.player_population(0), 3);
         assert_eq!(world.player_pop_capacity(0), 4);
 
@@ -139,7 +212,6 @@ mod tests {
                     unit_kind: UnitKind::Villager,
                 },
             },
-            // Second train should be rejected because pop capacity is 4!
             TurnCommand {
                 player_id: 0,
                 command: PlayerCommand::TrainUnit {
@@ -152,7 +224,6 @@ mod tests {
         assert_eq!(world.buildings[&tc_id].train_queue.len(), 1);
         assert_eq!(world.player_population(0), 4);
 
-        // Advance 60 turns (120 ticks > 100 train ticks) -> 4th villager spawns!
         for _ in 0..60 {
             world.apply_turn(&[]);
         }

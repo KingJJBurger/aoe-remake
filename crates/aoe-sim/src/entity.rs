@@ -1,4 +1,4 @@
-//! Simulation entities: units, buildings, resource nodes, and player states.
+//! Simulation entities: units, buildings, projectiles, resource nodes, and player states.
 
 use aoe_protocol::lobby::{CivilizationId, PlayerColor};
 use aoe_protocol::sim_types::{
@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::data::ResourceCost;
 use crate::fixed::FixedVec2;
+use crate::ids::{SoundId, UnitAnimState};
 
 /// High-level state machine for a unit's current order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +46,8 @@ pub struct Unit {
     pub carry_kind: Option<ResourceKind>,
     pub carry_amount: u16,
     pub action_timer: u16,
+    pub facing_left: bool,
+    pub anim_state: UnitAnimState,
 }
 
 /// Active production item in a building's training queue.
@@ -52,6 +55,7 @@ pub struct Unit {
 pub struct TrainQueueItem {
     pub kind: UnitKind,
     pub remaining_ticks: u16,
+    pub total_ticks: u16,
 }
 
 /// A deterministic building inside `SimWorld`.
@@ -67,6 +71,7 @@ pub struct Building {
     pub build_progress: u16,
     pub build_required: u16,
     pub train_queue: Vec<TrainQueueItem>,
+    pub attack_timer: u16,
 }
 
 impl Building {
@@ -80,6 +85,26 @@ impl Building {
         let half = (self.footprint as i32) / 2;
         FixedVec2::tile_center(TileCoord::new(self.tile.x + half, self.tile.y + half))
     }
+}
+
+/// Ranged projectile flying through fixed-point space (arrows from Bowmen & Watch Towers).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Projectile {
+    pub id: EntityId,
+    pub owner: PlayerId,
+    pub start: FixedVec2,
+    pub pos: FixedVec2,
+    pub target_id: EntityId,
+    pub target_pos: FixedVec2,
+    pub damage: i32,
+}
+
+/// One-shot audio/visual event emitted during simulation ticks for the renderer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SimEvent {
+    pub sound: SoundId,
+    pub tile: TileCoord,
+    pub owner: Option<PlayerId>,
 }
 
 /// A gatherable resource node on the map (trees, berry bushes, gold & stone mines).

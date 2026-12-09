@@ -1,7 +1,7 @@
 //! Thin `godot-rust` (`gdext`) GDExtension bridge connecting Godot 4.4 to `aoe-sim`, `aoe-net`, and `aoe-assets`.
 //!
-//! Architectural guardrail: ALL simulation logic and lockstep networking stay strictly inside Rust.
-//! GDScript only renders snapshots and forwards user input commands through `AoeGameBridge`.
+//! Architectural guardrail: ALL simulation logic, Fog of War filtering, and lockstep networking
+//! stay strictly inside Rust. GDScript only renders snapshots and forwards player input commands.
 
 use aoe_assets::{AssetProvider, DummyPixelProvider, SpriteSurface};
 use aoe_net::{LockstepBuffer, NetEvent, ThreadedNetClient};
@@ -9,7 +9,8 @@ use aoe_protocol::auth::{LoginRequest, RegisterRequest};
 use aoe_protocol::lobby::{CivilizationId, LobbyConfig, MapSize, PlayerColor};
 use aoe_protocol::messages::{ClientMessage, ServerMessage};
 use aoe_protocol::sim_types::{
-    MatchInit, MatchPlayerConfig, PlayerCommand, PlayerId, TileCoord, TurnCommand, UnitKind,
+    BuildingKind, MatchInit, MatchPlayerConfig, PlayerCommand, PlayerId, TileCoord, TurnCommand,
+    UnitKind,
 };
 use aoe_sim::SimWorld;
 use aoe_sim::ids::{SpriteId, TileTypeId};
@@ -54,7 +55,7 @@ impl INode for AoeGameBridge {
 
 #[godot_api]
 impl AoeGameBridge {
-    /// Starts an offline deterministic sandbox match for Milestone 1 testing & local preview.
+    /// Starts an offline deterministic Singleplayer Skirmish match (Player 0 = Human, 1..N = AI).
     #[func]
     fn start_local_sandbox(&mut self, map_size_idx: i32, player_count: i32, seed: i64) {
         let map_size = map_size_from_index(map_size_idx);
@@ -63,7 +64,11 @@ impl AoeGameBridge {
             .map(|i| MatchPlayerConfig {
                 player_id: i,
                 user_id: i64::from(i) + 1,
-                username: format!("Player {}", i + 1),
+                username: if i == 0 {
+                    "Commander".to_string()
+                } else {
+                    format!("AI Empire {i}")
+                },
                 color: PlayerColor::ALL[usize::from(i)],
                 team: i + 1,
                 civ: CivilizationId::Greek,
@@ -71,7 +76,7 @@ impl AoeGameBridge {
             .collect();
 
         let init = MatchInit {
-            match_id: "local-sandbox".to_string(),
+            match_id: "local-skirmish".to_string(),
             seed: seed as u64,
             map_size,
             pop_limit: 50,
@@ -80,13 +85,18 @@ impl AoeGameBridge {
             players,
         };
 
-        self.world = Some(SimWorld::new(&init));
+        let mut world = SimWorld::new(&init);
+        for ai_pid in 1..count {
+            world.set_player_ai(ai_pid, true);
+        }
+
+        self.world = Some(world);
         self.local_player_id = 0;
         self.is_multiplayer = false;
         self.lockstep = LockstepBuffer::new();
     }
 
-    /// Advances the local offline sandbox by one deterministic turn (no-op in multiplayer).
+    /// Advances the local offline skirmish by one deterministic turn (no-op in multiplayer).
     #[func]
     fn step_local_sandbox(&mut self) {
         if !self.is_multiplayer
@@ -178,8 +188,6 @@ impl AoeGameBridge {
     }
 
     /// Polls incoming network events without blocking Godot's main loop.
-    /// Automatically advances the local lockstep `SimWorld` on `TurnBundle`s and returns
-    /// JSON UI events for lobby/login/match notifications.
     #[func]
     fn poll_network(&mut self) -> PackedStringArray {
         let mut out = PackedStringArray::new();
@@ -225,7 +233,6 @@ impl AoeGameBridge {
                                     out.push(r#"{"event":"desync_detected"}"#);
                                 }
                             }
-                            // Turn bundles are handled internally in Rust; no UI JSON spam needed
                             continue;
                         }
                         _ => {}
@@ -240,7 +247,7 @@ impl AoeGameBridge {
         out
     }
 
-    /// Issues a unit movement command (routed to local sandbox OR authoritative lockstep server).
+    /// Issues a unit movement command (routed to local skirmish OR authoritative lockstep server).
     #[func]
     fn issue_move_units(&mut self, unit_ids: PackedInt32Array, tile_x: i32, tile_y: i32) {
         let ids: Vec<u32> = unit_ids.as_slice().iter().map(|&v| v as u32).collect();
@@ -256,6 +263,31 @@ impl AoeGameBridge {
         self.dispatch_command(PlayerCommand::GatherResource {
             unit_ids: ids,
             resource_id: resource_id as u32,
+        });
+    }
+
+    #[func]
+    fn issue_attack_target(&mut self, unit_ids: PackedInt32Array, target_id: i32) {
+        let ids: Vec<u32> = unit_ids.as_slice().iter().map(|&v| v as u32).collect();
+        self.dispatch_command(PlayerCommand::AttackTarget {
+            unit_ids: ids,
+            target_id: target_id as u32,
+        });
+    }
+
+    #[func]
+    fn issue_construct_building(
+        &mut self,
+        builder_ids: PackedInt32Array,
+        building_kind_idx: i32,
+        tile_x: i32,
+        tile_y: i32,
+    ) {
+        let ids: Vec<u32> = builder_ids.as_slice().iter().map(|&v| v as u32).collect();
+        self.dispatch_command(PlayerCommand::ConstructBuilding {
+            builder_ids: ids,
+            kind: building_kind_from_index(building_kind_idx),
+            tile: TileCoord::new(tile_x, tile_y),
         });
     }
 
@@ -277,8 +309,32 @@ impl AoeGameBridge {
     }
 
     #[func]
+    fn issue_advance_age(&mut self, building_id: i32) {
+        self.dispatch_command(PlayerCommand::AdvanceAge {
+            building_id: building_id as u32,
+        });
+    }
+
+    #[func]
+    fn issue_stop_units(&mut self, unit_ids: PackedInt32Array) {
+        let ids: Vec<u32> = unit_ids.as_slice().iter().map(|&v| v as u32).collect();
+        self.dispatch_command(PlayerCommand::StopUnits { unit_ids: ids });
+    }
+
+    #[func]
     fn issue_resign(&mut self) {
         self.dispatch_command(PlayerCommand::Resign);
+    }
+
+    #[func]
+    fn can_place_building(&self, building_kind_idx: i32, tile_x: i32, tile_y: i32) -> bool {
+        self.world.as_ref().is_some_and(|w| {
+            w.can_place_building(
+                self.local_player_id,
+                building_kind_from_index(building_kind_idx),
+                TileCoord::new(tile_x, tile_y),
+            )
+        })
     }
 
     #[func]
@@ -313,25 +369,36 @@ impl AoeGameBridge {
         }
     }
 
-    /// Returns the full read-only `RenderSnapshot` encoded as JSON for the Godot renderer & HUD.
+    /// Flat byte buffer of Fog of War states (`0 = Unexplored, 1 = Explored, 2 = Visible`)
+    /// for the local player's team.
+    #[func]
+    fn get_fog_of_war(&self) -> PackedByteArray {
+        match &self.world {
+            Some(w) => PackedByteArray::from(w.fog_for_player(self.local_player_id)),
+            None => PackedByteArray::new(),
+        }
+    }
+
+    /// Returns the Fog-of-War-filtered `RenderSnapshot` encoded as JSON for the local player.
     #[func]
     fn get_render_snapshot_json(&self) -> GString {
         match &self.world {
             Some(w) => {
-                let json = serde_json::to_string(&w.render_snapshot()).unwrap_or_default();
+                let snap = w.render_snapshot_for(Some(self.local_player_id));
+                let json = serde_json::to_string(&snap).unwrap_or_default();
                 GString::from(&json)
             }
             None => GString::new(),
         }
     }
 
-    /// Returns active ThemeProvider metadata (Pixel Classic in Phase 1; Enhanced slot ready for M6).
+    /// Returns active Rust fallback ThemeProvider metadata.
     #[func]
     fn get_active_theme_name(&self) -> GString {
         self.assets.provider_name().into()
     }
 
-    /// Loads an isometric tile RGBA8 buffer from the active `AssetProvider`.
+    /// Loads an isometric tile RGBA8 buffer from the Rust fallback `DummyPixelProvider`.
     #[func]
     fn get_tile_surface(&self, tile_type_id: i32) -> VarDictionary {
         let tile = match tile_type_id {
@@ -347,7 +414,7 @@ impl AoeGameBridge {
         }
     }
 
-    /// Loads a team-tinted entity sprite RGBA8 buffer from the active `AssetProvider`.
+    /// Loads a team-tinted entity sprite RGBA8 buffer from the Rust fallback `DummyPixelProvider`.
     #[func]
     fn get_sprite_surface(&self, sprite_id: i32, r: i32, g: i32, b: i32) -> VarDictionary {
         let sprite = match sprite_id {
@@ -410,6 +477,19 @@ fn map_size_from_index(idx: i32) -> MapSize {
         4 => MapSize::Huge,
         5 => MapSize::Gigantic,
         _ => MapSize::XlArena,
+    }
+}
+
+fn building_kind_from_index(idx: i32) -> BuildingKind {
+    match idx {
+        0 => BuildingKind::TownCenter,
+        1 => BuildingKind::House,
+        2 => BuildingKind::Granary,
+        3 => BuildingKind::StoragePit,
+        4 => BuildingKind::Barracks,
+        5 => BuildingKind::ArcheryRange,
+        6 => BuildingKind::Stable,
+        _ => BuildingKind::WatchTower,
     }
 }
 

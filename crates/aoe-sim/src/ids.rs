@@ -1,8 +1,8 @@
-//! Abstract visual and audio identifiers.
+//! Abstract visual, animation, and audio identifiers.
 //!
 //! The simulation never references concrete file paths, textures, or shader names.
-//! Renderers resolve these IDs via `ThemeProvider` / `AssetProvider` so Pixel and future
-//! Enhanced themes work seamlessly in the same multiplayer match.
+//! Renderers resolve these IDs via `ThemeProvider` / `AssetProvider` so HQ, Pixel, and future
+//! Original CD themes work seamlessly in the same multiplayer match.
 
 use aoe_protocol::sim_types::{BuildingKind, ResourceKind, UnitKind};
 use serde::{Deserialize, Serialize};
@@ -23,6 +23,20 @@ impl TileTypeId {
     pub const fn is_walkable(self) -> bool {
         !matches!(self, Self::Water)
     }
+}
+
+/// Deterministic high-level animation state for units.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[repr(u8)]
+pub enum UnitAnimState {
+    #[default]
+    Idle = 0,
+    Walk = 1,
+    Gather = 2,
+    Build = 3,
+    Attack = 4,
 }
 
 /// Abstract sprite identifier for entities and props.
@@ -95,15 +109,19 @@ impl From<ResourceKind> for SpriteId {
     }
 }
 
-/// Abstract audio cue identifier.
+/// Abstract audio cue identifier resolved by the client's audio manager.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(u16)]
 pub enum SoundId {
     UnitSelect = 1,
     UnitMove = 2,
     GatherChop = 3,
-    AttackHit = 4,
-    BuildingComplete = 5,
-    AgeAdvance = 6,
-    Victory = 7,
+    BuildHammer = 4,
+    AttackHit = 5,
+    BowShoot = 6,
+    BuildingComplete = 7,
+    UnitTrained = 8,
+    AgeAdvance = 9,
+    UnitDeath = 10,
+    Victory = 11,
 }
