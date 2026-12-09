@@ -1,0 +1,21 @@
+[package]
+name = "aoe-godot"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+# FFI boundary for Godot GDExtension requires macro-generated unsafe code.
+[lints.rust]
+unsafe_code = "allow"
+
+[dependencies]
+aoe-assets = { path = "../aoe-assets" }
+aoe-net = { path = "../aoe-net" }
+aoe-protocol = { path = "../aoe-protocol" }
+aoe-sim = { path = "../aoe-sim" }
+godot = { version = "0.4", features = ["api-4-4"] }
+serde_json = { workspace = true }

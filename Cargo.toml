@@ -6,6 +6,7 @@ members = [
     "crates/aoe-assets",
     "crates/aoe-net",
     "crates/aoe-server",
+    "crates/aoe-godot",
 ]
 
 [workspace.package]
