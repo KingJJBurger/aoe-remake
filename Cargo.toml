@@ -3,6 +3,8 @@ resolver = "2"
 members = [
     "crates/aoe-protocol",
     "crates/aoe-sim",
+    "crates/aoe-assets",
+    "crates/aoe-net",
 ]
 
 [workspace.package]
