@@ -172,7 +172,11 @@ func _hq_pivot_y(sprite_id: int) -> float:
 	return 0.76
 
 
-func _load_png_texture(res_path: String) -> ImageTexture:
+func _load_png_texture(res_path: String) -> Texture2D:
+	if ResourceLoader.exists(res_path):
+		var res := ResourceLoader.load(res_path)
+		if res is Texture2D:
+			return res
 	var abs_path := ProjectSettings.globalize_path(res_path)
 	if not FileAccess.file_exists(abs_path):
 		return null

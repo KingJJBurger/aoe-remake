@@ -582,7 +582,7 @@ func _rebuild_action_panel(force: bool) -> void:
 	if ctx.begins_with("villager:"):
 		selection_label.text = "Dorfbewohner (%d) — %s" % [renderer.selected_unit_ids.size(), "Wirtschaft & Felder" if _build_page == 0 else "Militär & Verteidigung"]
 		hint_label.text = "Nahrung: Beeren, Gazellen/Elefanten jagen, Küstenfisch angeln oder Felder bauen!"
-		_add_action_button("→ Militär-Bauten" if _build_page == 0 else "← Wirtschaft/Felder", func() -> void:
+		_add_action_button(">> Militär-Bauten" if _build_page == 0 else "<< Wirtschaft/Felder", func() -> void:
 			_build_page = 1 - _build_page
 			_rebuild_action_panel(true)
 		)
@@ -666,7 +666,7 @@ func _rebuild_action_panel(force: bool) -> void:
 func _add_tech_button(bid: int, tech_idx: int, tech_name: String, label: String, researched: Array) -> void:
 	var done := researched.has(tech_name)
 	var btn := Button.new()
-	btn.text = ("✓ " + label.split("\n")[0]) if done else label
+	btn.text = ("[OK] " + label.split("\n")[0]) if done else label
 	btn.disabled = done
 	btn.custom_minimum_size = Vector2(142, 38)
 	btn.pressed.connect(func() -> void:

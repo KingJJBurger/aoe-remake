@@ -105,6 +105,10 @@ func play_sfx(sound_name: String) -> void:
 
 
 func _load_mp3(res_path: String) -> AudioStreamMP3:
+	if ResourceLoader.exists(res_path):
+		var res := ResourceLoader.load(res_path)
+		if res is AudioStreamMP3:
+			return res
 	var abs_path := ProjectSettings.globalize_path(res_path)
 	if not FileAccess.file_exists(abs_path):
 		return null
