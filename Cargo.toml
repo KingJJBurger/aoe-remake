@@ -1,0 +1,56 @@
+[workspace]
+resolver = "2"
+members = []
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/KingJJBurger/aoe-remake"
+rust-version = "1.85"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+
+[workspace.dependencies]
+# Serialization & hashing
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+postcard = { version = "1.1", features = ["alloc"] }
+blake3 = "1.5"
+
+# Deterministic RNG
+rand_chacha = "0.3"
+rand_core = "0.6"
+
+# Error handling & logging
+thiserror = "2.0"
+anyhow = "1.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
+
+# Async & networking
+tokio = { version = "1.43", features = ["full"] }
+futures-util = "0.3"
+axum = { version = "0.8", features = ["ws", "json"] }
+tower-http = { version = "0.6", features = ["trace", "cors"] }
+tokio-tungstenite = "0.26"
+url = "2.5"
+
+# Auth & persistence
+argon2 = "0.5"
+rand = "0.8"
+sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite", "migrate"] }
+uuid = { version = "1.11", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }

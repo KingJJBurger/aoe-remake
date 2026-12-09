@@ -1,0 +1,38 @@
+# Rust / Cargo
+/target
+**/*.rs.bk
+*.pdb
+
+# Local data & SQLite databases
+/data/
+*.db
+*.db-shm
+*.db-wal
+*.replay
+
+# Godot 4
+godot-client/.godot/
+godot-client/*.translation
+godot-client/export_presets.cfg
+godot-client/bin/*.so
+godot-client/bin/*.dll
+godot-client/bin/*.dylib
+
+# BYOA Guardrail: NEVER commit copyrighted original AoE 1 CD assets!
+assets/original/
+assets/imported/
+**/*.drs
+**/*.slp
+**/*.dat
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/
