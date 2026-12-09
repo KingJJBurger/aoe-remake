@@ -186,10 +186,10 @@ impl SimWorld {
         for dy in -6..=6 {
             for dx in -6..=6 {
                 let t = TileCoord::new(center.x + dx, center.y + dy);
-                if let Some(idx) = self.map.index(t) {
-                    if self.map.tiles[idx] == TileTypeId::Water {
-                        self.map.tiles[idx] = TileTypeId::Grass;
-                    }
+                if let Some(idx) = self.map.index(t)
+                    && self.map.tiles[idx] == TileTypeId::Water
+                {
+                    self.map.tiles[idx] = TileTypeId::Grass;
                 }
             }
         }
@@ -297,7 +297,12 @@ impl SimWorld {
         id
     }
 
-    fn spawn_resource(&mut self, kind: ResourceKind, tile: TileCoord, amount: u32) -> Option<EntityId> {
+    fn spawn_resource(
+        &mut self,
+        kind: ResourceKind,
+        tile: TileCoord,
+        amount: u32,
+    ) -> Option<EntityId> {
         if !self.map.is_walkable(tile) {
             return None;
         }
@@ -365,11 +370,7 @@ impl SimWorld {
     }
 
     fn execute_command(&mut self, player_id: PlayerId, cmd: &PlayerCommand) {
-        if self
-            .players
-            .get(&player_id)
-            .is_none_or(|p| p.defeated)
-        {
+        if self.players.get(&player_id).is_none_or(|p| p.defeated) {
             return;
         }
 
@@ -515,19 +516,19 @@ impl SimWorld {
                 let Some(player) = self.players.get_mut(&player_id) else {
                     return;
                 };
-                if let Some((target_age, cost)) = next_age(player.age) {
-                    if player.deduct(cost) {
-                        player.age = target_age;
-                    }
+                if let Some((target_age, cost)) = next_age(player.age)
+                    && player.deduct(cost)
+                {
+                    player.age = target_age;
                 }
             }
             PlayerCommand::StopUnits { unit_ids } => {
                 for &uid in unit_ids {
-                    if let Some(u) = self.units.get_mut(&uid) {
-                        if u.owner == player_id {
-                            u.order = UnitOrder::Idle;
-                            u.path.clear();
-                        }
+                    if let Some(u) = self.units.get_mut(&uid)
+                        && u.owner == player_id
+                    {
+                        u.order = UnitOrder::Idle;
+                        u.path.clear();
                     }
                 }
             }
@@ -562,7 +563,12 @@ impl SimWorld {
             .map(|r| FixedVec2::tile_center(r.tile))
     }
 
-    fn nearest_dropoff(&self, owner: PlayerId, kind: ResourceKind, from: FixedVec2) -> Option<EntityId> {
+    fn nearest_dropoff(
+        &self,
+        owner: PlayerId,
+        kind: ResourceKind,
+        from: FixedVec2,
+    ) -> Option<EntityId> {
         self.buildings
             .values()
             .filter(|b| b.owner == owner && b.is_complete() && accepts_dropoff(b.kind, kind))
@@ -611,7 +617,8 @@ impl SimWorld {
                         }
                         Self::advance_along_path(&mut next_unit, stats.speed_per_tick);
                     } else if next_unit.action_timer == 0 {
-                        let gathered_kind = if let Some(res) = self.resources.get_mut(&resource_id) {
+                        let gathered_kind = if let Some(res) = self.resources.get_mut(&resource_id)
+                        {
                             if res.remaining > 0 {
                                 let kind = res.kind;
                                 if next_unit.carry_kind != Some(kind) {
@@ -632,23 +639,20 @@ impl SimWorld {
                             None
                         };
 
-                        if let Some(kind) = gathered_kind {
-                            if next_unit.carry_amount >= stats.carry_capacity {
-                                if let Some(dropoff_id) =
-                                    self.nearest_dropoff(next_unit.owner, kind, next_unit.pos)
-                                {
-                                    if let Some(dcenter) =
-                                        self.buildings.get(&dropoff_id).map(|b| b.center().to_tile())
-                                    {
-                                        next_unit.path =
-                                            self.map.find_path(next_unit.pos.to_tile(), dcenter);
-                                        next_unit.order = UnitOrder::ReturnResource {
-                                            dropoff_building_id: dropoff_id,
-                                            last_resource_id: resource_id,
-                                        };
-                                    }
-                                }
-                            }
+                        if let Some(kind) = gathered_kind
+                            && next_unit.carry_amount >= stats.carry_capacity
+                            && let Some(dropoff_id) =
+                                self.nearest_dropoff(next_unit.owner, kind, next_unit.pos)
+                            && let Some(dcenter) = self
+                                .buildings
+                                .get(&dropoff_id)
+                                .map(|b| b.center().to_tile())
+                        {
+                            next_unit.path = self.map.find_path(next_unit.pos.to_tile(), dcenter);
+                            next_unit.order = UnitOrder::ReturnResource {
+                                dropoff_building_id: dropoff_id,
+                                last_resource_id: resource_id,
+                            };
                         }
                     }
                 }
@@ -665,22 +669,24 @@ impl SimWorld {
                         self.units.insert(uid, next_unit);
                         continue;
                     };
-                    let dropoff_reach =
-                        Fixed::from_milli(i64::from(b_footprint) * 750 + 1_500);
+                    let dropoff_reach = Fixed::from_milli(i64::from(b_footprint) * 750 + 1_500);
                     if next_unit.pos.distance(b_center) > dropoff_reach {
                         if next_unit.path.is_empty() {
-                            next_unit.path =
-                                self.map.find_path(next_unit.pos.to_tile(), b_center.to_tile());
+                            next_unit.path = self
+                                .map
+                                .find_path(next_unit.pos.to_tile(), b_center.to_tile());
                         }
                         Self::advance_along_path(&mut next_unit, stats.speed_per_tick);
                     } else {
-                        if let Some(rk) = next_unit.carry_kind {
-                            if let Some(p) = self.players.get_mut(&next_unit.owner) {
-                                p.add_resource(rk, u32::from(next_unit.carry_amount));
-                            }
+                        if let Some(rk) = next_unit.carry_kind
+                            && let Some(p) = self.players.get_mut(&next_unit.owner)
+                        {
+                            p.add_resource(rk, u32::from(next_unit.carry_amount));
                         }
                         next_unit.carry_amount = 0;
-                        if let Some(res_tile) = self.resources.get(&last_resource_id).map(|r| r.tile) {
+                        if let Some(res_tile) =
+                            self.resources.get(&last_resource_id).map(|r| r.tile)
+                        {
                             next_unit.path = self.map.find_path(next_unit.pos.to_tile(), res_tile);
                             next_unit.order = UnitOrder::Gather {
                                 resource_id: last_resource_id,
@@ -700,14 +706,14 @@ impl SimWorld {
                         self.units.insert(uid, next_unit);
                         continue;
                     };
-                    let build_reach =
-                        Fixed::from_milli(i64::from(b_footprint) * 750 + 1_500);
+                    let build_reach = Fixed::from_milli(i64::from(b_footprint) * 750 + 1_500);
                     if complete {
                         next_unit.order = UnitOrder::Idle;
                     } else if next_unit.pos.distance(b_center) > build_reach {
                         if next_unit.path.is_empty() {
-                            next_unit.path =
-                                self.map.find_path(next_unit.pos.to_tile(), b_center.to_tile());
+                            next_unit.path = self
+                                .map
+                                .find_path(next_unit.pos.to_tile(), b_center.to_tile());
                         }
                         Self::advance_along_path(&mut next_unit, stats.speed_per_tick);
                     } else {
@@ -729,8 +735,9 @@ impl SimWorld {
                         }
                     } else {
                         if next_unit.path.is_empty() {
-                            next_unit.path =
-                                self.map.find_path(next_unit.pos.to_tile(), target_pos.to_tile());
+                            next_unit.path = self
+                                .map
+                                .find_path(next_unit.pos.to_tile(), target_pos.to_tile());
                         }
                         Self::advance_along_path(&mut next_unit, stats.speed_per_tick);
                     }
@@ -749,12 +756,12 @@ impl SimWorld {
 
         // 3. Apply construction progress
         for bid in build_progress_events {
-            if let Some(b) = self.buildings.get_mut(&bid) {
-                if !b.is_complete() {
-                    b.build_progress = (b.build_progress + 1).min(b.build_required);
-                    b.hp = (b.max_hp * i32::from(b.build_progress) / i32::from(b.build_required))
-                        .max(10);
-                }
+            if let Some(b) = self.buildings.get_mut(&bid)
+                && !b.is_complete()
+            {
+                b.build_progress = (b.build_progress + 1).min(b.build_required);
+                b.hp =
+                    (b.max_hp * i32::from(b.build_progress) / i32::from(b.build_required)).max(10);
             }
         }
 
@@ -781,8 +788,10 @@ impl SimWorld {
                     if let Some(b) = removed {
                         for dy in 0..i32::from(b.footprint) {
                             for dx in 0..i32::from(b.footprint) {
-                                self.map
-                                    .set_blocked(TileCoord::new(b.tile.x + dx, b.tile.y + dy), false);
+                                self.map.set_blocked(
+                                    TileCoord::new(b.tile.x + dx, b.tile.y + dy),
+                                    false,
+                                );
                             }
                         }
                     }
@@ -794,20 +803,18 @@ impl SimWorld {
         let building_ids: Vec<EntityId> = self.buildings.keys().copied().collect();
         let mut spawns: Vec<(PlayerId, UnitKind, TileCoord)> = Vec::new();
         for bid in building_ids {
-            if let Some(b) = self.buildings.get_mut(&bid) {
-                if b.is_complete() {
-                    if let Some(front) = b.train_queue.first_mut() {
-                        if front.remaining_ticks <= 1 {
-                            let kind = front.kind;
-                            let owner = b.owner;
-                            let spawn_tile =
-                                TileCoord::new(b.tile.x, b.tile.y + i32::from(b.footprint));
-                            b.train_queue.remove(0);
-                            spawns.push((owner, kind, spawn_tile));
-                        } else {
-                            front.remaining_ticks -= 1;
-                        }
-                    }
+            if let Some(b) = self.buildings.get_mut(&bid)
+                && b.is_complete()
+                && let Some(front) = b.train_queue.first_mut()
+            {
+                if front.remaining_ticks <= 1 {
+                    let kind = front.kind;
+                    let owner = b.owner;
+                    let spawn_tile = TileCoord::new(b.tile.x, b.tile.y + i32::from(b.footprint));
+                    b.train_queue.remove(0);
+                    spawns.push((owner, kind, spawn_tile));
+                } else {
+                    front.remaining_ticks -= 1;
                 }
             }
         }
@@ -838,10 +845,11 @@ impl SimWorld {
         for pid in player_ids {
             let has_units = self.units.values().any(|u| u.owner == pid);
             let has_buildings = self.buildings.values().any(|b| b.owner == pid);
-            if !has_units && !has_buildings {
-                if let Some(p) = self.players.get_mut(&pid) {
-                    p.defeated = true;
-                }
+            if !has_units
+                && !has_buildings
+                && let Some(p) = self.players.get_mut(&pid)
+            {
+                p.defeated = true;
             }
         }
 

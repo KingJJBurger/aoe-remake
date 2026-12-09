@@ -5,9 +5,9 @@ use std::str::FromStr;
 
 use aoe_protocol::auth::{AuthSuccess, LeaderboardEntry, PlayerStats};
 use aoe_protocol::sim_types::MatchSummary;
+use argon2::Argon2;
 use argon2::password_hash::rand_core::OsRng;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
-use argon2::Argon2;
 use chrono::Utc;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
@@ -41,10 +41,10 @@ pub struct Database {
 impl Database {
     /// Opens (or creates) the SQLite database at `db_path` and runs schema initialization.
     pub async fn connect(db_path: &Path) -> Result<Self, DbError> {
-        if let Some(parent) = db_path.parent() {
-            if !parent.as_os_str().is_empty() {
-                let _ = tokio::fs::create_dir_all(parent).await;
-            }
+        if let Some(parent) = db_path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            let _ = tokio::fs::create_dir_all(parent).await;
         }
 
         let url = format!("sqlite://{}", db_path.display());
@@ -139,7 +139,11 @@ impl Database {
     }
 
     /// Registers a new user with an Argon2id password hash and returns an active session.
-    pub async fn register_user(&self, username: &str, password: &str) -> Result<AuthSuccess, DbError> {
+    pub async fn register_user(
+        &self,
+        username: &str,
+        password: &str,
+    ) -> Result<AuthSuccess, DbError> {
         let clean_name = Self::validate_username(username)?;
         if password.len() < 6 {
             return Err(DbError::WeakPassword);
@@ -195,13 +199,11 @@ impl Database {
         let password_owned = password.to_string();
 
         let verified = tokio::task::spawn_blocking(move || -> bool {
-            PasswordHash::new(&stored_hash)
-                .ok()
-                .is_some_and(|parsed| {
-                    Argon2::default()
-                        .verify_password(password_owned.as_bytes(), &parsed)
-                        .is_ok()
-                })
+            PasswordHash::new(&stored_hash).is_ok_and(|parsed| {
+                Argon2::default()
+                    .verify_password(password_owned.as_bytes(), &parsed)
+                    .is_ok()
+            })
         })
         .await
         .unwrap_or(false);

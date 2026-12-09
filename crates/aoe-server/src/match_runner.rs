@@ -49,6 +49,7 @@ pub struct MatchHandle {
 
 /// Spawns an authoritative headless match loop on Tokio.
 #[allow(clippy::too_many_arguments)]
+#[must_use]
 pub fn spawn_match(
     init: MatchInit,
     player_senders: BTreeMap<PlayerId, mpsc::UnboundedSender<ServerMessage>>,
@@ -138,8 +139,8 @@ pub fn spawn_match(
                                 });
                         }
                         Some(MatchInput::ReportDesync { player_id, turn, client_hash }) => {
-                            if let Some(&expected_hash) = hash_history.get(&turn) {
-                                if expected_hash != client_hash {
+                            if let Some(&expected_hash) = hash_history.get(&turn)
+                                && expected_hash != client_hash {
                                     tracing::warn!(
                                         match_id = %init.match_id,
                                         player_id,
@@ -154,7 +155,6 @@ pub fn spawn_match(
                                         });
                                     }
                                 }
-                            }
                         }
                         None => break,
                     }
@@ -183,7 +183,6 @@ async fn save_replay(
         turns,
     };
     let path = replay_dir.join(format!("{}.replay.json", init.match_id));
-    let bytes = serde_json::to_vec_pretty(&replay)
-        .map_err(std::io::Error::other)?;
+    let bytes = serde_json::to_vec_pretty(&replay).map_err(std::io::Error::other)?;
     tokio::fs::write(path, bytes).await
 }

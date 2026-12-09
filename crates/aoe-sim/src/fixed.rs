@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 pub const FIXED_SCALE: i64 = 1000;
 
 /// Fixed-point scalar with 3 decimal places of precision (`1_000 == 1.0`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
 pub struct Fixed(pub i64);
 
 impl Fixed {
@@ -95,13 +97,15 @@ pub const fn isqrt_u128(n: u128) -> u128 {
     let mut y = x.div_ceil(2);
     while y < x {
         x = y;
-        y = (x + n / x) / 2;
+        y = u128::midpoint(x, n / x);
     }
     x
 }
 
 /// 2D fixed-point position vector in isometric world tile-space.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
 pub struct FixedVec2 {
     pub x: Fixed,
     pub y: Fixed,

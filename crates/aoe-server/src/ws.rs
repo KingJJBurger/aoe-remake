@@ -88,36 +88,40 @@ async fn process_client_message(
                 server_time_ms,
             });
         }
-        ClientMessage::Register(req) => match state.db.register_user(&req.username, &req.password).await {
-            Ok(auth) => {
-                state
-                    .set_identity(
-                        conn_id,
-                        SessionIdentity {
-                            user_id: auth.profile.user_id,
-                            username: auth.profile.username.clone(),
-                        },
-                    )
-                    .await;
-                let _ = tx.send(ServerMessage::AuthOk(auth));
+        ClientMessage::Register(req) => {
+            match state.db.register_user(&req.username, &req.password).await {
+                Ok(auth) => {
+                    state
+                        .set_identity(
+                            conn_id,
+                            SessionIdentity {
+                                user_id: auth.profile.user_id,
+                                username: auth.profile.username.clone(),
+                            },
+                        )
+                        .await;
+                    let _ = tx.send(ServerMessage::AuthOk(auth));
+                }
+                Err(e) => send_error(tx, "REGISTER_FAILED", e.to_string()),
             }
-            Err(e) => send_error(tx, "REGISTER_FAILED", e.to_string()),
-        },
-        ClientMessage::Login(req) => match state.db.login_user(&req.username, &req.password).await {
-            Ok(auth) => {
-                state
-                    .set_identity(
-                        conn_id,
-                        SessionIdentity {
-                            user_id: auth.profile.user_id,
-                            username: auth.profile.username.clone(),
-                        },
-                    )
-                    .await;
-                let _ = tx.send(ServerMessage::AuthOk(auth));
+        }
+        ClientMessage::Login(req) => {
+            match state.db.login_user(&req.username, &req.password).await {
+                Ok(auth) => {
+                    state
+                        .set_identity(
+                            conn_id,
+                            SessionIdentity {
+                                user_id: auth.profile.user_id,
+                                username: auth.profile.username.clone(),
+                            },
+                        )
+                        .await;
+                    let _ = tx.send(ServerMessage::AuthOk(auth));
+                }
+                Err(e) => send_error(tx, "LOGIN_FAILED", e.to_string()),
             }
-            Err(e) => send_error(tx, "LOGIN_FAILED", e.to_string()),
-        },
+        }
         ClientMessage::ResumeSession { session_token } => {
             match state.db.resolve_session(&session_token).await {
                 Ok(profile) => {
@@ -141,8 +145,8 @@ async fn process_client_message(
         ClientMessage::GetProfile => {
             if let Some(id) = state.get_identity(conn_id).await {
                 match state.db.get_player_stats(id.user_id).await {
-                    Ok(stats) => {
-                        let _ = tx.send(ServerMessage::Profile(stats));
+                    Ok(profile) => {
+                        let _ = tx.send(ServerMessage::Profile(profile));
                     }
                     Err(e) => send_error(tx, "PROFILE_ERROR", e.to_string()),
                 }
@@ -160,14 +164,12 @@ async fn process_client_message(
             let list = state.list_lobbies().await;
             let _ = tx.send(ServerMessage::LobbyList(list));
         }
-        ClientMessage::CreateLobby { config } => {
-            match state.create_lobby(conn_id, config).await {
-                Ok(lobby) => {
-                    let _ = tx.send(ServerMessage::LobbyUpdated(lobby));
-                }
-                Err(e) => send_error(tx, "CREATE_LOBBY_FAILED", e),
+        ClientMessage::CreateLobby { config } => match state.create_lobby(conn_id, config).await {
+            Ok(lobby) => {
+                let _ = tx.send(ServerMessage::LobbyUpdated(lobby));
             }
-        }
+            Err(e) => send_error(tx, "CREATE_LOBBY_FAILED", e),
+        },
         ClientMessage::JoinLobby { lobby_id } => {
             if let Err(e) = state.join_lobby(conn_id, &lobby_id).await {
                 send_error(tx, "JOIN_LOBBY_FAILED", e);
@@ -212,11 +214,7 @@ async fn process_client_message(
     }
 }
 
-fn send_error(
-    tx: &mpsc::UnboundedSender<ServerMessage>,
-    code: &str,
-    message: impl Into<String>,
-) {
+fn send_error(tx: &mpsc::UnboundedSender<ServerMessage>, code: &str, message: impl Into<String>) {
     let _ = tx.send(ServerMessage::Error {
         code: code.to_string(),
         message: message.into(),

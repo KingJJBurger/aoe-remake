@@ -55,6 +55,7 @@ pub struct UnitStats {
 }
 
 /// Static attributes for a `BuildingKind`.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BuildingStats {
     pub cost: ResourceCost,
@@ -241,20 +242,7 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
             dropoff_gold: false,
             dropoff_stone: false,
         },
-        BuildingKind::ArcheryRange => BuildingStats {
-            cost: ResourceCost::new(0, 150, 0, 0),
-            max_hp: 350,
-            footprint: 3,
-            pop_provided: 0,
-            build_ticks: 160,
-            required_age: Age::Tool,
-            line_of_sight: 5,
-            dropoff_food: false,
-            dropoff_wood: false,
-            dropoff_gold: false,
-            dropoff_stone: false,
-        },
-        BuildingKind::Stable => BuildingStats {
+        BuildingKind::ArcheryRange | BuildingKind::Stable => BuildingStats {
             cost: ResourceCost::new(0, 150, 0, 0),
             max_hp: 350,
             footprint: 3,

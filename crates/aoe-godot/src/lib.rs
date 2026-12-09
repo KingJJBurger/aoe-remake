@@ -11,8 +11,8 @@ use aoe_protocol::messages::{ClientMessage, ServerMessage};
 use aoe_protocol::sim_types::{
     MatchInit, MatchPlayerConfig, PlayerCommand, PlayerId, TileCoord, TurnCommand, UnitKind,
 };
-use aoe_sim::ids::{SpriteId, TileTypeId};
 use aoe_sim::SimWorld;
+use aoe_sim::ids::{SpriteId, TileTypeId};
 use godot::prelude::*;
 
 struct AoeExtension;
@@ -89,10 +89,10 @@ impl AoeGameBridge {
     /// Advances the local offline sandbox by one deterministic turn (no-op in multiplayer).
     #[func]
     fn step_local_sandbox(&mut self) {
-        if !self.is_multiplayer {
-            if let Some(world) = &mut self.world {
-                world.apply_turn(&[]);
-            }
+        if !self.is_multiplayer
+            && let Some(world) = &mut self.world
+        {
+            world.apply_turn(&[]);
         }
     }
 
@@ -207,10 +207,10 @@ impl AoeGameBridge {
                             self.lockstep = LockstepBuffer::new();
                             self.is_multiplayer = true;
                             self.turn_delay = u64::from(init.turn_delay);
-                            if let Some(uid) = self.local_user_id {
-                                if let Some(p) = init.players.iter().find(|p| p.user_id == uid) {
-                                    self.local_player_id = p.player_id;
-                                }
+                            if let Some(uid) = self.local_user_id
+                                && let Some(p) = init.players.iter().find(|p| p.user_id == uid)
+                            {
+                                self.local_player_id = p.player_id;
                             }
                         }
                         ServerMessage::Turn(bundle) => {
