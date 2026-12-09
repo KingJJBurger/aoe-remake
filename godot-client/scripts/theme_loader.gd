@@ -1,23 +1,60 @@
 class_name ThemeLoader
 extends RefCounted
 
-## Interchangeable ThemeLoader (M1: PixelClassic active; M6: Enhanced ThemePack slot).
-## Zero simulation logic; strictly converts Rust `aoe-assets` RGBA surfaces into Nearest-Neighbor textures.
+## Interchangeable ThemeLoader supporting live runtime switching:
+## - `hq_generated`: High-Quality painted ancient-world PNG sprites (Higgsfield + AI)
+## - `pixel_classic`: Crisp procedural Nearest-Neighbor sprites from Rust `aoe-assets`
+## - Future M4: `original_cd` via `genie-rs` BYOA importer
 
+const THEME_HQ := "hq_generated"
 const THEME_PIXEL_CLASSIC := "pixel_classic"
-const THEME_ENHANCED := "enhanced"
 
-var active_theme: String = THEME_PIXEL_CLASSIC
+var active_theme: String = THEME_HQ
 var _tile_cache: Dictionary = {}
 var _sprite_cache: Dictionary = {}
 
+const HQ_TILE_FILES := {
+	0: "res://assets/themes/hq/tile_grass.png",
+	1: "res://assets/themes/hq/tile_dirt.png",
+	2: "res://assets/themes/hq/tile_sand.png",
+	3: "res://assets/themes/hq/tile_water.png",
+	4: "res://assets/themes/hq/tile_forest_floor.png",
+}
 
-func set_theme(theme_id: String) -> void:
-	if theme_id == THEME_ENHANCED:
-		push_warning("Enhanced ThemePack is scheduled for Milestone 6; keeping PixelClassic fallback.")
+const HQ_SPRITE_FILES := {
+	100: "res://assets/themes/hq/unit_villager.png",
+	101: "res://assets/themes/hq/unit_clubman.png",
+	102: "res://assets/themes/hq/unit_axeman.png",
+	103: "res://assets/themes/hq/unit_bowman.png",
+	104: "res://assets/themes/hq/unit_scout.png",
+	105: "res://assets/themes/hq/unit_swordsman.png",
+	106: "res://assets/themes/hq/unit_cavalry.png",
+	200: "res://assets/themes/hq/building_town_center.png",
+	201: "res://assets/themes/hq/building_house.png",
+	202: "res://assets/themes/hq/building_granary.png",
+	203: "res://assets/themes/hq/building_storage_pit.png",
+	204: "res://assets/themes/hq/building_barracks.png",
+	205: "res://assets/themes/hq/building_archery_range.png",
+	206: "res://assets/themes/hq/building_stable.png",
+	207: "res://assets/themes/hq/building_watch_tower.png",
+	300: "res://assets/themes/hq/resource_berry_bush.png",
+	301: "res://assets/themes/hq/resource_tree.png",
+	302: "res://assets/themes/hq/resource_gold_mine.png",
+	303: "res://assets/themes/hq/resource_stone_mine.png",
+}
+
+
+func toggle_theme() -> String:
+	if active_theme == THEME_HQ:
 		active_theme = THEME_PIXEL_CLASSIC
 	else:
-		active_theme = THEME_PIXEL_CLASSIC
+		active_theme = THEME_HQ
+	clear_cache()
+	return active_theme
+
+
+func set_theme(theme_id: String) -> void:
+	active_theme = theme_id
 	clear_cache()
 
 
@@ -26,26 +63,98 @@ func clear_cache() -> void:
 	_sprite_cache.clear()
 
 
+func is_hq() -> bool:
+	return active_theme == THEME_HQ
+
+
 func get_tile_texture(bridge: AoeGameBridge, tile_type_id: int) -> Dictionary:
 	if _tile_cache.has(tile_type_id):
 		return _tile_cache[tile_type_id]
+
+	if active_theme == THEME_HQ and HQ_TILE_FILES.has(tile_type_id):
+		var tex := _load_png_texture(HQ_TILE_FILES[tile_type_id])
+		if tex != null:
+			var entry := {
+				"texture": tex,
+				"draw_size": Vector2(65.0, 33.0),
+				"pivot": Vector2(32.5, 16.5),
+			}
+			_tile_cache[tile_type_id] = entry
+			return entry
+
 	var data: Dictionary = bridge.get_tile_surface(tile_type_id)
-	var entry := _dict_to_texture_entry(data)
-	_tile_cache[tile_type_id] = entry
-	return entry
+	var fallback := _dict_to_texture_entry(data)
+	_tile_cache[tile_type_id] = fallback
+	return fallback
 
 
 func get_sprite_texture(bridge: AoeGameBridge, sprite_id: int, color_rgb: Array) -> Dictionary:
+	if active_theme == THEME_HQ and HQ_SPRITE_FILES.has(sprite_id):
+		var key := "hq:%d" % sprite_id
+		if _sprite_cache.has(key):
+			return _sprite_cache[key]
+		var tex := _load_png_texture(HQ_SPRITE_FILES[sprite_id])
+		if tex != null:
+			var sz := tex.get_size()
+			var scale := _hq_display_scale(sprite_id)
+			var draw_size := sz * scale
+			# Anchor sprites neatly at feet / isometric base center
+			var pivot := Vector2(draw_size.x * 0.5, draw_size.y * _hq_pivot_y(sprite_id))
+			var entry := {
+				"texture": tex,
+				"draw_size": draw_size,
+				"pivot": pivot,
+			}
+			_sprite_cache[key] = entry
+			return entry
+
 	var r: int = int(color_rgb[0]) if color_rgb.size() >= 3 else 200
 	var g: int = int(color_rgb[1]) if color_rgb.size() >= 3 else 200
 	var b: int = int(color_rgb[2]) if color_rgb.size() >= 3 else 200
-	var key := "%d:%d,%d,%d" % [sprite_id, r, g, b]
-	if _sprite_cache.has(key):
-		return _sprite_cache[key]
+	var pkey := "px:%d:%d,%d,%d" % [sprite_id, r, g, b]
+	if _sprite_cache.has(pkey):
+		return _sprite_cache[pkey]
 	var data: Dictionary = bridge.get_sprite_surface(sprite_id, r, g, b)
 	var entry := _dict_to_texture_entry(data)
-	_sprite_cache[key] = entry
+	_sprite_cache[pkey] = entry
 	return entry
+
+
+func _hq_display_scale(sprite_id: int) -> float:
+	if sprite_id >= 100 and sprite_id < 200:
+		# Units: crisp readable scale (~52-68px tall on screen)
+		return 0.56
+	if sprite_id == 200:
+		return 0.78  # Town Center (3x3)
+	if sprite_id == 201:
+		return 0.74  # House (2x2)
+	if sprite_id == 207:
+		return 0.72  # Watch Tower (2x2 tall)
+	if sprite_id >= 200 and sprite_id < 300:
+		return 0.76  # 3x3 Buildings
+	if sprite_id == 301:
+		return 0.66  # Tree cluster
+	return 0.62      # Berry bush / Gold / Stone
+
+
+func _hq_pivot_y(sprite_id: int) -> float:
+	if sprite_id >= 100 and sprite_id < 200:
+		return 0.90  # Feet on ground
+	if sprite_id == 207:
+		return 0.86  # Tall watch tower base
+	if sprite_id >= 200 and sprite_id < 300:
+		return 0.72  # Isometric building base center
+	return 0.78      # Resource base
+
+
+func _load_png_texture(res_path: String) -> ImageTexture:
+	var abs_path := ProjectSettings.globalize_path(res_path)
+	if not FileAccess.file_exists(abs_path):
+		return null
+	var img := Image.load_from_file(abs_path)
+	if img == null or img.is_empty():
+		return null
+	return ImageTexture.create_from_image(img)
 
 
 func _dict_to_texture_entry(data: Dictionary) -> Dictionary:
@@ -58,6 +167,6 @@ func _dict_to_texture_entry(data: Dictionary) -> Dictionary:
 	var tex := ImageTexture.create_from_image(img)
 	return {
 		"texture": tex,
+		"draw_size": Vector2(w, h),
 		"pivot": Vector2(float(data["pivot_x"]), float(data["pivot_y"])),
-		"size": Vector2(w, h),
 	}
