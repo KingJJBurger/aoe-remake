@@ -168,15 +168,17 @@ func _load_audio_file(res_path: String) -> AudioStream:
 		var res := ResourceLoader.load(res_path)
 		if res is AudioStream:
 			return res
-	var abs_path := ProjectSettings.globalize_path(res_path)
-	if not FileAccess.file_exists(abs_path):
+	var data := PackedByteArray()
+	if FileAccess.file_exists(res_path):
+		data = FileAccess.get_file_as_bytes(res_path)
+	else:
+		var abs_path := ProjectSettings.globalize_path(res_path)
+		if FileAccess.file_exists(abs_path):
+			data = FileAccess.get_file_as_bytes(abs_path)
+	if data.is_empty():
 		return null
 	if res_path.ends_with(".ogg"):
-		return AudioStreamOggVorbis.load_from_file(abs_path)
-	var f := FileAccess.open(abs_path, FileAccess.READ)
-	if f == null:
-		return null
-	var data := f.get_buffer(f.get_length())
+		return AudioStreamOggVorbis.load_from_buffer(data)
 	var mp3 := AudioStreamMP3.new()
 	mp3.data = data
 	return mp3

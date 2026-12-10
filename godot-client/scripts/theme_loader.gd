@@ -87,10 +87,16 @@ func _init() -> void:
 
 
 func _load_0ad_manifest() -> void:
-	var abs_path := ProjectSettings.globalize_path("res://assets/themes/0ad/manifest.json")
-	if not FileAccess.file_exists(abs_path):
+	var res_path := "res://assets/themes/0ad/manifest.json"
+	var txt := ""
+	if FileAccess.file_exists(res_path):
+		txt = FileAccess.get_file_as_string(res_path)
+	else:
+		var abs_path := ProjectSettings.globalize_path(res_path)
+		if FileAccess.file_exists(abs_path):
+			txt = FileAccess.get_file_as_string(abs_path)
+	if txt.is_empty():
 		return
-	var txt := FileAccess.get_file_as_string(abs_path)
 	var parsed = JSON.parse_string(txt)
 	if parsed is Dictionary:
 		_manifest_0ad = parsed
@@ -293,6 +299,12 @@ func _load_png_texture(res_path: String) -> Texture2D:
 		var res := ResourceLoader.load(res_path)
 		if res is Texture2D:
 			return res
+	if FileAccess.file_exists(res_path):
+		var bytes := FileAccess.get_file_as_bytes(res_path)
+		if not bytes.is_empty():
+			var img := Image.new()
+			if img.load_png_from_buffer(bytes) == OK and not img.is_empty():
+				return ImageTexture.create_from_image(img)
 	var abs_path := ProjectSettings.globalize_path(res_path)
 	if not FileAccess.file_exists(abs_path):
 		return null

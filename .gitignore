@@ -14,10 +14,7 @@
 # Godot 4
 godot-client/.godot/
 godot-client/*.translation
-godot-client/export_presets.cfg
-godot-client/bin/*.so
-godot-client/bin/*.dll
-godot-client/bin/*.dylib
+godot-client/bin/
 
 # BYOA Guardrail: NEVER commit copyrighted original AoE 1 CD assets!
 assets/original/

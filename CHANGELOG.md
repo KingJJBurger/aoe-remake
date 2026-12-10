@@ -5,12 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-10
 
 ### Fixed & Improved
-- **Perlin-fBm Map Generator & `IsoRenderer` Bounds Fix**:
+- **Minecraft-Inspired Multi-Noise & Ridged-River Map Generator + Original German Map Types (`Binnenland`, `Hügelland`, `Engpass`)**:
   - Fixed `IsoRenderer._fog_at` / `Minimap` out-of-bounds crash when switching to a larger map size mid-session by clearing stale `fog_grid`/`snapshot` on `set_map_data`, immediately syncing fresh fog & snapshot in `_sync_map_from_bridge`, and adding strict bounds checks.
-  - Replaced geometric map generation in `aoe-sim/src/map.rs` with a **100% deterministic pure-integer 2D Gradient Perlin Noise (`Perlin2D`) + multi-octave fBm + Domain Warping** generator across all 7 MapTypes (`Highland`, `Inland`, `Coastal`, `Continental`, `Mediterranean`, `Islands`, `Rivers`) with natural sandy shorelines, organic Perlin forest groves, seeded resource clusters (Gold veins, Stone quarries, Berry patches, Gazelle herds, Elephant packs, Fish shoals), randomized spawn rotations, and true random default seed (`0`).
+  - Overhauled `aoe-sim/src/map.rs` into a **Minecraft 1.18+-inspired 8-layer pure-integer Multi-Noise & Ridged Multifractal generator** (`continental`, `erosion`, `river_primary`, `river_branch`, `temperature`, `humidity`, `horiz_warp`, `vert_warp`, each with random per-seed lattice offsets):
+    - Replaced cross-shaped rivers with **domain-warped zero-contour ridged river networks** (`|fbm(wx, wy)| < width`) featuring meandering channels, optional branching tributaries, oxbows, and natural erosion-driven `Shallows` fords (zero geometric `+`/`X` artifacts).
+    - Added multi-biome climate classification (Mediterranean grass, ochre dirt plateaus, golden sand steppes, lush woodland `ForestFloor`), cellular-automata shoreline smoothing, 360° free-angle `Coastal`/`Narrows`, asymmetric offset `Mediterranean`/`Continental` basins, true Perlin archipelago `Islands`, and **Mitchell's Best-Candidate Max-Min organic spawn placement**.
+    - Added original German AoE 1 Random Map presets across protocol, sim, AI, GDExtension, and Godot Setup UI: **`Binnenland`** (`MapType::Inland`, default), **`Hügelland`** (`MapType::HillCountry`), and **`Engpass`** (`MapType::Narrows`), bringing total map types to 9.
 
 ### Added
 - **Authentic 0 A.D. Ancient Theme Pack (`godot-client/assets/themes/0ad/`, CC-BY-SA 3.0) & Blender Isometric Pipeline (`tools/build_0ad_theme.py`)**:

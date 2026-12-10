@@ -822,6 +822,8 @@ fn map_type_from_index(idx: i32) -> MapType {
         4 => MapType::Mediterranean,
         5 => MapType::Islands,
         6 => MapType::Rivers,
+        7 => MapType::HillCountry,
+        8 => MapType::Narrows,
         _ => MapType::Highland,
     }
 }

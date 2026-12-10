@@ -15,6 +15,13 @@ config/features=PackedStringArray("4.4", "GL Compatibility")
 window/size/viewport_width=1366
 window/size/viewport_height=800
 window/stretch/mode="disabled"
+window/stretch/mode.android="canvas_items"
+window/stretch/aspect.android="expand"
+window/handheld/orientation=4
+
+[input_devices]
+
+pointing/emulate_mouse_from_touch=true
 
 [rendering]
 

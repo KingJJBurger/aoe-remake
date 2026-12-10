@@ -52,40 +52,46 @@ impl MapSize {
     }
 }
 
-/// Classic AoE 1 Random Map terrain layouts.
+/// Classic AoE 1 (1997 / Rise of Rome) Random Map terrain layouts.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
 )]
 #[repr(u8)]
 pub enum MapType {
-    /// Classic central lake / Mediterranean oasis surrounded by land (default).
+    /// Classic rolling highlands with organic valley lakes & forests (default).
     #[default]
     Highland = 0,
-    /// Mostly open land with scattered forests and small ponds.
+    /// Original AoE 1 "Binnenland": expansive land-dominated terrain with small lakes & dense woods.
     Inland = 1,
-    /// Landmass on one side with deep fish-rich ocean coastline on the other.
+    /// Natural angled coastline with bays, headlands & fish-rich open sea.
     Coastal = 2,
-    /// Large central continent ringed by navigable ocean.
+    /// Asymmetric super-continent ringed by navigable ocean and outer islets.
     Continental = 3,
-    /// Large central Mediterranean sea surrounded by all players (naval & land!).
+    /// Irregular inland Mediterranean sea with peninsulas, bays & central islets.
     Mediterranean = 4,
-    /// Separate island per player — requires Docks, Warships & Transport Ships.
+    /// Organic archipelago of distinct islands — naval warfare & transports required.
     Islands = 5,
-    /// Winding rivers with fordable Shallows dividing player territories.
+    /// Organic ridged-noise meandering river networks with sandy banks & Shallows fords.
     Rivers = 6,
+    /// Original AoE 1 "Hügelland" (Hill Country): dry plateaus, lush valleys, minimal water.
+    HillCountry = 7,
+    /// Original AoE 1 "Engpass" (Narrows): two landmasses joined by narrow chokepoint straits.
+    Narrows = 8,
 }
 
 impl MapType {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Highland => "Hochland (Klassisch)",
-            Self::Inland => "Inland (Landkarte)",
-            Self::Coastal => "Küste (Land & Meer)",
+            Self::Highland => "Hochland",
+            Self::Inland => "Binnenland",
+            Self::Coastal => "Küste",
             Self::Continental => "Kontinental",
-            Self::Mediterranean => "Mittelmeer (Binnenmeer)",
-            Self::Islands => "Inseln (Seeschlacht)",
-            Self::Rivers => "Flüsse (Furten)",
+            Self::Mediterranean => "Mittelmeer",
+            Self::Islands => "Inseln",
+            Self::Rivers => "Flüsse",
+            Self::HillCountry => "Hügelland",
+            Self::Narrows => "Engpass",
         }
     }
 }

@@ -190,7 +190,11 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
     if !has_incomplete && let Some(&builder) = own_villagers.first() {
         let is_water_map = matches!(
             world.map.map_type,
-            MapType::Islands | MapType::Mediterranean | MapType::Coastal | MapType::Continental
+            MapType::Islands
+                | MapType::Mediterranean
+                | MapType::Coastal
+                | MapType::Continental
+                | MapType::Narrows
         );
 
         let next_build = if pop_now + 2 >= pop_cap && pop_cap < world.pop_limit {

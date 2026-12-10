@@ -181,6 +181,8 @@ mod tests {
             MapType::Mediterranean,
             MapType::Islands,
             MapType::Rivers,
+            MapType::HillCountry,
+            MapType::Narrows,
         ] {
             let mut init = sample_8_player_init(1997, MapSize::Tiny);
             init.map_type = map_type;
@@ -193,17 +195,42 @@ mod tests {
             assert!(world.players[&0].has_tech(TechId::Monotheism));
         }
 
-        // Verify Perlin noise produces genuinely distinct maps for different seeds while staying deterministic!
+        // Verify multi-noise + ridged river generator produces genuinely distinct maps for
+        // different seeds while remaining 100% deterministic for identical seeds.
         let mut init_a = sample_8_player_init(1001, MapSize::Small);
-        init_a.map_type = MapType::Mediterranean;
+        init_a.map_type = MapType::Rivers;
         let mut init_b = sample_8_player_init(2002, MapSize::Small);
-        init_b.map_type = MapType::Mediterranean;
+        init_b.map_type = MapType::Rivers;
         let wa1 = SimWorld::new(&init_a);
         let wa2 = SimWorld::new(&init_a);
         let wb = SimWorld::new(&init_b);
         assert_eq!(wa1.state_hash(), wa2.state_hash());
         assert_ne!(wa1.map.tiles, wb.map.tiles);
         assert_ne!(wa1.state_hash(), wb.state_hash());
+        assert!(
+            wa1.map.tiles.contains(&crate::ids::TileTypeId::Water),
+            "Rivers map should contain water channels"
+        );
+        assert!(
+            wa1.map.tiles.contains(&crate::ids::TileTypeId::Shallows),
+            "Rivers map should contain natural Shallows fords"
+        );
+
+        // Verify Binnenland (Inland) is predominantly walkable land with occasional small ponds.
+        let mut init_inland = sample_8_player_init(3003, MapSize::Small);
+        init_inland.map_type = MapType::Inland;
+        let w_inland = SimWorld::new(&init_inland);
+        let walkable = w_inland
+            .map
+            .tiles
+            .iter()
+            .filter(|t| t.is_walkable())
+            .count();
+        assert!(
+            walkable * 100 / w_inland.map.tiles.len() >= 85,
+            "Binnenland should be predominantly walkable land, got {}%",
+            walkable * 100 / w_inland.map.tiles.len()
+        );
     }
 
     #[test]
