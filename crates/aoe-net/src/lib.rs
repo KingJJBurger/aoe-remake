@@ -11,7 +11,10 @@ pub use lockstep::{DesyncDetected, LockstepBuffer};
 
 #[cfg(test)]
 mod tests {
-    use aoe_protocol::lobby::{CivilizationId, MapSize, PlayerColor};
+    use aoe_protocol::lobby::{
+        AiDifficulty, CivilizationId, GameSpeed, MapSize, MapType, PlayerColor, RevealMap,
+        StartingAge, StartingResources, VictoryCondition,
+    };
     use aoe_protocol::sim_types::{MatchInit, MatchPlayerConfig, TurnBundle};
     use aoe_sim::SimWorld;
 
@@ -23,7 +26,14 @@ mod tests {
             match_id: "net-test".to_string(),
             seed: 99,
             map_size: MapSize::Tiny,
+            map_type: MapType::Highland,
             pop_limit: 50,
+            starting_age: StartingAge::Stone,
+            starting_resources: StartingResources::Default,
+            victory: VictoryCondition::Standard,
+            reveal_map: RevealMap::Normal,
+            game_speed: GameSpeed::Normal,
+            full_tech_tree: false,
             ticks_per_turn: 2,
             turn_delay: 2,
             players: vec![MatchPlayerConfig {
@@ -33,6 +43,8 @@ mod tests {
                 color: PlayerColor::Blue,
                 team: 1,
                 civ: CivilizationId::Greek,
+                is_ai: false,
+                ai_difficulty: AiDifficulty::Moderate,
             }],
         };
 

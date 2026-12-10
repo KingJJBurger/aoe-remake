@@ -1,13 +1,16 @@
 use serde::{Deserialize, Serialize};
 
 /// Original AoE 1 (1997 / Rise of Rome) map sizes plus an extra-large 8-player arena.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
 pub enum MapSize {
     /// Original Tiny (72x72)
     Tiny,
     /// Original Small (96x96)
     Small,
     /// Original Medium (120x120)
+    #[default]
     Medium,
     /// Original Large (144x144)
     Large,
@@ -38,13 +41,223 @@ impl MapSize {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Tiny => "Tiny (72x72)",
-            Self::Small => "Small (96x96)",
-            Self::Medium => "Medium (120x120)",
-            Self::Large => "Large (144x144)",
-            Self::Huge => "Huge (200x200)",
-            Self::Gigantic => "Gigantic (240x240)",
-            Self::XlArena => "XL 8-Player Arena (256x256)",
+            Self::Tiny => "Winzig (72x72)",
+            Self::Small => "Klein (96x96)",
+            Self::Medium => "Mittel (120x120)",
+            Self::Large => "Groß (144x144)",
+            Self::Huge => "Riesig (200x200)",
+            Self::Gigantic => "Gigantisch (240x240)",
+            Self::XlArena => "XL 8-Spieler Arena (256x256)",
+        }
+    }
+}
+
+/// Classic AoE 1 Random Map terrain layouts.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[repr(u8)]
+pub enum MapType {
+    /// Classic central lake / Mediterranean oasis surrounded by land (default).
+    #[default]
+    Highland = 0,
+    /// Mostly open land with scattered forests and small ponds.
+    Inland = 1,
+    /// Landmass on one side with deep fish-rich ocean coastline on the other.
+    Coastal = 2,
+    /// Large central continent ringed by navigable ocean.
+    Continental = 3,
+    /// Large central Mediterranean sea surrounded by all players (naval & land!).
+    Mediterranean = 4,
+    /// Separate island per player — requires Docks, Warships & Transport Ships.
+    Islands = 5,
+    /// Winding rivers with fordable Shallows dividing player territories.
+    Rivers = 6,
+}
+
+impl MapType {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Highland => "Hochland (Klassisch)",
+            Self::Inland => "Inland (Landkarte)",
+            Self::Coastal => "Küste (Land & Meer)",
+            Self::Continental => "Kontinental",
+            Self::Mediterranean => "Mittelmeer (Binnenmeer)",
+            Self::Islands => "Inseln (Seeschlacht)",
+            Self::Rivers => "Flüsse (Furten)",
+        }
+    }
+}
+
+/// Configurable Starting Age (original AoE 1 Random Map setting).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[repr(u8)]
+pub enum StartingAge {
+    #[default]
+    Stone = 0,
+    Tool = 1,
+    Bronze = 2,
+    Iron = 3,
+    /// Starts in Iron Age with all technologies already researched!
+    PostIron = 4,
+}
+
+impl StartingAge {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Stone => "Steinzeit (Standard)",
+            Self::Tool => "Werkzeugzeit",
+            Self::Bronze => "Bronzezeit",
+            Self::Iron => "Eisenzeit",
+            Self::PostIron => "Post-Eisenzeit (Alle Techs)",
+        }
+    }
+}
+
+/// Configurable Starting Resource stockpile (including classic Deathmatch!).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[repr(u8)]
+pub enum StartingResources {
+    /// Standard AoE 1: 200F / 200W / 0G / 150S
+    #[default]
+    Default = 0,
+    /// Medium: 500F / 500W / 250G / 250S
+    Medium = 1,
+    /// High: 1000F / 1000W / 750G / 500S
+    High = 2,
+    /// Classic Deathmatch: 20000F / 20000W / 10000G / 5000S
+    Deathmatch = 3,
+}
+
+impl StartingResources {
+    #[must_use]
+    pub const fn amounts(self) -> (u32, u32, u32, u32) {
+        match self {
+            Self::Default => (200, 200, 0, 150),
+            Self::Medium => (500, 500, 250, 250),
+            Self::High => (1000, 1000, 750, 500),
+            Self::Deathmatch => (20_000, 20_000, 10_000, 5_000),
+        }
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Default => "Standard (200N/200H/0G/150S)",
+            Self::Medium => "Mittel (500N/500H/250G/250S)",
+            Self::High => "Hoch (1000N/1000H/750G/500S)",
+            Self::Deathmatch => "Deathmatch (20k/20k/10k/5k)",
+        }
+    }
+}
+
+/// Five classic AoE 1 AI difficulty levels.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[repr(u8)]
+pub enum AiDifficulty {
+    Easiest = 0,
+    Easy = 1,
+    #[default]
+    Moderate = 2,
+    Hard = 3,
+    Hardest = 4,
+}
+
+impl AiDifficulty {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Easiest => "Sehr Leicht",
+            Self::Easy => "Leicht",
+            Self::Moderate => "Mittel",
+            Self::Hard => "Schwer",
+            Self::Hardest => "Sehr Schwer",
+        }
+    }
+}
+
+/// Classic AoE 1 victory rules.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[repr(u8)]
+pub enum VictoryCondition {
+    /// Conquest, Wonder countdown, or Ancient Artifact control.
+    #[default]
+    Standard = 0,
+    /// Only total elimination of enemy units & buildings wins.
+    Conquest = 1,
+    /// First team to reach the Score limit (4000 pts) or last standing wins.
+    Score = 2,
+    /// Highest score after 30 minutes (or earlier Conquest) wins.
+    TimeLimit = 3,
+}
+
+impl VictoryCondition {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Standard => "Standard (Eroberung/Wunder/Artefakt)",
+            Self::Conquest => "Nur Eroberung",
+            Self::Score => "Punkte-Sieg (4000 Pkt)",
+            Self::TimeLimit => "Zeitlimit (30 Min)",
+        }
+    }
+}
+
+/// Classic AoE 1 Fog of War / Reveal Map option.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[repr(u8)]
+pub enum RevealMap {
+    /// Black Shroud + Fog of War.
+    #[default]
+    Normal = 0,
+    /// Entire map pre-explored, Fog of War still hides enemy movement.
+    Explored = 1,
+    /// Entire map and all units permanently visible.
+    AllVisible = 2,
+}
+
+impl RevealMap {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Normal => "Normal (Nebel des Krieges)",
+            Self::Explored => "Erkundet (Karte bekannt)",
+            Self::AllVisible => "Alles sichtbar",
+        }
+    }
+}
+
+/// Classic AoE 1 game speed multiplier.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[repr(u8)]
+pub enum GameSpeed {
+    Slow = 0,
+    #[default]
+    Normal = 1,
+    Fast = 2,
+}
+
+impl GameSpeed {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Slow => "Langsam (1.0x)",
+            Self::Normal => "Normal (1.5x)",
+            Self::Fast => "Schnell (2.0x)",
         }
     }
 }
@@ -91,10 +304,13 @@ impl PlayerColor {
     }
 }
 
-/// Classic AoE 1 + Rise of Rome civilizations.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+/// Classic AoE 1 + Rise of Rome civilizations (all 16 with unique gameplay bonuses!).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
 #[repr(u8)]
 pub enum CivilizationId {
+    #[default]
     Greek = 0,
     Egyptian = 1,
     Babylonian = 2,
@@ -113,17 +329,102 @@ pub enum CivilizationId {
     Macedonian = 15,
 }
 
-/// Lobby match settings.
+impl CivilizationId {
+    pub const ALL: [Self; 16] = [
+        Self::Greek,
+        Self::Egyptian,
+        Self::Babylonian,
+        Self::Assyrian,
+        Self::Minoan,
+        Self::Hittite,
+        Self::Phoenician,
+        Self::Sumerian,
+        Self::Persian,
+        Self::Shang,
+        Self::Yamato,
+        Self::Choson,
+        Self::Roman,
+        Self::Carthaginian,
+        Self::Palmyran,
+        Self::Macedonian,
+    ];
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Greek => "Griechen",
+            Self::Egyptian => "Ägypter",
+            Self::Babylonian => "Babylonier",
+            Self::Assyrian => "Assyrer",
+            Self::Minoan => "Minoer",
+            Self::Hittite => "Hethiter",
+            Self::Phoenician => "Phönizier",
+            Self::Sumerian => "Sumerer",
+            Self::Persian => "Perser",
+            Self::Shang => "Shang",
+            Self::Yamato => "Yamato",
+            Self::Choson => "Choson",
+            Self::Roman => "Römer",
+            Self::Carthaginian => "Karthager",
+            Self::Palmyran => "Palmyrer",
+            Self::Macedonian => "Makedonier",
+        }
+    }
+
+    #[must_use]
+    pub const fn bonus_summary(self) -> &'static str {
+        match self {
+            Self::Greek => "Hopliten & Kriegsschiffe +30% Tempo",
+            Self::Egyptian => "+20% Goldabbau, Streitwagen +33% HP, Priester +3 Reichweite",
+            Self::Babylonian => "+30% Steinabbau, Mauern & Türme 2x HP",
+            Self::Assyrian => "Dorfbewohner +40% Tempo, Bogenschützen +33% Feuerrate",
+            Self::Minoan => "Schiffe -30% Kosten, Kompositbogen +2 Reichweite, Felder +25% Nahrung",
+            Self::Hittite => {
+                "Bogenschützen +1 Angriff, Belagerung +50% HP, Kriegsschiffe +2 Reichweite"
+            }
+            Self::Phoenician => "+30% Holzfällen, Elefanten -25% Kosten",
+            Self::Sumerian => "Dorfbewohner +15 HP, Felder +50% Nahrung, Katapulte +50% Feuerrate",
+            Self::Persian => "+30% Jagd-Tempo, Kriegselefanten +50% Tempo",
+            Self::Shang => "Dorfbewohner -30% Kosten (35N), Mauern 2x HP",
+            Self::Yamato => "Dorfbewohner +30% Tempo, Kavallerie & Ber. Bogenschützen -25% Kosten",
+            Self::Choson => "Schwertkämpfer +60 HP, Priester -30% Kosten, Türme +2 Reichweite",
+            Self::Roman => "Gebäude -15% Kosten, Schwertkämpfer +33% Angriffsgeschwindigkeit",
+            Self::Carthaginian => "Kriegselefanten & Akademie +25% HP, Transportschiffe +30% Tempo",
+            Self::Palmyran => "Dorfbewohner +25% Sammeltempo & +1 Rüstung, Handel +20% Gold",
+            Self::Macedonian => {
+                "Einheiten +2 Sichtweite, Belagerung -50% Kosten, Bekehrungs-Resistenz"
+            }
+        }
+    }
+}
+
+/// Lobby match settings (mirrors full original AoE 1 Random Map setup).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LobbyConfig {
     pub name: String,
     pub map_size: MapSize,
+    #[serde(default)]
+    pub map_type: MapType,
     /// Supported player count: 2..=8
     pub max_players: u8,
     /// Original AoE 1 default is 50; configurable up to 200 in lobby.
     pub pop_limit: u16,
     /// Optional explicit seed; server generates one if None.
     pub map_seed: Option<u64>,
+    #[serde(default)]
+    pub starting_age: StartingAge,
+    #[serde(default)]
+    pub starting_resources: StartingResources,
+    #[serde(default)]
+    pub victory: VictoryCondition,
+    #[serde(default)]
+    pub reveal_map: RevealMap,
+    #[serde(default)]
+    pub ai_difficulty: AiDifficulty,
+    #[serde(default)]
+    pub game_speed: GameSpeed,
+    #[serde(default)]
+    pub full_tech_tree: bool,
 }
 
 impl Default for LobbyConfig {
@@ -131,9 +432,17 @@ impl Default for LobbyConfig {
         Self {
             name: "AoE 1 Match".to_string(),
             map_size: MapSize::Medium,
+            map_type: MapType::Highland,
             max_players: 8,
             pop_limit: 50,
             map_seed: None,
+            starting_age: StartingAge::Stone,
+            starting_resources: StartingResources::Default,
+            victory: VictoryCondition::Standard,
+            reveal_map: RevealMap::Normal,
+            ai_difficulty: AiDifficulty::Moderate,
+            game_speed: GameSpeed::Normal,
+            full_tech_tree: false,
         }
     }
 }

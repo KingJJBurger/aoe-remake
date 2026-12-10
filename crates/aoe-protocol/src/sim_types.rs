@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 
-use crate::lobby::{CivilizationId, MapSize, PlayerColor};
+use crate::lobby::{
+    AiDifficulty, CivilizationId, GameSpeed, MapSize, MapType, PlayerColor, RevealMap, StartingAge,
+    StartingResources, VictoryCondition,
+};
 
 /// In-match player identifier (`0..8`).
 pub type PlayerId = u8;
@@ -45,7 +48,36 @@ pub enum ResourceKind {
     Stone = 3,
 }
 
-/// Unit types faithful to AoE 1 + Rise of Rome roster.
+/// Unit combat stance (classic RTS micro control).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[repr(u8)]
+pub enum UnitStance {
+    /// Pursue and attack any enemy in Line of Sight (default).
+    #[default]
+    Aggressive = 0,
+    /// Attack enemies in range, pursue briefly, then return to guard post.
+    Defensive = 1,
+    /// Hold exact position; only attack enemies already within weapon range.
+    StandGround = 2,
+    /// Never auto-attack enemies unless explicitly ordered.
+    NoAttack = 3,
+}
+
+/// Diplomatic relation between two players.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[repr(u8)]
+pub enum DiplomaticStance {
+    Ally = 0,
+    Neutral = 1,
+    #[default]
+    Enemy = 2,
+}
+
+/// Complete unit roster faithful to AoE 1 + Rise of Rome (17 Land + 5 Naval = 22 Units).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum UnitKind {
@@ -61,9 +93,34 @@ pub enum UnitKind {
     Priest = 9,
     Catapult = 10,
     Ballista = 11,
+    CompositeBowman = 12,
+    Chariot = 13,
+    ChariotArcher = 14,
+    HorseArcher = 15,
+    WarElephant = 16,
+    FishingBoat = 17,
+    TradeBoat = 18,
+    WarGalley = 19,
+    Trireme = 20,
+    TransportShip = 21,
 }
 
-/// Building types faithful to AoE 1 + Rise of Rome roster.
+impl UnitKind {
+    /// True for naval vessels trained at a Dock that navigate Water & Shallows tiles.
+    #[must_use]
+    pub const fn is_naval(self) -> bool {
+        matches!(
+            self,
+            Self::FishingBoat
+                | Self::TradeBoat
+                | Self::WarGalley
+                | Self::Trireme
+                | Self::TransportShip
+        )
+    }
+}
+
+/// Complete building roster faithful to AoE 1 + Rise of Rome (17 Buildings incl. Dock).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum BuildingKind {
@@ -83,9 +140,10 @@ pub enum BuildingKind {
     SiegeWorkshop = 13,
     GovernmentCenter = 14,
     Wonder = 15,
+    Dock = 16,
 }
 
-/// Researchable technologies faithful to AoE 1 tech tree.
+/// Complete researchable technology tree faithful to AoE 1 (27 Technologies across Stone -> Iron).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum TechId {
@@ -101,6 +159,53 @@ pub enum TechId {
     MediumWall = 9,
     Architecture = 10,
     Medicine = 11,
+    Metalworking = 12,
+    Metallurgy = 13,
+    ScaleArmor = 14,
+    ChainMail = 15,
+    IronShield = 16,
+    Wheel = 17,
+    Plow = 18,
+    Artisanship = 19,
+    Coinage = 20,
+    BallistaTower = 21,
+    FortifiedWall = 22,
+    Engineering = 23,
+    Writing = 24,
+    Mysticism = 25,
+    Monotheism = 26,
+}
+
+impl TechId {
+    pub const ALL: [Self; 27] = [
+        Self::Toolworking,
+        Self::LeatherArmor,
+        Self::BronzeShield,
+        Self::HuntingDogs,
+        Self::Woodworking,
+        Self::Domestication,
+        Self::GoldMining,
+        Self::StoneMining,
+        Self::GuardTower,
+        Self::MediumWall,
+        Self::Architecture,
+        Self::Medicine,
+        Self::Metalworking,
+        Self::Metallurgy,
+        Self::ScaleArmor,
+        Self::ChainMail,
+        Self::IronShield,
+        Self::Wheel,
+        Self::Plow,
+        Self::Artisanship,
+        Self::Coinage,
+        Self::BallistaTower,
+        Self::FortifiedWall,
+        Self::Engineering,
+        Self::Writing,
+        Self::Mysticism,
+        Self::Monotheism,
+    ];
 }
 
 /// Commands a player can issue during a lockstep turn.
@@ -111,17 +216,47 @@ pub enum PlayerCommand {
         unit_ids: Vec<EntityId>,
         target: TileCoord,
     },
-    /// Order villagers to gather from a specific resource node (berries, trees, gold, stone, hunt, fish, farm).
+    /// Attack-Move selected military units toward `target`, engaging enemies along the way.
+    AttackMove {
+        unit_ids: Vec<EntityId>,
+        target: TileCoord,
+    },
+    /// Patrol between current location and `target`, engaging enemies encountered.
+    Patrol {
+        unit_ids: Vec<EntityId>,
+        target: TileCoord,
+    },
+    /// Change unit combat stance (Aggressive, Defensive, Stand Ground, No Attack).
+    SetUnitStance {
+        unit_ids: Vec<EntityId>,
+        stance: UnitStance,
+    },
+    /// Order villagers or fishing boats to gather from a specific resource node.
     GatherResource {
         unit_ids: Vec<EntityId>,
         resource_id: EntityId,
+    },
+    /// Order Trade Boats to run trade routes to another Dock.
+    TradeWithDock {
+        boat_ids: Vec<EntityId>,
+        dock_id: EntityId,
+    },
+    /// Order land units to board a friendly Transport Ship.
+    LoadTransport {
+        unit_ids: Vec<EntityId>,
+        transport_id: EntityId,
+    },
+    /// Order a Transport Ship to disembark all passengers near `target`.
+    UnloadTransport {
+        transport_id: EntityId,
+        target: TileCoord,
     },
     /// Order units to attack a target unit or building.
     AttackTarget {
         unit_ids: Vec<EntityId>,
         target_id: EntityId,
     },
-    /// Order Priests to heal a friendly unit or convert an enemy unit.
+    /// Order Priests to heal a friendly unit or convert an enemy unit (or building with Monotheism).
     HealOrConvert {
         priest_ids: Vec<EntityId>,
         target_id: EntityId,
@@ -131,7 +266,12 @@ pub enum PlayerCommand {
         building_id: EntityId,
         unit_kind: UnitKind,
     },
-    /// Place a new building foundation (or Farm/Wall) and assign builder villagers.
+    /// Cancel a queued unit in a production building and refund its cost.
+    CancelTrain {
+        building_id: EntityId,
+        queue_index: u8,
+    },
+    /// Place a new building foundation (or Farm/Wall/Dock) and assign builder villagers.
     ConstructBuilding {
         builder_ids: Vec<EntityId>,
         kind: BuildingKind,
@@ -150,6 +290,17 @@ pub enum PlayerCommand {
         buy: ResourceKind,
         amount: u32,
     },
+    /// Send resource tribute to another player (subject to tribute fee, reduced by Coinage).
+    SendTribute {
+        target_player: PlayerId,
+        resource: ResourceKind,
+        amount: u32,
+    },
+    /// Change diplomatic stance toward another player.
+    SetDiplomacy {
+        target_player: PlayerId,
+        stance: DiplomaticStance,
+    },
     /// Set rally point for newly trained units at a production building.
     SetRallyPoint {
         building_id: EntityId,
@@ -159,6 +310,8 @@ pub enum PlayerCommand {
     AdvanceAge { building_id: EntityId },
     /// Stop current orders for selected units.
     StopUnits { unit_ids: Vec<EntityId> },
+    /// Delete owned units or buildings (Del key).
+    DeleteEntities { entity_ids: Vec<EntityId> },
     /// Voluntarily resign from the match.
     Resign,
 }
@@ -179,6 +332,10 @@ pub struct MatchPlayerConfig {
     pub color: PlayerColor,
     pub team: u8,
     pub civ: CivilizationId,
+    #[serde(default)]
+    pub is_ai: bool,
+    #[serde(default)]
+    pub ai_difficulty: AiDifficulty,
 }
 
 /// Deterministic match bootstrap payload sent by server to all clients on match start.
@@ -187,7 +344,21 @@ pub struct MatchInit {
     pub match_id: String,
     pub seed: u64,
     pub map_size: MapSize,
+    #[serde(default)]
+    pub map_type: MapType,
     pub pop_limit: u16,
+    #[serde(default)]
+    pub starting_age: StartingAge,
+    #[serde(default)]
+    pub starting_resources: StartingResources,
+    #[serde(default)]
+    pub victory: VictoryCondition,
+    #[serde(default)]
+    pub reveal_map: RevealMap,
+    #[serde(default)]
+    pub game_speed: GameSpeed,
+    #[serde(default)]
+    pub full_tech_tree: bool,
     /// Number of simulation ticks per lockstep turn (e.g., 2 ticks @ 20Hz = 10 turns/sec).
     pub ticks_per_turn: u8,
     /// Lockstep command delay in turns (e.g., 2 turns = 200ms).

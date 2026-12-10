@@ -394,6 +394,8 @@ impl AppState {
                 color: slot.color,
                 team: slot.team,
                 civ: slot.civ,
+                is_ai: false,
+                ai_difficulty: room.state.config.ai_difficulty,
             })
             .collect();
 
@@ -401,7 +403,14 @@ impl AppState {
             match_id: match_id.clone(),
             seed,
             map_size: room.state.config.map_size,
+            map_type: room.state.config.map_type,
             pop_limit: room.state.config.pop_limit,
+            starting_age: room.state.config.starting_age,
+            starting_resources: room.state.config.starting_resources,
+            victory: room.state.config.victory,
+            reveal_map: room.state.config.reveal_map,
+            game_speed: room.state.config.game_speed,
+            full_tech_tree: room.state.config.full_tech_tree,
             ticks_per_turn: 2,
             turn_delay: 2,
             players: players.clone(),

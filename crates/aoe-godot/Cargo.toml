@@ -18,4 +18,5 @@ aoe-net = { path = "../aoe-net" }
 aoe-protocol = { path = "../aoe-protocol" }
 aoe-sim = { path = "../aoe-sim" }
 godot = { version = "0.4", features = ["api-4-4"] }
+serde = { workspace = true }
 serde_json = { workspace = true }

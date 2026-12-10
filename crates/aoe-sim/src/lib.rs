@@ -15,20 +15,23 @@ pub mod map;
 pub mod world;
 
 pub use world::{
-    RenderArtifact, RenderBuilding, RenderPlayerHud, RenderProjectile, RenderResource,
-    RenderSnapshot, RenderUnit, SimWorld,
+    RenderArtifact, RenderBuilding, RenderCorpse, RenderPlayerHud, RenderProjectile,
+    RenderResource, RenderSnapshot, RenderUnit, SimWorld,
 };
 
 #[cfg(test)]
 mod tests {
-    use aoe_protocol::lobby::{CivilizationId, MapSize, PlayerColor};
+    use aoe_protocol::lobby::{
+        AiDifficulty, CivilizationId, GameSpeed, MapSize, MapType, PlayerColor, RevealMap,
+        StartingAge, StartingResources, VictoryCondition,
+    };
     use aoe_protocol::sim_types::{
-        BuildingKind, MatchInit, MatchPlayerConfig, PlayerCommand, ResourceKind, TileCoord,
-        TurnCommand, UnitKind,
+        Age, BuildingKind, DiplomaticStance, MatchInit, MatchPlayerConfig, PlayerCommand,
+        ResourceKind, TechId, TileCoord, TurnCommand, UnitKind, UnitStance,
     };
 
     use crate::fixed::{Fixed, FixedVec2, isqrt_u128};
-    use crate::fog::{FOG_UNEXPLORED, FOG_VISIBLE};
+    use crate::fog::{FOG_EXPLORED, FOG_UNEXPLORED, FOG_VISIBLE};
     use crate::world::SimWorld;
 
     fn sample_8_player_init(seed: u64, map_size: MapSize) -> MatchInit {
@@ -40,6 +43,8 @@ mod tests {
                 color: PlayerColor::ALL[usize::from(i)],
                 team: i + 1,
                 civ: CivilizationId::Greek,
+                is_ai: false,
+                ai_difficulty: AiDifficulty::Moderate,
             })
             .collect();
 
@@ -47,7 +52,14 @@ mod tests {
             match_id: "test-match-8p".to_string(),
             seed,
             map_size,
+            map_type: MapType::Highland,
             pop_limit: 50,
+            starting_age: StartingAge::Stone,
+            starting_resources: StartingResources::Default,
+            victory: VictoryCondition::Standard,
+            reveal_map: RevealMap::Normal,
+            game_speed: GameSpeed::Normal,
+            full_tech_tree: false,
             ticks_per_turn: 2,
             turn_delay: 2,
             players,
@@ -119,16 +131,14 @@ mod tests {
     }
 
     #[test]
-    fn fog_of_war_hides_distant_enemies_and_keeps_base_visible() {
+    fn fog_of_war_and_reveal_map_modes_work() {
         let init = sample_8_player_init(42, MapSize::Medium);
         let world = SimWorld::new(&init);
 
-        // Player 0 snapshot must ONLY show Player 0's units (enemies across the map are hidden!)
         let snap_p0 = world.render_snapshot_for(Some(0));
         assert!(snap_p0.units.iter().all(|u| u.owner == 0));
         assert!(snap_p0.buildings.iter().all(|b| b.owner == 0));
 
-        // Player 0's TC tile is Visible, while opposite corner is Unexplored
         let tc = world
             .buildings
             .values()
@@ -143,6 +153,137 @@ mod tests {
             world.fog.visibility_at(p0_team, TileCoord::new(0, 0)),
             FOG_UNEXPLORED
         );
+
+        let mut init_exp = init.clone();
+        init_exp.reveal_map = RevealMap::Explored;
+        let world_exp = SimWorld::new(&init_exp);
+        assert_eq!(
+            world_exp.fog.visibility_at(p0_team, TileCoord::new(0, 0)),
+            FOG_EXPLORED
+        );
+
+        let mut init_all = init;
+        init_all.reveal_map = RevealMap::AllVisible;
+        let world_all = SimWorld::new(&init_all);
+        assert_eq!(
+            world_all.fog.visibility_at(p0_team, TileCoord::new(0, 0)),
+            FOG_VISIBLE
+        );
+    }
+
+    #[test]
+    fn custom_match_settings_post_iron_deathmatch_all_map_types() {
+        for map_type in [
+            MapType::Highland,
+            MapType::Inland,
+            MapType::Coastal,
+            MapType::Continental,
+            MapType::Mediterranean,
+            MapType::Islands,
+            MapType::Rivers,
+        ] {
+            let mut init = sample_8_player_init(1997, MapSize::Tiny);
+            init.map_type = map_type;
+            init.starting_age = StartingAge::PostIron;
+            init.starting_resources = StartingResources::Deathmatch;
+            let world = SimWorld::new(&init);
+            assert_eq!(world.players[&0].age, Age::Iron);
+            assert_eq!(world.players[&0].food, 20_000);
+            assert!(world.players[&0].has_tech(TechId::Metallurgy));
+            assert!(world.players[&0].has_tech(TechId::Monotheism));
+        }
+
+        // Verify Perlin noise produces genuinely distinct maps for different seeds while staying deterministic!
+        let mut init_a = sample_8_player_init(1001, MapSize::Small);
+        init_a.map_type = MapType::Mediterranean;
+        let mut init_b = sample_8_player_init(2002, MapSize::Small);
+        init_b.map_type = MapType::Mediterranean;
+        let wa1 = SimWorld::new(&init_a);
+        let wa2 = SimWorld::new(&init_a);
+        let wb = SimWorld::new(&init_b);
+        assert_eq!(wa1.state_hash(), wa2.state_hash());
+        assert_ne!(wa1.map.tiles, wb.map.tiles);
+        assert_ne!(wa1.state_hash(), wb.state_hash());
+    }
+
+    #[test]
+    fn civ_bonuses_diplomacy_tribute_and_stances_work() {
+        let mut init = sample_8_player_init(555, MapSize::Tiny);
+        init.players.truncate(2);
+        init.players[0].civ = CivilizationId::Shang;
+        init.players[1].civ = CivilizationId::Roman;
+        init.starting_resources = StartingResources::High;
+        let mut world = SimWorld::new(&init);
+
+        // Shang villager discount: 35 Food instead of 50!
+        let tc_id = world
+            .buildings
+            .values()
+            .find(|b| b.owner == 0 && b.kind == BuildingKind::TownCenter)
+            .expect("tc")
+            .id;
+        let food_before = world.players[&0].food;
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::TrainUnit {
+                building_id: tc_id,
+                unit_kind: UnitKind::Villager,
+            },
+        }]);
+        assert_eq!(food_before - world.players[&0].food, 35);
+
+        // Cancel training refunds 35 Food cleanly
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::CancelTrain {
+                building_id: tc_id,
+                queue_index: 0,
+            },
+        }]);
+        assert_eq!(world.players[&0].food, food_before);
+
+        // Diplomacy & Tribute
+        assert!(world.are_enemies(0, 1));
+        let p1_gold_before = world.players[&1].gold;
+        world.apply_turn(&[
+            TurnCommand {
+                player_id: 0,
+                command: PlayerCommand::SetDiplomacy {
+                    target_player: 1,
+                    stance: DiplomaticStance::Ally,
+                },
+            },
+            TurnCommand {
+                player_id: 0,
+                command: PlayerCommand::SendTribute {
+                    target_player: 1,
+                    resource: ResourceKind::Gold,
+                    amount: 200,
+                },
+            },
+        ]);
+        assert!(!world.are_enemies(0, 1));
+        assert_eq!(world.players[&1].gold, p1_gold_before + 200);
+
+        // Stance change & DeleteEntities (spawns decaying Corpse!)
+        let uid = world.units.values().find(|u| u.owner == 0).unwrap().id;
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::SetUnitStance {
+                unit_ids: vec![uid],
+                stance: UnitStance::StandGround,
+            },
+        }]);
+        assert_eq!(world.units[&uid].stance, UnitStance::StandGround);
+
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::DeleteEntities {
+                entity_ids: vec![uid],
+            },
+        }]);
+        assert!(!world.units.contains_key(&uid));
+        assert_eq!(world.corpses.len(), 1);
     }
 
     #[test]
@@ -151,7 +292,14 @@ mod tests {
             match_id: "ai-test".to_string(),
             seed: 999,
             map_size: MapSize::Tiny,
+            map_type: MapType::Highland,
             pop_limit: 50,
+            starting_age: StartingAge::Stone,
+            starting_resources: StartingResources::Default,
+            victory: VictoryCondition::Standard,
+            reveal_map: RevealMap::Normal,
+            game_speed: GameSpeed::Normal,
+            full_tech_tree: false,
             ticks_per_turn: 2,
             turn_delay: 0,
             players: vec![
@@ -162,6 +310,8 @@ mod tests {
                     color: PlayerColor::Blue,
                     team: 1,
                     civ: CivilizationId::Roman,
+                    is_ai: false,
+                    ai_difficulty: AiDifficulty::Moderate,
                 },
                 MatchPlayerConfig {
                     player_id: 1,
@@ -170,18 +320,17 @@ mod tests {
                     color: PlayerColor::Red,
                     team: 2,
                     civ: CivilizationId::Greek,
+                    is_ai: true,
+                    ai_difficulty: AiDifficulty::Hard,
                 },
             ],
         };
 
         let mut world = SimWorld::new(&init);
-        world.set_player_ai(1, true);
-
         for _ in 0..300 {
             world.apply_turn(&[]);
         }
 
-        // AI gathered resources and built at least one new building (House or Barracks)
         assert!(world.players[&1].resources_gathered > 0);
         let ai_buildings = world.buildings.values().filter(|b| b.owner == 1).count();
         assert!(
@@ -242,7 +391,6 @@ mod tests {
             .tile;
         let vil_id = world.units.values().find(|u| u.owner == 0).expect("vil").id;
 
-        // Place a Farm near Town Center (75 Wood)
         let farm_spot = TileCoord::new(tc.x + 4, tc.y + 1);
         assert!(world.can_place_building(0, BuildingKind::Farm, farm_spot));
         world.apply_turn(&[TurnCommand {
@@ -254,7 +402,6 @@ mod tests {
             },
         }]);
 
-        // Advance turns so villager builds Farm and automatically farms & drops off Food!
         let food_before = world.players[&0].food;
         for _ in 0..220 {
             world.apply_turn(&[]);
@@ -271,7 +418,14 @@ mod tests {
             match_id: "duel-1".to_string(),
             seed: 7,
             map_size: MapSize::Tiny,
+            map_type: MapType::Highland,
             pop_limit: 50,
+            starting_age: StartingAge::Stone,
+            starting_resources: StartingResources::Default,
+            victory: VictoryCondition::Standard,
+            reveal_map: RevealMap::Normal,
+            game_speed: GameSpeed::Normal,
+            full_tech_tree: false,
             ticks_per_turn: 2,
             turn_delay: 2,
             players: vec![
@@ -282,6 +436,8 @@ mod tests {
                     color: PlayerColor::Blue,
                     team: 1,
                     civ: CivilizationId::Roman,
+                    is_ai: false,
+                    ai_difficulty: AiDifficulty::Moderate,
                 },
                 MatchPlayerConfig {
                     player_id: 1,
@@ -290,6 +446,8 @@ mod tests {
                     color: PlayerColor::Red,
                     team: 2,
                     civ: CivilizationId::Greek,
+                    is_ai: false,
+                    ai_difficulty: AiDifficulty::Moderate,
                 },
             ],
         };

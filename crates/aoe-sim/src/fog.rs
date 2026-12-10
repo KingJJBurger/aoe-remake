@@ -38,6 +38,26 @@ impl FogOfWar {
             .or_insert_with(|| vec![FOG_UNEXPLORED; len]);
     }
 
+    /// Marks every tile on the map as at least `Explored` for `team` (`RevealMap::Explored`).
+    pub fn mark_all_explored(&mut self, team: u8) {
+        self.ensure_team(team);
+        if let Some(grid) = self.teams.get_mut(&team) {
+            for cell in grid.iter_mut() {
+                if *cell == FOG_UNEXPLORED {
+                    *cell = FOG_EXPLORED;
+                }
+            }
+        }
+    }
+
+    /// Marks every tile on the map as `Visible` for `team` (`RevealMap::AllVisible`).
+    pub fn mark_all_visible(&mut self, team: u8) {
+        self.ensure_team(team);
+        if let Some(grid) = self.teams.get_mut(&team) {
+            grid.fill(FOG_VISIBLE);
+        }
+    }
+
     /// Downgrades all currently `Visible` tiles to `Explored` before stamping fresh line-of-sight.
     pub fn begin_frame(&mut self) {
         for grid in self.teams.values_mut() {

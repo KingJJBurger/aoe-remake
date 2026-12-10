@@ -74,6 +74,9 @@ impl AssetProvider for DummyPixelProvider {
             TileTypeId::ForestFloor => {
                 Self::draw_iso_diamond([64, 112, 52], [52, 92, 42], [78, 128, 62])
             }
+            TileTypeId::Shallows => {
+                Self::draw_iso_diamond([104, 152, 162], [86, 134, 144], [128, 174, 182])
+            }
         };
         Ok(surface)
     }
@@ -88,7 +91,7 @@ impl AssetProvider for DummyPixelProvider {
         let outline = [24, 20, 18, 255];
 
         let surface = match sprite {
-            // Units
+            // Land Units
             SpriteId::UnitVillager
             | SpriteId::UnitClubman
             | SpriteId::UnitAxeman
@@ -100,7 +103,12 @@ impl AssetProvider for DummyPixelProvider {
             | SpriteId::UnitHoplite
             | SpriteId::UnitPriest
             | SpriteId::UnitCatapult
-            | SpriteId::UnitBallista => {
+            | SpriteId::UnitBallista
+            | SpriteId::UnitCompositeBowman
+            | SpriteId::UnitChariot
+            | SpriteId::UnitChariotArcher
+            | SpriteId::UnitHorseArcher
+            | SpriteId::UnitWarElephant => {
                 let mut s = SpriteSurface::new(24, 32, 12, 28);
                 Self::draw_rect(&mut s, 6, 26, 12, 4, [0, 0, 0, 96]);
                 Self::draw_rect(&mut s, 8, 20, 3, 7, [90, 65, 45, 255]);
@@ -114,6 +122,21 @@ impl AssetProvider for DummyPixelProvider {
                 } else if !matches!(sprite, SpriteId::UnitVillager) {
                     Self::draw_rect(&mut s, 18, 8, 3, 12, [195, 200, 210, 255]);
                 }
+                s
+            }
+
+            // Naval Ships
+            SpriteId::UnitFishingBoat
+            | SpriteId::UnitTradeBoat
+            | SpriteId::UnitWarGalley
+            | SpriteId::UnitTrireme
+            | SpriteId::UnitTransportShip => {
+                let mut s = SpriteSurface::new(40, 36, 20, 28);
+                Self::draw_rect(&mut s, 4, 22, 32, 9, outline);
+                Self::draw_rect(&mut s, 6, 23, 28, 7, [132, 86, 44, 255]);
+                Self::draw_rect(&mut s, 19, 6, 2, 18, [96, 62, 32, 255]);
+                Self::draw_rect(&mut s, 10, 8, 16, 11, [240, 234, 214, 255]);
+                Self::draw_rect(&mut s, 13, 11, 10, 5, team_rgba);
                 s
             }
 
@@ -149,7 +172,8 @@ impl AssetProvider for DummyPixelProvider {
             | SpriteId::BuildingAcademy
             | SpriteId::BuildingSiegeWorkshop
             | SpriteId::BuildingGovernmentCenter
-            | SpriteId::BuildingWonder => {
+            | SpriteId::BuildingWonder
+            | SpriteId::BuildingDock => {
                 let mut s = SpriteSurface::new(64, 64, 32, 52);
                 Self::draw_rect(&mut s, 8, 46, 48, 12, [0, 0, 0, 90]);
                 Self::draw_rect(&mut s, 10, 24, 44, 28, outline);

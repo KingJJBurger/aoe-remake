@@ -1,10 +1,11 @@
-//! Simulation entities: units, buildings, projectiles, resource nodes, artifacts, and player states.
+//! Simulation entities: units, corpses, buildings, projectiles, resource nodes, artifacts, and player states.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use aoe_protocol::lobby::{CivilizationId, PlayerColor};
+use aoe_protocol::lobby::{AiDifficulty, CivilizationId, PlayerColor};
 use aoe_protocol::sim_types::{
-    Age, BuildingKind, EntityId, PlayerId, ResourceKind, TechId, TileCoord, UnitKind,
+    Age, BuildingKind, DiplomaticStance, EntityId, PlayerId, ResourceKind, TechId, TileCoord,
+    UnitKind, UnitStance,
 };
 use serde::{Deserialize, Serialize};
 
@@ -19,12 +20,32 @@ pub enum UnitOrder {
     MoveTo {
         target: TileCoord,
     },
+    AttackMove {
+        target: TileCoord,
+    },
+    Patrol {
+        origin: TileCoord,
+        target: TileCoord,
+        going_to_target: bool,
+    },
     Gather {
         resource_id: EntityId,
     },
     ReturnResource {
         dropoff_building_id: EntityId,
         last_resource_id: EntityId,
+    },
+    TradeDock {
+        home_dock_id: EntityId,
+        target_dock_id: EntityId,
+        carrying_gold: u32,
+        going_to_target: bool,
+    },
+    BoardTransport {
+        transport_id: EntityId,
+    },
+    UnloadAt {
+        target: TileCoord,
     },
     Build {
         building_id: EntityId,
@@ -54,12 +75,31 @@ pub struct Unit {
     pub hp: i32,
     pub max_hp: i32,
     pub order: UnitOrder,
+    pub stance: UnitStance,
+    pub guard_pos: FixedVec2,
     pub path: Vec<TileCoord>,
     pub carry_kind: Option<ResourceKind>,
     pub carry_amount: u16,
     pub action_timer: u16,
     pub facing_left: bool,
+    /// 8-way facing compass (`0=E, 1=SE, 2=S, 3=SW, 4=W, 5=NW, 6=N, 7=NE`).
+    pub facing_dir: u8,
     pub anim_state: UnitAnimState,
+    /// Land units embarked aboard a `TransportShip` (max 5).
+    pub passengers: Vec<Unit>,
+}
+
+/// Fading fallen unit playing its 0 A.D. death animation before decaying.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Corpse {
+    pub id: EntityId,
+    pub owner: PlayerId,
+    pub kind: UnitKind,
+    pub sprite: SpriteId,
+    pub pos: FixedVec2,
+    pub facing_left: bool,
+    pub remaining_ticks: u16,
+    pub max_ticks: u16,
 }
 
 /// Active production item in a building's training queue.
@@ -123,7 +163,7 @@ pub struct SimEvent {
     pub owner: Option<PlayerId>,
 }
 
-/// Gatherable resource node (berries, trees, gold, stone, huntable gazelle/elephant, shore fish, farms).
+/// Gatherable resource node (berries, trees, gold, stone, huntable gazelle/elephant, shore/deep fish, farms).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResourceNode {
     pub id: EntityId,
@@ -146,7 +186,7 @@ pub struct Artifact {
     pub hold_ticks: u64,
 }
 
-/// Per-player economy, age, researched techs, stats, and match status.
+/// Per-player economy, age, researched techs, diplomacy, AI config, stats, and match status.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlayerState {
     pub player_id: PlayerId,
@@ -155,12 +195,15 @@ pub struct PlayerState {
     pub color: PlayerColor,
     pub team: u8,
     pub civ: CivilizationId,
+    pub is_ai: bool,
+    pub ai_difficulty: AiDifficulty,
     pub age: Age,
     pub food: u32,
     pub wood: u32,
     pub gold: u32,
     pub stone: u32,
     pub techs: BTreeSet<TechId>,
+    pub diplomacy: BTreeMap<PlayerId, DiplomaticStance>,
     pub defeated: bool,
     pub units_killed: u32,
     pub units_lost: u32,
@@ -171,6 +214,17 @@ impl PlayerState {
     #[must_use]
     pub fn has_tech(&self, tech: TechId) -> bool {
         self.techs.contains(&tech)
+    }
+
+    #[must_use]
+    pub fn stance_toward(&self, other: PlayerId) -> DiplomaticStance {
+        if other == self.player_id {
+            return DiplomaticStance::Ally;
+        }
+        self.diplomacy
+            .get(&other)
+            .copied()
+            .unwrap_or(DiplomaticStance::Enemy)
     }
 
     #[must_use]

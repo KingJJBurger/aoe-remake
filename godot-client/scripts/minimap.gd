@@ -20,6 +20,8 @@ func set_map(w: int, h: int, tiles: PackedByteArray) -> void:
 	map_width = w
 	map_height = h
 	map_tiles = tiles
+	fog_grid = PackedByteArray()
+	_refresh_accum = 1.0
 	if w > 0 and h > 0:
 		_img = Image.create(w, h, false, Image.FORMAT_RGBA8)
 		_tex = ImageTexture.create_from_image(_img)
@@ -37,10 +39,13 @@ func update_minimap(new_snap: Dictionary, new_fog: PackedByteArray, delta: float
 
 
 func _rebuild_texture() -> void:
+	if map_tiles.size() < map_width * map_height:
+		return
+	var fog_ok := fog_grid.size() == map_width * map_height
 	for y in range(map_height):
 		var row := y * map_width
 		for x in range(map_width):
-			var fog := fog_grid[row + x] if (row + x) < fog_grid.size() else 2
+			var fog := fog_grid[row + x] if fog_ok else 2
 			if fog == 0:
 				_img.set_pixel(x, y, Color(0.04, 0.04, 0.06, 1.0))
 				continue
@@ -88,7 +93,9 @@ func _tile_color(tid: int) -> Color:
 		1: return Color(0.55, 0.44, 0.30)  # Dirt
 		2: return Color(0.82, 0.72, 0.46)  # Sand
 		3: return Color(0.14, 0.42, 0.68)  # Water
-		_: return Color(0.24, 0.40, 0.20)  # Forest
+		4: return Color(0.24, 0.40, 0.20)  # Forest
+		5: return Color(0.38, 0.62, 0.68)  # Shallows (River Ford)
+		_: return Color(0.24, 0.40, 0.20)
 
 
 func _draw() -> void:

@@ -1,17 +1,38 @@
 class_name AudioManager
 extends Node
 
-## Polyphonic RTS Sound & Music Manager powered by Higgsfield-generated audio assets.
+## Polyphonic RTS Sound & Music Manager supporting both 0 A.D. CC-BY-SA OGG audio
+## and bundled fallback MP3 studio SFX.
 
 var music_enabled: bool = true
 var sfx_enabled: bool = true
+var use_0ad_audio: bool = true
 
 var _music_player: AudioStreamPlayer
 var _sfx_players: Array[AudioStreamPlayer] = []
 var _streams: Dictionary = {}
 var _last_play_ms: Dictionary = {}
+var _music_tracks: Array[AudioStream] = []
+var _music_idx: int = 0
 
-const SFX_PATHS := {
+const SFX_0AD_PATHS := {
+	"UnitSelect": "res://assets/themes/0ad/audio/sfx_select.ogg",
+	"UnitMove": "res://assets/themes/0ad/audio/sfx_move.ogg",
+	"GatherChop": "res://assets/themes/0ad/audio/sfx_chop.ogg",
+	"BuildHammer": "res://assets/themes/0ad/audio/sfx_build.ogg",
+	"AttackHit": "res://assets/themes/0ad/audio/sfx_sword.ogg",
+	"BowShoot": "res://assets/themes/0ad/audio/sfx_bow.ogg",
+	"BuildingComplete": "res://assets/themes/0ad/audio/sfx_complete.ogg",
+	"UnitTrained": "res://assets/themes/0ad/audio/sfx_complete.ogg",
+	"AgeAdvance": "res://assets/themes/0ad/audio/sfx_age_up.ogg",
+	"TechResearched": "res://assets/themes/0ad/audio/sfx_complete.ogg",
+	"Tribute": "res://assets/themes/0ad/audio/sfx_complete.ogg",
+	"UnitDeath": "res://assets/themes/0ad/audio/sfx_sword.ogg",
+	"Victory": "res://assets/themes/0ad/audio/sfx_age_up.ogg",
+	"CatapultHit": "res://assets/themes/0ad/audio/sfx_catapult.ogg",
+}
+
+const SFX_FALLBACK_PATHS := {
 	"UnitSelect": "res://assets/audio/sfx_select.mp3",
 	"UnitMove": "res://assets/audio/sfx_move.mp3",
 	"GatherChop": "res://assets/audio/sfx_chop.mp3",
@@ -21,6 +42,8 @@ const SFX_PATHS := {
 	"BuildingComplete": "res://assets/audio/sfx_complete.mp3",
 	"UnitTrained": "res://assets/audio/sfx_complete.mp3",
 	"AgeAdvance": "res://assets/audio/sfx_age_up.mp3",
+	"TechResearched": "res://assets/audio/sfx_complete.mp3",
+	"Tribute": "res://assets/audio/sfx_trade.mp3",
 	"UnitDeath": "res://assets/audio/sfx_sword.mp3",
 	"Victory": "res://assets/audio/sfx_age_up.mp3",
 	"CatapultHit": "res://assets/audio/sfx_catapult.mp3",
@@ -47,9 +70,10 @@ const SFX_COOLDOWN_MS := {
 func _ready() -> void:
 	_music_player = AudioStreamPlayer.new()
 	_music_player.volume_db = -14.0
+	_music_player.finished.connect(_on_music_finished)
 	add_child(_music_player)
 
-	for _i in range(10):
+	for _i in range(12):
 		var p := AudioStreamPlayer.new()
 		p.volume_db = -6.0
 		add_child(p)
@@ -59,20 +83,55 @@ func _ready() -> void:
 	_start_music()
 
 
+func set_0ad_mode(enabled: bool) -> void:
+	if use_0ad_audio == enabled:
+		return
+	use_0ad_audio = enabled
+	_streams.clear()
+	_music_tracks.clear()
+	_load_audio_assets()
+	_start_music()
+
+
 func _load_audio_assets() -> void:
-	for key in SFX_PATHS:
-		var stream := _load_mp3(SFX_PATHS[key])
+	for key in SFX_FALLBACK_PATHS:
+		var stream: AudioStream = null
+		if use_0ad_audio and SFX_0AD_PATHS.has(key):
+			stream = _load_audio_file(SFX_0AD_PATHS[key])
+		if stream == null:
+			stream = _load_audio_file(SFX_FALLBACK_PATHS[key])
 		if stream != null:
 			_streams[key] = stream
 
 
 func _start_music() -> void:
-	var bgm := _load_mp3("res://assets/audio/music_ambient.mp3")
-	if bgm != null:
-		bgm.loop = true
-		_music_player.stream = bgm
+	_music_tracks.clear()
+	if use_0ad_audio:
+		for p in [
+			"res://assets/themes/0ad/audio/music_mediterranean.ogg",
+			"res://assets/themes/0ad/audio/music_city_state.ogg",
+		]:
+			var s := _load_audio_file(p)
+			if s != null:
+				_music_tracks.append(s)
+	if _music_tracks.is_empty():
+		var bgm := _load_audio_file("res://assets/audio/music_ambient.mp3")
+		if bgm != null:
+			_music_tracks.append(bgm)
+
+	if not _music_tracks.is_empty():
+		_music_idx = 0
+		_music_player.stream = _music_tracks[0]
 		if music_enabled:
 			_music_player.play()
+
+
+func _on_music_finished() -> void:
+	if not music_enabled or _music_tracks.is_empty():
+		return
+	_music_idx = (_music_idx + 1) % _music_tracks.size()
+	_music_player.stream = _music_tracks[_music_idx]
+	_music_player.play()
 
 
 func toggle_music() -> bool:
@@ -104,14 +163,16 @@ func play_sfx(sound_name: String) -> void:
 			return
 
 
-func _load_mp3(res_path: String) -> AudioStreamMP3:
+func _load_audio_file(res_path: String) -> AudioStream:
 	if ResourceLoader.exists(res_path):
 		var res := ResourceLoader.load(res_path)
-		if res is AudioStreamMP3:
+		if res is AudioStream:
 			return res
 	var abs_path := ProjectSettings.globalize_path(res_path)
 	if not FileAccess.file_exists(abs_path):
 		return null
+	if res_path.ends_with(".ogg"):
+		return AudioStreamOggVorbis.load_from_file(abs_path)
 	var f := FileAccess.open(abs_path, FileAccess.READ)
 	if f == null:
 		return null

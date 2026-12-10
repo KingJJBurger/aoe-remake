@@ -70,6 +70,7 @@ async fn four_player_lockstep_match_persists_stats_and_replay() {
                 max_players: 8,
                 pop_limit: 150,
                 map_seed: Some(2026_1997),
+                ..LobbyConfig::default()
             },
         })
         .unwrap();

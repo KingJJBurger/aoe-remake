@@ -52,6 +52,7 @@ dependencies = [
  "aoe-protocol",
  "aoe-sim",
  "godot",
+ "serde",
  "serde_json",
 ]
 

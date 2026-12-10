@@ -1,7 +1,7 @@
 //! Abstract visual, animation, and audio identifiers.
 //!
 //! The simulation never references concrete file paths, textures, or shader names.
-//! Renderers resolve these IDs via `ThemeProvider` / `AssetProvider` so HQ, Pixel, and future
+//! Renderers resolve these IDs via `ThemeProvider` / `AssetProvider` so 0 A.D., HQ, Pixel, and
 //! Original CD themes work seamlessly in the same multiplayer match.
 
 use aoe_protocol::sim_types::{BuildingKind, ResourceKind, UnitKind};
@@ -16,12 +16,19 @@ pub enum TileTypeId {
     Sand = 2,
     Water = 3,
     ForestFloor = 4,
+    /// Fordable shallow water: traversable by BOTH land units and naval vessels!
+    Shallows = 5,
 }
 
 impl TileTypeId {
     #[must_use]
     pub const fn is_walkable(self) -> bool {
         !matches!(self, Self::Water)
+    }
+
+    #[must_use]
+    pub const fn is_navigable(self) -> bool {
+        matches!(self, Self::Water | Self::Shallows)
     }
 }
 
@@ -39,6 +46,7 @@ pub enum UnitAnimState {
     Attack = 4,
     Heal = 5,
     Convert = 6,
+    Death = 7,
 }
 
 /// Abstract projectile visual type.
@@ -55,7 +63,7 @@ pub enum ProjectileKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(u16)]
 pub enum SpriteId {
-    // Units (100..111)
+    // Units (100..121)
     UnitVillager = 100,
     UnitClubman = 101,
     UnitAxeman = 102,
@@ -68,8 +76,18 @@ pub enum SpriteId {
     UnitPriest = 109,
     UnitCatapult = 110,
     UnitBallista = 111,
+    UnitCompositeBowman = 112,
+    UnitChariot = 113,
+    UnitChariotArcher = 114,
+    UnitHorseArcher = 115,
+    UnitWarElephant = 116,
+    UnitFishingBoat = 117,
+    UnitTradeBoat = 118,
+    UnitWarGalley = 119,
+    UnitTrireme = 120,
+    UnitTransportShip = 121,
 
-    // Buildings (200..215)
+    // Buildings (200..216)
     BuildingTownCenter = 200,
     BuildingHouse = 201,
     BuildingGranary = 202,
@@ -86,6 +104,7 @@ pub enum SpriteId {
     BuildingSiegeWorkshop = 213,
     BuildingGovernmentCenter = 214,
     BuildingWonder = 215,
+    BuildingDock = 216,
 
     // Resources & Map Objectives (300..308)
     ResourceBerryBush = 300,
@@ -114,6 +133,16 @@ impl From<UnitKind> for SpriteId {
             UnitKind::Priest => Self::UnitPriest,
             UnitKind::Catapult => Self::UnitCatapult,
             UnitKind::Ballista => Self::UnitBallista,
+            UnitKind::CompositeBowman => Self::UnitCompositeBowman,
+            UnitKind::Chariot => Self::UnitChariot,
+            UnitKind::ChariotArcher => Self::UnitChariotArcher,
+            UnitKind::HorseArcher => Self::UnitHorseArcher,
+            UnitKind::WarElephant => Self::UnitWarElephant,
+            UnitKind::FishingBoat => Self::UnitFishingBoat,
+            UnitKind::TradeBoat => Self::UnitTradeBoat,
+            UnitKind::WarGalley => Self::UnitWarGalley,
+            UnitKind::Trireme => Self::UnitTrireme,
+            UnitKind::TransportShip => Self::UnitTransportShip,
         }
     }
 }
@@ -137,6 +166,7 @@ impl From<BuildingKind> for SpriteId {
             BuildingKind::SiegeWorkshop => Self::BuildingSiegeWorkshop,
             BuildingKind::GovernmentCenter => Self::BuildingGovernmentCenter,
             BuildingKind::Wonder => Self::BuildingWonder,
+            BuildingKind::Dock => Self::BuildingDock,
         }
     }
 }
@@ -172,4 +202,6 @@ pub enum SoundId {
     PriestConvert = 14,
     FishSplash = 15,
     MarketTrade = 16,
+    TechResearched = 17,
+    Tribute = 18,
 }
