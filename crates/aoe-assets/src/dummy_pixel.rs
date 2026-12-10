@@ -1,4 +1,4 @@
-//! Procedural crisp pixel-art placeholder provider (`ThemeId::PixelClassic`) for Phase 1–3.
+//! Procedural crisp pixel-art placeholder provider (`ThemeId::PixelClassic`) for fallback & classic mode.
 
 use aoe_sim::ids::{SpriteId, TileTypeId};
 
@@ -74,6 +74,9 @@ impl AssetProvider for DummyPixelProvider {
             TileTypeId::ForestFloor => {
                 Self::draw_iso_diamond([64, 112, 52], [52, 92, 42], [78, 128, 62])
             }
+            TileTypeId::Shallows => {
+                Self::draw_iso_diamond([104, 152, 162], [86, 134, 144], [128, 174, 182])
+            }
         };
         Ok(surface)
     }
@@ -88,34 +91,74 @@ impl AssetProvider for DummyPixelProvider {
         let outline = [24, 20, 18, 255];
 
         let surface = match sprite {
-            // Units: 24x32 crisp pixel pawns with team-colored tunic/shield
+            // Land Units
             SpriteId::UnitVillager
             | SpriteId::UnitClubman
             | SpriteId::UnitAxeman
             | SpriteId::UnitBowman
             | SpriteId::UnitScout
             | SpriteId::UnitSwordsman
-            | SpriteId::UnitCavalry => {
+            | SpriteId::UnitCavalry
+            | SpriteId::UnitSlinger
+            | SpriteId::UnitHoplite
+            | SpriteId::UnitPriest
+            | SpriteId::UnitCatapult
+            | SpriteId::UnitBallista
+            | SpriteId::UnitCompositeBowman
+            | SpriteId::UnitChariot
+            | SpriteId::UnitChariotArcher
+            | SpriteId::UnitHorseArcher
+            | SpriteId::UnitWarElephant => {
                 let mut s = SpriteSurface::new(24, 32, 12, 28);
-                // Shadow
                 Self::draw_rect(&mut s, 6, 26, 12, 4, [0, 0, 0, 96]);
-                // Legs
                 Self::draw_rect(&mut s, 8, 20, 3, 7, [90, 65, 45, 255]);
                 Self::draw_rect(&mut s, 13, 20, 3, 7, [90, 65, 45, 255]);
-                // Tunic (team color) + dark outline
                 Self::draw_rect(&mut s, 6, 11, 12, 10, outline);
                 Self::draw_rect(&mut s, 7, 12, 10, 8, team_rgba);
-                // Head
                 Self::draw_rect(&mut s, 8, 4, 8, 7, outline);
                 Self::draw_rect(&mut s, 9, 5, 6, 5, [232, 192, 152, 255]);
-                // Distinct weapon accent
-                if !matches!(sprite, SpriteId::UnitVillager) {
+                if matches!(sprite, SpriteId::UnitPriest) {
+                    Self::draw_rect(&mut s, 18, 5, 2, 18, [235, 205, 60, 255]);
+                } else if !matches!(sprite, SpriteId::UnitVillager) {
                     Self::draw_rect(&mut s, 18, 8, 3, 12, [195, 200, 210, 255]);
                 }
                 s
             }
 
-            // Buildings: 64x64 isometric block silhouettes with team banners
+            // Naval Ships
+            SpriteId::UnitFishingBoat
+            | SpriteId::UnitTradeBoat
+            | SpriteId::UnitWarGalley
+            | SpriteId::UnitTrireme
+            | SpriteId::UnitTransportShip => {
+                let mut s = SpriteSurface::new(40, 36, 20, 28);
+                Self::draw_rect(&mut s, 4, 22, 32, 9, outline);
+                Self::draw_rect(&mut s, 6, 23, 28, 7, [132, 86, 44, 255]);
+                Self::draw_rect(&mut s, 19, 6, 2, 18, [96, 62, 32, 255]);
+                Self::draw_rect(&mut s, 10, 8, 16, 11, [240, 234, 214, 255]);
+                Self::draw_rect(&mut s, 13, 11, 10, 5, team_rgba);
+                s
+            }
+
+            // Farm (walkable golden wheat plot)
+            SpriteId::BuildingFarm | SpriteId::ResourceFarmPlot => {
+                let mut s = SpriteSurface::new(64, 32, 32, 16);
+                Self::draw_rect(&mut s, 10, 6, 44, 20, [186, 148, 52, 255]);
+                for y in (8..24).step_by(4) {
+                    Self::draw_rect(&mut s, 12, y, 40, 2, [222, 184, 72, 255]);
+                }
+                s
+            }
+
+            // Stone Wall
+            SpriteId::BuildingStoneWall => {
+                let mut s = SpriteSurface::new(32, 32, 16, 24);
+                Self::draw_rect(&mut s, 6, 8, 20, 20, outline);
+                Self::draw_rect(&mut s, 8, 10, 16, 16, [175, 170, 160, 255]);
+                s
+            }
+
+            // Buildings
             SpriteId::BuildingTownCenter
             | SpriteId::BuildingHouse
             | SpriteId::BuildingGranary
@@ -123,22 +166,25 @@ impl AssetProvider for DummyPixelProvider {
             | SpriteId::BuildingBarracks
             | SpriteId::BuildingArcheryRange
             | SpriteId::BuildingStable
-            | SpriteId::BuildingWatchTower => {
+            | SpriteId::BuildingWatchTower
+            | SpriteId::BuildingMarket
+            | SpriteId::BuildingTemple
+            | SpriteId::BuildingAcademy
+            | SpriteId::BuildingSiegeWorkshop
+            | SpriteId::BuildingGovernmentCenter
+            | SpriteId::BuildingWonder
+            | SpriteId::BuildingDock => {
                 let mut s = SpriteSurface::new(64, 64, 32, 52);
-                // Ground shadow
                 Self::draw_rect(&mut s, 8, 46, 48, 12, [0, 0, 0, 90]);
-                // Stone/Timber walls
                 Self::draw_rect(&mut s, 10, 24, 44, 28, outline);
                 Self::draw_rect(&mut s, 12, 26, 40, 24, [186, 154, 112, 255]);
-                // Roof (team-colored trim)
                 Self::draw_rect(&mut s, 6, 12, 52, 14, outline);
                 Self::draw_rect(&mut s, 8, 14, 48, 10, team_rgba);
-                // Doorway
                 Self::draw_rect(&mut s, 26, 36, 12, 14, [64, 42, 26, 255]);
                 s
             }
 
-            // Resource nodes: 32x32 pixel art icons
+            // Resources & Wildlife
             SpriteId::ResourceBerryBush => {
                 let mut s = SpriteSurface::new(32, 32, 16, 26);
                 Self::draw_rect(&mut s, 6, 10, 20, 16, [44, 118, 44, 255]);
@@ -164,6 +210,29 @@ impl AssetProvider for DummyPixelProvider {
                 let mut s = SpriteSurface::new(32, 32, 16, 26);
                 Self::draw_rect(&mut s, 5, 12, 22, 14, [112, 116, 122, 255]);
                 Self::draw_rect(&mut s, 9, 14, 14, 8, [168, 174, 182, 255]);
+                s
+            }
+            SpriteId::ResourceGazelle | SpriteId::ResourceElephant => {
+                let mut s = SpriteSurface::new(32, 32, 16, 26);
+                let col = if matches!(sprite, SpriteId::ResourceElephant) {
+                    [126, 124, 130, 255]
+                } else {
+                    [188, 138, 86, 255]
+                };
+                Self::draw_rect(&mut s, 6, 12, 20, 12, col);
+                Self::draw_rect(&mut s, 22, 8, 6, 8, col);
+                s
+            }
+            SpriteId::ResourceFish => {
+                let mut s = SpriteSurface::new(32, 24, 16, 14);
+                Self::draw_rect(&mut s, 6, 8, 20, 8, [110, 195, 235, 255]);
+                Self::draw_rect(&mut s, 10, 10, 12, 4, [215, 238, 250, 255]);
+                s
+            }
+            SpriteId::MapArtifact => {
+                let mut s = SpriteSurface::new(32, 32, 16, 26);
+                Self::draw_rect(&mut s, 8, 10, 16, 14, [235, 192, 42, 255]);
+                Self::draw_rect(&mut s, 12, 6, 8, 4, [255, 236, 140, 255]);
                 s
             }
         };

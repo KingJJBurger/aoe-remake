@@ -1,0 +1,373 @@
+name: Release (Server, Linux, Windows, Android)
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v0.2.0)"
+        required: true
+        default: "v0.2.0"
+
+env:
+  CARGO_TERM_COLOR: always
+  GODOT_VERSION: "4.4.1-stable"
+  GODOT_TEMPLATE_DIR: "4.4.1.stable"
+
+jobs:
+  server-linux:
+    name: Dedicated Server (Linux x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build aoe-server (Linux release)
+        run: |
+          cargo build --release --locked -p aoe-server
+          strip target/release/aoe-server
+
+      - name: Package aoe-server-linux-x86_64.tar.gz
+        run: |
+          mkdir -p dist/aoe-server-linux-x86_64
+          cp target/release/aoe-server dist/aoe-server-linux-x86_64/
+          cp docker-compose.yml dist/aoe-server-linux-x86_64/
+          cat > dist/aoe-server-linux-x86_64/README-Server.txt <<'TXT'
+          Age of Empires 1 Remake — Dedicated Server (Linux x86_64)
+          =========================================================
+
+          Direktstart ohne Docker:
+            chmod +x aoe-server
+            AOE_BIND_ADDR=0.0.0.0:7777 AOE_DB_PATH=./data/aoe.db ./aoe-server
+
+          Oder mit Docker (Multi-Arch amd64 & arm64):
+            docker compose up -d
+            # Image: ghcr.io/kingjjburger/aoe-server:latest
+
+          Healthcheck:
+            curl http://127.0.0.1:7777/health
+          TXT
+          tar -czf dist/aoe-server-linux-x86_64.tar.gz -C dist aoe-server-linux-x86_64
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: release-server-linux
+          path: dist/aoe-server-linux-x86_64.tar.gz
+          if-no-files-found: error
+
+  server-windows:
+    name: Dedicated Server (Windows x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build aoe-server (Windows release)
+        run: cargo build --release --locked -p aoe-server
+
+      - name: Package aoe-server-windows-x86_64.zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/aoe-server-windows-x64 | Out-Null
+          Copy-Item target/release/aoe-server.exe dist/aoe-server-windows-x64/
+          Copy-Item docker-compose.yml dist/aoe-server-windows-x64/
+          @"
+          Age of Empires 1 Remake — Dedicated Server (Windows x64)
+          ========================================================
+
+          Start in PowerShell:
+            `$env:AOE_BIND_ADDR="0.0.0.0:7777"
+            .\aoe-server.exe
+
+          Oder per Docker (amd64 & arm64):
+            docker compose up -d
+            # Image: ghcr.io/kingjjburger/aoe-server:latest
+          "@ | Set-Content -Encoding UTF8 dist/aoe-server-windows-x64/README-Server.txt
+          Compress-Archive -Path dist/aoe-server-windows-x64 -DestinationPath dist/aoe-server-windows-x86_64.zip -Force
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: release-server-windows
+          path: dist/aoe-server-windows-x86_64.zip
+          if-no-files-found: error
+
+  client-linux:
+    name: Client (Linux x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build GDExtension (Linux x86_64 release)
+        run: |
+          cargo build --release --locked -p aoe-godot
+          strip target/release/libaoe_godot.so
+
+      - name: Install Godot 4.4.1 & Export Templates
+        run: |
+          curl -fSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q godot.zip
+          sudo mv "Godot_v${GODOT_VERSION}_linux.x86_64" /usr/local/bin/godot4
+          sudo chmod +x /usr/local/bin/godot4
+
+          curl -fSL -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}"
+          unzip -q templates.tpz -d templates_tmp
+          mv templates_tmp/templates/* "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/"
+          rm -rf godot.zip templates.tpz templates_tmp
+
+      - name: Export Linux Client
+        run: |
+          mkdir -p dist/AoE-Remake-Linux-x86_64
+          godot4 --headless --path godot-client --import || true
+          godot4 --headless --path godot-client --export-release "Linux" "$PWD/dist/AoE-Remake-Linux-x86_64/AoE-Remake.x86_64"
+          cp -f target/release/libaoe_godot.so dist/AoE-Remake-Linux-x86_64/libaoe_godot.so
+          chmod +x dist/AoE-Remake-Linux-x86_64/AoE-Remake.x86_64
+          cp godot-client/assets/themes/0ad/CREDITS.md dist/AoE-Remake-Linux-x86_64/CREDITS-0AD.md
+          cat > dist/AoE-Remake-Linux-x86_64/README-Linux.txt <<'TXT'
+          Age of Empires 1 Remake (Linux x86_64)
+          ======================================
+
+          Start:
+            ./AoE-Remake.x86_64
+            Wichtig: "libaoe_godot.so" muss im selben Ordner liegen!
+
+          Steuerung & Hotkeys:
+            - Linksklick / Rahmenziehen: Einheiten oder Gebaeude auswaehlen
+            - Rechtsklick: Bewegen, Sammeln, Angreifen, Reparieren, Heilen/Bekehren, Sammelpunkt
+            - [F10] Gefechts-Setup (Zeitalter, KI-Staerke, Kartentyp inkl. Binnenland/Fluesse/Engpass/Huegelland)
+            - [T] Technologiebaum, [Tab] Multiplayer-Lobby, [F3] Pause
+            - [.] Freier Dorfbewohner, [H] Dorfzentrum, [A] Angriff-Bewegen, [P] Patrouille, [Ctrl+1..9] Gruppen
+            - Kamera: WASD / Pfeiltasten + Mausrad-Zoom
+          TXT
+          ls -lh dist/AoE-Remake-Linux-x86_64
+          tar -czf dist/AoE-Remake-Linux-x86_64.tar.gz -C dist AoE-Remake-Linux-x86_64
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: release-client-linux
+          path: dist/AoE-Remake-Linux-x86_64.tar.gz
+          if-no-files-found: error
+
+  client-windows:
+    name: Client (Windows x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build GDExtension (Windows x64 release)
+        run: cargo build --release --locked -p aoe-godot
+
+      - name: Install Godot 4.4.1 & Export Templates
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/godotengine/godot/releases/download/$env:GODOT_VERSION/Godot_v$($env:GODOT_VERSION)_win64.exe.zip" -OutFile godot.zip
+          Expand-Archive -Path godot.zip -DestinationPath godot_bin -Force
+          $godotExe = (Get-ChildItem godot_bin -Filter "*_console.exe" | Select-Object -First 1).FullName
+          "GODOT_BIN=$godotExe" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+          Invoke-WebRequest -Uri "https://github.com/godotengine/godot/releases/download/$env:GODOT_VERSION/Godot_v$($env:GODOT_VERSION)_export_templates.tpz" -OutFile templates.zip
+          $tplDest = Join-Path $env:APPDATA "Godot\export_templates\$env:GODOT_TEMPLATE_DIR"
+          New-Item -ItemType Directory -Force -Path $tplDest | Out-Null
+          Expand-Archive -Path templates.zip -DestinationPath templates_tmp -Force
+          Move-Item -Path templates_tmp\templates\* -Destination $tplDest -Force
+          Remove-Item -Recurse -Force godot.zip, templates.zip, templates_tmp
+
+      - name: Export Windows Client
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/AoE-Remake-Windows-x64 | Out-Null
+          & $env:GODOT_BIN --headless --path godot-client --import
+          $outExe = (Resolve-Path dist/AoE-Remake-Windows-x64).Path + "\AoE-Remake.exe"
+          & $env:GODOT_BIN --headless --path godot-client --export-release "Windows Desktop" $outExe
+          if (-not (Test-Path $outExe)) { throw "AoE-Remake.exe was not generated!" }
+          Copy-Item -Force target/release/aoe_godot.dll dist/AoE-Remake-Windows-x64/aoe_godot.dll
+          Copy-Item -Force godot-client/assets/themes/0ad/CREDITS.md dist/AoE-Remake-Windows-x64/CREDITS-0AD.md
+          @"
+          Age of Empires 1 Remake (Windows x64)
+          =====================================
+
+          Start:
+            Doppelklick auf "AoE-Remake.exe".
+            Wichtig: "aoe_godot.dll" muss im selben Ordner wie "AoE-Remake.exe" liegen!
+
+          Steuerung & Hotkeys:
+            - Linksklick / Rahmenziehen: Einheiten oder Gebaeude auswaehlen
+            - Rechtsklick: Bewegen, Sammeln, Angreifen, Reparieren, Heilen/Bekehren, Sammelpunkt
+            - [F10] Gefechts-Setup (Zeitalter, KI-Staerke, Kartentyp inkl. Binnenland/Fluesse/Engpass/Huegelland)
+            - [T] Technologiebaum, [Tab] Multiplayer-Lobby, [F3] Pause
+            - [.] Freier Dorfbewohner, [H] Dorfzentrum, [A] Angriff-Bewegen, [P] Patrouille, [Ctrl+1..9] Gruppen
+            - Kamera: WASD / Pfeiltasten + Mausrad-Zoom
+          "@ | Set-Content -Encoding UTF8 dist/AoE-Remake-Windows-x64/README-Windows.txt
+          Get-ChildItem dist/AoE-Remake-Windows-x64
+          Compress-Archive -Path dist/AoE-Remake-Windows-x64 -DestinationPath dist/AoE-Remake-Windows-x64.zip -Force
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: release-client-windows
+          path: dist/AoE-Remake-Windows-x64.zip
+          if-no-files-found: error
+
+  client-android:
+    name: Client (Android ARM64 APK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build GDExtension (Android aarch64 release via NDK)
+        run: |
+          NDK_ROOT="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_ROOT:-${ANDROID_NDK_HOME:-}}}"
+          if [ -z "$NDK_ROOT" ]; then
+            NDK_ROOT="$(ls -d "${ANDROID_HOME}/ndk/"* | sort -V | tail -n 1)"
+          fi
+          echo "Using Android NDK: $NDK_ROOT"
+          NDK_BIN="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android24-clang"
+          cargo build --release --locked -p aoe-godot --target aarch64-linux-android
+          "$NDK_BIN/llvm-strip" target/aarch64-linux-android/release/libaoe_godot.so
+          mkdir -p godot-client/bin/android/arm64-v8a
+          cp target/aarch64-linux-android/release/libaoe_godot.so godot-client/bin/android/arm64-v8a/libaoe_godot.so
+          ls -lh godot-client/bin/android/arm64-v8a/libaoe_godot.so
+
+      - name: Install Godot 4.4.1 & Export Templates
+        run: |
+          curl -fSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q godot.zip
+          sudo mv "Godot_v${GODOT_VERSION}_linux.x86_64" /usr/local/bin/godot4
+          sudo chmod +x /usr/local/bin/godot4
+
+          curl -fSL -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}"
+          unzip -q templates.tpz -d templates_tmp
+          mv templates_tmp/templates/* "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/"
+          rm -rf godot.zip templates.tpz templates_tmp
+
+      - name: Configure Keystore & Export Signed Android ARM64 APK
+        run: |
+          KEYSTORE="$HOME/aoe-release.keystore"
+          keytool -genkeypair -v \
+            -keystore "$KEYSTORE" \
+            -storetype PKCS12 \
+            -alias aoeremake \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass aoeremake-release \
+            -keypass aoeremake-release \
+            -dname "CN=AoE 1 Remake, OU=Release, O=KingJJBurger, L=Berlin, C=DE"
+
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/android_sdk_path = "${ANDROID_HOME}"
+          export/android/debug_keystore = "${KEYSTORE}"
+          export/android/debug_keystore_user = "aoeremake"
+          export/android/debug_keystore_pass = "aoeremake-release"
+          EOF
+
+          python3 - <<PY
+          p = "godot-client/export_presets.cfg"
+          txt = open(p).read()
+          txt = txt.replace('keystore/release=""', 'keystore/release="${KEYSTORE}"')
+          txt = txt.replace('keystore/release_user=""', 'keystore/release_user="aoeremake"')
+          txt = txt.replace('keystore/release_password=""', 'keystore/release_password="aoeremake-release"')
+          open(p, "w").write(txt)
+          PY
+
+          mkdir -p dist/android
+          godot4 --headless --path godot-client --import || true
+          godot4 --headless --path godot-client --export-release "Android" "$PWD/dist/android/AoE-Remake-Android-arm64.apk"
+
+          echo "==> Verifying APK contents & signature..."
+          APK="$PWD/dist/android/AoE-Remake-Android-arm64.apk"
+          ls -lh "$APK"
+          unzip -l "$APK" | grep "lib/arm64-v8a/libaoe_godot.so"
+          APKSIGNER="$(ls -d "${ANDROID_HOME}/build-tools/"*/apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --verbose "$APK"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: release-client-android
+          path: dist/android/AoE-Remake-Android-arm64.apk
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [server-linux, server-windows, client-linux, client-windows, client-android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v6
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Prepare Release Assets & SHA256 Checksums
+        run: |
+          cp docker-compose.yml release-artifacts/docker-compose.yml
+          cd release-artifacts
+          sha256sum * > SHA256SUMS.txt
+          ls -lh
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          VER="${TAG#v}"
+          cat > release-notes.md <<EOF
+          ## Age of Empires 1 Remake — Release ${TAG}
+
+          Fertige Downloads für **Dedicated Server (Linux / Windows / Multi-Arch Docker)** sowie spielbare Clients für **Linux**, **Windows** und **Android (ARM64)**.
+
+          ### Downloads
+          | Plattform | Datei | Hinweis |
+          |---|---|---|
+          | **Linux Client (x86_64)** | \`AoE-Remake-Linux-x86_64.tar.gz\` | Entpacken & \`./AoE-Remake.x86_64\` starten |
+          | **Windows Client (x64)** | \`AoE-Remake-Windows-x64.zip\` | Entpacken & \`AoE-Remake.exe\` starten (\`aoe_godot.dll\` im selben Ordner belassen) |
+          | **Android Client (ARM64)** | \`AoE-Remake-Android-arm64.apk\` | Direkt installierbare signierte APK (Querformat, Touch-Steuerung) |
+          | **Dedicated Server (Linux)** | \`aoe-server-linux-x86_64.tar.gz\` | Standalone-Binary + \`docker-compose.yml\` |
+          | **Dedicated Server (Windows)** | \`aoe-server-windows-x86_64.zip\` | Standalone-Binary + \`docker-compose.yml\` |
+          | **Docker Image (amd64 & arm64)** | \`ghcr.io/kingjjburger/aoe-server:${VER}\` | \`docker pull ghcr.io/kingjjburger/aoe-server:${VER}\` |
+
+          ### Docker Schnellstart (Server / Portainer)
+          \`\`\`bash
+          docker pull ghcr.io/kingjjburger/aoe-server:${VER}
+          # oder mit der beigefügten docker-compose.yml:
+          docker compose up -d
+          \`\`\`
+
+          ### Highlights in ${TAG}
+          - **0 A.D. Ancient Theme Pack (CC-BY-SA 3.0)** mit 18 Gebäuden, 5 Schiffen, 17 animierten 4×4-Einheiten-Sheets, mediterranen Kacheln & 12 OGG-Soundtracks/SFX (umschaltbar zwischen *0 A.D. Ancient*, *HQ Art* und *Classic Pixel*).
+          - **Minecraft-inspirierter Multi-Noise- & Ridged-River-Kartengenerator** mit 9 klassischen Kartentypen inkl. **Binnenland**, **Hügelland**, **Engpass**, **Flüsse** (ohne geometrische Kreuzungen), **Mittelmeer**, **Inseln**, **Küste**, **Kontinental** und **Hochland**.
+          - **Vollständige AoE 1 + Rise of Rome Mechaniken**: 22 Einheiten (inkl. Schiffe & Kriegselefanten), 17 Gebäude, 27 Technologien, 16 Völker mit Boni, 5 KI-Stufen, komplettes Gefechts-Setup (\`F10\`), Diplomatie/Tribut, Kampfhaltungen und 2–8-Spieler Lockstep-Multiplayer.
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-artifacts/* --clobber
+            gh release edit "$TAG" --notes-file release-notes.md --title "AoE 1 Remake ${TAG}"
+          else
+            gh release create "$TAG" release-artifacts/* \
+              --title "AoE 1 Remake ${TAG}" \
+              --notes-file release-notes.md
+          fi

@@ -1,8 +1,8 @@
-//! Abstract visual and audio identifiers.
+//! Abstract visual, animation, and audio identifiers.
 //!
 //! The simulation never references concrete file paths, textures, or shader names.
-//! Renderers resolve these IDs via `ThemeProvider` / `AssetProvider` so Pixel and future
-//! Enhanced themes work seamlessly in the same multiplayer match.
+//! Renderers resolve these IDs via `ThemeProvider` / `AssetProvider` so 0 A.D., HQ, Pixel, and
+//! Original CD themes work seamlessly in the same multiplayer match.
 
 use aoe_protocol::sim_types::{BuildingKind, ResourceKind, UnitKind};
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,8 @@ pub enum TileTypeId {
     Sand = 2,
     Water = 3,
     ForestFloor = 4,
+    /// Fordable shallow water: traversable by BOTH land units and naval vessels!
+    Shallows = 5,
 }
 
 impl TileTypeId {
@@ -23,13 +25,45 @@ impl TileTypeId {
     pub const fn is_walkable(self) -> bool {
         !matches!(self, Self::Water)
     }
+
+    #[must_use]
+    pub const fn is_navigable(self) -> bool {
+        matches!(self, Self::Water | Self::Shallows)
+    }
+}
+
+/// Deterministic high-level animation state for units.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[repr(u8)]
+pub enum UnitAnimState {
+    #[default]
+    Idle = 0,
+    Walk = 1,
+    Gather = 2,
+    Build = 3,
+    Attack = 4,
+    Heal = 5,
+    Convert = 6,
+    Death = 7,
+}
+
+/// Abstract projectile visual type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum ProjectileKind {
+    Arrow = 0,
+    Stone = 1,
+    Boulder = 2,
+    Bolt = 3,
 }
 
 /// Abstract sprite identifier for entities and props.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(u16)]
 pub enum SpriteId {
-    // Units
+    // Units (100..121)
     UnitVillager = 100,
     UnitClubman = 101,
     UnitAxeman = 102,
@@ -37,8 +71,23 @@ pub enum SpriteId {
     UnitScout = 104,
     UnitSwordsman = 105,
     UnitCavalry = 106,
+    UnitSlinger = 107,
+    UnitHoplite = 108,
+    UnitPriest = 109,
+    UnitCatapult = 110,
+    UnitBallista = 111,
+    UnitCompositeBowman = 112,
+    UnitChariot = 113,
+    UnitChariotArcher = 114,
+    UnitHorseArcher = 115,
+    UnitWarElephant = 116,
+    UnitFishingBoat = 117,
+    UnitTradeBoat = 118,
+    UnitWarGalley = 119,
+    UnitTrireme = 120,
+    UnitTransportShip = 121,
 
-    // Buildings
+    // Buildings (200..216)
     BuildingTownCenter = 200,
     BuildingHouse = 201,
     BuildingGranary = 202,
@@ -47,12 +96,26 @@ pub enum SpriteId {
     BuildingArcheryRange = 205,
     BuildingStable = 206,
     BuildingWatchTower = 207,
+    BuildingMarket = 208,
+    BuildingFarm = 209,
+    BuildingStoneWall = 210,
+    BuildingTemple = 211,
+    BuildingAcademy = 212,
+    BuildingSiegeWorkshop = 213,
+    BuildingGovernmentCenter = 214,
+    BuildingWonder = 215,
+    BuildingDock = 216,
 
-    // Resources
+    // Resources & Map Objectives (300..308)
     ResourceBerryBush = 300,
     ResourceTree = 301,
     ResourceGoldMine = 302,
     ResourceStoneMine = 303,
+    ResourceGazelle = 304,
+    ResourceElephant = 305,
+    ResourceFish = 306,
+    ResourceFarmPlot = 307,
+    MapArtifact = 308,
 }
 
 impl From<UnitKind> for SpriteId {
@@ -65,6 +128,21 @@ impl From<UnitKind> for SpriteId {
             UnitKind::Scout => Self::UnitScout,
             UnitKind::Swordsman => Self::UnitSwordsman,
             UnitKind::Cavalry => Self::UnitCavalry,
+            UnitKind::Slinger => Self::UnitSlinger,
+            UnitKind::Hoplite => Self::UnitHoplite,
+            UnitKind::Priest => Self::UnitPriest,
+            UnitKind::Catapult => Self::UnitCatapult,
+            UnitKind::Ballista => Self::UnitBallista,
+            UnitKind::CompositeBowman => Self::UnitCompositeBowman,
+            UnitKind::Chariot => Self::UnitChariot,
+            UnitKind::ChariotArcher => Self::UnitChariotArcher,
+            UnitKind::HorseArcher => Self::UnitHorseArcher,
+            UnitKind::WarElephant => Self::UnitWarElephant,
+            UnitKind::FishingBoat => Self::UnitFishingBoat,
+            UnitKind::TradeBoat => Self::UnitTradeBoat,
+            UnitKind::WarGalley => Self::UnitWarGalley,
+            UnitKind::Trireme => Self::UnitTrireme,
+            UnitKind::TransportShip => Self::UnitTransportShip,
         }
     }
 }
@@ -80,6 +158,15 @@ impl From<BuildingKind> for SpriteId {
             BuildingKind::ArcheryRange => Self::BuildingArcheryRange,
             BuildingKind::Stable => Self::BuildingStable,
             BuildingKind::WatchTower => Self::BuildingWatchTower,
+            BuildingKind::Market => Self::BuildingMarket,
+            BuildingKind::Farm => Self::BuildingFarm,
+            BuildingKind::StoneWall => Self::BuildingStoneWall,
+            BuildingKind::Temple => Self::BuildingTemple,
+            BuildingKind::Academy => Self::BuildingAcademy,
+            BuildingKind::SiegeWorkshop => Self::BuildingSiegeWorkshop,
+            BuildingKind::GovernmentCenter => Self::BuildingGovernmentCenter,
+            BuildingKind::Wonder => Self::BuildingWonder,
+            BuildingKind::Dock => Self::BuildingDock,
         }
     }
 }
@@ -95,15 +182,26 @@ impl From<ResourceKind> for SpriteId {
     }
 }
 
-/// Abstract audio cue identifier.
+/// Abstract audio cue identifier resolved by the client's audio manager.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(u16)]
 pub enum SoundId {
     UnitSelect = 1,
     UnitMove = 2,
     GatherChop = 3,
-    AttackHit = 4,
-    BuildingComplete = 5,
-    AgeAdvance = 6,
-    Victory = 7,
+    BuildHammer = 4,
+    AttackHit = 5,
+    BowShoot = 6,
+    BuildingComplete = 7,
+    UnitTrained = 8,
+    AgeAdvance = 9,
+    UnitDeath = 10,
+    Victory = 11,
+    CatapultHit = 12,
+    PriestHeal = 13,
+    PriestConvert = 14,
+    FishSplash = 15,
+    MarketTrade = 16,
+    TechResearched = 17,
+    Tribute = 18,
 }

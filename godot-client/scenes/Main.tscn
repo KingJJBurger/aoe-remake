@@ -1,13 +1,18 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/camera_controller.gd" id="2_cam"]
 [ext_resource type="Script" path="res://scripts/iso_renderer.gd" id="3_iso"]
+[ext_resource type="Script" path="res://scripts/audio_manager.gd" id="4_aud"]
+[ext_resource type="Script" path="res://scripts/minimap.gd" id="5_map"]
 
 [node name="Main" type="Node2D"]
 script = ExtResource("1_main")
 
 [node name="AoeGameBridge" type="AoeGameBridge" parent="."]
+
+[node name="AudioManager" type="Node" parent="."]
+script = ExtResource("4_aud")
 
 [node name="Camera2D" type="Camera2D" parent="."]
 script = ExtResource("2_cam")
@@ -17,50 +22,165 @@ script = ExtResource("3_iso")
 
 [node name="CanvasLayer" type="CanvasLayer" parent="."]
 
+[node name="TopBarBg" type="ColorRect" parent="CanvasLayer"]
+anchors_preset = 10
+anchor_right = 1.0
+offset_bottom = 42.0
+color = Color(0.11, 0.09, 0.07, 0.95)
+
 [node name="TopBar" type="HBoxContainer" parent="CanvasLayer"]
 anchors_preset = 10
 anchor_right = 1.0
-offset_bottom = 36.0
+offset_left = 8.0
+offset_top = 4.0
+offset_right = -8.0
+offset_bottom = 38.0
+theme_override_constants/separation = 6
 
 [node name="HudLabel" type="Label" parent="CanvasLayer/TopBar"]
 layout_mode = 2
 size_flags_horizontal = 3
-text = "AoE 1 Remake - Initializing Rust Simulation..."
+text = "AoE 1 Remake - Lade Imperium..."
+
+[node name="IdleBtn" type="Button" parent="CanvasLayer/TopBar"]
+layout_mode = 2
+text = "Frei: 0 [.]"
+
+[node name="SpeedBtn" type="Button" parent="CanvasLayer/TopBar"]
+layout_mode = 2
+text = "1.5x"
+
+[node name="PauseBtn" type="Button" parent="CanvasLayer/TopBar"]
+layout_mode = 2
+text = "Pause"
+
+[node name="TechBtn" type="Button" parent="CanvasLayer/TopBar"]
+layout_mode = 2
+text = "Techs [T]"
+
+[node name="DiploBtn" type="Button" parent="CanvasLayer/TopBar"]
+layout_mode = 2
+text = "Diplomatie"
+
+[node name="ThemeBtn" type="Button" parent="CanvasLayer/TopBar"]
+layout_mode = 2
+text = "Theme: 0 A.D. Ancient"
+
+[node name="MusicBtn" type="Button" parent="CanvasLayer/TopBar"]
+layout_mode = 2
+text = "Musik: AN"
+
+[node name="NewGameBtn" type="Button" parent="CanvasLayer/TopBar"]
+layout_mode = 2
+text = "Setup / Neu"
 
 [node name="MpToggleBtn" type="Button" parent="CanvasLayer/TopBar"]
 layout_mode = 2
-text = "Multiplayer (Tab)"
+text = "MP [Tab]"
+
+[node name="ObjectiveLabel" type="Label" parent="CanvasLayer"]
+visible = false
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -360.0
+offset_top = 48.0
+offset_right = 360.0
+offset_bottom = 76.0
+horizontal_alignment = 1
+text = "ARTEFAKT / WELTWUNDER"
+
+[node name="HoverTooltip" type="PanelContainer" parent="CanvasLayer"]
+visible = false
+mouse_filter = 2
+
+[node name="HoverLabel" type="Label" parent="CanvasLayer/HoverTooltip"]
+layout_mode = 2
+mouse_filter = 2
+text = "Tooltip"
+
+[node name="BannerLabel" type="Label" parent="CanvasLayer"]
+visible = false
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -340.0
+offset_top = -36.0
+offset_right = 340.0
+offset_bottom = 36.0
+horizontal_alignment = 1
+vertical_alignment = 1
+text = "SIEG!"
+
+[node name="BottomBar" type="PanelContainer" parent="CanvasLayer"]
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -182.0
+
+[node name="HBox" type="HBoxContainer" parent="CanvasLayer/BottomBar"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="LeftInfo" type="VBoxContainer" parent="CanvasLayer/BottomBar/HBox"]
+custom_minimum_size = Vector2(275, 0)
+layout_mode = 2
+
+[node name="SelectionLabel" type="Label" parent="CanvasLayer/BottomBar/HBox/LeftInfo"]
+layout_mode = 2
+text = "Auswahl"
+autowrap_mode = 2
+
+[node name="HintLabel" type="Label" parent="CanvasLayer/BottomBar/HBox/LeftInfo"]
+layout_mode = 2
+text = "Hinweise"
+autowrap_mode = 2
+
+[node name="ActionGrid" type="GridContainer" parent="CanvasLayer/BottomBar/HBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+columns = 5
+theme_override_constants/h_separation = 5
+theme_override_constants/v_separation = 5
+
+[node name="Minimap" type="Control" parent="CanvasLayer/BottomBar/HBox"]
+custom_minimum_size = Vector2(166, 166)
+layout_mode = 2
+script = ExtResource("5_map")
 
 [node name="MpPanel" type="PanelContainer" parent="CanvasLayer"]
 visible = false
 offset_left = 20.0
 offset_top = 48.0
-offset_right = 420.0
-offset_bottom = 440.0
+offset_right = 430.0
+offset_bottom = 456.0
 
 [node name="VBox" type="VBoxContainer" parent="CanvasLayer/MpPanel"]
 layout_mode = 2
 
 [node name="Title" type="Label" parent="CanvasLayer/MpPanel/VBox"]
 layout_mode = 2
-text = "AoE 1 Dedicated Server (LAN / VPN)"
+text = "AoE 1 Dedicated Server (LAN / Portainer DBS)"
 
 [node name="ServerUrl" type="LineEdit" parent="CanvasLayer/MpPanel/VBox"]
 layout_mode = 2
-text = "ws://127.0.0.1:7777/ws"
+text = "ws://192.168.178.11:7777/ws"
 placeholder_text = "ws://<server-ip>:7777/ws"
 
 [node name="ConnectBtn" type="Button" parent="CanvasLayer/MpPanel/VBox"]
 layout_mode = 2
-text = "Connect"
+text = "Verbinden"
 
 [node name="Username" type="LineEdit" parent="CanvasLayer/MpPanel/VBox"]
 layout_mode = 2
-placeholder_text = "Username"
+placeholder_text = "Benutzername"
 
 [node name="Password" type="LineEdit" parent="CanvasLayer/MpPanel/VBox"]
 layout_mode = 2
-placeholder_text = "Password (min 6 chars)"
+placeholder_text = "Passwort (mind. 6 Zeichen)"
 secret = true
 
 [node name="AuthRow" type="HBoxContainer" parent="CanvasLayer/MpPanel/VBox"]
@@ -69,7 +189,7 @@ layout_mode = 2
 [node name="RegisterBtn" type="Button" parent="CanvasLayer/MpPanel/VBox/AuthRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-text = "Register"
+text = "Registrieren"
 
 [node name="LoginBtn" type="Button" parent="CanvasLayer/MpPanel/VBox/AuthRow"]
 layout_mode = 2
@@ -82,17 +202,17 @@ layout_mode = 2
 [node name="RefreshBtn" type="Button" parent="CanvasLayer/MpPanel/VBox/LobbyRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-text = "Lobbies"
+text = "Lobbys"
 
 [node name="CreateBtn" type="Button" parent="CanvasLayer/MpPanel/VBox/LobbyRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-text = "Create 8P XL"
+text = "Lobby (Setup)"
 
 [node name="JoinBtn" type="Button" parent="CanvasLayer/MpPanel/VBox/LobbyRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-text = "Join"
+text = "Beitreten"
 
 [node name="LobbyList" type="ItemList" parent="CanvasLayer/MpPanel/VBox"]
 custom_minimum_size = Vector2(0, 110)
@@ -100,13 +220,21 @@ layout_mode = 2
 
 [node name="StartBtn" type="Button" parent="CanvasLayer/MpPanel/VBox"]
 layout_mode = 2
-text = "Ready & Start Match"
+text = "Bereit & Match starten"
 
 [node name="StatusLabel" type="Label" parent="CanvasLayer/MpPanel/VBox"]
 layout_mode = 2
-text = "Status: Offline Sandbox (WASD pan, Wheel zoom, LMB select, RMB move/gather, V train)"
+text = "Status: Singleplayer Skirmish aktiv"
 autowrap_mode = 2
 
+[connection signal="pressed" from="CanvasLayer/TopBar/IdleBtn" to="." method="_on_idle_pressed"]
+[connection signal="pressed" from="CanvasLayer/TopBar/SpeedBtn" to="." method="_on_speed_pressed"]
+[connection signal="pressed" from="CanvasLayer/TopBar/PauseBtn" to="." method="_on_pause_pressed"]
+[connection signal="pressed" from="CanvasLayer/TopBar/TechBtn" to="." method="_on_tech_tree_pressed"]
+[connection signal="pressed" from="CanvasLayer/TopBar/DiploBtn" to="." method="_on_diplomacy_pressed"]
+[connection signal="pressed" from="CanvasLayer/TopBar/ThemeBtn" to="." method="_on_theme_pressed"]
+[connection signal="pressed" from="CanvasLayer/TopBar/MusicBtn" to="." method="_on_music_pressed"]
+[connection signal="pressed" from="CanvasLayer/TopBar/NewGameBtn" to="." method="_on_new_skirmish_pressed"]
 [connection signal="pressed" from="CanvasLayer/TopBar/MpToggleBtn" to="." method="_on_toggle_mp_pressed"]
 [connection signal="pressed" from="CanvasLayer/MpPanel/VBox/ConnectBtn" to="." method="_on_connect_pressed"]
 [connection signal="pressed" from="CanvasLayer/MpPanel/VBox/AuthRow/RegisterBtn" to="." method="_on_register_pressed"]

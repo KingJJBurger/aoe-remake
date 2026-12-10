@@ -56,6 +56,7 @@ mod tests {
                 max_players: 8,
                 pop_limit: 200,
                 map_seed: Some(42),
+                ..LobbyConfig::default()
             },
         };
 
@@ -95,6 +96,7 @@ mod tests {
             max_players: 99,
             pop_limit: 500,
             map_seed: None,
+            ..LobbyConfig::default()
         }
         .sanitized();
 

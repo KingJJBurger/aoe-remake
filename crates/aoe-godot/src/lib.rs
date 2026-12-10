@@ -1,15 +1,16 @@
 //! Thin `godot-rust` (`gdext`) GDExtension bridge connecting Godot 4.4 to `aoe-sim`, `aoe-net`, and `aoe-assets`.
-//!
-//! Architectural guardrail: ALL simulation logic and lockstep networking stay strictly inside Rust.
-//! GDScript only renders snapshots and forwards user input commands through `AoeGameBridge`.
 
 use aoe_assets::{AssetProvider, DummyPixelProvider, SpriteSurface};
 use aoe_net::{LockstepBuffer, NetEvent, ThreadedNetClient};
 use aoe_protocol::auth::{LoginRequest, RegisterRequest};
-use aoe_protocol::lobby::{CivilizationId, LobbyConfig, MapSize, PlayerColor};
+use aoe_protocol::lobby::{
+    AiDifficulty, CivilizationId, GameSpeed, LobbyConfig, MapSize, MapType, PlayerColor, RevealMap,
+    StartingAge, StartingResources, VictoryCondition,
+};
 use aoe_protocol::messages::{ClientMessage, ServerMessage};
 use aoe_protocol::sim_types::{
-    MatchInit, MatchPlayerConfig, PlayerCommand, PlayerId, TileCoord, TurnCommand, UnitKind,
+    BuildingKind, DiplomaticStance, MatchInit, MatchPlayerConfig, PlayerCommand, PlayerId,
+    ResourceKind, TechId, TileCoord, TurnCommand, UnitKind, UnitStance,
 };
 use aoe_sim::SimWorld;
 use aoe_sim::ids::{SpriteId, TileTypeId};
@@ -20,7 +21,59 @@ struct AoeExtension;
 #[gdextension]
 unsafe impl ExtensionLibrary for AoeExtension {}
 
-/// Godot `Node` bridging the Rust RTS core (`aoe-sim` + `aoe-net` + `aoe-assets`) to Godot 4.
+#[derive(serde::Deserialize)]
+struct SkirmishSetupJson {
+    #[serde(default = "default_map_size")]
+    map_size: i32,
+    #[serde(default)]
+    map_type: i32,
+    #[serde(default = "default_players")]
+    player_count: i32,
+    #[serde(default)]
+    player_civ: i32,
+    #[serde(default)]
+    player_color: i32,
+    #[serde(default = "default_ai_diff")]
+    ai_difficulty: i32,
+    #[serde(default)]
+    starting_age: i32,
+    #[serde(default)]
+    starting_resources: i32,
+    #[serde(default)]
+    victory: i32,
+    #[serde(default)]
+    reveal_map: i32,
+    #[serde(default = "default_game_speed")]
+    game_speed: i32,
+    #[serde(default = "default_pop_limit")]
+    pop_limit: i32,
+    #[serde(default)]
+    teams_mode: i32, // 0 = FFA, 1 = 2 Teams (even vs odd), 2 = Humans vs AI
+    #[serde(default = "default_seed")]
+    seed: u64,
+    #[serde(default)]
+    full_tech_tree: bool,
+}
+
+const fn default_map_size() -> i32 {
+    1
+}
+const fn default_players() -> i32 {
+    4
+}
+const fn default_ai_diff() -> i32 {
+    2
+}
+const fn default_game_speed() -> i32 {
+    1
+}
+const fn default_pop_limit() -> i32 {
+    75
+}
+const fn default_seed() -> u64 {
+    1997
+}
+
 #[derive(GodotClass)]
 #[class(base=Node)]
 pub struct AoeGameBridge {
@@ -54,39 +107,141 @@ impl INode for AoeGameBridge {
 
 #[godot_api]
 impl AoeGameBridge {
-    /// Starts an offline deterministic sandbox match for Milestone 1 testing & local preview.
     #[func]
     fn start_local_sandbox(&mut self, map_size_idx: i32, player_count: i32, seed: i64) {
-        let map_size = map_size_from_index(map_size_idx);
-        let count = player_count.clamp(1, 8) as u8;
+        let cfg = serde_json::json!({
+            "map_size": map_size_idx,
+            "player_count": player_count,
+            "seed": seed.unsigned_abs(),
+        });
+        self.start_skirmish_json(GString::from(&cfg.to_string()));
+    }
+
+    #[func]
+    fn start_skirmish_json(&mut self, config_json: GString) {
+        let cfg: SkirmishSetupJson =
+            serde_json::from_str(&config_json.to_string()).unwrap_or(SkirmishSetupJson {
+                map_size: 1,
+                map_type: 0,
+                player_count: 4,
+                player_civ: 0,
+                player_color: 0,
+                ai_difficulty: 2,
+                starting_age: 0,
+                starting_resources: 0,
+                victory: 0,
+                reveal_map: 0,
+                game_speed: 1,
+                pop_limit: 75,
+                teams_mode: 0,
+                seed: 1997,
+                full_tech_tree: false,
+            });
+
+        let map_size = map_size_from_index(cfg.map_size);
+        let map_type = map_type_from_index(cfg.map_type);
+        let count = cfg.player_count.clamp(1, 8) as u8;
+        let ai_diff = ai_difficulty_from_index(cfg.ai_difficulty);
+        let player_civ = civ_from_index(cfg.player_civ);
+        let player_color_idx = (cfg.player_color.clamp(0, 7)) as usize;
+
+        // Build distinct color order starting with the player's chosen color
+        let mut color_order = Vec::with_capacity(8);
+        color_order.push(PlayerColor::ALL[player_color_idx]);
+        for (ci, &col) in PlayerColor::ALL.iter().enumerate() {
+            if ci != player_color_idx {
+                color_order.push(col);
+            }
+        }
+
+        let ai_civs = [
+            CivilizationId::Roman,
+            CivilizationId::Egyptian,
+            CivilizationId::Persian,
+            CivilizationId::Carthaginian,
+            CivilizationId::Babylonian,
+            CivilizationId::Macedonian,
+            CivilizationId::Hittite,
+            CivilizationId::Assyrian,
+        ];
+
         let players = (0..count)
-            .map(|i| MatchPlayerConfig {
-                player_id: i,
-                user_id: i64::from(i) + 1,
-                username: format!("Player {}", i + 1),
-                color: PlayerColor::ALL[usize::from(i)],
-                team: i + 1,
-                civ: CivilizationId::Greek,
+            .map(|i| {
+                let is_ai = i > 0;
+                let team = match cfg.teams_mode {
+                    1 => (i % 2) + 1, // Even vs Odd teams (2v2, 3v3, 4v4)
+                    2 => {
+                        if i == 0 {
+                            1
+                        } else {
+                            2
+                        }
+                    } // Player vs allied AI
+                    _ => i + 1,       // Free for All
+                };
+                let civ = if i == 0 {
+                    player_civ
+                } else {
+                    ai_civs[usize::from(i - 1) % ai_civs.len()]
+                };
+                let name = if i == 0 {
+                    format!("Du ({})", civ.label())
+                } else {
+                    format!("KI {} ({}, {})", i, civ.label(), ai_diff.label())
+                };
+                MatchPlayerConfig {
+                    player_id: i,
+                    user_id: i64::from(i) + 1,
+                    username: name,
+                    color: color_order[usize::from(i)],
+                    team,
+                    civ,
+                    is_ai,
+                    ai_difficulty: ai_diff,
+                }
             })
             .collect();
 
         let init = MatchInit {
-            match_id: "local-sandbox".to_string(),
-            seed: seed as u64,
+            match_id: "local-skirmish".to_string(),
+            seed: if cfg.seed == 0 { 1997 } else { cfg.seed },
             map_size,
-            pop_limit: 50,
+            map_type,
+            pop_limit: cfg.pop_limit.clamp(25, 200) as u16,
+            starting_age: starting_age_from_index(cfg.starting_age),
+            starting_resources: starting_resources_from_index(cfg.starting_resources),
+            victory: victory_from_index(cfg.victory),
+            reveal_map: reveal_map_from_index(cfg.reveal_map),
+            game_speed: game_speed_from_index(cfg.game_speed),
+            full_tech_tree: cfg.full_tech_tree,
             ticks_per_turn: 2,
             turn_delay: 0,
             players,
         };
 
-        self.world = Some(SimWorld::new(&init));
+        let world = SimWorld::new(&init);
+        self.world = Some(world);
         self.local_player_id = 0;
         self.is_multiplayer = false;
         self.lockstep = LockstepBuffer::new();
     }
 
-    /// Advances the local offline sandbox by one deterministic turn (no-op in multiplayer).
+    #[func]
+    fn get_civ_list_json(&self) -> GString {
+        let rows: Vec<serde_json::Value> = CivilizationId::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, &c)| {
+                serde_json::json!({
+                    "id": i,
+                    "name": c.label(),
+                    "bonus": c.bonus_summary(),
+                })
+            })
+            .collect();
+        GString::from(&serde_json::to_string(&rows).unwrap_or_default())
+    }
+
     #[func]
     fn step_local_sandbox(&mut self) {
         if !self.is_multiplayer
@@ -96,7 +251,6 @@ impl AoeGameBridge {
         }
     }
 
-    /// Connects asynchronously to an `aoe-server` WebSocket endpoint (e.g. `ws://host:7777/ws`).
     #[func]
     fn connect_server(&mut self, ws_url: GString) -> bool {
         match ThreadedNetClient::connect_nonblocking(ws_url.to_string()) {
@@ -151,6 +305,46 @@ impl AoeGameBridge {
                 max_players: max_players.clamp(2, 8) as u8,
                 pop_limit: pop_limit.clamp(25, 200) as u16,
                 map_seed: None,
+                ..LobbyConfig::default()
+            },
+        })
+    }
+
+    #[func]
+    fn create_lobby_json(&self, name: GString, config_json: GString) -> bool {
+        let cfg: SkirmishSetupJson =
+            serde_json::from_str(&config_json.to_string()).unwrap_or(SkirmishSetupJson {
+                map_size: 2,
+                map_type: 0,
+                player_count: 8,
+                player_civ: 0,
+                player_color: 0,
+                ai_difficulty: 2,
+                starting_age: 0,
+                starting_resources: 0,
+                victory: 0,
+                reveal_map: 0,
+                game_speed: 1,
+                pop_limit: 100,
+                teams_mode: 0,
+                seed: 0,
+                full_tech_tree: false,
+            });
+        self.send_net(ClientMessage::CreateLobby {
+            config: LobbyConfig {
+                name: name.to_string(),
+                map_size: map_size_from_index(cfg.map_size),
+                map_type: map_type_from_index(cfg.map_type),
+                max_players: cfg.player_count.clamp(2, 8) as u8,
+                pop_limit: cfg.pop_limit.clamp(25, 200) as u16,
+                map_seed: if cfg.seed == 0 { None } else { Some(cfg.seed) },
+                starting_age: starting_age_from_index(cfg.starting_age),
+                starting_resources: starting_resources_from_index(cfg.starting_resources),
+                victory: victory_from_index(cfg.victory),
+                reveal_map: reveal_map_from_index(cfg.reveal_map),
+                ai_difficulty: ai_difficulty_from_index(cfg.ai_difficulty),
+                game_speed: game_speed_from_index(cfg.game_speed),
+                full_tech_tree: cfg.full_tech_tree,
             },
         })
     }
@@ -177,9 +371,6 @@ impl AoeGameBridge {
         self.send_net(ClientMessage::StartMatch)
     }
 
-    /// Polls incoming network events without blocking Godot's main loop.
-    /// Automatically advances the local lockstep `SimWorld` on `TurnBundle`s and returns
-    /// JSON UI events for lobby/login/match notifications.
     #[func]
     fn poll_network(&mut self) -> PackedStringArray {
         let mut out = PackedStringArray::new();
@@ -225,7 +416,6 @@ impl AoeGameBridge {
                                     out.push(r#"{"event":"desync_detected"}"#);
                                 }
                             }
-                            // Turn bundles are handled internally in Rust; no UI JSON spam needed
                             continue;
                         }
                         _ => {}
@@ -240,13 +430,45 @@ impl AoeGameBridge {
         out
     }
 
-    /// Issues a unit movement command (routed to local sandbox OR authoritative lockstep server).
     #[func]
     fn issue_move_units(&mut self, unit_ids: PackedInt32Array, tile_x: i32, tile_y: i32) {
         let ids: Vec<u32> = unit_ids.as_slice().iter().map(|&v| v as u32).collect();
         self.dispatch_command(PlayerCommand::MoveUnits {
             unit_ids: ids,
             target: TileCoord::new(tile_x, tile_y),
+        });
+    }
+
+    #[func]
+    fn issue_attack_move(&mut self, unit_ids: PackedInt32Array, tile_x: i32, tile_y: i32) {
+        let ids: Vec<u32> = unit_ids.as_slice().iter().map(|&v| v as u32).collect();
+        self.dispatch_command(PlayerCommand::AttackMove {
+            unit_ids: ids,
+            target: TileCoord::new(tile_x, tile_y),
+        });
+    }
+
+    #[func]
+    fn issue_patrol(&mut self, unit_ids: PackedInt32Array, tile_x: i32, tile_y: i32) {
+        let ids: Vec<u32> = unit_ids.as_slice().iter().map(|&v| v as u32).collect();
+        self.dispatch_command(PlayerCommand::Patrol {
+            unit_ids: ids,
+            target: TileCoord::new(tile_x, tile_y),
+        });
+    }
+
+    #[func]
+    fn issue_set_stance(&mut self, unit_ids: PackedInt32Array, stance_idx: i32) {
+        let ids: Vec<u32> = unit_ids.as_slice().iter().map(|&v| v as u32).collect();
+        let stance = match stance_idx {
+            1 => UnitStance::Defensive,
+            2 => UnitStance::StandGround,
+            3 => UnitStance::NoAttack,
+            _ => UnitStance::Aggressive,
+        };
+        self.dispatch_command(PlayerCommand::SetUnitStance {
+            unit_ids: ids,
+            stance,
         });
     }
 
@@ -260,25 +482,170 @@ impl AoeGameBridge {
     }
 
     #[func]
+    fn issue_trade_dock(&mut self, boat_ids: PackedInt32Array, dock_id: i32) {
+        let ids: Vec<u32> = boat_ids.as_slice().iter().map(|&v| v as u32).collect();
+        self.dispatch_command(PlayerCommand::TradeWithDock {
+            boat_ids: ids,
+            dock_id: dock_id as u32,
+        });
+    }
+
+    #[func]
+    fn issue_load_transport(&mut self, unit_ids: PackedInt32Array, transport_id: i32) {
+        let ids: Vec<u32> = unit_ids.as_slice().iter().map(|&v| v as u32).collect();
+        self.dispatch_command(PlayerCommand::LoadTransport {
+            unit_ids: ids,
+            transport_id: transport_id as u32,
+        });
+    }
+
+    #[func]
+    fn issue_unload_transport(&mut self, transport_id: i32, tile_x: i32, tile_y: i32) {
+        self.dispatch_command(PlayerCommand::UnloadTransport {
+            transport_id: transport_id as u32,
+            target: TileCoord::new(tile_x, tile_y),
+        });
+    }
+
+    #[func]
+    fn issue_attack_target(&mut self, unit_ids: PackedInt32Array, target_id: i32) {
+        let ids: Vec<u32> = unit_ids.as_slice().iter().map(|&v| v as u32).collect();
+        self.dispatch_command(PlayerCommand::AttackTarget {
+            unit_ids: ids,
+            target_id: target_id as u32,
+        });
+    }
+
+    #[func]
+    fn issue_heal_or_convert(&mut self, priest_ids: PackedInt32Array, target_id: i32) {
+        let ids: Vec<u32> = priest_ids.as_slice().iter().map(|&v| v as u32).collect();
+        self.dispatch_command(PlayerCommand::HealOrConvert {
+            priest_ids: ids,
+            target_id: target_id as u32,
+        });
+    }
+
+    #[func]
+    fn issue_construct_building(
+        &mut self,
+        builder_ids: PackedInt32Array,
+        building_kind_idx: i32,
+        tile_x: i32,
+        tile_y: i32,
+    ) {
+        let ids: Vec<u32> = builder_ids.as_slice().iter().map(|&v| v as u32).collect();
+        self.dispatch_command(PlayerCommand::ConstructBuilding {
+            builder_ids: ids,
+            kind: building_kind_from_index(building_kind_idx),
+            tile: TileCoord::new(tile_x, tile_y),
+        });
+    }
+
+    #[func]
+    fn issue_repair_building(&mut self, builder_ids: PackedInt32Array, building_id: i32) {
+        let ids: Vec<u32> = builder_ids.as_slice().iter().map(|&v| v as u32).collect();
+        self.dispatch_command(PlayerCommand::RepairBuilding {
+            builder_ids: ids,
+            building_id: building_id as u32,
+        });
+    }
+
+    #[func]
     fn issue_train_unit(&mut self, building_id: i32, unit_kind_idx: i32) {
-        let unit_kind = match unit_kind_idx {
-            1 => UnitKind::Clubman,
-            2 => UnitKind::Axeman,
-            3 => UnitKind::Bowman,
-            4 => UnitKind::Scout,
-            5 => UnitKind::Swordsman,
-            6 => UnitKind::Cavalry,
-            _ => UnitKind::Villager,
-        };
         self.dispatch_command(PlayerCommand::TrainUnit {
             building_id: building_id as u32,
-            unit_kind,
+            unit_kind: unit_kind_from_index(unit_kind_idx),
         });
+    }
+
+    #[func]
+    fn issue_cancel_train(&mut self, building_id: i32, queue_index: i32) {
+        self.dispatch_command(PlayerCommand::CancelTrain {
+            building_id: building_id as u32,
+            queue_index: queue_index.clamp(0, 255) as u8,
+        });
+    }
+
+    #[func]
+    fn issue_research_tech(&mut self, building_id: i32, tech_idx: i32) {
+        self.dispatch_command(PlayerCommand::ResearchTech {
+            building_id: building_id as u32,
+            tech: tech_from_index(tech_idx),
+        });
+    }
+
+    #[func]
+    fn issue_market_trade(&mut self, sell_idx: i32, buy_idx: i32, amount: i32) {
+        self.dispatch_command(PlayerCommand::MarketTrade {
+            sell: resource_from_index(sell_idx),
+            buy: resource_from_index(buy_idx),
+            amount: amount.max(0) as u32,
+        });
+    }
+
+    #[func]
+    fn issue_send_tribute(&mut self, target_player: i32, resource_idx: i32, amount: i32) {
+        self.dispatch_command(PlayerCommand::SendTribute {
+            target_player: target_player.clamp(0, 7) as u8,
+            resource: resource_from_index(resource_idx),
+            amount: amount.max(0) as u32,
+        });
+    }
+
+    #[func]
+    fn issue_set_diplomacy(&mut self, target_player: i32, stance_idx: i32) {
+        let stance = match stance_idx {
+            0 => DiplomaticStance::Ally,
+            1 => DiplomaticStance::Neutral,
+            _ => DiplomaticStance::Enemy,
+        };
+        self.dispatch_command(PlayerCommand::SetDiplomacy {
+            target_player: target_player.clamp(0, 7) as u8,
+            stance,
+        });
+    }
+
+    #[func]
+    fn issue_set_rally_point(&mut self, building_id: i32, tile_x: i32, tile_y: i32) {
+        self.dispatch_command(PlayerCommand::SetRallyPoint {
+            building_id: building_id as u32,
+            tile: TileCoord::new(tile_x, tile_y),
+        });
+    }
+
+    #[func]
+    fn issue_advance_age(&mut self, building_id: i32) {
+        self.dispatch_command(PlayerCommand::AdvanceAge {
+            building_id: building_id as u32,
+        });
+    }
+
+    #[func]
+    fn issue_stop_units(&mut self, unit_ids: PackedInt32Array) {
+        let ids: Vec<u32> = unit_ids.as_slice().iter().map(|&v| v as u32).collect();
+        self.dispatch_command(PlayerCommand::StopUnits { unit_ids: ids });
+    }
+
+    #[func]
+    fn issue_delete_entities(&mut self, entity_ids: PackedInt32Array) {
+        let ids: Vec<u32> = entity_ids.as_slice().iter().map(|&v| v as u32).collect();
+        self.dispatch_command(PlayerCommand::DeleteEntities { entity_ids: ids });
     }
 
     #[func]
     fn issue_resign(&mut self) {
         self.dispatch_command(PlayerCommand::Resign);
+    }
+
+    #[func]
+    fn can_place_building(&self, building_kind_idx: i32, tile_x: i32, tile_y: i32) -> bool {
+        self.world.as_ref().is_some_and(|w| {
+            w.can_place_building(
+                self.local_player_id,
+                building_kind_from_index(building_kind_idx),
+                TileCoord::new(tile_x, tile_y),
+            )
+        })
     }
 
     #[func]
@@ -301,7 +668,6 @@ impl AoeGameBridge {
         self.world.as_ref().map_or(0, |w| i32::from(w.map.height))
     }
 
-    /// Flat byte buffer of `TileTypeId`s (`width * height`) for fast isometric rendering.
     #[func]
     fn get_map_tiles(&self) -> PackedByteArray {
         match &self.world {
@@ -313,25 +679,31 @@ impl AoeGameBridge {
         }
     }
 
-    /// Returns the full read-only `RenderSnapshot` encoded as JSON for the Godot renderer & HUD.
+    #[func]
+    fn get_fog_of_war(&self) -> PackedByteArray {
+        match &self.world {
+            Some(w) => PackedByteArray::from(w.fog_for_player(self.local_player_id)),
+            None => PackedByteArray::new(),
+        }
+    }
+
     #[func]
     fn get_render_snapshot_json(&self) -> GString {
         match &self.world {
             Some(w) => {
-                let json = serde_json::to_string(&w.render_snapshot()).unwrap_or_default();
+                let snap = w.render_snapshot_for(Some(self.local_player_id));
+                let json = serde_json::to_string(&snap).unwrap_or_default();
                 GString::from(&json)
             }
             None => GString::new(),
         }
     }
 
-    /// Returns active ThemeProvider metadata (Pixel Classic in Phase 1; Enhanced slot ready for M6).
     #[func]
     fn get_active_theme_name(&self) -> GString {
         self.assets.provider_name().into()
     }
 
-    /// Loads an isometric tile RGBA8 buffer from the active `AssetProvider`.
     #[func]
     fn get_tile_surface(&self, tile_type_id: i32) -> VarDictionary {
         let tile = match tile_type_id {
@@ -339,6 +711,7 @@ impl AoeGameBridge {
             2 => TileTypeId::Sand,
             3 => TileTypeId::Water,
             4 => TileTypeId::ForestFloor,
+            5 => TileTypeId::Shallows,
             _ => TileTypeId::Grass,
         };
         match self.assets.load_tile(tile) {
@@ -347,7 +720,6 @@ impl AoeGameBridge {
         }
     }
 
-    /// Loads a team-tinted entity sprite RGBA8 buffer from the active `AssetProvider`.
     #[func]
     fn get_sprite_surface(&self, sprite_id: i32, r: i32, g: i32, b: i32) -> VarDictionary {
         let sprite = match sprite_id {
@@ -358,6 +730,21 @@ impl AoeGameBridge {
             104 => SpriteId::UnitScout,
             105 => SpriteId::UnitSwordsman,
             106 => SpriteId::UnitCavalry,
+            107 => SpriteId::UnitSlinger,
+            108 => SpriteId::UnitHoplite,
+            109 => SpriteId::UnitPriest,
+            110 => SpriteId::UnitCatapult,
+            111 => SpriteId::UnitBallista,
+            112 => SpriteId::UnitCompositeBowman,
+            113 => SpriteId::UnitChariot,
+            114 => SpriteId::UnitChariotArcher,
+            115 => SpriteId::UnitHorseArcher,
+            116 => SpriteId::UnitWarElephant,
+            117 => SpriteId::UnitFishingBoat,
+            118 => SpriteId::UnitTradeBoat,
+            119 => SpriteId::UnitWarGalley,
+            120 => SpriteId::UnitTrireme,
+            121 => SpriteId::UnitTransportShip,
             200 => SpriteId::BuildingTownCenter,
             201 => SpriteId::BuildingHouse,
             202 => SpriteId::BuildingGranary,
@@ -366,10 +753,24 @@ impl AoeGameBridge {
             205 => SpriteId::BuildingArcheryRange,
             206 => SpriteId::BuildingStable,
             207 => SpriteId::BuildingWatchTower,
+            208 => SpriteId::BuildingMarket,
+            209 => SpriteId::BuildingFarm,
+            210 => SpriteId::BuildingStoneWall,
+            211 => SpriteId::BuildingTemple,
+            212 => SpriteId::BuildingAcademy,
+            213 => SpriteId::BuildingSiegeWorkshop,
+            214 => SpriteId::BuildingGovernmentCenter,
+            215 => SpriteId::BuildingWonder,
+            216 => SpriteId::BuildingDock,
             300 => SpriteId::ResourceBerryBush,
             301 => SpriteId::ResourceTree,
             302 => SpriteId::ResourceGoldMine,
             303 => SpriteId::ResourceStoneMine,
+            304 => SpriteId::ResourceGazelle,
+            305 => SpriteId::ResourceElephant,
+            306 => SpriteId::ResourceFish,
+            307 => SpriteId::ResourceFarmPlot,
+            308 => SpriteId::MapArtifact,
             _ => SpriteId::UnitVillager,
         };
         let team = Some([r as u8, g as u8, b as u8]);
@@ -410,6 +811,143 @@ fn map_size_from_index(idx: i32) -> MapSize {
         4 => MapSize::Huge,
         5 => MapSize::Gigantic,
         _ => MapSize::XlArena,
+    }
+}
+
+fn map_type_from_index(idx: i32) -> MapType {
+    match idx {
+        1 => MapType::Inland,
+        2 => MapType::Coastal,
+        3 => MapType::Continental,
+        4 => MapType::Mediterranean,
+        5 => MapType::Islands,
+        6 => MapType::Rivers,
+        7 => MapType::HillCountry,
+        8 => MapType::Narrows,
+        _ => MapType::Highland,
+    }
+}
+
+fn starting_age_from_index(idx: i32) -> StartingAge {
+    match idx {
+        1 => StartingAge::Tool,
+        2 => StartingAge::Bronze,
+        3 => StartingAge::Iron,
+        4 => StartingAge::PostIron,
+        _ => StartingAge::Stone,
+    }
+}
+
+fn starting_resources_from_index(idx: i32) -> StartingResources {
+    match idx {
+        1 => StartingResources::Medium,
+        2 => StartingResources::High,
+        3 => StartingResources::Deathmatch,
+        _ => StartingResources::Default,
+    }
+}
+
+fn ai_difficulty_from_index(idx: i32) -> AiDifficulty {
+    match idx {
+        0 => AiDifficulty::Easiest,
+        1 => AiDifficulty::Easy,
+        3 => AiDifficulty::Hard,
+        4 => AiDifficulty::Hardest,
+        _ => AiDifficulty::Moderate,
+    }
+}
+
+fn victory_from_index(idx: i32) -> VictoryCondition {
+    match idx {
+        1 => VictoryCondition::Conquest,
+        2 => VictoryCondition::Score,
+        3 => VictoryCondition::TimeLimit,
+        _ => VictoryCondition::Standard,
+    }
+}
+
+fn reveal_map_from_index(idx: i32) -> RevealMap {
+    match idx {
+        1 => RevealMap::Explored,
+        2 => RevealMap::AllVisible,
+        _ => RevealMap::Normal,
+    }
+}
+
+fn game_speed_from_index(idx: i32) -> GameSpeed {
+    match idx {
+        0 => GameSpeed::Slow,
+        2 => GameSpeed::Fast,
+        _ => GameSpeed::Normal,
+    }
+}
+
+fn civ_from_index(idx: i32) -> CivilizationId {
+    let i = idx.clamp(0, 15) as usize;
+    CivilizationId::ALL[i]
+}
+
+fn unit_kind_from_index(idx: i32) -> UnitKind {
+    match idx {
+        1 => UnitKind::Clubman,
+        2 => UnitKind::Axeman,
+        3 => UnitKind::Bowman,
+        4 => UnitKind::Scout,
+        5 => UnitKind::Swordsman,
+        6 => UnitKind::Cavalry,
+        7 => UnitKind::Slinger,
+        8 => UnitKind::Hoplite,
+        9 => UnitKind::Priest,
+        10 => UnitKind::Catapult,
+        11 => UnitKind::Ballista,
+        12 => UnitKind::CompositeBowman,
+        13 => UnitKind::Chariot,
+        14 => UnitKind::ChariotArcher,
+        15 => UnitKind::HorseArcher,
+        16 => UnitKind::WarElephant,
+        17 => UnitKind::FishingBoat,
+        18 => UnitKind::TradeBoat,
+        19 => UnitKind::WarGalley,
+        20 => UnitKind::Trireme,
+        21 => UnitKind::TransportShip,
+        _ => UnitKind::Villager,
+    }
+}
+
+fn building_kind_from_index(idx: i32) -> BuildingKind {
+    match idx {
+        0 => BuildingKind::TownCenter,
+        1 => BuildingKind::House,
+        2 => BuildingKind::Granary,
+        3 => BuildingKind::StoragePit,
+        4 => BuildingKind::Barracks,
+        5 => BuildingKind::ArcheryRange,
+        6 => BuildingKind::Stable,
+        7 => BuildingKind::WatchTower,
+        8 => BuildingKind::Market,
+        9 => BuildingKind::Farm,
+        10 => BuildingKind::StoneWall,
+        11 => BuildingKind::Temple,
+        12 => BuildingKind::Academy,
+        13 => BuildingKind::SiegeWorkshop,
+        14 => BuildingKind::GovernmentCenter,
+        15 => BuildingKind::Wonder,
+        16 => BuildingKind::Dock,
+        _ => BuildingKind::House,
+    }
+}
+
+fn tech_from_index(idx: i32) -> TechId {
+    let i = idx.clamp(0, (TechId::ALL.len() - 1) as i32) as usize;
+    TechId::ALL[i]
+}
+
+fn resource_from_index(idx: i32) -> ResourceKind {
+    match idx {
+        1 => ResourceKind::Wood,
+        2 => ResourceKind::Gold,
+        3 => ResourceKind::Stone,
+        _ => ResourceKind::Food,
     }
 }
 

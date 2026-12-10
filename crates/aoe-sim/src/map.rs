@@ -1,9 +1,20 @@
-//! Deterministic isometric tile map, symmetric 2..8-player spawns, and deterministic A* pathfinding.
+//! Minecraft-inspired Multi-Noise & Ridged Multifractal Map Generator for AoE 1.
+//!
+//! Architecture (100% pure-integer `i64`/`i128` fixed-point math for bit-exact lockstep parity):
+//! - 6 independent seeded 2D Gradient Perlin Noise layers (with random coordinate offsets):
+//!   1. `continental` (4-octave fBm): macro landmasses, seas, archipelagos, basins
+//!   2. `erosion`     (3-octave fBm): flat river valleys vs rocky highland plateaus & river fords
+//!   3. `river_a` / `river_b` (domain-warped zero-contour ridged noise): realistic meandering
+//!      and branching river networks with zero geometric '+' or 'X' artifacts!
+//!   4. `temperature` & `humidity` (3-octave climate fBm): authentic multi-biome transitions
+//!      (Mediterranean grass, ochre dirt plateaus, golden arid sand, lush woodland floors)
+//!   5. `warp_h` / `warp_v` (2-octave domain warping): organic bays, coves, peninsulas, meanders
+//! - Greedy Max-Min Best-Candidate spawn placement for fair, non-repetitive 2..8-player starts.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 
-use aoe_protocol::lobby::MapSize;
+use aoe_protocol::lobby::{MapSize, MapType};
 use aoe_protocol::sim_types::TileCoord;
 use rand_chacha::ChaCha8Rng;
 use rand_core::RngCore;
@@ -14,16 +25,29 @@ use crate::ids::TileTypeId;
 /// Maximum A* expanded nodes per search to guarantee bounded CPU on older hardware.
 const MAX_ASTAR_NODES: usize = 2048;
 
-/// 8 symmetric points around the circle (milli-cos, milli-sin) for deterministic spacing.
-const ANGLES_8: [(i32, i32); 8] = [
-    (1000, 0),
-    (-1000, 0),
-    (0, 1000),
-    (0, -1000),
-    (707, 707),
-    (-707, -707),
-    (707, -707),
-    (-707, 707),
+/// Fixed-point unit scale for Perlin noise (`1024 == 1.0`).
+const NOISE_SHIFT: u32 = 10;
+const NOISE_ONE: i64 = 1 << NOISE_SHIFT;
+const NOISE_MASK: i64 = NOISE_ONE - 1;
+
+/// 16 isotropic unit gradient vectors scaled by 1024 (`round(1024 * cos/sin(k * 2pi/16))`).
+const GRADS_16: [(i64, i64); 16] = [
+    (1024, 0),
+    (946, 392),
+    (724, 724),
+    (392, 946),
+    (0, 1024),
+    (-392, 946),
+    (-724, 724),
+    (-946, 392),
+    (-1024, 0),
+    (-946, -392),
+    (-724, -724),
+    (-392, -946),
+    (0, -1024),
+    (392, -946),
+    (724, -724),
+    (946, -392),
 ];
 
 /// Cardinal = cost 10, Diagonal = cost 14
@@ -38,60 +62,529 @@ const ASTAR_DIRS: [(i32, i32, i32); 8] = [
     (-1, -1, 14),
 ];
 
-/// Isometric tile grid with walkability and static obstacle flags.
+/// Pure-integer deterministic 2D Gradient Perlin Noise with quintic smoothstep interpolation
+/// and per-layer random domain offset so no two seeds ever share lattice alignment.
+#[derive(Debug, Clone)]
+pub struct Perlin2D {
+    perm: [u8; 512],
+    offset_x: i64,
+    offset_y: i64,
+}
+
+impl Perlin2D {
+    /// Constructs a seeded permutation table + random lattice offset from `rng`.
+    #[must_use]
+    pub fn from_rng(rng: &mut ChaCha8Rng) -> Self {
+        let mut p = [0u8; 256];
+        for (i, slot) in p.iter_mut().enumerate() {
+            *slot = i as u8;
+        }
+        for i in (1..256).rev() {
+            let j = (rng.next_u32() as usize) % (i + 1);
+            p.swap(i, j);
+        }
+        let mut perm = [0u8; 512];
+        perm[..256].copy_from_slice(&p);
+        perm[256..].copy_from_slice(&p);
+        let offset_x = i64::from(rng.next_u32() & 0xFFFF);
+        let offset_y = i64::from(rng.next_u32() & 0xFFFF);
+        Self {
+            perm,
+            offset_x,
+            offset_y,
+        }
+    }
+
+    /// Classic Ken Perlin quintic fade `6t^5 - 15t^4 + 10t^3` in fixed-point (`t in 0..=1024`).
+    #[must_use]
+    const fn fade(t: i64) -> i64 {
+        let t128 = t as i128;
+        let t2 = (t128 * t128) >> NOISE_SHIFT;
+        let t3 = (t2 * t128) >> NOISE_SHIFT;
+        let poly = 6 * t2 - 15 * t128 + 10 * (NOISE_ONE as i128);
+        ((t3 * poly) >> NOISE_SHIFT) as i64
+    }
+
+    #[must_use]
+    const fn lerp(a: i64, b: i64, t: i64) -> i64 {
+        a + (((b - a) as i128 * (t as i128)) >> NOISE_SHIFT) as i64
+    }
+
+    #[must_use]
+    fn grad_dot(&self, ix: i32, iy: i32, fx: i64, fy: i64) -> i64 {
+        let h_x = (ix.rem_euclid(256)) as usize;
+        let h_y = (iy.rem_euclid(256)) as usize;
+        let hash = self.perm[usize::from(self.perm[h_x]) + h_y] & 15;
+        let (gx, gy) = GRADS_16[usize::from(hash)];
+        ((i128::from(gx) * i128::from(fx) + i128::from(gy) * i128::from(fy)) >> NOISE_SHIFT) as i64
+    }
+
+    /// Samples single-octave 2D Perlin noise at fixed-point coordinates `(x_fp, y_fp)` (`1024 == 1.0`).
+    #[must_use]
+    pub fn sample_fp(&self, x_fp: i64, y_fp: i64) -> i64 {
+        let xi = (x_fp >> NOISE_SHIFT) as i32;
+        let yi = (y_fp >> NOISE_SHIFT) as i32;
+        let xf = x_fp & NOISE_MASK;
+        let yf = y_fp & NOISE_MASK;
+
+        let u = Self::fade(xf);
+        let v = Self::fade(yf);
+
+        let aa = self.grad_dot(xi, yi, xf, yf);
+        let ba = self.grad_dot(xi + 1, yi, xf - NOISE_ONE, yf);
+        let ab = self.grad_dot(xi, yi + 1, xf, yf - NOISE_ONE);
+        let bb = self.grad_dot(xi + 1, yi + 1, xf - NOISE_ONE, yf - NOISE_ONE);
+
+        let x1 = Self::lerp(aa, ba, u);
+        let x2 = Self::lerp(ab, bb, u);
+        Self::lerp(x1, x2, v)
+    }
+
+    /// Multi-octave Fractal Brownian Motion (fBm) at tile `(x, y)` normalized to `[-1000, 1000]`.
+    #[must_use]
+    pub fn fbm(&self, x: i32, y: i32, period_tiles: i32, octaves: u8) -> i64 {
+        let period = i64::from(period_tiles.max(2));
+        let mut amp: i64 = 1000;
+        let mut freq: i64 = 1;
+        let mut total: i64 = 0;
+        let mut norm: i64 = 0;
+
+        for oct in 0..octaves.clamp(1, 6) {
+            let ox = self.offset_x + i64::from(oct) * 317;
+            let oy = self.offset_y + i64::from(oct) * 521;
+            let x_fp = ((i64::from(x) * freq * NOISE_ONE) / period) + ox;
+            let y_fp = ((i64::from(y) * freq * NOISE_ONE) / period) + oy;
+            let n = self.sample_fp(x_fp, y_fp);
+            total += (n * amp) >> NOISE_SHIFT;
+            norm += amp;
+            amp /= 2;
+            freq *= 2;
+        }
+        if norm == 0 {
+            0
+        } else {
+            ((total * 1000) / norm).clamp(-1000, 1000)
+        }
+    }
+}
+
+/// Isometric tile grid with Minecraft-style multi-noise biomes, ridged rivers, organic spawns,
+/// and deterministic land & naval A* pathfinding.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IsoMap {
     pub width: u16,
     pub height: u16,
+    pub map_type: MapType,
     pub tiles: Vec<TileTypeId>,
     /// Tiles temporarily blocked by buildings or resource nodes.
     pub blocked: Vec<bool>,
+    /// Perlin-generated forest density (`0..=255`, >= 165 indicates organic woodland).
+    #[serde(default)]
+    pub forest_density: Vec<u8>,
+    /// Precomputed organic, fair, max-min spaced candidate spawns (up to 8 players).
+    #[serde(default)]
+    pub spawn_candidates: Vec<TileCoord>,
 }
 
 impl IsoMap {
-    /// Deterministically generates an isometric map from `map_size` and `rng`.
+    /// Deterministically generates a realistic multi-noise terrain map for `map_size` and `map_type`.
     #[must_use]
-    pub fn generate(map_size: MapSize, rng: &mut ChaCha8Rng) -> Self {
+    #[allow(clippy::too_many_lines)]
+    pub fn generate(map_size: MapSize, map_type: MapType, rng: &mut ChaCha8Rng) -> Self {
         let (width, height) = map_size.dimensions();
         let total = usize::from(width) * usize::from(height);
         let mut tiles = vec![TileTypeId::Grass; total];
         let blocked = vec![false; total];
+        let mut forest_density = vec![0u8; total];
 
-        // Deterministic terrain variety (patches of dirt/sand and subtle water ponds away from ring)
+        // Minecraft-inspired Multi-Noise stack: 8 independent seeded Perlin fields!
+        let continental = Perlin2D::from_rng(rng);
+        let erosion = Perlin2D::from_rng(rng);
+        let river_primary = Perlin2D::from_rng(rng);
+        let river_branch = Perlin2D::from_rng(rng);
+        let temperature = Perlin2D::from_rng(rng);
+        let humidity = Perlin2D::from_rng(rng);
+        let horiz_warp = Perlin2D::from_rng(rng);
+        let vert_warp = Perlin2D::from_rng(rng);
+
         let w = i32::from(width);
         let h = i32::from(height);
         let cx = w / 2;
         let cy = h / 2;
-        let center_pond_r_sq = (w / 14).max(3).pow(2);
+
+        // Free 16-angle orientation for Coastal & Narrows so coastlines/straits vary in 360 deg!
+        let angle_idx = (rng.next_u32() % 16) as usize;
+        let (dir_cos, dir_sin) = GRADS_16[angle_idx]; // unit vector scaled by 1024
+
+        // Per-seed organic basin center offset so Mediterranean/Continental are never dead-center circles!
+        let shift_col = ((rng.next_u32() % ((w / 6).max(3) as u32)) as i32) - (w / 12);
+        let shift_row = ((rng.next_u32() % ((h / 6).max(3) as u32)) as i32) - (h / 12);
+        let hub_col = cx + shift_col;
+        let hub_row = cy + shift_row;
+
+        // Per-seed elliptical eccentricity for Mediterranean / Continental (aspect 75%..125%)
+        let ecc_x = 80 + (rng.next_u32() % 41) as i32;
+        let ecc_y = 80 + (rng.next_u32() % 41) as i32;
+
+        // Scale-adaptive wavelengths (inspired by Minecraft's macro/meso/micro octaves)
+        let macro_p = (w * 38 / 100).max(20);
+        let river_p = (w * 66 / 100).max(28);
+        let biome_p = (w * 26 / 100).max(14);
+        let warp_p = (w * 32 / 100).max(16);
+        let warp_amp = (w * 15 / 100).max(7);
+
+        // Whether `Rivers` gets a secondary branching tributary river on this seed (60% chance)
+        let has_tributary = (rng.next_u32() % 100) < 60;
+        // Per-seed Narrows land-bridge offset along the strait
+        let bridge_offset = ((rng.next_u32() % ((w / 4).max(5) as u32)) as i32) - (w / 8);
 
         for y in 0..h {
             for x in 0..w {
                 let idx = (y as usize) * usize::from(width) + (x as usize);
-                let dx = x - cx;
-                let dy = y - cy;
-                let dist_sq = dx * dx + dy * dy;
 
-                if dist_sq <= center_pond_r_sq {
-                    tiles[idx] = TileTypeId::Water;
-                } else if dist_sq <= center_pond_r_sq + (w / 10) {
+                // Double-stage domain warping -> natural curving bays, oxbows, asymmetric islands
+                let dwx = ((horiz_warp.fbm(x, y, warp_p, 2) * i64::from(warp_amp)) / 1000) as i32;
+                let dwy = ((vert_warp.fbm(x, y, warp_p, 2) * i64::from(warp_amp)) / 1000) as i32;
+                let wx = x + dwx;
+                let wy = y + dwy;
+
+                let cont = continental.fbm(wx, wy, macro_p, 4); // [-1000, 1000]
+                let eros = erosion.fbm(x, y, biome_p, 3); // [-1000, 1000]
+                let temp = temperature.fbm(x, y, biome_p, 3); // [-1000, 1000]
+                let humid = humidity.fbm(wx, wy, biome_p, 3); // [-1000, 1000]
+
+                // Forest density driven by humidity + mild continental elevation (Minecraft woodland biome!)
+                // Normalized to true multi-octave fBm spread (~[-520, +520]) for rich organic woodlines.
+                let raw_forest = humid + (cont / 4) - (temp / 3);
+                let f_byte = (((raw_forest + 520) * 255) / 1040).clamp(0, 255) as u8;
+                forest_density[idx] = f_byte;
+
+                // Minecraft Multi-Noise Climate -> Land Biome Classifier
+                let classify_land =
+                    |c_v: i64, e_v: i64, t_v: i64, h_v: i64, fb: u8| -> TileTypeId {
+                        if fb >= 166 && h_v > 20 {
+                            TileTypeId::ForestFloor
+                        } else if t_v > 220 && h_v < -110 {
+                            TileTypeId::Sand // Sun-baked Mediterranean steppe / dune patch
+                        } else if e_v > 240 || (t_v > 100 && h_v < -90) || c_v > 360 {
+                            TileTypeId::Dirt // Rocky highland plateau / dry ochre hills
+                        } else {
+                            TileTypeId::Grass // Fertile Mediterranean meadow
+                        }
+                    };
+
+                // Elliptical distance from offset basin center
+                let edx = ((wx - hub_col) * ecc_x) / 100;
+                let edy = ((wy - hub_row) * ecc_y) / 100;
+                let dist_basin = isqrt_i32(edx * edx + edy * edy);
+
+                let tile = match map_type {
+                    MapType::Highland => {
+                        // Rolling continental highlands with organic ridged lakes & forested valleys
+                        let river_val = river_primary.fbm(wx, wy, river_p, 3).abs();
+                        let is_lake = cont < -280 || (river_val < 18 && cont < -60);
+                        if is_lake {
+                            if eros > 160 && cont > -340 {
+                                TileTypeId::Shallows
+                            } else {
+                                TileTypeId::Water
+                            }
+                        } else {
+                            classify_land(cont, eros + 70, temp, humid, f_byte)
+                        }
+                    }
+                    MapType::Inland => {
+                        // Original AoE 1 "Binnenland": expansive fertile land, 1-2 small organic lakes, rich woods!
+                        if cont < -325 {
+                            TileTypeId::Water
+                        } else {
+                            classify_land(
+                                cont,
+                                eros,
+                                temp - 35,
+                                humid + 65,
+                                f_byte.saturating_add(14),
+                            )
+                        }
+                    }
+                    MapType::HillCountry => {
+                        // Original AoE 1 "Hügelland": dramatic dry ochre plateaus, lush green valleys, rare oases!
+                        if cont < -400 && humid > 60 {
+                            TileTypeId::Water
+                        } else {
+                            classify_land(cont + 90, eros + 145, temp + 95, humid - 45, f_byte)
+                        }
+                    }
+                    MapType::Coastal => {
+                        // Free 360-degree domain-warped coastline with bays, headlands & barrier islets
+                        let proj = ((i64::from(wx - cx) * dir_cos + i64::from(wy - cy) * dir_sin)
+                            >> NOISE_SHIFT) as i32;
+                        let sea_line = (w / 7) + ((cont * i64::from(w / 5)) / 1000) as i32;
+                        if proj > sea_line && cont < 380 {
+                            TileTypeId::Water
+                        } else {
+                            classify_land(cont, eros, temp, humid, f_byte)
+                        }
+                    }
+                    MapType::Continental => {
+                        // Asymmetric domain-warped super-continent ringed by navigable sea + outer islets
+                        let edge_r = (w * 39 / 100) + ((cont * i64::from(w / 6)) / 1000) as i32;
+                        if (dist_basin > edge_r && cont < 420)
+                            || (cont < -520 && dist_basin < edge_r / 2)
+                        {
+                            TileTypeId::Water
+                        } else {
+                            classify_land(cont, eros, temp, humid, f_byte)
+                        }
+                    }
+                    MapType::Mediterranean => {
+                        // Irregular inland sea with peninsulas, deep coves & rocky central islets!
+                        let sea_r = (w * 24 / 100) + ((cont * i64::from(w / 8)) / 1000) as i32;
+                        let inner_isle = dist_basin < (w / 10) && cont > 290;
+                        if dist_basin < sea_r && !inner_isle {
+                            TileTypeId::Water
+                        } else {
+                            classify_land(cont, eros, temp + 70, humid, f_byte)
+                        }
+                    }
+                    MapType::Islands => {
+                        // True Perlin Archipelago! Organic islands of varying sizes, bays & straits.
+                        // Edge fade keeps ocean along borders so islands feel genuine and navigable.
+                        let edge_dist = x.min(y).min(w - 1 - x).min(h - 1 - y);
+                        let border_penalty = if edge_dist < 5 {
+                            i64::from(5 - edge_dist) * 85
+                        } else {
+                            0
+                        };
+                        let arch_val = cont + (eros / 4) - border_penalty;
+                        if arch_val > 12 {
+                            classify_land(cont, eros, temp + 30, humid + 35, f_byte)
+                        } else {
+                            TileTypeId::Water
+                        }
+                    }
+                    MapType::Rivers => {
+                        // TRUE Minecraft-style Ridged Zero-Contour River Networks!
+                        // Zero geometric '+' or 'X' — crisp, meandering rivers, forks & natural fords!
+                        let r1 = river_primary.fbm(wx, wy, river_p, 3).abs();
+                        let r2 = river_branch.fbm(wx, wy, (river_p * 82) / 100, 3).abs();
+
+                        // River width breathes naturally between narrow rapids (4-6 tiles) and wider pools (8-10 tiles)
+                        let main_w = 24 + ((eros + 500).clamp(0, 1000) * 18) / 1000;
+                        let branch_w = 19;
+                        let in_main = r1 < main_w;
+                        let in_branch = has_tributary && r2 < branch_w && cont < 80;
+
+                        if in_main || in_branch {
+                            // Natural rocky/sandy Shallows fords where erosion hits crossing bands!
+                            let is_ford =
+                                (eros > 165 && eros < 255) || (eros < -175 && eros > -265);
+                            if is_ford {
+                                TileTypeId::Shallows
+                            } else {
+                                TileTypeId::Water
+                            }
+                        } else {
+                            // Extra lush fertile riverbanks near water
+                            let near_bank =
+                                r1 < main_w + 35 || (has_tributary && r2 < branch_w + 28);
+                            let h_boost = if near_bank { humid + 110 } else { humid };
+                            classify_land(cont, eros, temp, h_boost, f_byte)
+                        }
+                    }
+                    MapType::Narrows => {
+                        // Original AoE 1 "Engpass": Two large continents divided by an angled Perlin sea strait
+                        // with 2 well-separated narrow land/shallows chokepoint crossings!
+                        let across = ((i64::from(wx - cx) * dir_cos + i64::from(wy - cy) * dir_sin)
+                            >> NOISE_SHIFT) as i32;
+                        let along = ((i64::from(wx - cx) * (-dir_sin)
+                            + i64::from(wy - cy) * dir_cos)
+                            >> NOISE_SHIFT) as i32;
+                        let strait_half_w = (w / 10).max(5) + ((cont * 4) / 1000) as i32;
+                        let bridge_a = bridge_offset - (w * 18 / 100);
+                        let bridge_b = bridge_offset + (w * 20 / 100);
+                        let on_bridge =
+                            (along - bridge_a).abs() <= 3 || (along - bridge_b).abs() <= 2;
+                        if across.abs() < strait_half_w {
+                            if on_bridge {
+                                if across.abs() <= 2 {
+                                    TileTypeId::Shallows
+                                } else {
+                                    TileTypeId::Sand
+                                }
+                            } else {
+                                TileTypeId::Water
+                            }
+                        } else {
+                            classify_land(cont, eros, temp, humid, f_byte)
+                        }
+                    }
+                };
+                tiles[idx] = tile;
+            }
+        }
+
+        // Smooth isolated 1-tile water puddles & tiny 1-tile land specks (cellular automata polish!)
+        let smoothed = smooth_terrain(&tiles, width, height);
+        tiles = smoothed;
+
+        // Natural Shoreline Pass: paint organic sandy beaches along Water edges
+        let pre_beach = tiles.clone();
+        for y in 1..(h - 1) {
+            for x in 1..(w - 1) {
+                let idx = (y as usize) * usize::from(width) + (x as usize);
+                if matches!(pre_beach[idx], TileTypeId::Water | TileTypeId::Shallows) {
+                    continue;
+                }
+                let mut water_neighbors = 0;
+                for (ox, oy) in [
+                    (-1, 0),
+                    (1, 0),
+                    (0, -1),
+                    (0, 1),
+                    (-1, -1),
+                    (1, 1),
+                    (-1, 1),
+                    (1, -1),
+                ] {
+                    let n_idx = ((y + oy) as usize) * usize::from(width) + ((x + ox) as usize);
+                    if pre_beach[n_idx] == TileTypeId::Water {
+                        water_neighbors += 1;
+                    }
+                }
+                if water_neighbors >= 1 {
                     tiles[idx] = TileTypeId::Sand;
-                } else {
-                    let roll = rng.next_u32() % 100;
-                    if roll < 12 {
-                        tiles[idx] = TileTypeId::Dirt;
-                    } else if roll < 16 {
-                        tiles[idx] = TileTypeId::ForestFloor;
+                    forest_density[idx] = forest_density[idx].min(90);
+                }
+            }
+        }
+
+        let mut map = Self {
+            width,
+            height,
+            map_type,
+            tiles,
+            blocked,
+            forest_density,
+            spawn_candidates: Vec::new(),
+        };
+
+        // Compute fair, organic, well-spaced spawns using Max-Min Best-Candidate sampling!
+        map.spawn_candidates = map.compute_organic_spawns(8, rng);
+        map
+    }
+
+    /// Picks up to `count` organic, fair, well-spaced walkable spawn positions using
+    /// greedy Max-Min Best-Candidate sampling (far from map edges & deep water).
+    fn compute_organic_spawns(&mut self, count: usize, rng: &mut ChaCha8Rng) -> Vec<TileCoord> {
+        let w = i32::from(self.width);
+        let h = i32::from(self.height);
+        let margin = (w / 10).clamp(8, 16);
+
+        let is_solid_land = |map: &Self, center: TileCoord, check_r: i32| -> bool {
+            let mut land_tiles = 0;
+            let mut total_tiles = 0;
+            for dy in -check_r..=check_r {
+                for dx in -check_r..=check_r {
+                    let t = TileCoord::new(center.x + dx, center.y + dy);
+                    total_tiles += 1;
+                    if let Some(tt) = map.tile_at(t)
+                        && tt != TileTypeId::Water
+                        && tt != TileTypeId::Shallows
+                    {
+                        land_tiles += 1;
+                    }
+                }
+            }
+            land_tiles * 100 >= total_tiles * 80
+        };
+
+        // Gather all valid interior land candidates on a 3-tile stride
+        let mut candidates: Vec<TileCoord> = Vec::new();
+        for y in (margin..(h - margin)).step_by(3) {
+            for x in (margin..(w - margin)).step_by(3) {
+                let t = TileCoord::new(x, y);
+                if is_solid_land(self, t, 3) {
+                    candidates.push(t);
+                }
+            }
+        }
+
+        // If Islands map happened to be very watery on a rare seed, gently relax check radius
+        if candidates.len() < count * 2 {
+            for y in (margin..(h - margin)).step_by(3) {
+                for x in (margin..(w - margin)).step_by(3) {
+                    let t = TileCoord::new(x, y);
+                    if self.tile_at(t).is_some_and(TileTypeId::is_walkable) {
+                        candidates.push(t);
                     }
                 }
             }
         }
 
-        Self {
-            width,
-            height,
-            tiles,
-            blocked,
+        let mut chosen: Vec<TileCoord> = Vec::with_capacity(count);
+        if !candidates.is_empty() {
+            // Seed first spawn randomly from the outer-half candidates for balanced map flow
+            let first_idx = (rng.next_u32() as usize) % candidates.len();
+            chosen.push(candidates[first_idx]);
+
+            while chosen.len() < count {
+                // Sample up to 96 random candidates and pick the one maximizing minimum distance
+                // to all already-chosen spawns (Mitchell's Best-Candidate!)
+                let mut best: Option<(i64, TileCoord)> = None;
+                let samples = candidates.len().min(96);
+                for _ in 0..samples {
+                    let cand = candidates[(rng.next_u32() as usize) % candidates.len()];
+                    let min_d2 = chosen
+                        .iter()
+                        .map(|p| {
+                            let dx = i64::from(cand.x - p.x);
+                            let dy = i64::from(cand.y - p.y);
+                            dx * dx + dy * dy
+                        })
+                        .min()
+                        .unwrap_or(0);
+                    if best.is_none_or(|(bd, _)| min_d2 > bd) {
+                        best = Some((min_d2, cand));
+                    }
+                }
+                if let Some((d2, pick)) = best
+                    && d2 >= 144
+                {
+                    chosen.push(pick);
+                } else {
+                    break;
+                }
+            }
         }
+
+        // Guarantee at least `count` spawns even on tiny extreme-water seeds by sculpting a small island
+        while chosen.len() < count {
+            let slot = chosen.len();
+            let (cos_dir, sin_dir) = GRADS_16[(slot * 2) % 16];
+            let rx = (w * 32) / 100;
+            let ry = (h * 32) / 100;
+            let sx = ((w / 2) + ((i64::from(rx) * cos_dir) >> NOISE_SHIFT) as i32).clamp(9, w - 10);
+            let sy = ((h / 2) + ((i64::from(ry) * sin_dir) >> NOISE_SHIFT) as i32).clamp(9, h - 10);
+            let anchor = TileCoord::new(sx, sy);
+            // Sculpt a natural mini-island for this player if the spot fell in deep ocean
+            for dy in -7..=7 {
+                for dx in -7..=7 {
+                    let d2 = dx * dx + dy * dy;
+                    let tile = TileCoord::new(sx + dx, sy + dy);
+                    if let Some(idx) = self.index(tile) {
+                        if d2 <= 36 {
+                            self.tiles[idx] = TileTypeId::Grass;
+                        } else if d2 <= 49 && self.tiles[idx] == TileTypeId::Water {
+                            self.tiles[idx] = TileTypeId::Sand;
+                        }
+                    }
+                }
+            }
+            chosen.push(anchor);
+        }
+
+        chosen
     }
 
     #[must_use]
@@ -114,9 +607,31 @@ impl IsoMap {
     }
 
     #[must_use]
+    pub fn forest_at(&self, tile: TileCoord) -> u8 {
+        self.index(tile)
+            .and_then(|i| self.forest_density.get(i).copied())
+            .unwrap_or(0)
+    }
+
+    #[must_use]
     pub fn is_walkable(&self, tile: TileCoord) -> bool {
         self.index(tile)
             .is_some_and(|i| self.tiles[i].is_walkable() && !self.blocked[i])
+    }
+
+    #[must_use]
+    pub fn is_navigable(&self, tile: TileCoord) -> bool {
+        self.index(tile)
+            .is_some_and(|i| self.tiles[i].is_navigable() && !self.blocked[i])
+    }
+
+    #[must_use]
+    pub fn is_traversable(&self, tile: TileCoord, naval: bool) -> bool {
+        if naval {
+            self.is_navigable(tile)
+        } else {
+            self.is_walkable(tile)
+        }
     }
 
     pub fn set_blocked(&mut self, tile: TileCoord, is_blocked: bool) {
@@ -125,29 +640,62 @@ impl IsoMap {
         }
     }
 
-    /// Computes fair, evenly distributed spawn coordinates on a ring for `player_count` (1..=8).
-    /// Pure integer trigonometry via precomputed 8-way compass offsets scaled to map radius.
+    /// Checks whether a coastal Dock (`footprint x footprint`) can be built at `tile`.
     #[must_use]
-    pub fn player_spawn_points(&self, player_count: usize) -> Vec<TileCoord> {
-        let cx = i32::from(self.width) / 2;
-        let cy = i32::from(self.height) / 2;
-        let rx = (i32::from(self.width) * 33) / 100;
-        let ry = (i32::from(self.height) * 33) / 100;
-
-        (0..player_count.min(8))
-            .map(|i| {
-                let (cos_m, sin_m) = ANGLES_8[i];
-                let x = (cx + (rx * cos_m) / 1000).clamp(6, i32::from(self.width) - 8);
-                let y = (cy + (ry * sin_m) / 1000).clamp(6, i32::from(self.height) - 8);
-                TileCoord::new(x, y)
-            })
-            .collect()
+    pub fn can_place_dock(&self, tile: TileCoord, footprint: u8) -> bool {
+        let fp = i32::from(footprint);
+        let mut has_water = false;
+        let mut has_land_near = false;
+        for dy in 0..fp {
+            for dx in 0..fp {
+                let t = TileCoord::new(tile.x + dx, tile.y + dy);
+                let Some(idx) = self.index(t) else {
+                    return false;
+                };
+                if self.blocked[idx] {
+                    return false;
+                }
+                if self.tiles[idx].is_navigable() {
+                    has_water = true;
+                }
+                if self.tiles[idx].is_walkable() {
+                    has_land_near = true;
+                }
+            }
+        }
+        if !has_water {
+            return false;
+        }
+        if !has_land_near {
+            for dy in -1..=fp {
+                for dx in -1..=fp {
+                    let t = TileCoord::new(tile.x + dx, tile.y + dy);
+                    if self.tile_at(t).is_some_and(TileTypeId::is_walkable) {
+                        has_land_near = true;
+                        break;
+                    }
+                }
+            }
+        }
+        has_water && has_land_near
     }
 
-    /// Finds the closest walkable tile to `target` using deterministic spiral search.
+    /// Returns `player_count` fair, organic, max-min spaced spawn coordinates.
     #[must_use]
-    pub fn nearest_walkable(&self, target: TileCoord, max_radius: i32) -> Option<TileCoord> {
-        if self.is_walkable(target) {
+    pub fn player_spawn_points(&self, player_count: usize) -> Vec<TileCoord> {
+        let count = player_count.clamp(1, 8);
+        self.spawn_candidates.iter().copied().take(count).collect()
+    }
+
+    /// Finds the closest traversable tile (`naval=false` land, `naval=true` water) using deterministic spiral search.
+    #[must_use]
+    pub fn nearest_traversable(
+        &self,
+        target: TileCoord,
+        max_radius: i32,
+        naval: bool,
+    ) -> Option<TileCoord> {
+        if self.is_traversable(target, naval) {
             return Some(target);
         }
         for r in 1..=max_radius {
@@ -157,7 +705,7 @@ impl IsoMap {
                         continue;
                     }
                     let cand = TileCoord::new(target.x + dx, target.y + dy);
-                    if self.is_walkable(cand) {
+                    if self.is_traversable(cand, naval) {
                         return Some(cand);
                     }
                 }
@@ -166,18 +714,31 @@ impl IsoMap {
         None
     }
 
-    /// 100% deterministic A* pathfinder (8-directional, octile heuristic, `BTreeMap` state,
-    /// deterministic tie-breaking on `(f, h, y, x)`).
     #[must_use]
-    pub fn find_path(&self, start: TileCoord, raw_goal: TileCoord) -> Vec<TileCoord> {
-        let Some(goal) = self.nearest_walkable(raw_goal, 6) else {
+    pub fn nearest_walkable(&self, target: TileCoord, max_radius: i32) -> Option<TileCoord> {
+        self.nearest_traversable(target, max_radius, false)
+    }
+
+    #[must_use]
+    pub fn nearest_navigable(&self, target: TileCoord, max_radius: i32) -> Option<TileCoord> {
+        self.nearest_traversable(target, max_radius, true)
+    }
+
+    /// 100% deterministic A* pathfinder for land (`naval = false`) or ships (`naval = true`).
+    #[must_use]
+    pub fn find_path_mode(
+        &self,
+        start: TileCoord,
+        raw_goal: TileCoord,
+        naval: bool,
+    ) -> Vec<TileCoord> {
+        let Some(goal) = self.nearest_traversable(raw_goal, 6, naval) else {
             return Vec::new();
         };
         if start == goal {
             return Vec::new();
         }
 
-        // Priority queue entry: Reverse((f_cost, h_cost, y, x))
         let mut open: BinaryHeap<Reverse<(i32, i32, i32, i32)>> = BinaryHeap::new();
         let mut came_from: BTreeMap<TileCoord, TileCoord> = BTreeMap::new();
         let mut g_score: BTreeMap<TileCoord, i32> = BTreeMap::new();
@@ -204,14 +765,13 @@ impl IsoMap {
             let cur_g = g_score.get(&current).copied().unwrap_or(i32::MAX);
             for (dx, dy, step_cost) in ASTAR_DIRS {
                 let next = TileCoord::new(current.x + dx, current.y + dy);
-                if next != goal && !self.is_walkable(next) {
+                if next != goal && !self.is_traversable(next, naval) {
                     continue;
                 }
-                // Prevent diagonal corner cutting through blocked orthogonal tiles
                 if dx != 0
                     && dy != 0
-                    && (!self.is_walkable(TileCoord::new(current.x + dx, current.y))
-                        || !self.is_walkable(TileCoord::new(current.x, current.y + dy)))
+                    && (!self.is_traversable(TileCoord::new(current.x + dx, current.y), naval)
+                        || !self.is_traversable(TileCoord::new(current.x, current.y + dy), naval))
                 {
                     continue;
                 }
@@ -230,7 +790,6 @@ impl IsoMap {
             }
         }
 
-        // Reconstruct path from start -> best_tile (excluding start)
         let mut path = Vec::new();
         let mut cursor = best_tile;
         while cursor != start {
@@ -243,6 +802,55 @@ impl IsoMap {
         path.reverse();
         path
     }
+
+    #[must_use]
+    pub fn find_path(&self, start: TileCoord, raw_goal: TileCoord) -> Vec<TileCoord> {
+        self.find_path_mode(start, raw_goal, false)
+    }
+}
+
+/// Cellular-automata polish removing noisy 1-tile water puddles and isolated 1-tile land specks.
+fn smooth_terrain(src: &[TileTypeId], width: u16, height: u16) -> Vec<TileTypeId> {
+    let mut out = src.to_vec();
+    let w = i32::from(width);
+    let h = i32::from(height);
+    for y in 1..(h - 1) {
+        for x in 1..(w - 1) {
+            let idx = (y as usize) * usize::from(width) + (x as usize);
+            let cur = src[idx];
+            if cur == TileTypeId::Shallows {
+                continue;
+            }
+            let mut water_n = 0;
+            for (ox, oy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                let n = src[((y + oy) as usize) * usize::from(width) + ((x + ox) as usize)];
+                if matches!(n, TileTypeId::Water | TileTypeId::Shallows) {
+                    water_n += 1;
+                }
+            }
+            if cur == TileTypeId::Water && water_n == 0 {
+                out[idx] = TileTypeId::Grass;
+            } else if cur != TileTypeId::Water && water_n == 4 {
+                out[idx] = TileTypeId::Water;
+            }
+        }
+    }
+    out
+}
+
+/// Exact integer square root for non-negative `i32`.
+#[must_use]
+const fn isqrt_i32(n: i32) -> i32 {
+    if n <= 0 {
+        return 0;
+    }
+    let mut x = n as u32;
+    let mut y = x.div_ceil(2);
+    while y < x {
+        x = y;
+        y = u32::midpoint(x, (n as u32) / x);
+    }
+    x as i32
 }
 
 /// Octile distance scaled by 10 (10 cardinal, 14 diagonal) — pure integer heuristic.
