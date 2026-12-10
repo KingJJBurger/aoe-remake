@@ -28,9 +28,11 @@ assets/imported/
 .env.*
 !.env.example
 
-# OS / Editor
+# OS / Editor / Python
 .DS_Store
 Thumbs.db
 *.swp
 .vscode/
 .idea/
+__pycache__/
+*.pyc

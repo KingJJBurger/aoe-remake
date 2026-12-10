@@ -106,6 +106,8 @@ jobs:
         run: |
           cargo build --release --locked -p aoe-godot
           strip target/release/libaoe_godot.so
+          mkdir -p target/debug
+          cp target/release/libaoe_godot.so target/debug/libaoe_godot.so
 
       - name: Install Godot 4.4.1 & Export Templates
         run: |
@@ -162,7 +164,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Build GDExtension (Windows x64 release)
-        run: cargo build --release --locked -p aoe-godot
+        shell: pwsh
+        run: |
+          cargo build --release --locked -p aoe-godot
+          New-Item -ItemType Directory -Force -Path target/debug | Out-Null
+          Copy-Item -Force target/release/aoe_godot.dll target/debug/aoe_godot.dll
 
       - name: Install Godot 4.4.1 & Export Templates
         shell: pwsh
@@ -228,8 +234,11 @@ jobs:
           targets: aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
 
-      - name: Build GDExtension (Android aarch64 release via NDK)
+      - name: Build GDExtension (Android aarch64 release via NDK + Linux host for Godot import)
         run: |
+          # Build Linux host debug GDExtension so headless Godot resolves `AoeGameBridge` during APK script compilation
+          cargo build --locked -p aoe-godot
+
           NDK_ROOT="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_ROOT:-${ANDROID_NDK_HOME:-}}}"
           if [ -z "$NDK_ROOT" ]; then
             NDK_ROOT="$(ls -d "${ANDROID_HOME}/ndk/"* | sort -V | tail -n 1)"
