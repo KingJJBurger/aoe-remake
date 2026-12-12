@@ -139,7 +139,13 @@ layout_mode = 2
 text = "Hinweise"
 autowrap_mode = 2
 
-[node name="ActionGrid" type="GridContainer" parent="CanvasLayer/BottomBar/HBox"]
+[node name="ActionScroll" type="ScrollContainer" parent="CanvasLayer/BottomBar/HBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="ActionGrid" type="GridContainer" parent="CanvasLayer/BottomBar/HBox/ActionScroll"]
 layout_mode = 2
 size_flags_horizontal = 3
 columns = 5
@@ -227,6 +233,10 @@ layout_mode = 2
 text = "Status: Singleplayer Skirmish aktiv"
 autowrap_mode = 2
 
+[node name="CloseMpBtn" type="Button" parent="CanvasLayer/MpPanel/VBox"]
+layout_mode = 2
+text = "Schließen"
+
 [connection signal="pressed" from="CanvasLayer/TopBar/IdleBtn" to="." method="_on_idle_pressed"]
 [connection signal="pressed" from="CanvasLayer/TopBar/SpeedBtn" to="." method="_on_speed_pressed"]
 [connection signal="pressed" from="CanvasLayer/TopBar/PauseBtn" to="." method="_on_pause_pressed"]
@@ -243,3 +253,4 @@ autowrap_mode = 2
 [connection signal="pressed" from="CanvasLayer/MpPanel/VBox/LobbyRow/CreateBtn" to="." method="_on_create_lobby_pressed"]
 [connection signal="pressed" from="CanvasLayer/MpPanel/VBox/LobbyRow/JoinBtn" to="." method="_on_join_lobby_pressed"]
 [connection signal="pressed" from="CanvasLayer/MpPanel/VBox/StartBtn" to="." method="_on_start_match_pressed"]
+[connection signal="pressed" from="CanvasLayer/MpPanel/VBox/CloseMpBtn" to="." method="_on_toggle_mp_pressed"]

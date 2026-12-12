@@ -14,19 +14,28 @@ extends Node2D
 @onready var audio_mgr: AudioManager = $AudioManager
 @onready var canvas_layer: CanvasLayer = $CanvasLayer
 
+@onready var top_bar_bg: ColorRect = $CanvasLayer/TopBarBg
+@onready var top_bar: HBoxContainer = $CanvasLayer/TopBar
 @onready var hud_label: Label = $CanvasLayer/TopBar/HudLabel
 @onready var idle_btn: Button = $CanvasLayer/TopBar/IdleBtn
 @onready var speed_btn: Button = $CanvasLayer/TopBar/SpeedBtn
 @onready var pause_btn: Button = $CanvasLayer/TopBar/PauseBtn
+@onready var tech_btn: Button = $CanvasLayer/TopBar/TechBtn
+@onready var diplo_btn: Button = $CanvasLayer/TopBar/DiploBtn
 @onready var theme_btn: Button = $CanvasLayer/TopBar/ThemeBtn
 @onready var music_btn: Button = $CanvasLayer/TopBar/MusicBtn
+@onready var new_game_btn: Button = $CanvasLayer/TopBar/NewGameBtn
+@onready var mp_toggle_btn: Button = $CanvasLayer/TopBar/MpToggleBtn
 @onready var objective_label: Label = $CanvasLayer/ObjectiveLabel
 @onready var hover_panel: PanelContainer = $CanvasLayer/HoverTooltip
 @onready var hover_label: Label = $CanvasLayer/HoverTooltip/HoverLabel
 
+@onready var bottom_bar: PanelContainer = $CanvasLayer/BottomBar
+@onready var left_info: VBoxContainer = $CanvasLayer/BottomBar/HBox/LeftInfo
 @onready var selection_label: Label = $CanvasLayer/BottomBar/HBox/LeftInfo/SelectionLabel
 @onready var hint_label: Label = $CanvasLayer/BottomBar/HBox/LeftInfo/HintLabel
-@onready var action_grid: GridContainer = $CanvasLayer/BottomBar/HBox/ActionGrid
+@onready var action_scroll: ScrollContainer = $CanvasLayer/BottomBar/HBox/ActionScroll
+@onready var action_grid: GridContainer = $CanvasLayer/BottomBar/HBox/ActionScroll/ActionGrid
 @onready var minimap: Minimap = $CanvasLayer/BottomBar/HBox/Minimap
 
 @onready var status_label: Label = $CanvasLayer/MpPanel/VBox/StatusLabel
@@ -49,12 +58,50 @@ var _idle_cycle_idx: int = 0
 var _build_page: int = 0
 var _paused: bool = false
 var _speed_idx: int = 1  # 0=Slow(1.0x), 1=Normal(1.5x), 2=Fast(2.0x)
-var _command_mode: String = ""  # "", "attack_move", "patrol", "unload"
+var _command_mode: String = ""  # "", "attack_move", "patrol", "unload", "rally"
 var _control_groups: Dictionary = {}  # key 1..9 -> Array[int]
 var _civ_catalog: Array = []
 var _screenshot_path: String = ""
 var _screenshot_frames: int = 0
 var _screenshot_open_setup: bool = false
+
+# Touch / Mobile UI & Gesture State
+var _is_touch_ui: bool = false
+var _touches: Dictionary = {}  # finger_id -> Vector2 (viewport coords)
+var _touch_primary_id: int = -1
+var _touch_start_screen: Vector2 = Vector2.ZERO
+var _touch_start_world: Vector2 = Vector2.ZERO
+var _touch_start_ms: int = 0
+var _touch_dragged: bool = false
+var _touch_long_pressed: bool = false
+var _touch_was_pinching: bool = false
+var _touch_box_mode: bool = false
+var _pinch_prev_dist: float = 0.0
+var _pinch_prev_center: Vector2 = Vector2.ZERO
+var _last_tap_ms: int = 0
+var _last_tap_screen: Vector2 = Vector2.ZERO
+var _last_tap_unit_kind: String = ""
+var _delete_confirm_until_ms: int = 0
+var _toast_hide_at_ms: int = 0
+
+# Mobile HUD widgets
+var _mobile_base_btn: Button
+var _mobile_menu_btn: Button
+var _mobile_menu_panel: PanelContainer
+var _mobile_theme_btn: Button
+var _mobile_music_btn: Button
+var _touch_rail: VBoxContainer
+var _box_select_btn: Button
+var _deselect_btn: Button
+var _touch_confirm_bar: PanelContainer
+var _touch_confirm_lbl: Label
+var _touch_confirm_ok_btn: Button
+var _touch_toast_panel: PanelContainer
+var _touch_toast_lbl: Label
+var _mobile_btn_style_normal: StyleBoxFlat
+var _mobile_btn_style_active: StyleBoxFlat
+var _mobile_btn_style_ok: StyleBoxFlat
+var _mobile_btn_style_danger: StyleBoxFlat
 
 # Dynamic Setup / Diplomacy / TechTree Panels
 var _setup_panel: PanelContainer
@@ -107,7 +154,18 @@ const BUILD_MIL := [
 ]
 
 
+func _detect_touch_environment() -> bool:
+	var user_args := OS.get_cmdline_user_args()
+	if user_args.has("--desktop"):
+		return false
+	if user_args.has("--touch"):
+		return true
+	return OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("mobile") or DisplayServer.is_touchscreen_available()
+
+
 func _ready() -> void:
+	_is_touch_ui = _detect_touch_environment()
+	camera.touch_mode = _is_touch_ui
 	renderer.bridge = bridge
 	renderer.theme_loader = theme_loader
 	renderer.camera = camera
@@ -124,6 +182,12 @@ func _ready() -> void:
 	_build_setup_panel()
 	_build_diplomacy_panel()
 	_build_tech_tree_panel()
+
+	if _is_touch_ui:
+		_build_mobile_ui()
+		camera.set_zoom_immediate(1.35)
+		get_viewport().size_changed.connect(_apply_responsive_layout)
+		_apply_responsive_layout()
 
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--screenshot="):
@@ -142,10 +206,14 @@ func _start_skirmish_from_setup() -> void:
 	_paused = false
 	pause_btn.text = "Pause"
 	_command_mode = ""
+	_touch_box_mode = false
+	_delete_confirm_until_ms = 0
 	banner_label.visible = false
 	_setup_panel.visible = false
 	_diplo_panel.visible = false
 	_tech_panel.visible = false
+	if _mobile_menu_panel != null:
+		_mobile_menu_panel.visible = false
 	renderer.selected_unit_ids = []
 	renderer.selected_building_id = -1
 	_cancel_build_ghost()
@@ -156,6 +224,7 @@ func _start_skirmish_from_setup() -> void:
 	_sync_map_from_bridge()
 	_center_camera_on_player_base()
 	_rebuild_action_panel(true)
+	_update_touch_controls_ui()
 
 
 func _sync_map_from_bridge() -> void:
@@ -219,6 +288,10 @@ func _process(delta: float) -> void:
 			_update_hover_tooltip()
 			_rebuild_action_panel(false)
 
+	if _is_touch_ui:
+		_process_touch_timers()
+		_update_touch_controls_ui()
+
 	if not _screenshot_path.is_empty():
 		_screenshot_frames += 1
 		if _screenshot_frames == 10:
@@ -264,12 +337,12 @@ func _update_hud(snap: Dictionary) -> void:
 	for u in snap.get("units", []):
 		if int(u["owner"]) == local_pid and str(u["kind"]) == "Villager" and bool(u.get("is_idle", false)):
 			idle_vils += 1
-	idle_btn.text = "Frei: %d [.]" % idle_vils
+	idle_btn.text = ("Frei: %d" % idle_vils) if _is_touch_ui else ("Frei: %d [.]" % idle_vils)
 
 	var obj_parts: Array[String] = []
 	if _paused:
-		obj_parts.append("== PAUSIERT (F3 zum Fortsetzen) ==")
-	if not _command_mode.is_empty():
+		obj_parts.append("== PAUSIERT ==" if _is_touch_ui else "== PAUSIERT (F3 zum Fortsetzen) ==")
+	if not _command_mode.is_empty() and not _is_touch_ui:
 		obj_parts.append("MODUS: %s (Linksklick Ziel / Rechtsklick Abbruch)" % _command_mode.to_upper())
 	if snap.get("wonder_countdown_team") != null:
 		obj_parts.append("WELTWUNDER-COUNTDOWN (Team %d): %ds" % [int(snap["wonder_countdown_team"]), int(snap.get("wonder_remaining_secs", 0))])
@@ -286,19 +359,32 @@ func _update_hud(snap: Dictionary) -> void:
 
 	for p in snap.get("players", []):
 		if int(p["player_id"]) == local_pid:
-			hud_label.text = "N:%d H:%d G:%d S:%d | Bev %d/%d | %s | %s | Pkt %d | %02d:%02d" % [
-				int(p["food"]),
-				int(p["wood"]),
-				int(p["gold"]),
-				int(p["stone"]),
-				int(p["pop_current"]),
-				int(p["pop_capacity"]),
-				_age_label(str(p["age"])),
-				str(p.get("civ", "Greek")),
-				int(p.get("score", 0)),
-				mm,
-				ss,
-			]
+			if _is_touch_ui:
+				hud_label.text = "N:%d  H:%d  G:%d  S:%d | %d/%d | %s | %02d:%02d" % [
+					int(p["food"]),
+					int(p["wood"]),
+					int(p["gold"]),
+					int(p["stone"]),
+					int(p["pop_current"]),
+					int(p["pop_capacity"]),
+					_age_label(str(p["age"])),
+					mm,
+					ss,
+				]
+			else:
+				hud_label.text = "N:%d H:%d G:%d S:%d | Bev %d/%d | %s | %s | Pkt %d | %02d:%02d" % [
+					int(p["food"]),
+					int(p["wood"]),
+					int(p["gold"]),
+					int(p["stone"]),
+					int(p["pop_current"]),
+					int(p["pop_capacity"]),
+					_age_label(str(p["age"])),
+					str(p.get("civ", "Greek")),
+					int(p.get("score", 0)),
+					mm,
+					ss,
+				]
 			if bool(snap.get("finished", false)):
 				banner_label.visible = true
 				var won := (int(snap.get("winner_team", -1)) == int(p["team"])) and not bool(p["defeated"])
@@ -307,11 +393,12 @@ func _update_hud(snap: Dictionary) -> void:
 
 
 func _any_modal_open() -> bool:
-	return mp_panel.visible or _setup_panel.visible or _diplo_panel.visible or _tech_panel.visible
+	var mobile_menu_open := _mobile_menu_panel != null and _mobile_menu_panel.visible
+	return mp_panel.visible or _setup_panel.visible or _diplo_panel.visible or _tech_panel.visible or mobile_menu_open
 
 
 func _update_hover_tooltip() -> void:
-	if _latest_snapshot.is_empty() or renderer.build_ghost_kind >= 0 or _any_modal_open():
+	if _is_touch_ui or _latest_snapshot.is_empty() or renderer.build_ghost_kind >= 0 or _any_modal_open():
 		hover_panel.visible = false
 		return
 	var mouse_vp := get_viewport().get_mouse_position()
@@ -330,13 +417,15 @@ func _update_hover_tooltip() -> void:
 		hover_panel.visible = true
 
 
-func _describe_entity_at(world_pos: Vector2) -> String:
+func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String:
 	var local_team := _local_player_team()
+	var unit_r := _touch_unit_hit_radius() if touch_mode else 26.0
+	var res_r := _touch_resource_hit_radius() if touch_mode else 32.0
 	for u in _latest_snapshot.get("units", []):
 		var upos := IsoRenderer.tile_to_iso(float(u["pos_x_milli"]) / 1000.0, float(u["pos_y_milli"]) / 1000.0)
-		if upos.distance_to(world_pos) <= 26.0:
+		if upos.distance_to(world_pos) <= unit_r:
 			var enemy := _player_team(int(u["owner"])) != local_team
-			var suffix := " | Rechtsklick: Angreifen / Bekehren" if enemy else ""
+			var suffix := (" | Feind" if touch_mode else " | Rechtsklick: Angreifen / Bekehren") if enemy else ""
 			var extra := ""
 			if int(u.get("passengers", 0)) > 0:
 				extra += " | Passagiere: %d/5" % int(u["passengers"])
@@ -348,7 +437,7 @@ func _describe_entity_at(world_pos: Vector2) -> String:
 	for r in _latest_snapshot.get("resources", []):
 		var rt: Dictionary = r["tile"]
 		var rpos := IsoRenderer.tile_to_iso(float(rt["x"]) + 0.5, float(rt["y"]) + 0.5)
-		if rpos.distance_to(world_pos) <= 32.0 or (int(rt["x"]) == tile.x and int(rt["y"]) == tile.y):
+		if rpos.distance_to(world_pos) <= res_r or (int(rt["x"]) == tile.x and int(rt["y"]) == tile.y):
 			var sp := str(r.get("sprite", ""))
 			var rem := int(r.get("remaining", 0))
 			match sp:
@@ -365,16 +454,20 @@ func _describe_entity_at(world_pos: Vector2) -> String:
 	for a in _latest_snapshot.get("artifacts", []):
 		var at: Dictionary = a["tile"]
 		var apos := IsoRenderer.tile_to_iso(float(at["x"]) + 0.5, float(at["y"]) + 0.5)
-		if apos.distance_to(world_pos) <= 32.0:
+		if apos.distance_to(world_pos) <= res_r:
 			return "Antikes Artefakt — Halte Einheiten hier (%ds bis Artefakt-Sieg!)" % int(a.get("remaining_secs", 120))
 
 	for b in _latest_snapshot.get("buildings", []):
 		var bt: Dictionary = b["tile"]
 		var fp := float(b.get("footprint", 2))
 		var bpos := IsoRenderer.tile_to_iso(float(bt["x"]) + fp * 0.5, float(bt["y"]) + fp * 0.5)
-		if bpos.distance_to(world_pos) <= fp * 22.0:
+		if bpos.distance_to(world_pos) <= maxf(fp * 22.0, unit_r):
 			var enemy := _player_team(int(b["owner"])) != local_team
-			var hint := " | Rechtsklick: Angreifen" if enemy else (" | Rechtsklick mit Arbeiter: Reparieren" if int(b["hp"]) < int(b["max_hp"]) else "")
+			var hint := ""
+			if not touch_mode:
+				hint = " | Rechtsklick: Angreifen" if enemy else (" | Rechtsklick mit Arbeiter: Reparieren" if int(b["hp"]) < int(b["max_hp"]) else "")
+			elif enemy:
+				hint = " | Feind"
 			return "%s (HP %d/%d)%s" % [str(b["kind"]), int(b["hp"]), int(b["max_hp"]), hint]
 
 	return ""
@@ -390,7 +483,7 @@ func _age_label(age_str: String) -> String:
 
 
 func _update_build_ghost_hover() -> void:
-	if renderer.build_ghost_kind < 0:
+	if renderer.build_ghost_kind < 0 or _is_touch_ui:
 		return
 	var tile := IsoRenderer.iso_to_tile(get_global_mouse_position())
 	renderer.build_ghost_tile = tile
@@ -480,23 +573,20 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _any_modal_open():
 		return
 
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		_handle_touch_event(event)
+		return
+
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
+		if mb.device == InputEvent.DEVICE_ID_EMULATION:
+			return
 		var world_pos := get_global_mouse_position()
 
-		# Attack-Move / Patrol / Transport Unload target click
+		# Attack-Move / Patrol / Transport Unload / Rally target click
 		if not _command_mode.is_empty():
 			if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
-				var tile := IsoRenderer.iso_to_tile(world_pos)
-				var packed := PackedInt32Array(renderer.selected_unit_ids)
-				if _command_mode == "attack_move" and not packed.is_empty():
-					bridge.issue_attack_move(packed, tile.x, tile.y)
-				elif _command_mode == "patrol" and not packed.is_empty():
-					bridge.issue_patrol(packed, tile.x, tile.y)
-				elif _command_mode == "unload" and not packed.is_empty():
-					bridge.issue_unload_transport(packed[0], tile.x, tile.y)
-				audio_mgr.play_sfx("UnitMove")
-				_command_mode = ""
+				_execute_command_mode_at(world_pos)
 			elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 				_command_mode = ""
 			return
@@ -504,13 +594,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if renderer.build_ghost_kind >= 0:
 			if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
 				var tile := IsoRenderer.iso_to_tile(world_pos)
-				if bridge.can_place_building(renderer.build_ghost_kind, tile.x, tile.y):
-					var builders := _selected_villager_ids()
-					if not builders.is_empty():
-						bridge.issue_construct_building(PackedInt32Array(builders), renderer.build_ghost_kind, tile.x, tile.y)
-						audio_mgr.play_sfx("BuildHammer")
-						if not (renderer.build_ghost_kind == 10 and Input.is_key_pressed(KEY_SHIFT)):
-							_cancel_build_ghost()
+				renderer.build_ghost_tile = tile
+				renderer.build_ghost_valid = bridge.can_place_building(renderer.build_ghost_kind, tile.x, tile.y)
+				_confirm_build_placement(Input.is_key_pressed(KEY_SHIFT))
 			elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 				_cancel_build_ghost()
 			return
@@ -529,8 +615,426 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 			_issue_right_click_command(world_pos)
 	elif event is InputEventMouseMotion and _dragging_select:
+		var mm := event as InputEventMouseMotion
+		if mm.device == InputEvent.DEVICE_ID_EMULATION:
+			return
 		var cur := get_global_mouse_position()
 		renderer.drag_box_rect = Rect2(_drag_start_world, cur - _drag_start_world).abs()
+
+
+func _screen_to_world(screen_pos: Vector2) -> Vector2:
+	return get_viewport().get_canvas_transform().affine_inverse() * screen_pos
+
+
+func _is_screen_pos_over_hud(screen_pos: Vector2) -> bool:
+	if top_bar_bg != null and top_bar_bg.visible and top_bar_bg.get_global_rect().has_point(screen_pos):
+		return true
+	if bottom_bar != null and bottom_bar.visible and bottom_bar.get_global_rect().has_point(screen_pos):
+		return true
+	if _touch_rail != null and _touch_rail.visible and _touch_rail.get_global_rect().has_point(screen_pos):
+		return true
+	if _touch_confirm_bar != null and _touch_confirm_bar.visible and _touch_confirm_bar.get_global_rect().has_point(screen_pos):
+		return true
+	return false
+
+
+func _execute_command_mode_at(world_pos: Vector2) -> void:
+	var tile := IsoRenderer.iso_to_tile(world_pos)
+	var packed := PackedInt32Array(renderer.selected_unit_ids)
+	if _command_mode == "rally" and renderer.selected_building_id >= 0:
+		bridge.issue_set_rally_point(renderer.selected_building_id, tile.x, tile.y)
+		renderer.add_command_marker(world_pos, Color(0.25, 0.90, 1.0))
+		audio_mgr.play_sfx("UnitMove")
+		_command_mode = ""
+		return
+	if _command_mode == "attack_move" and not packed.is_empty():
+		bridge.issue_attack_move(packed, tile.x, tile.y)
+		renderer.add_command_marker(world_pos, Color(1.0, 0.30, 0.25))
+	elif _command_mode == "patrol" and not packed.is_empty():
+		bridge.issue_patrol(packed, tile.x, tile.y)
+		renderer.add_command_marker(world_pos, Color(0.35, 0.85, 1.0))
+	elif _command_mode == "unload" and not packed.is_empty():
+		bridge.issue_unload_transport(packed[0], tile.x, tile.y)
+		renderer.add_command_marker(world_pos, Color(0.25, 0.95, 0.85))
+	audio_mgr.play_sfx("UnitMove")
+	_command_mode = ""
+
+
+func _confirm_build_placement(keep_walls: bool = false) -> bool:
+	if renderer.build_ghost_kind < 0:
+		return false
+	var tile := renderer.build_ghost_tile
+	if not bridge.can_place_building(renderer.build_ghost_kind, tile.x, tile.y):
+		renderer.build_ghost_valid = false
+		if _is_touch_ui:
+			_show_touch_toast("Hier kann nicht gebaut werden (blockiert / zu wenig Platz)")
+		return false
+	var builders := _selected_villager_ids()
+	if builders.is_empty():
+		_cancel_build_ghost()
+		return false
+	bridge.issue_construct_building(PackedInt32Array(builders), renderer.build_ghost_kind, tile.x, tile.y)
+	var fp := float(renderer.build_ghost_footprint)
+	var center := IsoRenderer.tile_to_iso(float(tile.x) + fp * 0.5, float(tile.y) + fp * 0.5)
+	renderer.add_command_marker(center, Color(0.95, 0.85, 0.30))
+	audio_mgr.play_sfx("BuildHammer")
+	if not (renderer.build_ghost_kind == 10 and keep_walls):
+		_cancel_build_ghost()
+	else:
+		# For wall chains on touch, keep ghost ready for next segment
+		renderer.build_ghost_valid = false
+	return true
+
+
+func _handle_touch_event(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		if st.pressed:
+			if _is_screen_pos_over_hud(st.position):
+				return
+			_touches[st.index] = st.position
+			if _touches.size() == 1:
+				_touch_primary_id = st.index
+				_touch_start_screen = st.position
+				_touch_start_world = _screen_to_world(st.position)
+				_touch_start_ms = Time.get_ticks_msec()
+				_touch_dragged = false
+				_touch_long_pressed = false
+				_touch_was_pinching = false
+				if _touch_box_mode and renderer.build_ghost_kind < 0 and _command_mode.is_empty():
+					renderer.drag_box_active = true
+					renderer.drag_box_rect = Rect2(_touch_start_world, Vector2.ZERO)
+			elif _touches.size() == 2:
+				_touch_was_pinching = true
+				_touch_dragged = true
+				_touch_long_pressed = false
+				renderer.drag_box_active = false
+				var pts := _touches.values()
+				var p0: Vector2 = pts[0]
+				var p1: Vector2 = pts[1]
+				_pinch_prev_dist = p0.distance_to(p1)
+				_pinch_prev_center = (p0 + p1) * 0.5
+		else:
+			if not _touches.has(st.index):
+				return
+			var was_single := (_touches.size() == 1 and st.index == _touch_primary_id and not _touch_was_pinching)
+			_touches.erase(st.index)
+			if _touches.size() < 2:
+				_pinch_prev_dist = 0.0
+			if was_single:
+				var end_world := _screen_to_world(st.position)
+				if _touch_box_mode and renderer.drag_box_active:
+					renderer.drag_box_active = false
+					var sel_rect := Rect2(_touch_start_world, end_world - _touch_start_world).abs()
+					_select_in_rect(sel_rect, true)
+					_touch_box_mode = false
+					_rebuild_action_panel(true)
+				elif not _touch_dragged and not _touch_long_pressed:
+					_handle_touch_tap(end_world, st.position)
+				_touch_primary_id = -1
+			elif _touches.is_empty():
+				_touch_primary_id = -1
+				_touch_was_pinching = false
+				renderer.drag_box_active = false
+
+	elif event is InputEventScreenDrag:
+		var sd := event as InputEventScreenDrag
+		if not _touches.has(sd.index):
+			return
+		_touches[sd.index] = sd.position
+
+		if _touches.size() >= 2:
+			_touch_was_pinching = true
+			_touch_dragged = true
+			renderer.drag_box_active = false
+			var pts := _touches.values()
+			var p0: Vector2 = pts[0]
+			var p1: Vector2 = pts[1]
+			var cur_dist := p0.distance_to(p1)
+			var cur_center := (p0 + p1) * 0.5
+			if _pinch_prev_dist > 12.0 and cur_dist > 12.0:
+				var factor := cur_dist / _pinch_prev_dist
+				camera.zoom_by_factor(factor, cur_center)
+				camera.pan_by_screen_delta(cur_center - _pinch_prev_center)
+			_pinch_prev_dist = cur_dist
+			_pinch_prev_center = cur_center
+			return
+
+		if sd.index != _touch_primary_id or _touch_was_pinching:
+			return
+
+		var move_dist := sd.position.distance_to(_touch_start_screen)
+		if renderer.build_ghost_kind >= 0:
+			if move_dist > 12.0:
+				_touch_dragged = true
+				var world_p := _screen_to_world(sd.position)
+				var tile := IsoRenderer.iso_to_tile(world_p)
+				renderer.build_ghost_tile = tile
+				renderer.build_ghost_valid = bridge.can_place_building(renderer.build_ghost_kind, tile.x, tile.y)
+			return
+
+		if _touch_box_mode and renderer.drag_box_active:
+			if move_dist > 8.0:
+				_touch_dragged = true
+			var cur_world := _screen_to_world(sd.position)
+			renderer.drag_box_rect = Rect2(_touch_start_world, cur_world - _touch_start_world).abs()
+			return
+
+		if move_dist > 14.0:
+			_touch_dragged = true
+			camera.pan_by_screen_delta(sd.relative)
+
+
+func _process_touch_timers() -> void:
+	var now := Time.get_ticks_msec()
+	if _touch_toast_panel != null and _touch_toast_panel.visible and now >= _toast_hide_at_ms:
+		_touch_toast_panel.visible = false
+
+	if _touches.size() == 1 and _touch_primary_id >= 0 and not _touch_dragged and not _touch_long_pressed and not _touch_was_pinching:
+		if renderer.build_ghost_kind < 0 and _command_mode.is_empty() and not _touch_box_mode and not _any_modal_open():
+			if now - _touch_start_ms >= 420:
+				_touch_long_pressed = true
+				var world_pos := _screen_to_world(_touch_start_screen)
+				if not renderer.selected_unit_ids.is_empty() or renderer.selected_building_id >= 0:
+					_issue_right_click_command(world_pos, true)
+					if renderer.selected_unit_ids.is_empty() and renderer.selected_building_id >= 0:
+						_show_touch_toast("Sammelpunkt gesetzt!")
+				else:
+					var tip := _describe_entity_at(world_pos, true)
+					if not tip.is_empty():
+						_show_touch_toast(tip)
+
+
+func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
+	# 1. Active targeted command mode (Attack-Move, Patrol, Unload, Rally)
+	if not _command_mode.is_empty():
+		_execute_command_mode_at(world_pos)
+		return
+
+	# 2. Active build placement mode: 1st tap previews tile, 2nd tap on same valid tile confirms!
+	if renderer.build_ghost_kind >= 0:
+		var tile := IsoRenderer.iso_to_tile(world_pos)
+		if tile == renderer.build_ghost_tile and renderer.build_ghost_valid:
+			_confirm_build_placement(true)
+		else:
+			renderer.build_ghost_tile = tile
+			renderer.build_ghost_valid = bridge.can_place_building(renderer.build_ghost_kind, tile.x, tile.y)
+			audio_mgr.play_sfx("UnitSelect")
+		return
+
+	var local_pid := bridge.get_local_player_id()
+	var local_team := _local_player_team()
+	var unit_r := _touch_unit_hit_radius()
+	var res_r := _touch_resource_hit_radius()
+	var now := Time.get_ticks_msec()
+
+	# Find nearest unit & building at tap position
+	var hit_unit: Dictionary = {}
+	var best_u_dist := unit_r
+	for u in _latest_snapshot.get("units", []):
+		var upos := IsoRenderer.tile_to_iso(float(u["pos_x_milli"]) / 1000.0, float(u["pos_y_milli"]) / 1000.0)
+		var d := upos.distance_to(world_pos)
+		if d < best_u_dist:
+			best_u_dist = d
+			hit_unit = u
+
+	var hit_building: Dictionary = {}
+	var best_b_dist := 999999.0
+	for b in _latest_snapshot.get("buildings", []):
+		if str(b["kind"]) == "Farm":
+			continue
+		var bt: Dictionary = b["tile"]
+		var fp := float(b.get("footprint", 2))
+		var bpos := IsoRenderer.tile_to_iso(float(bt["x"]) + fp * 0.5, float(bt["y"]) + fp * 0.5)
+		var max_r := maxf(fp * 24.0, unit_r)
+		var d := bpos.distance_to(world_pos)
+		if d <= max_r and d < best_b_dist:
+			best_b_dist = d
+			hit_building = b
+
+	# 3. Smart Context Tap when OWN UNITS are currently selected
+	if not renderer.selected_unit_ids.is_empty():
+		var packed := PackedInt32Array(renderer.selected_unit_ids)
+		var priests := _selected_unit_ids_of("Priest")
+		var vils := _selected_villager_ids()
+		var fishers := _selected_unit_ids_of("FishingBoat")
+		var traders := _selected_unit_ids_of("TradeBoat")
+
+		if not hit_unit.is_empty():
+			var u_owner := int(hit_unit["owner"])
+			var u_id := int(hit_unit["id"])
+			var u_kind := str(hit_unit["kind"])
+			var is_enemy := _player_team(u_owner) != local_team
+			var upos := IsoRenderer.tile_to_iso(float(hit_unit["pos_x_milli"]) / 1000.0, float(hit_unit["pos_y_milli"]) / 1000.0)
+			if is_enemy:
+				if not priests.is_empty():
+					bridge.issue_heal_or_convert(PackedInt32Array(priests), u_id)
+					audio_mgr.play_sfx("PriestConvert")
+				else:
+					bridge.issue_attack_target(packed, u_id)
+					audio_mgr.play_sfx("AttackHit")
+				renderer.add_command_marker(upos, Color(1.0, 0.28, 0.24))
+				return
+			elif u_owner == local_pid:
+				# Board friendly TransportShip if non-ship units are selected
+				if u_kind == "TransportShip" and not renderer.selected_unit_ids.has(u_id):
+					bridge.issue_load_transport(packed, u_id)
+					renderer.add_command_marker(upos, Color(0.25, 0.95, 0.85))
+					audio_mgr.play_sfx("UnitMove")
+					return
+				# Heal friendly wounded unit if Priest is selected
+				if not priests.is_empty() and int(hit_unit["hp"]) < int(hit_unit["max_hp"]) and not renderer.selected_unit_ids.has(u_id):
+					bridge.issue_heal_or_convert(PackedInt32Array(priests), u_id)
+					renderer.add_command_marker(upos, Color(0.30, 1.0, 0.45))
+					audio_mgr.play_sfx("PriestHeal")
+					return
+				# Double-tap own unit -> select all visible own units of same type!
+				if _is_double_tap_same_unit(now, screen_pos, u_kind):
+					_select_all_visible_units_of_kind(u_kind)
+					return
+				_select_single_own_unit(u_id, u_kind, now, screen_pos)
+				return
+
+		if not hit_building.is_empty():
+			var b_owner := int(hit_building["owner"])
+			var b_id := int(hit_building["id"])
+			var b_kind := str(hit_building["kind"])
+			var is_enemy := _player_team(b_owner) != local_team
+			var bt: Dictionary = hit_building["tile"]
+			var fp := float(hit_building.get("footprint", 2))
+			var bpos := IsoRenderer.tile_to_iso(float(bt["x"]) + fp * 0.5, float(bt["y"]) + fp * 0.5)
+			if is_enemy:
+				if not priests.is_empty():
+					bridge.issue_heal_or_convert(PackedInt32Array(priests), b_id)
+					audio_mgr.play_sfx("PriestConvert")
+				else:
+					bridge.issue_attack_target(packed, b_id)
+					audio_mgr.play_sfx("AttackHit")
+				renderer.add_command_marker(bpos, Color(1.0, 0.28, 0.24))
+				return
+			if b_kind == "Dock" and not traders.is_empty():
+				bridge.issue_trade_dock(PackedInt32Array(traders), b_id)
+				renderer.add_command_marker(bpos, Color(1.0, 0.82, 0.25))
+				audio_mgr.play_sfx("MarketTrade")
+				return
+			if b_owner == local_pid:
+				if not vils.is_empty() and (int(hit_building["hp"]) < int(hit_building["max_hp"]) or int(hit_building.get("build_percent", 100)) < 100):
+					bridge.issue_repair_building(PackedInt32Array(vils), b_id)
+					renderer.add_command_marker(bpos, Color(0.95, 0.85, 0.30))
+					audio_mgr.play_sfx("BuildHammer")
+					return
+				renderer.selected_unit_ids = []
+				renderer.selected_building_id = b_id
+				_delete_confirm_until_ms = 0
+				audio_mgr.play_sfx("UnitSelect")
+				_rebuild_action_panel(true)
+				return
+
+		# Tap a resource with Villagers / FishingBoats -> Gather!
+		var gatherers: Array[int] = vils + fishers
+		if not gatherers.is_empty():
+			var best_rid := -1
+			var best_rpos := world_pos
+			var best_dist := res_r
+			for r in _latest_snapshot.get("resources", []):
+				var rt: Dictionary = r["tile"]
+				var rpos := IsoRenderer.tile_to_iso(float(rt["x"]) + 0.5, float(rt["y"]) + 0.5)
+				var d := rpos.distance_to(world_pos)
+				if d < best_dist:
+					best_dist = d
+					best_rid = int(r["id"])
+					best_rpos = rpos
+			if best_rid >= 0:
+				bridge.issue_gather_resource(PackedInt32Array(gatherers), best_rid)
+				renderer.add_command_marker(best_rpos, Color(1.0, 0.84, 0.25))
+				audio_mgr.play_sfx("UnitMove")
+				return
+
+		# Tap empty ground/water -> Move / Sail!
+		var tile := IsoRenderer.iso_to_tile(world_pos)
+		bridge.issue_move_units(packed, tile.x, tile.y)
+		renderer.add_command_marker(world_pos, Color(0.30, 1.0, 0.45))
+		audio_mgr.play_sfx("UnitMove")
+		return
+
+	# 4. Nothing or a building selected -> Select own unit / own building / Deselect or inspect
+	if not hit_unit.is_empty() and int(hit_unit["owner"]) == local_pid:
+		var u_id := int(hit_unit["id"])
+		var u_kind := str(hit_unit["kind"])
+		if _is_double_tap_same_unit(now, screen_pos, u_kind):
+			_select_all_visible_units_of_kind(u_kind)
+			return
+		_select_single_own_unit(u_id, u_kind, now, screen_pos)
+		return
+
+	if not hit_building.is_empty() and int(hit_building["owner"]) == local_pid:
+		renderer.selected_unit_ids = []
+		renderer.selected_building_id = int(hit_building["id"])
+		_delete_confirm_until_ms = 0
+		audio_mgr.play_sfx("UnitSelect")
+		_rebuild_action_panel(true)
+		return
+
+	if renderer.selected_building_id >= 0:
+		renderer.selected_building_id = -1
+		_delete_confirm_until_ms = 0
+		_rebuild_action_panel(true)
+		return
+
+	var info := _describe_entity_at(world_pos, true)
+	if not info.is_empty():
+		_show_touch_toast(info)
+
+
+func _touch_unit_hit_radius() -> float:
+	return clampf(38.0 / maxf(camera.zoom.x, 0.45), 28.0, 62.0)
+
+
+func _touch_resource_hit_radius() -> float:
+	return clampf(50.0 / maxf(camera.zoom.x, 0.45), 40.0, 74.0)
+
+
+func _is_double_tap_same_unit(now_ms: int, screen_pos: Vector2, kind_name: String) -> bool:
+	return (now_ms - _last_tap_ms) <= 380 and screen_pos.distance_to(_last_tap_screen) <= 64.0 and _last_tap_unit_kind == kind_name
+
+
+func _select_single_own_unit(u_id: int, kind_name: String, now_ms: int, screen_pos: Vector2) -> void:
+	renderer.selected_unit_ids = [u_id]
+	renderer.selected_building_id = -1
+	_delete_confirm_until_ms = 0
+	_last_tap_ms = now_ms
+	_last_tap_screen = screen_pos
+	_last_tap_unit_kind = kind_name
+	audio_mgr.play_sfx("UnitSelect")
+	_rebuild_action_panel(true)
+
+
+func _select_all_visible_units_of_kind(kind_name: String) -> void:
+	var local_pid := bridge.get_local_player_id()
+	var vp_size := get_viewport_rect().size / maxf(camera.zoom.x, 0.01)
+	var vis := Rect2(camera.position - vp_size * 0.5, vp_size)
+	var picked: Array[int] = []
+	for u in _latest_snapshot.get("units", []):
+		if int(u["owner"]) == local_pid and str(u["kind"]) == kind_name:
+			var upos := IsoRenderer.tile_to_iso(float(u["pos_x_milli"]) / 1000.0, float(u["pos_y_milli"]) / 1000.0)
+			if vis.has_point(upos):
+				picked.append(int(u["id"]))
+	if not picked.is_empty():
+		renderer.selected_unit_ids = picked
+		renderer.selected_building_id = -1
+		_delete_confirm_until_ms = 0
+		_last_tap_ms = 0
+		audio_mgr.play_sfx("UnitSelect")
+		_rebuild_action_panel(true)
+		_show_touch_toast("%d× %s ausgewählt" % [picked.size(), kind_name])
+
+
+func _show_touch_toast(msg: String) -> void:
+	if _touch_toast_panel == null or _touch_toast_lbl == null or msg.is_empty():
+		return
+	_touch_toast_lbl.text = msg
+	_touch_toast_panel.visible = true
+	_toast_hide_at_ms = Time.get_ticks_msec() + 2600
 
 
 func _select_next_idle_villager() -> void:
@@ -551,17 +1055,18 @@ func _select_next_idle_villager() -> void:
 	_rebuild_action_panel(true)
 
 
-func _select_in_rect(rect: Rect2) -> void:
+func _select_in_rect(rect: Rect2, touch_mode: bool = false) -> void:
 	var local_pid := bridge.get_local_player_id()
 	var picked: Array[int] = []
-	var click_mode := rect.size.length() < 10.0
+	var click_mode := rect.size.length() < (18.0 if touch_mode else 10.0)
+	var unit_r := _touch_unit_hit_radius() if touch_mode else 28.0
 
 	for u in _latest_snapshot.get("units", []):
 		if int(u["owner"]) != local_pid:
 			continue
 		var p := IsoRenderer.tile_to_iso(float(u["pos_x_milli"]) / 1000.0, float(u["pos_y_milli"]) / 1000.0)
 		if click_mode:
-			if p.distance_to(rect.position) <= 28.0:
+			if p.distance_to(rect.position) <= unit_r:
 				picked.append(int(u["id"]))
 				break
 		elif rect.has_point(p):
@@ -570,6 +1075,7 @@ func _select_in_rect(rect: Rect2) -> void:
 	if not picked.is_empty():
 		renderer.selected_unit_ids = picked
 		renderer.selected_building_id = -1
+		_delete_confirm_until_ms = 0
 		audio_mgr.play_sfx("UnitSelect")
 		return
 
@@ -580,21 +1086,26 @@ func _select_in_rect(rect: Rect2) -> void:
 			var t: Dictionary = b["tile"]
 			var fp := float(b.get("footprint", 2))
 			var center := IsoRenderer.tile_to_iso(float(t["x"]) + fp * 0.5, float(t["y"]) + fp * 0.5)
-			if center.distance_to(rect.position) <= fp * 24.0:
+			if center.distance_to(rect.position) <= maxf(fp * 24.0, unit_r):
 				renderer.selected_unit_ids = []
 				renderer.selected_building_id = int(b["id"])
+				_delete_confirm_until_ms = 0
 				audio_mgr.play_sfx("UnitSelect")
 				return
 
 	renderer.selected_unit_ids = []
 	renderer.selected_building_id = -1
+	_delete_confirm_until_ms = 0
 
 
-func _issue_right_click_command(world_pos: Vector2) -> void:
+func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) -> void:
 	var tile := IsoRenderer.iso_to_tile(world_pos)
+	var unit_r := _touch_unit_hit_radius() if touch_mode else 28.0
+	var res_r := _touch_resource_hit_radius() if touch_mode else 44.0
 
 	if renderer.selected_unit_ids.is_empty() and renderer.selected_building_id >= 0:
 		bridge.issue_set_rally_point(renderer.selected_building_id, tile.x, tile.y)
+		renderer.add_command_marker(world_pos, Color(0.25, 0.90, 1.0))
 		audio_mgr.play_sfx("UnitMove")
 		return
 
@@ -612,18 +1123,21 @@ func _issue_right_click_command(world_pos: Vector2) -> void:
 	# 1. Right-click a unit (Friendly TransportShip -> Board! Priest -> Heal/Convert! Enemy -> Attack!)
 	for u in _latest_snapshot.get("units", []):
 		var upos := IsoRenderer.tile_to_iso(float(u["pos_x_milli"]) / 1000.0, float(u["pos_y_milli"]) / 1000.0)
-		if upos.distance_to(world_pos) <= 28.0:
+		if upos.distance_to(world_pos) <= unit_r:
 			var is_enemy := _player_team(int(u["owner"])) != local_team
 			if not is_enemy and int(u["owner"]) == local_pid and str(u["kind"]) == "TransportShip":
 				bridge.issue_load_transport(packed, int(u["id"]))
+				renderer.add_command_marker(upos, Color(0.25, 0.95, 0.85))
 				audio_mgr.play_sfx("UnitMove")
 				return
 			if not priests.is_empty():
 				bridge.issue_heal_or_convert(PackedInt32Array(priests), int(u["id"]))
+				renderer.add_command_marker(upos, Color(1.0, 0.30, 0.25) if is_enemy else Color(0.30, 1.0, 0.45))
 				audio_mgr.play_sfx("PriestConvert" if is_enemy else "PriestHeal")
 				return
 			if is_enemy:
 				bridge.issue_attack_target(packed, int(u["id"]))
+				renderer.add_command_marker(upos, Color(1.0, 0.28, 0.24))
 				audio_mgr.play_sfx("AttackHit")
 				return
 
@@ -634,10 +1148,11 @@ func _issue_right_click_command(world_pos: Vector2) -> void:
 		var t: Dictionary = b["tile"]
 		var fp := float(b.get("footprint", 2))
 		var bpos := IsoRenderer.tile_to_iso(float(t["x"]) + fp * 0.5, float(t["y"]) + fp * 0.5)
-		if bpos.distance_to(world_pos) <= fp * 24.0:
+		if bpos.distance_to(world_pos) <= maxf(fp * 24.0, unit_r):
 			var is_enemy := _player_team(int(b["owner"])) != local_team
 			if str(b["kind"]) == "Dock" and not traders.is_empty():
 				bridge.issue_trade_dock(PackedInt32Array(traders), int(b["id"]))
+				renderer.add_command_marker(bpos, Color(1.0, 0.84, 0.25))
 				audio_mgr.play_sfx("MarketTrade")
 				return
 			if is_enemy:
@@ -647,9 +1162,11 @@ func _issue_right_click_command(world_pos: Vector2) -> void:
 				else:
 					bridge.issue_attack_target(packed, int(b["id"]))
 					audio_mgr.play_sfx("AttackHit")
+				renderer.add_command_marker(bpos, Color(1.0, 0.28, 0.24))
 				return
-			elif not vils.is_empty() and int(b["hp"]) < int(b["max_hp"]):
+			elif not vils.is_empty() and (int(b["hp"]) < int(b["max_hp"]) or int(b.get("build_percent", 100)) < 100):
 				bridge.issue_repair_building(PackedInt32Array(vils), int(b["id"]))
+				renderer.add_command_marker(bpos, Color(0.95, 0.85, 0.30))
 				audio_mgr.play_sfx("BuildHammer")
 				return
 
@@ -657,7 +1174,8 @@ func _issue_right_click_command(world_pos: Vector2) -> void:
 	var gatherers: Array[int] = vils + fishers
 	if not gatherers.is_empty():
 		var best_rid := -1
-		var best_dist := 44.0
+		var best_rpos := world_pos
+		var best_dist := res_r
 		for r in _latest_snapshot.get("resources", []):
 			var rt: Dictionary = r["tile"]
 			var rpos := IsoRenderer.tile_to_iso(float(rt["x"]) + 0.5, float(rt["y"]) + 0.5)
@@ -665,13 +1183,16 @@ func _issue_right_click_command(world_pos: Vector2) -> void:
 			if d < best_dist:
 				best_dist = d
 				best_rid = int(r["id"])
+				best_rpos = rpos
 		if best_rid >= 0:
 			bridge.issue_gather_resource(PackedInt32Array(gatherers), best_rid)
+			renderer.add_command_marker(best_rpos, Color(1.0, 0.84, 0.25))
 			audio_mgr.play_sfx("UnitMove")
 			return
 
 	# 4. Otherwise Move / Sail!
 	bridge.issue_move_units(packed, tile.x, tile.y)
+	renderer.add_command_marker(world_pos, Color(0.30, 1.0, 0.45))
 
 
 func _selected_unit_ids_of(kind_name: String) -> Array[int]:
@@ -708,11 +1229,56 @@ func _player_team(pid: int) -> int:
 func _begin_build_ghost(kind_idx: int, footprint: int) -> void:
 	renderer.build_ghost_kind = kind_idx
 	renderer.build_ghost_footprint = footprint
-	hint_label.text = "Bauplatz wählen: Linksklick baut | Rechtsklick/ESC Abbruch | Hafen an Küste platzieren"
+	_command_mode = ""
+	if _is_touch_ui:
+		var base_tile := IsoRenderer.iso_to_tile(camera.position)
+		var vils := _selected_villager_ids()
+		if not vils.is_empty():
+			for u in _latest_snapshot.get("units", []):
+				if int(u["id"]) == vils[0]:
+					base_tile = Vector2i(int(float(u["pos_x_milli"]) / 1000.0), int(float(u["pos_y_milli"]) / 1000.0))
+					break
+		# Pick a nearby valid tile automatically for instant preview
+		var chosen := base_tile
+		var found_valid := false
+		for off in [Vector2i(2, 1), Vector2i(-2, 1), Vector2i(1, 2), Vector2i(2, -2), Vector2i(-2, -2), Vector2i(0, 3), Vector2i(3, 0), Vector2i(0, 0)]:
+			var cand: Vector2i = base_tile + off
+			if bridge.can_place_building(kind_idx, cand.x, cand.y):
+				chosen = cand
+				found_valid = true
+				break
+		renderer.build_ghost_tile = chosen
+		renderer.build_ghost_valid = found_valid
+		hint_label.text = "Bauplatz auf Karte antippen/ziehen, dann 'Bauen' tippen"
+	else:
+		hint_label.text = "Bauplatz wählen: Linksklick baut | Rechtsklick/ESC Abbruch | Hafen an Küste platzieren"
 
 
 func _cancel_build_ghost() -> void:
+	var was_active := renderer.build_ghost_kind >= 0
 	renderer.build_ghost_kind = -1
+	if was_active:
+		_rebuild_action_panel(true)
+
+
+func _trigger_delete_selected_with_confirm() -> void:
+	var now := Time.get_ticks_msec()
+	if _is_touch_ui and now > _delete_confirm_until_ms:
+		_delete_confirm_until_ms = now + 3500
+		_show_touch_toast("Nochmals 'Löschen' tippen zum Bestätigen")
+		_rebuild_action_panel(true)
+		return
+	_delete_confirm_until_ms = 0
+	var del_ids: Array[int] = []
+	if not renderer.selected_unit_ids.is_empty():
+		del_ids = renderer.selected_unit_ids.duplicate()
+		renderer.selected_unit_ids = []
+	elif renderer.selected_building_id >= 0:
+		del_ids = [renderer.selected_building_id]
+		renderer.selected_building_id = -1
+	if not del_ids.is_empty():
+		bridge.issue_delete_entities(PackedInt32Array(del_ids))
+		_rebuild_action_panel(true)
 
 
 func _train_at_selected_or_tc(unit_kind_idx: int) -> void:
@@ -769,8 +1335,8 @@ func _rebuild_action_panel(force: bool) -> void:
 
 	if ctx.begins_with("villager:"):
 		selection_label.text = "Dorfbewohner (%d) — %s" % [renderer.selected_unit_ids.size(), "Wirtschaft & Hafen" if _build_page == 0 else "Militär & Verteidigung"]
-		hint_label.text = "Sammeln: Beeren, Gazellen/Elefanten, Fisch, Felder, Holz, Gold, Stein | [Del] Löschen"
-		_add_action_button(">> Militär-Bauten" if _build_page == 0 else "<< Wirtschaft/Hafen", func() -> void:
+		hint_label.text = "Tippe Ressource zum Sammeln, Boden zum Bewegen oder wähle Gebäude." if _is_touch_ui else "Sammeln: Beeren, Gazellen/Elefanten, Fisch, Felder, Holz, Gold, Stein | [Del] Löschen"
+		_add_action_button(">> Militär" if (_is_touch_ui and _build_page == 0) else ("<< Wirtschaft" if _is_touch_ui else (">> Militär-Bauten" if _build_page == 0 else "<< Wirtschaft/Hafen")), func() -> void:
 			_build_page = 1 - _build_page
 			_rebuild_action_panel(true)
 		)
@@ -778,27 +1344,40 @@ func _rebuild_action_panel(force: bool) -> void:
 		for binfo in menu:
 			var idx: int = int(binfo["idx"])
 			var fp: int = int(binfo["fp"])
-			_add_action_button(str(binfo["label"]), func() -> void: _begin_build_ghost(idx, fp))
+			_add_action_button(_format_action_label(str(binfo["label"])), func() -> void: _begin_build_ghost(idx, fp))
+		if _is_touch_ui:
+			_add_action_button("Stopp", func() -> void: bridge.issue_stop_units(packed_sel))
+			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= _delete_confirm_until_ms else "Löschen"
+			_add_action_button(del_txt, func() -> void: _trigger_delete_selected_with_confirm())
 	elif ctx.begins_with("priest:"):
 		selection_label.text = "Priester (%d)" % renderer.selected_unit_ids.size()
-		hint_label.text = "Rechtsklick Freund = Heilen | Feind = Bekehren (mit Monotheismus auch Gebäude!)"
-		_add_action_button("Stopp [S]", func() -> void: bridge.issue_stop_units(packed_sel))
-		_add_action_button("Patrouille [P]", func() -> void: _command_mode = "patrol")
+		hint_label.text = "Tippe verwundeten Freund = Heilen | Feind = Bekehren" if _is_touch_ui else "Rechtsklick Freund = Heilen | Feind = Bekehren (mit Monotheismus auch Gebäude!)"
+		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: bridge.issue_stop_units(packed_sel))
+		_add_action_button(_format_action_label("Patrouille [P]"), func() -> void: _command_mode = "patrol")
+		if _is_touch_ui:
+			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= _delete_confirm_until_ms else "Löschen"
+			_add_action_button(del_txt, func() -> void: _trigger_delete_selected_with_confirm())
 	elif ctx.begins_with("transport:"):
 		selection_label.text = "Transportschiff (%d)" % renderer.selected_unit_ids.size()
-		hint_label.text = "Landeinheiten rechtsklicken auf Schiff zum Einsteigen | Klicke 'Ausladen' für Küste"
-		_add_action_button("Truppen ausladen", func() -> void: _command_mode = "unload")
-		_add_action_button("Stopp [S]", func() -> void: bridge.issue_stop_units(packed_sel))
+		hint_label.text = "Landeinheit wählen & Schiff antippen zum Einsteigen | 'Ausladen' für Küste" if _is_touch_ui else "Landeinheiten rechtsklicken auf Schiff zum Einsteigen | Klicke 'Ausladen' für Küste"
+		_add_action_button("Truppen\nausladen", func() -> void: _command_mode = "unload")
+		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: bridge.issue_stop_units(packed_sel))
+		if _is_touch_ui:
+			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= _delete_confirm_until_ms else "Löschen"
+			_add_action_button(del_txt, func() -> void: _trigger_delete_selected_with_confirm())
 	elif ctx.begins_with("military:"):
 		selection_label.text = "Militär / Flotte (%d)" % renderer.selected_unit_ids.size()
-		hint_label.text = "Hotkeys: [A] Angriff-Marsch | [P] Patrouille | [S] Stopp | [Strg+1..9] Gruppe | [Del] Auflösen"
-		_add_action_button("Angriff-Marsch [A]", func() -> void: _command_mode = "attack_move")
-		_add_action_button("Patrouille [P]", func() -> void: _command_mode = "patrol")
-		_add_action_button("Stopp [S]", func() -> void: bridge.issue_stop_units(packed_sel))
+		hint_label.text = "Tippe Boden = Marsch | Feind = Angriff | Doppel-Tippen = Alle gleichen Typs" if _is_touch_ui else "Hotkeys: [A] Angriff-Marsch | [P] Patrouille | [S] Stopp | [Strg+1..9] Gruppe | [Del] Auflösen"
+		_add_action_button(_format_action_label("Angriff-Marsch [A]"), func() -> void: _command_mode = "attack_move")
+		_add_action_button(_format_action_label("Patrouille [P]"), func() -> void: _command_mode = "patrol")
+		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: bridge.issue_stop_units(packed_sel))
 		_add_action_button("Haltung:\nAggressiv", func() -> void: bridge.issue_set_stance(packed_sel, 0))
 		_add_action_button("Haltung:\nDefensiv", func() -> void: bridge.issue_set_stance(packed_sel, 1))
 		_add_action_button("Haltung:\nStandhaft", func() -> void: bridge.issue_set_stance(packed_sel, 2))
 		_add_action_button("Haltung:\nKein Angriff", func() -> void: bridge.issue_set_stance(packed_sel, 3))
+		if _is_touch_ui:
+			var del_txt := "Sicher?\nAuflösen" if Time.get_ticks_msec() <= _delete_confirm_until_ms else "Auflösen"
+			_add_action_button(del_txt, func() -> void: _trigger_delete_selected_with_confirm())
 	elif ctx.begins_with("building:") and not selected_b.is_empty():
 		var bkind := str(selected_b["kind"])
 		var bid := int(selected_b["id"])
@@ -809,14 +1388,17 @@ func _rebuild_action_panel(force: bool) -> void:
 		]
 		if bpct < 100:
 			hint_label.text = "Im Bau – weitere Dorfbewohner beschleunigen den Bau."
+			if _is_touch_ui:
+				var del_txt := "Sicher?\nAbreißen" if Time.get_ticks_msec() <= _delete_confirm_until_ms else "Abreißen"
+				_add_action_button(del_txt, func() -> void: _trigger_delete_selected_with_confirm())
 			return
-		hint_label.text = "Rechtsklick auf Karte setzt Sammelpunkt | [Del] Gebäude abreißen"
+		hint_label.text = "Tippe 'Sammelpunkt' (oder lange auf Karte drücken) für Zielpunkt." if _is_touch_ui else "Rechtsklick auf Karte setzt Sammelpunkt | [Del] Gebäude abreißen"
 		if qlen > 0:
 			_add_action_button("Abbrechen\n(Erstattung)", func() -> void: bridge.issue_cancel_train(bid, 0))
 		match bkind:
 			"TownCenter":
-				_add_action_button("Dorfbewohner\n50N [V]", func() -> void: bridge.issue_train_unit(bid, 0))
-				_add_action_button("Zeitalter +\n500/800/1k+800G [U]", func() -> void: bridge.issue_advance_age(bid))
+				_add_action_button(_format_action_label("Dorfbewohner\n50N [V]"), func() -> void: bridge.issue_train_unit(bid, 0))
+				_add_action_button(_format_action_label("Zeitalter +\n500/800/1k+800G [U]"), func() -> void: bridge.issue_advance_age(bid))
 			"Barracks":
 				_add_action_button("Keulenträger\n50N", func() -> void: bridge.issue_train_unit(bid, 1))
 				_add_action_button("Axtkämpfer\n50N (Werkz.)", func() -> void: bridge.issue_train_unit(bid, 2))
@@ -888,9 +1470,27 @@ func _rebuild_action_panel(force: bool) -> void:
 				hint_label.text = "Weltwunder! Verteidige es bis zum Ablauf des Countdowns für den Sieg!"
 			_:
 				hint_label.text = "Wirtschafts-/Verteidigungsgebäude."
+		if _is_touch_ui:
+			if bkind in ["TownCenter", "Barracks", "ArcheryRange", "Stable", "Dock", "Academy", "Temple", "SiegeWorkshop"]:
+				_add_action_button("Sammelpunkt", func() -> void: _command_mode = "rally")
+			var del_b_txt := "Sicher?\nAbreißen" if Time.get_ticks_msec() <= _delete_confirm_until_ms else "Abreißen"
+			_add_action_button(del_b_txt, func() -> void: _trigger_delete_selected_with_confirm())
 	else:
-		selection_label.text = "Nichts ausgewählt  |  [.] Freier Arbeiter  |  [H] Basis  |  [F10] Setup"
-		hint_label.text = "Tipp: Klicke 'Setup / Neu' um Zeitalter, Gegner-Stärke, Kartentyp (z.B. Inseln/Mittelmeer), Volk & Deathmatch einzustellen!"
+		if _is_touch_ui:
+			selection_label.text = "Touch-Steuerung aktiv"
+			hint_label.text = "1 Finger: Karte bewegen | 2 Finger: Zoom | Tippen: Wählen & Befehle | 'Rahmen': Gruppe wählen"
+		else:
+			selection_label.text = "Nichts ausgewählt  |  [.] Freier Arbeiter  |  [H] Basis  |  [F10] Setup"
+			hint_label.text = "Tipp: Klicke 'Setup / Neu' um Zeitalter, Gegner-Stärke, Kartentyp (z.B. Inseln/Mittelmeer), Volk & Deathmatch einzustellen!"
+
+
+func _format_action_label(raw_label: String) -> String:
+	if not _is_touch_ui:
+		return raw_label
+	var out := raw_label
+	for tag in [" [F]", " [Q]", " [G]", " [E]", " [D]", " [M]", " [B]", " [R]", " [T]", " [W]", " [X]", " [A]", " [P]", " [S]", " [V]", " [U]"]:
+		out = out.replace(tag, "")
+	return out
 
 
 func _add_tech_button(bid: int, tech_idx: int, tech_name: String, label: String, researched: Array) -> void:
@@ -898,7 +1498,10 @@ func _add_tech_button(bid: int, tech_idx: int, tech_name: String, label: String,
 	var btn := Button.new()
 	btn.text = ("[OK] " + label.split("\n")[0]) if done else label
 	btn.disabled = done
-	btn.custom_minimum_size = Vector2(132, 38)
+	btn.custom_minimum_size = Vector2(150, 62) if _is_touch_ui else Vector2(132, 38)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if _is_touch_ui:
+		btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	btn.pressed.connect(func() -> void:
 		bridge.issue_research_tech(bid, tech_idx)
 		audio_mgr.play_sfx("UnitSelect")
@@ -909,7 +1512,10 @@ func _add_tech_button(bid: int, tech_idx: int, tech_name: String, label: String,
 func _add_action_button(label: String, callback: Callable) -> void:
 	var btn := Button.new()
 	btn.text = label
-	btn.custom_minimum_size = Vector2(132, 38)
+	btn.custom_minimum_size = Vector2(150, 62) if _is_touch_ui else Vector2(132, 38)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if _is_touch_ui:
+		btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	btn.pressed.connect(func() -> void:
 		audio_mgr.play_sfx("UnitSelect")
 		callback.call()
@@ -953,7 +1559,7 @@ func _build_setup_panel() -> void:
 	_setup_panel.add_child(margin)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
+	vbox.add_theme_constant_override("separation", 10 if _is_touch_ui else 8)
 	margin.add_child(vbox)
 
 	var title := Label.new()
@@ -961,11 +1567,19 @@ func _build_setup_panel() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)
 
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	if _is_touch_ui:
+		scroll.scroll_deadzone = 16
+	vbox.add_child(scroll)
+
 	var grid := GridContainer.new()
-	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 6)
-	vbox.add_child(grid)
+	grid.columns = 2 if _is_touch_ui else 4
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 12 if _is_touch_ui else 10)
+	grid.add_theme_constant_override("v_separation", 10 if _is_touch_ui else 6)
+	scroll.add_child(grid)
 
 	var civ_names: Array[String] = []
 	if _civ_catalog.is_empty():
@@ -1011,12 +1625,16 @@ func _build_setup_panel() -> void:
 	var start_btn := Button.new()
 	start_btn.text = "Gefecht starten!"
 	start_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if _is_touch_ui:
+		start_btn.custom_minimum_size = Vector2(0, 50)
 	start_btn.pressed.connect(_on_apply_setup_and_start)
 	btn_row.add_child(start_btn)
 
 	var close_btn := Button.new()
 	close_btn.text = "Abbrechen"
 	close_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if _is_touch_ui:
+		close_btn.custom_minimum_size = Vector2(0, 50)
 	close_btn.pressed.connect(func() -> void: _setup_panel.visible = false)
 	btn_row.add_child(close_btn)
 
@@ -1030,6 +1648,10 @@ func _add_setup_dropdown(grid: GridContainer, label_text: String, key: String, i
 		opt.add_item(str(it))
 	opt.selected = default_idx
 	opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if _is_touch_ui:
+		opt.custom_minimum_size = Vector2(0, 46)
+		opt.mouse_filter = Control.MOUSE_FILTER_PASS
+		opt.action_mode = BaseButton.ACTION_MODE_BUTTON_RELEASE
 	grid.add_child(opt)
 	_setup_opts[key] = opt
 
@@ -1096,12 +1718,21 @@ func _build_diplomacy_panel() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)
 
+	var diplo_scroll := ScrollContainer.new()
+	diplo_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	diplo_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vbox.add_child(diplo_scroll)
+
 	_diplo_list_vbox = VBoxContainer.new()
+	_diplo_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_diplo_list_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_child(_diplo_list_vbox)
+	_diplo_list_vbox.add_theme_constant_override("separation", 8 if _is_touch_ui else 4)
+	diplo_scroll.add_child(_diplo_list_vbox)
 
 	var close := Button.new()
 	close.text = "Schließen"
+	if _is_touch_ui:
+		close.custom_minimum_size = Vector2(0, 48)
 	close.pressed.connect(func() -> void: _diplo_panel.visible = false)
 	vbox.add_child(close)
 
@@ -1129,6 +1760,8 @@ func _refresh_diplomacy_panel() -> void:
 			var cur_st := str(my_diplo.get(str(pid), "Enemy"))
 			var st_btn := Button.new()
 			st_btn.text = cur_st
+			if _is_touch_ui:
+				st_btn.custom_minimum_size = Vector2(96, 44)
 			st_btn.pressed.connect(func() -> void:
 				var next_st := 0 if cur_st == "Enemy" else (1 if cur_st == "Ally" else 2)
 				bridge.issue_set_diplomacy(pid, next_st)
@@ -1140,6 +1773,8 @@ func _refresh_diplomacy_panel() -> void:
 				var ridx: int = int(res_pair[0])
 				var tbtn := Button.new()
 				tbtn.text = str(res_pair[1])
+				if _is_touch_ui:
+					tbtn.custom_minimum_size = Vector2(78, 44)
 				tbtn.pressed.connect(func() -> void:
 					bridge.issue_send_tribute(pid, ridx, 100)
 					audio_mgr.play_sfx("MarketTrade")
@@ -1177,6 +1812,8 @@ func _build_tech_tree_panel() -> void:
 
 	var close := Button.new()
 	close.text = "Schließen"
+	if _is_touch_ui:
+		close.custom_minimum_size = Vector2(0, 48)
 	close.pressed.connect(func() -> void: _tech_panel.visible = false)
 	vbox.add_child(close)
 
@@ -1266,14 +1903,20 @@ func _on_diplomacy_pressed() -> void:
 
 func _on_theme_pressed() -> void:
 	theme_loader.toggle_theme()
-	theme_btn.text = theme_loader.theme_display_label()
+	var lbl := theme_loader.theme_display_label()
+	theme_btn.text = lbl
+	if _mobile_theme_btn != null:
+		_mobile_theme_btn.text = lbl
 	audio_mgr.set_0ad_mode(theme_loader.is_0ad())
 	audio_mgr.play_sfx("UnitSelect")
 
 
 func _on_music_pressed() -> void:
 	var on := audio_mgr.toggle_music()
-	music_btn.text = "Musik: AN" if on else "Musik: AUS"
+	var lbl := "Musik: AN" if on else "Musik: AUS"
+	music_btn.text = lbl
+	if _mobile_music_btn != null:
+		_mobile_music_btn.text = lbl
 
 
 func _on_new_skirmish_pressed() -> void:
@@ -1344,3 +1987,452 @@ func _handle_net_event_json(raw: String) -> void:
 		status_label.text = "Multiplayer-Match aktiv!"
 	elif parsed.has("Error"):
 		status_label.text = "Fehler: %s" % str(parsed["Error"]["message"])
+
+
+# ---------------------------------------------------------------------------
+# Mobile / Touch HUD, Theme & Responsive Safe-Area Layout
+# ---------------------------------------------------------------------------
+
+func _make_button_style(bg: Color, border: Color, border_w: int = 2, pad_x: int = 12, pad_y: int = 8) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(border_w)
+	sb.set_corner_radius_all(6)
+	sb.content_margin_left = pad_x
+	sb.content_margin_right = pad_x
+	sb.content_margin_top = pad_y
+	sb.content_margin_bottom = pad_y
+	return sb
+
+
+func _create_mobile_theme() -> Theme:
+	var th := Theme.new()
+	th.default_font_size = 21
+
+	_mobile_btn_style_normal = _make_button_style(Color(0.16, 0.13, 0.10, 0.94), Color(0.68, 0.55, 0.30, 0.90), 2, 12, 8)
+	var sb_hover := _make_button_style(Color(0.22, 0.18, 0.13, 0.96), Color(0.85, 0.70, 0.38, 1.0), 2, 12, 8)
+	var sb_pressed := _make_button_style(Color(0.32, 0.25, 0.14, 0.98), Color(1.0, 0.84, 0.42, 1.0), 2, 12, 8)
+	var sb_disabled := _make_button_style(Color(0.11, 0.10, 0.09, 0.72), Color(0.35, 0.30, 0.24, 0.65), 1, 12, 8)
+	_mobile_btn_style_active = _make_button_style(Color(0.45, 0.33, 0.11, 0.98), Color(1.0, 0.86, 0.35, 1.0), 3, 12, 8)
+	_mobile_btn_style_ok = _make_button_style(Color(0.14, 0.42, 0.18, 0.96), Color(0.42, 0.95, 0.48, 1.0), 2, 16, 10)
+	_mobile_btn_style_danger = _make_button_style(Color(0.42, 0.13, 0.12, 0.96), Color(0.95, 0.40, 0.36, 1.0), 2, 16, 10)
+
+	for cls in ["Button", "OptionButton"]:
+		th.set_stylebox("normal", cls, _mobile_btn_style_normal)
+		th.set_stylebox("hover", cls, sb_hover)
+		th.set_stylebox("pressed", cls, sb_pressed)
+		th.set_stylebox("focus", cls, sb_hover)
+		th.set_stylebox("disabled", cls, sb_disabled)
+		th.set_font_size("font_size", cls, 20)
+		th.set_color("font_color", cls, Color(0.96, 0.93, 0.86))
+		th.set_color("font_hover_color", cls, Color(1.0, 0.98, 0.90))
+		th.set_color("font_pressed_color", cls, Color(1.0, 0.95, 0.75))
+		th.set_color("font_disabled_color", cls, Color(0.55, 0.52, 0.46))
+
+	var panel_sb := _make_button_style(Color(0.10, 0.09, 0.07, 0.95), Color(0.72, 0.58, 0.32, 0.95), 2, 8, 8)
+	th.set_stylebox("panel", "PanelContainer", panel_sb)
+	th.set_font_size("font_size", "Label", 20)
+	th.set_font_size("normal_font_size", "RichTextLabel", 20)
+	th.set_font_size("bold_font_size", "RichTextLabel", 21)
+	th.set_font_size("font_size", "LineEdit", 20)
+	th.set_font_size("font_size", "ItemList", 20)
+	th.set_font_size("font_size", "PopupMenu", 22)
+	return th
+
+
+func _build_mobile_ui() -> void:
+	var mobile_theme := _create_mobile_theme()
+
+	# 1. Simplify TopBar for touch: keep resource HUD + Idle + Base + Speed + Pause + Menu drawer
+	tech_btn.visible = false
+	diplo_btn.visible = false
+	theme_btn.visible = false
+	music_btn.visible = false
+	new_game_btn.visible = false
+	mp_toggle_btn.visible = false
+
+	_mobile_base_btn = Button.new()
+	_mobile_base_btn.text = "Basis"
+	_mobile_base_btn.custom_minimum_size = Vector2(88, 50)
+	_mobile_base_btn.pressed.connect(func() -> void:
+		audio_mgr.play_sfx("UnitSelect")
+		_center_camera_on_player_base()
+	)
+	top_bar.add_child(_mobile_base_btn)
+	top_bar.move_child(_mobile_base_btn, idle_btn.get_index() + 1)
+
+	_mobile_menu_btn = Button.new()
+	_mobile_menu_btn.text = "Menü"
+	_mobile_menu_btn.custom_minimum_size = Vector2(96, 50)
+	_mobile_menu_btn.pressed.connect(_on_toggle_mobile_menu)
+	top_bar.add_child(_mobile_menu_btn)
+
+	for b in [idle_btn, speed_btn, pause_btn]:
+		b.custom_minimum_size = Vector2(92, 50)
+	idle_btn.custom_minimum_size = Vector2(108, 50)
+	top_bar.add_theme_constant_override("separation", 8)
+	hud_label.clip_text = true
+
+	# 2. Build Mobile Menu Drawer Modal
+	_mobile_menu_panel = _make_modal_panel(340.0, 220.0)
+	var m_margin := MarginContainer.new()
+	m_margin.add_theme_constant_override("margin_left", 18)
+	m_margin.add_theme_constant_override("margin_right", 18)
+	m_margin.add_theme_constant_override("margin_top", 14)
+	m_margin.add_theme_constant_override("margin_bottom", 14)
+	_mobile_menu_panel.add_child(m_margin)
+
+	var m_vbox := VBoxContainer.new()
+	m_vbox.add_theme_constant_override("separation", 12)
+	m_margin.add_child(m_vbox)
+
+	var m_title := Label.new()
+	m_title.text = "Spiel-Menü & Touch-Hilfe"
+	m_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	m_vbox.add_child(m_title)
+
+	var m_grid := GridContainer.new()
+	m_grid.columns = 2
+	m_grid.add_theme_constant_override("h_separation", 12)
+	m_grid.add_theme_constant_override("v_separation", 12)
+	m_vbox.add_child(m_grid)
+
+	var add_menu_btn := func(txt: String, cb: Callable) -> Button:
+		var btn := Button.new()
+		btn.text = txt
+		btn.custom_minimum_size = Vector2(0, 56)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.pressed.connect(func() -> void:
+			audio_mgr.play_sfx("UnitSelect")
+			cb.call()
+		)
+		m_grid.add_child(btn)
+		return btn
+
+	add_menu_btn.call("Gefecht Setup / Neu", func() -> void:
+		_mobile_menu_panel.visible = false
+		_on_new_skirmish_pressed()
+	)
+	add_menu_btn.call("Technologiebaum", func() -> void:
+		_mobile_menu_panel.visible = false
+		_on_tech_tree_pressed()
+	)
+	add_menu_btn.call("Diplomatie & Tribut", func() -> void:
+		_mobile_menu_panel.visible = false
+		_on_diplomacy_pressed()
+	)
+	add_menu_btn.call("Multiplayer (LAN)", func() -> void:
+		_mobile_menu_panel.visible = false
+		_on_toggle_mp_pressed()
+	)
+	_mobile_theme_btn = add_menu_btn.call(theme_loader.theme_display_label(), func() -> void:
+		_on_theme_pressed()
+	)
+	_mobile_music_btn = add_menu_btn.call("Musik: AN" if audio_mgr.music_enabled else "Musik: AUS", func() -> void:
+		_on_music_pressed()
+	)
+
+	var help_lbl := Label.new()
+	help_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD
+	help_lbl.text = "Touch-Steuerung: 1 Finger ziehen = Kamera | 2 Finger = Zoom | Tippen = Wählen & Befehle (Sammeln/Angriff/Marsch) | Doppel-Tippen auf Einheit = Alle gleichen Typs | Lange drücken = Befehl/Info | 'Rahmen' = Auswahlbox."
+	m_vbox.add_child(help_lbl)
+
+	var m_close := Button.new()
+	m_close.text = "Zurück zum Spiel"
+	m_close.custom_minimum_size = Vector2(0, 52)
+	m_close.pressed.connect(func() -> void: _mobile_menu_panel.visible = false)
+	m_vbox.add_child(m_close)
+
+	# 3. Right-side Touch Quick-Action Rail (Box Select, Zoom +/-, Deselect)
+	_touch_rail = VBoxContainer.new()
+	_touch_rail.add_theme_constant_override("separation", 10)
+	canvas_layer.add_child(_touch_rail)
+
+	_box_select_btn = Button.new()
+	_box_select_btn.text = "Rahmen"
+	_box_select_btn.custom_minimum_size = Vector2(108, 56)
+	_box_select_btn.pressed.connect(func() -> void:
+		_touch_box_mode = not _touch_box_mode
+		audio_mgr.play_sfx("UnitSelect")
+		if _touch_box_mode:
+			_show_touch_toast("Rahmen-Auswahl aktiv: Ziehe über Einheiten")
+		_update_touch_controls_ui()
+	)
+	_touch_rail.add_child(_box_select_btn)
+
+	var zoom_row := HBoxContainer.new()
+	zoom_row.add_theme_constant_override("separation", 8)
+	_touch_rail.add_child(zoom_row)
+
+	var zoom_in_btn := Button.new()
+	zoom_in_btn.text = "+"
+	zoom_in_btn.custom_minimum_size = Vector2(50, 52)
+	zoom_in_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	zoom_in_btn.pressed.connect(func() -> void: camera.zoom_by_factor(1.22))
+	zoom_row.add_child(zoom_in_btn)
+
+	var zoom_out_btn := Button.new()
+	zoom_out_btn.text = "−"
+	zoom_out_btn.custom_minimum_size = Vector2(50, 52)
+	zoom_out_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	zoom_out_btn.pressed.connect(func() -> void: camera.zoom_by_factor(1.0 / 1.22))
+	zoom_row.add_child(zoom_out_btn)
+
+	_deselect_btn = Button.new()
+	_deselect_btn.text = "Abwählen"
+	_deselect_btn.custom_minimum_size = Vector2(108, 52)
+	_deselect_btn.visible = false
+	_deselect_btn.pressed.connect(func() -> void:
+		_cancel_build_ghost()
+		_command_mode = ""
+		_touch_box_mode = false
+		_delete_confirm_until_ms = 0
+		renderer.selected_unit_ids = []
+		renderer.selected_building_id = -1
+		audio_mgr.play_sfx("UnitSelect")
+		_rebuild_action_panel(true)
+		_update_touch_controls_ui()
+	)
+	_touch_rail.add_child(_deselect_btn)
+
+	# 4. Floating Build / Command Mode Confirm Bar (above BottomBar)
+	_touch_confirm_bar = PanelContainer.new()
+	_touch_confirm_bar.visible = false
+	canvas_layer.add_child(_touch_confirm_bar)
+
+	var c_hbox := HBoxContainer.new()
+	c_hbox.add_theme_constant_override("separation", 12)
+	_touch_confirm_bar.add_child(c_hbox)
+
+	_touch_confirm_lbl = Label.new()
+	_touch_confirm_lbl.text = "Bauplatz wählen"
+	_touch_confirm_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	c_hbox.add_child(_touch_confirm_lbl)
+
+	_touch_confirm_ok_btn = Button.new()
+	_touch_confirm_ok_btn.text = "✓ Bauen"
+	_touch_confirm_ok_btn.custom_minimum_size = Vector2(130, 52)
+	_touch_confirm_ok_btn.add_theme_stylebox_override("normal", _mobile_btn_style_ok)
+	_touch_confirm_ok_btn.pressed.connect(func() -> void:
+		_confirm_build_placement(true)
+		_update_touch_controls_ui()
+	)
+	c_hbox.add_child(_touch_confirm_ok_btn)
+
+	var c_cancel_btn := Button.new()
+	c_cancel_btn.text = "✕ Abbruch"
+	c_cancel_btn.custom_minimum_size = Vector2(130, 52)
+	c_cancel_btn.add_theme_stylebox_override("normal", _mobile_btn_style_danger)
+	c_cancel_btn.pressed.connect(func() -> void:
+		_cancel_build_ghost()
+		_command_mode = ""
+		audio_mgr.play_sfx("UnitSelect")
+		_update_touch_controls_ui()
+	)
+	c_hbox.add_child(c_cancel_btn)
+
+	# 5. Floating Touch Info Toast (non-blocking)
+	_touch_toast_panel = PanelContainer.new()
+	_touch_toast_panel.visible = false
+	_touch_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	canvas_layer.add_child(_touch_toast_panel)
+
+	_touch_toast_lbl = Label.new()
+	_touch_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_touch_toast_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_touch_toast_panel.add_child(_touch_toast_lbl)
+
+	# 6. Apply mobile theme cleanly across all HUD & Modal controls
+	for ctrl in [
+		top_bar,
+		bottom_bar,
+		objective_label,
+		banner_label,
+		mp_panel,
+		_setup_panel,
+		_diplo_panel,
+		_tech_panel,
+		_mobile_menu_panel,
+		_touch_rail,
+		_touch_confirm_bar,
+		_touch_toast_panel,
+	]:
+		if ctrl != null:
+			ctrl.theme = mobile_theme
+
+	# Slightly smaller info text in LeftInfo so hints fit neatly on 3-4 lines
+	selection_label.add_theme_font_size_override("font_size", 19)
+	hint_label.add_theme_font_size_override("font_size", 16)
+	action_grid.add_theme_constant_override("h_separation", 8)
+	action_grid.add_theme_constant_override("v_separation", 8)
+	action_scroll.scroll_deadzone = 16
+
+
+func _on_toggle_mobile_menu() -> void:
+	if _mobile_menu_panel == null:
+		return
+	var opening := not _mobile_menu_panel.visible
+	_setup_panel.visible = false
+	_diplo_panel.visible = false
+	_tech_panel.visible = false
+	mp_panel.visible = false
+	_mobile_menu_panel.visible = opening
+
+
+func _get_safe_insets_viewport() -> Dictionary:
+	var vp_size := get_viewport_rect().size
+	var win_size := Vector2(DisplayServer.window_get_size())
+	if win_size.x <= 0.0 or win_size.y <= 0.0 or vp_size.x <= 0.0 or vp_size.y <= 0.0:
+		return {"left": 8.0, "right": 8.0, "top": 4.0, "bottom": 4.0}
+	var safe := DisplayServer.get_display_safe_area()
+	if safe.size.x <= 0 or safe.size.y <= 0:
+		return {"left": 8.0, "right": 8.0, "top": 4.0, "bottom": 4.0}
+	var sx := vp_size.x / win_size.x
+	var sy := vp_size.y / win_size.y
+	var inset_l := maxf(float(safe.position.x) * sx, 8.0)
+	var inset_t := maxf(float(safe.position.y) * sy, 4.0)
+	var inset_r := maxf((win_size.x - float(safe.position.x + safe.size.x)) * sx, 8.0)
+	var inset_b := maxf((win_size.y - float(safe.position.y + safe.size.y)) * sy, 4.0)
+	return {"left": inset_l, "right": inset_r, "top": inset_t, "bottom": inset_b}
+
+
+func _apply_responsive_layout() -> void:
+	if not _is_touch_ui:
+		return
+	var vp := get_viewport_rect().size
+	var ins := _get_safe_insets_viewport()
+	var ins_l: float = ins["left"]
+	var ins_r: float = ins["right"]
+	var ins_t: float = ins["top"]
+	var ins_b: float = ins["bottom"]
+	var safe_w := maxf(vp.x - ins_l - ins_r, 640.0)
+	var safe_h := maxf(vp.y - ins_t - ins_b, 480.0)
+
+	# TopBar
+	var top_h := 62.0
+	top_bar_bg.anchor_left = 0.0
+	top_bar_bg.anchor_right = 1.0
+	top_bar_bg.anchor_top = 0.0
+	top_bar_bg.anchor_bottom = 0.0
+	top_bar_bg.offset_left = 0.0
+	top_bar_bg.offset_right = 0.0
+	top_bar_bg.offset_top = 0.0
+	top_bar_bg.offset_bottom = ins_t + top_h
+
+	top_bar.anchor_left = 0.0
+	top_bar.anchor_right = 1.0
+	top_bar.anchor_top = 0.0
+	top_bar.anchor_bottom = 0.0
+	top_bar.offset_left = ins_l + 6.0
+	top_bar.offset_right = -(ins_r + 6.0)
+	top_bar.offset_top = ins_t + 4.0
+	top_bar.offset_bottom = ins_t + top_h - 4.0
+
+	# BottomBar
+	var bottom_h := clampf(safe_h * 0.275, 196.0, 224.0)
+	bottom_bar.anchor_left = 0.0
+	bottom_bar.anchor_right = 1.0
+	bottom_bar.anchor_top = 1.0
+	bottom_bar.anchor_bottom = 1.0
+	bottom_bar.offset_left = ins_l
+	bottom_bar.offset_right = -ins_r
+	bottom_bar.offset_top = -(ins_b + bottom_h)
+	bottom_bar.offset_bottom = -ins_b
+
+	left_info.custom_minimum_size = Vector2(clampf(safe_w * 0.18, 210.0, 260.0), 0.0)
+	var map_side := clampf(bottom_h - 24.0, 168.0, 196.0)
+	minimap.custom_minimum_size = Vector2(map_side, map_side)
+	action_grid.columns = 3 if safe_w < 1180.0 else 4
+
+	# Right-side Touch Rail (above BottomBar)
+	if _touch_rail != null:
+		_touch_rail.anchor_left = 1.0
+		_touch_rail.anchor_right = 1.0
+		_touch_rail.anchor_top = 1.0
+		_touch_rail.anchor_bottom = 1.0
+		_touch_rail.offset_left = -(ins_r + 124.0)
+		_touch_rail.offset_right = -(ins_r + 12.0)
+		_touch_rail.offset_top = -(ins_b + bottom_h + 196.0)
+		_touch_rail.offset_bottom = -(ins_b + bottom_h + 14.0)
+
+	# Floating Confirm Bar (centered above BottomBar)
+	if _touch_confirm_bar != null:
+		var bar_half_w := minf(safe_w * 0.34, 340.0)
+		_touch_confirm_bar.anchor_left = 0.5
+		_touch_confirm_bar.anchor_right = 0.5
+		_touch_confirm_bar.anchor_top = 1.0
+		_touch_confirm_bar.anchor_bottom = 1.0
+		_touch_confirm_bar.offset_left = -bar_half_w
+		_touch_confirm_bar.offset_right = bar_half_w
+		_touch_confirm_bar.offset_top = -(ins_b + bottom_h + 76.0)
+		_touch_confirm_bar.offset_bottom = -(ins_b + bottom_h + 12.0)
+
+	# Floating Toast & Objective Label (below TopBar)
+	objective_label.offset_top = ins_t + top_h + 8.0
+	objective_label.offset_bottom = ins_t + top_h + 40.0
+	if _touch_toast_panel != null:
+		var toast_hw := minf(safe_w * 0.38, 380.0)
+		_touch_toast_panel.anchor_left = 0.5
+		_touch_toast_panel.anchor_right = 0.5
+		_touch_toast_panel.anchor_top = 0.0
+		_touch_toast_panel.anchor_bottom = 0.0
+		_touch_toast_panel.offset_left = -toast_hw
+		_touch_toast_panel.offset_right = toast_hw
+		_touch_toast_panel.offset_top = ins_t + top_h + 10.0
+		_touch_toast_panel.offset_bottom = ins_t + top_h + 54.0
+
+	# Responsive Modals sized inside Safe Area
+	var mod_hw := minf(safe_w * 0.45, 480.0)
+	var mod_hh := minf(safe_h * 0.44, 320.0)
+	for modal in [_setup_panel, _diplo_panel, _tech_panel, mp_panel]:
+		if modal != null:
+			modal.anchor_left = 0.5
+			modal.anchor_right = 0.5
+			modal.anchor_top = 0.5
+			modal.anchor_bottom = 0.5
+			modal.offset_left = -mod_hw
+			modal.offset_right = mod_hw
+			modal.offset_top = -mod_hh
+			modal.offset_bottom = mod_hh
+	if _mobile_menu_panel != null:
+		var menu_hh := minf(safe_h * 0.36, 232.0)
+		_mobile_menu_panel.anchor_left = 0.5
+		_mobile_menu_panel.anchor_right = 0.5
+		_mobile_menu_panel.anchor_top = 0.5
+		_mobile_menu_panel.anchor_bottom = 0.5
+		_mobile_menu_panel.offset_left = -mod_hw
+		_mobile_menu_panel.offset_right = mod_hw
+		_mobile_menu_panel.offset_top = -menu_hh
+		_mobile_menu_panel.offset_bottom = menu_hh
+
+
+func _update_touch_controls_ui() -> void:
+	if not _is_touch_ui:
+		return
+	if _box_select_btn != null:
+		_box_select_btn.text = "Rahmen: AN" if _touch_box_mode else "Rahmen"
+		_box_select_btn.add_theme_stylebox_override("normal", _mobile_btn_style_active if _touch_box_mode else _mobile_btn_style_normal)
+
+	var has_active := (not renderer.selected_unit_ids.is_empty()) or (renderer.selected_building_id >= 0) or (renderer.build_ghost_kind >= 0) or (not _command_mode.is_empty()) or _touch_box_mode
+	if _deselect_btn != null:
+		_deselect_btn.visible = has_active
+
+	if _touch_confirm_bar != null:
+		if renderer.build_ghost_kind >= 0:
+			_touch_confirm_bar.visible = true
+			_touch_confirm_ok_btn.visible = true
+			_touch_confirm_ok_btn.disabled = not renderer.build_ghost_valid
+			_touch_confirm_lbl.text = "Bauplatz OK — Tippe Bauen" if renderer.build_ghost_valid else "Ungültig — Anderen Platz tippen"
+		elif not _command_mode.is_empty():
+			_touch_confirm_bar.visible = true
+			_touch_confirm_ok_btn.visible = false
+			var mode_txt := _command_mode.to_upper()
+			match _command_mode:
+				"attack_move": mode_txt = "ANGRIFF-MARSCH"
+				"patrol": mode_txt = "PATROUILLE"
+				"unload": mode_txt = "AUSLADEN"
+				"rally": mode_txt = "SAMMELPUNKT"
+			_touch_confirm_lbl.text = "Ziel auf Karte tippen: %s" % mode_txt
+		else:
+			_touch_confirm_bar.visible = false

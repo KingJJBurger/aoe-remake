@@ -36,6 +36,16 @@ var build_ghost_tile: Vector2i = Vector2i.ZERO
 var build_ghost_valid: bool = false
 
 var _anim_time: float = 0.0
+var _command_markers: Array[Dictionary] = []
+
+
+func add_command_marker(world_pos: Vector2, color: Color) -> void:
+	_command_markers.append({
+		"pos": world_pos,
+		"color": color,
+		"age": 0.0,
+		"duration": 0.55,
+	})
 
 
 static func tile_to_iso(tx: float, ty: float) -> Vector2:
@@ -50,6 +60,13 @@ static func iso_to_tile(world_pos: Vector2) -> Vector2i:
 
 func _process(delta: float) -> void:
 	_anim_time += delta
+	if not _command_markers.is_empty():
+		var kept: Array[Dictionary] = []
+		for m in _command_markers:
+			m["age"] = float(m["age"]) + delta
+			if float(m["age"]) < float(m["duration"]):
+				kept.append(m)
+		_command_markers = kept
 	queue_redraw()
 
 
@@ -267,13 +284,39 @@ func _draw() -> void:
 				draw_line(tail, tip, Color(0.48, 0.30, 0.14, 1.0), 2.2)
 				draw_circle(tip, 2.2, Color(0.92, 0.94, 0.98, 1.0))
 
+	# 5b. Command target pulse markers (move/gather/attack/rally visual feedback)
+	for m in _command_markers:
+		var pos: Vector2 = m["pos"]
+		var col: Color = m["color"]
+		var t_norm := clampf(float(m["age"]) / maxf(float(m["duration"]), 0.01), 0.0, 1.0)
+		var alpha := (1.0 - t_norm) * 0.92
+		var rx := lerpf(8.0, 30.0, t_norm)
+		var ry := rx * 0.5
+		var diamond := PackedVector2Array([
+			pos + Vector2(0.0, -ry),
+			pos + Vector2(rx, 0.0),
+			pos + Vector2(0.0, ry),
+			pos + Vector2(-rx, 0.0),
+			pos + Vector2(0.0, -ry),
+		])
+		draw_polyline(diamond, Color(col.r, col.g, col.b, alpha), 2.5, true)
+		var inner_r := lerpf(16.0, 4.0, t_norm)
+		var inner := PackedVector2Array([
+			pos + Vector2(0.0, -inner_r * 0.5),
+			pos + Vector2(inner_r, 0.0),
+			pos + Vector2(0.0, inner_r * 0.5),
+			pos + Vector2(-inner_r, 0.0),
+			pos + Vector2(0.0, -inner_r * 0.5),
+		])
+		draw_polyline(inner, Color(col.r, col.g, col.b, alpha * 0.75), 1.8, true)
+
 	# 6. Build Ghost & Selection Box
 	if build_ghost_kind >= 0:
 		_draw_build_ghost()
 
 	if drag_box_active:
-		draw_rect(drag_box_rect, Color(0.25, 0.9, 0.35, 0.16), true)
-		draw_rect(drag_box_rect, Color(0.35, 1.0, 0.45, 0.92), false, 1.8)
+		draw_rect(drag_box_rect, Color(0.25, 0.9, 0.35, 0.18), true)
+		draw_rect(drag_box_rect, Color(0.35, 1.0, 0.45, 0.95), false, 2.4)
 
 
 func _draw_corpse(c: Dictionary, player_colors: Dictionary) -> void:

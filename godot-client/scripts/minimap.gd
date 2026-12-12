@@ -115,15 +115,33 @@ func _draw() -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton:
+	if event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		_dragging = st.pressed
+		if st.pressed:
+			_pan_camera_to_local(st.position)
+		accept_event()
+		return
+	elif event is InputEventScreenDrag:
+		_pan_camera_to_local((event as InputEventScreenDrag).position)
+		accept_event()
+		return
+	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
+		if mb.device == InputEvent.DEVICE_ID_EMULATION:
+			accept_event()
+			return
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			_dragging = mb.pressed
 			if mb.pressed:
 				_pan_camera_to_local(mb.position)
 			accept_event()
 	elif event is InputEventMouseMotion and _dragging:
-		_pan_camera_to_local((event as InputEventMouseMotion).position)
+		var mm := event as InputEventMouseMotion
+		if mm.device == InputEvent.DEVICE_ID_EMULATION:
+			accept_event()
+			return
+		_pan_camera_to_local(mm.position)
 		accept_event()
 
 

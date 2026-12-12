@@ -17,6 +17,8 @@ window/size/viewport_height=800
 window/stretch/mode="disabled"
 window/stretch/mode.android="canvas_items"
 window/stretch/aspect.android="expand"
+window/stretch/mode.ios="canvas_items"
+window/stretch/aspect.ios="expand"
 window/handheld/orientation=4
 
 [input_devices]
