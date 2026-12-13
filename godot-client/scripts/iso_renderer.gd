@@ -133,12 +133,22 @@ func _draw() -> void:
 			var pivot: Vector2 = entry["pivot"]
 			var draw_size: Vector2 = entry["draw_size"]
 			var screen_pos: Vector2 = tile_to_iso(float(tx), float(ty)) - pivot
-			var tint := Color.WHITE if fog_val == 2 else Color(0.42, 0.44, 0.50, 1.0)
+			var tint := Color.WHITE if fog_val == 2 else Color(0.50, 0.54, 0.64, 1.0)
 			if tid == 3 and fog_val == 2:
 				# Gentle Mediterranean sea shimmer
 				var shimmer := 0.96 + 0.04 * sin(_anim_time * 2.2 + float(tx) * 0.7 + float(ty) * 0.5)
 				tint = Color(shimmer, shimmer, 1.0, 1.0)
 			draw_texture_rect(entry["texture"], Rect2(screen_pos, draw_size), false, tint)
+			if fog_val == 1:
+				# Distinct cool slate-blue Fog of War veil so explored fog is unmistakable vs lush forest tiles
+				var c := tile_to_iso(float(tx), float(ty))
+				var fog_poly := PackedVector2Array([
+					c + Vector2(0.0, -HALF_H),
+					c + Vector2(HALF_W, 0.0),
+					c + Vector2(0.0, HALF_H),
+					c + Vector2(-HALF_W, 0.0),
+				])
+				draw_colored_polygon(fog_poly, Color(0.06, 0.09, 0.16, 0.42))
 
 	if snapshot.is_empty():
 		return
@@ -157,7 +167,7 @@ func _draw() -> void:
 		if tx < min_x - 3 or tx > max_x + 3 or ty < min_y - 3 or ty > max_y + 3:
 			continue
 		var fog_val := maxi(_fog_at(tx + 1, ty + 1), 1)
-		var fog_tint := Color.WHITE if fog_val == 2 else Color(0.45, 0.47, 0.54, 1.0)
+		var fog_tint := Color.WHITE if fog_val == 2 else Color(0.52, 0.56, 0.66, 1.0)
 		_draw_building(b, player_colors, fog_tint)
 
 	for c in snapshot.get("corpses", []):
@@ -234,7 +244,7 @@ func _draw() -> void:
 
 	for item in draw_items:
 		var fog_val: int = int(item["fog"])
-		var fog_tint := Color.WHITE if fog_val == 2 else Color(0.45, 0.47, 0.54, 1.0)
+		var fog_tint := Color.WHITE if fog_val == 2 else Color(0.52, 0.56, 0.66, 1.0)
 		match item["kind"]:
 			"resource":
 				_draw_resource(item["data"], fog_tint)

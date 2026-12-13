@@ -2145,13 +2145,16 @@ func _build_mobile_ui() -> void:
 	m_vbox.add_child(m_close)
 
 	# 3. Right-side Touch Quick-Action Rail (Box Select, Zoom +/-, Deselect)
+	# Always grow inward (left) so toggling "Rahmen: AN" can never clip past the right screen edge.
 	_touch_rail = VBoxContainer.new()
+	_touch_rail.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_touch_rail.add_theme_constant_override("separation", 10)
 	canvas_layer.add_child(_touch_rail)
 
 	_box_select_btn = Button.new()
 	_box_select_btn.text = "Rahmen"
-	_box_select_btn.custom_minimum_size = Vector2(108, 56)
+	_box_select_btn.custom_minimum_size = Vector2(148, 56)
+	_box_select_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_box_select_btn.pressed.connect(func() -> void:
 		_touch_box_mode = not _touch_box_mode
 		audio_mgr.play_sfx("UnitSelect")
@@ -2162,26 +2165,28 @@ func _build_mobile_ui() -> void:
 	_touch_rail.add_child(_box_select_btn)
 
 	var zoom_row := HBoxContainer.new()
+	zoom_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	zoom_row.add_theme_constant_override("separation", 8)
 	_touch_rail.add_child(zoom_row)
 
 	var zoom_in_btn := Button.new()
 	zoom_in_btn.text = "+"
-	zoom_in_btn.custom_minimum_size = Vector2(50, 52)
+	zoom_in_btn.custom_minimum_size = Vector2(68, 52)
 	zoom_in_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	zoom_in_btn.pressed.connect(func() -> void: camera.zoom_by_factor(1.22))
 	zoom_row.add_child(zoom_in_btn)
 
 	var zoom_out_btn := Button.new()
 	zoom_out_btn.text = "−"
-	zoom_out_btn.custom_minimum_size = Vector2(50, 52)
+	zoom_out_btn.custom_minimum_size = Vector2(68, 52)
 	zoom_out_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	zoom_out_btn.pressed.connect(func() -> void: camera.zoom_by_factor(1.0 / 1.22))
 	zoom_row.add_child(zoom_out_btn)
 
 	_deselect_btn = Button.new()
 	_deselect_btn.text = "Abwählen"
-	_deselect_btn.custom_minimum_size = Vector2(108, 52)
+	_deselect_btn.custom_minimum_size = Vector2(148, 52)
+	_deselect_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_deselect_btn.visible = false
 	_deselect_btn.pressed.connect(func() -> void:
 		_cancel_build_ghost()
@@ -2281,19 +2286,25 @@ func _on_toggle_mobile_menu() -> void:
 
 
 func _get_safe_insets_viewport() -> Dictionary:
+	# Rounded corners on modern smartphones (e.g. Pixel 10) are not always covered on the
+	# non-cutout edge by `get_display_safe_area()`, so enforce corner-safe minimums on all sides.
+	var min_l := 36.0
+	var min_r := 44.0
+	var min_t := 12.0
+	var min_b := 16.0
 	var vp_size := get_viewport_rect().size
 	var win_size := Vector2(DisplayServer.window_get_size())
 	if win_size.x <= 0.0 or win_size.y <= 0.0 or vp_size.x <= 0.0 or vp_size.y <= 0.0:
-		return {"left": 8.0, "right": 8.0, "top": 4.0, "bottom": 4.0}
+		return {"left": min_l, "right": min_r, "top": min_t, "bottom": min_b}
 	var safe := DisplayServer.get_display_safe_area()
 	if safe.size.x <= 0 or safe.size.y <= 0:
-		return {"left": 8.0, "right": 8.0, "top": 4.0, "bottom": 4.0}
+		return {"left": min_l, "right": min_r, "top": min_t, "bottom": min_b}
 	var sx := vp_size.x / win_size.x
 	var sy := vp_size.y / win_size.y
-	var inset_l := maxf(float(safe.position.x) * sx, 8.0)
-	var inset_t := maxf(float(safe.position.y) * sy, 4.0)
-	var inset_r := maxf((win_size.x - float(safe.position.x + safe.size.x)) * sx, 8.0)
-	var inset_b := maxf((win_size.y - float(safe.position.y + safe.size.y)) * sy, 4.0)
+	var inset_l := maxf(float(safe.position.x) * sx, min_l)
+	var inset_t := maxf(float(safe.position.y) * sy, min_t)
+	var inset_r := maxf((win_size.x - float(safe.position.x + safe.size.x)) * sx, min_r)
+	var inset_b := maxf((win_size.y - float(safe.position.y + safe.size.y)) * sy, min_b)
 	return {"left": inset_l, "right": inset_r, "top": inset_t, "bottom": inset_b}
 
 
@@ -2345,14 +2356,15 @@ func _apply_responsive_layout() -> void:
 	minimap.custom_minimum_size = Vector2(map_side, map_side)
 	action_grid.columns = 3 if safe_w < 1180.0 else 4
 
-	# Right-side Touch Rail (above BottomBar)
+	# Right-side Touch Rail (above BottomBar, growing inward to the left, clear of rounded corners)
 	if _touch_rail != null:
 		_touch_rail.anchor_left = 1.0
 		_touch_rail.anchor_right = 1.0
 		_touch_rail.anchor_top = 1.0
 		_touch_rail.anchor_bottom = 1.0
-		_touch_rail.offset_left = -(ins_r + 124.0)
-		_touch_rail.offset_right = -(ins_r + 12.0)
+		_touch_rail.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		_touch_rail.offset_left = -(ins_r + 158.0)
+		_touch_rail.offset_right = -(ins_r + 8.0)
 		_touch_rail.offset_top = -(ins_b + bottom_h + 196.0)
 		_touch_rail.offset_bottom = -(ins_b + bottom_h + 14.0)
 
