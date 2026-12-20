@@ -231,10 +231,10 @@ jobs:
           java-version: "17"
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android, x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
 
-      - name: Build GDExtension (Android aarch64 release via NDK + Linux host for Godot import)
+      - name: Build GDExtension (Android arm64-v8a + x86_64 release via NDK + Linux host for Godot import)
         run: |
           # Build Linux host debug GDExtension so headless Godot resolves `AoeGameBridge` during APK script compilation
           cargo build --locked -p aoe-godot
@@ -245,6 +245,7 @@ jobs:
           fi
           echo "Using Android NDK: $NDK_ROOT"
           NDK_BIN="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+
           export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang"
           export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android24-clang"
@@ -252,7 +253,16 @@ jobs:
           "$NDK_BIN/llvm-strip" target/aarch64-linux-android/release/libaoe_godot.so
           mkdir -p godot-client/bin/android/arm64-v8a
           cp target/aarch64-linux-android/release/libaoe_godot.so godot-client/bin/android/arm64-v8a/libaoe_godot.so
-          ls -lh godot-client/bin/android/arm64-v8a/libaoe_godot.so
+
+          export CC_x86_64_linux_android="$NDK_BIN/x86_64-linux-android24-clang"
+          export AR_x86_64_linux_android="$NDK_BIN/llvm-ar"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$NDK_BIN/x86_64-linux-android24-clang"
+          cargo build --release --locked -p aoe-godot --target x86_64-linux-android
+          "$NDK_BIN/llvm-strip" target/x86_64-linux-android/release/libaoe_godot.so
+          mkdir -p godot-client/bin/android/x86_64
+          cp target/x86_64-linux-android/release/libaoe_godot.so godot-client/bin/android/x86_64/libaoe_godot.so
+
+          ls -lh godot-client/bin/android/arm64-v8a/libaoe_godot.so godot-client/bin/android/x86_64/libaoe_godot.so
 
       - name: Install Godot 4.4.1 & Export Templates
         run: |
@@ -308,6 +318,7 @@ jobs:
           APK="$PWD/dist/android/AoE-Remake-Android-arm64.apk"
           ls -lh "$APK"
           unzip -l "$APK" | grep "lib/arm64-v8a/libaoe_godot.so"
+          unzip -l "$APK" | grep "lib/x86_64/libaoe_godot.so"
           APKSIGNER="$(ls -d "${ANDROID_HOME}/build-tools/"*/apksigner | sort -V | tail -n 1)"
           "$APKSIGNER" verify --verbose "$APK"
 
@@ -367,9 +378,12 @@ jobs:
           \`\`\`
 
           ### Highlights in ${TAG}
-          - **0 A.D. Ancient Theme Pack (CC-BY-SA 3.0)** mit 18 Gebäuden, 5 Schiffen, 17 animierten 4×4-Einheiten-Sheets, mediterranen Kacheln & 12 OGG-Soundtracks/SFX (umschaltbar zwischen *0 A.D. Ancient*, *HQ Art* und *Classic Pixel*).
-          - **Minecraft-inspirierter Multi-Noise- & Ridged-River-Kartengenerator** mit 9 klassischen Kartentypen inkl. **Binnenland**, **Hügelland**, **Engpass**, **Flüsse** (ohne geometrische Kreuzungen), **Mittelmeer**, **Inseln**, **Küste**, **Kontinental** und **Hochland**.
-          - **Vollständige AoE 1 + Rise of Rome Mechaniken**: 22 Einheiten (inkl. Schiffe & Kriegselefanten), 17 Gebäude, 27 Technologien, 16 Völker mit Boni, 5 KI-Stufen, komplettes Gefechts-Setup (\`F10\`), Diplomatie/Tribut, Kampfhaltungen und 2–8-Spieler Lockstep-Multiplayer.
+          - **60+ FPS Chunk-Renderer, 3D-Hügel & Performance-Insights (\`F11\`)**: 16×16 GPU-gebackene Terrain- & Nebel-Chunks, texturierte 3D-Hügelhänge (+50 % Bergab-Kampfbonus, langsamer bergauf, +1 Sichtweite) und umschaltbares FPS-/Draw-ms-Overlay.
+          - **Neues Icon-HUD & 45°-Rauten-Minimap**: Übersichtliche Ressourcen-Leiste, Portrait-Karte mit HP-Balken, visuelle Icon-Aktionsbuttons, exklusive Modals mit Scroll-Lock und klassische \`[Enter]\`-Chat-/Cheat-Leiste.
+          - **Authentische Jagdmechanik, KI-Balancing & Dual-Weltgenerator**: Speerjagd auf Gazellen (fliehen) & Elefanten (wehren sich) mit HP-Balken, erst nach dem Tod schlachtbar; gestaffelte KI-Aufbauzeiten; wählbarer Weltgenerator (**Original AoE 1997** vs. **Modern Multi-Noise**) sowie im Multiplayer sperrbare **Auto-Feld**-Regel.
+          - **Vollständiger Spielfluss & Cheats mit Protokoll**: Ladescreen, Hauptmenü, komplettes Gefechts-Setup, originale 1997- & moderne Cheats + Sprach-Taunts (1–25) inkl. **Cheat-Protokoll** in der Abschluss-Statistik.
+          - **Enhanced HQ & 0 A.D. Themes + BYOA 1997 CD-Unterstützung**: Alle 5 Schiffe & Rise-of-Rome-Einheiten im Enhanced-HQ-Paket, 0 A.D. Ancient (CC-BY-SA 3.0) und Classic Pixel direkt enthalten. Besitzer der originalen 1997-CD können lokal per \`tools/extract_original_aoe.py\` zusätzlich Original-1997-Grafiken, Intro-Video & CD-Musik einbinden (urheberrechtlich geschützte CD-Dateien sind aus diesem Release ausgeschlossen).
+          - **Android Dual-ABI (\`arm64-v8a\` + \`x86_64\`)**: Vollständige Touch-Steuerung, Safe-Area-Layout und lauffähig auf Smartphones sowie Emulatoren.
           EOF
 
           if gh release view "$TAG" >/dev/null 2>&1; then

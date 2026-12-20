@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::data::ResourceCost;
 use crate::fixed::FixedVec2;
-use crate::ids::{ProjectileKind, SoundId, SpriteId, UnitAnimState};
+use crate::ids::{ProjectileKind, SoundId, SpriteId, UnitAnimState, VillagerRole};
 
 /// High-level state machine for a unit's current order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,6 +85,8 @@ pub struct Unit {
     /// 8-way facing compass (`0=E, 1=SE, 2=S, 3=SW, 4=W, 5=NW, 6=N, 7=NE`).
     pub facing_dir: u8,
     pub anim_state: UnitAnimState,
+    #[serde(default)]
+    pub villager_role: VillagerRole,
     /// Land units embarked aboard a `TransportShip` (max 5).
     pub passengers: Vec<Unit>,
 }
@@ -170,9 +172,20 @@ pub struct ResourceNode {
     pub kind: ResourceKind,
     pub sprite: SpriteId,
     pub tile: TileCoord,
+    pub pos: FixedVec2,
     pub remaining: u32,
-    /// True for roamable wild animals (Gazelle / Elephant).
+    /// True for wild animals (Gazelle / Elephant).
     pub is_huntable: bool,
+    /// Living wildlife HP (Gazelle=8, Elephant=45); must be hunted to 0 HP before meat can be butchered!
+    pub hp: i32,
+    pub max_hp: i32,
+    pub alive: bool,
+    pub facing_dir: u8,
+    /// Wildlife anim state: 0=Idle/Graze, 1=Move/Flee, 2=Attack, 3=Dead Carcass.
+    pub anim_state: u8,
+    pub flee_target: Option<TileCoord>,
+    pub aggro_unit_id: Option<EntityId>,
+    pub action_timer: u16,
     /// Optional owner for player-built Farms.
     pub owner: Option<PlayerId>,
 }
@@ -188,6 +201,7 @@ pub struct Artifact {
 
 /// Per-player economy, age, researched techs, diplomacy, AI config, stats, and match status.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct PlayerState {
     pub player_id: PlayerId,
     pub user_id: i64,
@@ -208,6 +222,36 @@ pub struct PlayerState {
     pub units_killed: u32,
     pub units_lost: u32,
     pub resources_gathered: u64,
+    #[serde(default)]
+    pub food_gathered: u64,
+    #[serde(default)]
+    pub wood_gathered: u64,
+    #[serde(default)]
+    pub gold_gathered: u64,
+    #[serde(default)]
+    pub stone_gathered: u64,
+    #[serde(default)]
+    pub buildings_constructed: u32,
+    #[serde(default)]
+    pub buildings_razed: u32,
+    #[serde(default)]
+    pub cheats_count: u32,
+    #[serde(default)]
+    pub auto_reseed_farms: bool,
+    #[serde(default)]
+    pub pop_bonus: u16,
+    #[serde(default)]
+    pub god_mode: bool,
+    #[serde(default)]
+    pub steroids_mode: bool,
+    #[serde(default)]
+    pub hoyohoyo_active: bool,
+    #[serde(default)]
+    pub big_bertha_active: bool,
+    #[serde(default)]
+    pub icbm_active: bool,
+    #[serde(default)]
+    pub flying_dutchman_active: bool,
 }
 
 impl PlayerState {
@@ -247,13 +291,36 @@ impl PlayerState {
     }
 
     pub fn add_resource(&mut self, kind: ResourceKind, amount: u32) {
+        let amt64 = u64::from(amount);
+        match kind {
+            ResourceKind::Food => {
+                self.food = self.food.saturating_add(amount);
+                self.food_gathered = self.food_gathered.saturating_add(amt64);
+            }
+            ResourceKind::Wood => {
+                self.wood = self.wood.saturating_add(amount);
+                self.wood_gathered = self.wood_gathered.saturating_add(amt64);
+            }
+            ResourceKind::Gold => {
+                self.gold = self.gold.saturating_add(amount);
+                self.gold_gathered = self.gold_gathered.saturating_add(amt64);
+            }
+            ResourceKind::Stone => {
+                self.stone = self.stone.saturating_add(amount);
+                self.stone_gathered = self.stone_gathered.saturating_add(amt64);
+            }
+        }
+        self.resources_gathered = self.resources_gathered.saturating_add(amt64);
+    }
+
+    /// Grants cheat resources without inflating normal economy gathered totals.
+    pub fn grant_cheat_resource(&mut self, kind: ResourceKind, amount: u32) {
         match kind {
             ResourceKind::Food => self.food = self.food.saturating_add(amount),
             ResourceKind::Wood => self.wood = self.wood.saturating_add(amount),
             ResourceKind::Gold => self.gold = self.gold.saturating_add(amount),
             ResourceKind::Stone => self.stone = self.stone.saturating_add(amount),
         }
-        self.resources_gathered = self.resources_gathered.saturating_add(u64::from(amount));
     }
 
     #[must_use]

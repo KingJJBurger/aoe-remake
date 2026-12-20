@@ -1,0 +1,268 @@
+{
+  "generator": "Nano Banana (image-generator subagent)",
+  "target_dir": "godot-client/assets/themes/hq",
+  "status": "paused_quota_exhausted",
+  "quota_exhausted": true,
+  "quota_note": "Nano Banana returned HTTP 429 RESOURCE_EXHAUSTED ('resets in ~5h') on 2026-12-20T20:33+01:00 after completing 8 more assets (Batch 1 & Batch 2 now 100% DONE + building_town_center_age0!). Resume from building_town_center_age1 next window.",
+  "completed_count": 20,
+  "total_count": 47,
+  "next_resume_batch": "batch_3_four_age_buildings",
+  "next_resume_item": "building_town_center_age1",
+  "last_updated": "2026-12-20T20:34:00+01:00",
+  "batches": {
+    "batch_1_core_cheat_backdrops": {
+      "description": "Core missing terrain, dock, foundation, 3 iconic cheat units & 3 UI backdrops (9/9 DONE)",
+      "items": {
+        "tile_shallows": {
+          "mode": "tile",
+          "w": 128,
+          "h": 64,
+          "status": "done"
+        },
+        "building_dock": {
+          "mode": "sprite",
+          "w": 220,
+          "status": "done"
+        },
+        "building_foundation": {
+          "mode": "sprite",
+          "w": 190,
+          "status": "done"
+        },
+        "unit_bigdaddy": {
+          "mode": "sprite",
+          "h": 110,
+          "status": "done"
+        },
+        "unit_photon_man": {
+          "mode": "sprite",
+          "h": 106,
+          "status": "done"
+        },
+        "unit_nuke_trooper": {
+          "mode": "sprite",
+          "h": 108,
+          "status": "done"
+        },
+        "menu_bg": {
+          "mode": "backdrop",
+          "w": 1280,
+          "h": 720,
+          "status": "done"
+        },
+        "loading_bg": {
+          "mode": "backdrop",
+          "w": 1280,
+          "h": 720,
+          "status": "done"
+        },
+        "summary_bg": {
+          "mode": "backdrop",
+          "w": 1280,
+          "h": 720,
+          "status": "done"
+        }
+      }
+    },
+    "batch_2_ror_units_and_ships": {
+      "description": "Missing Rise of Rome land units & 5 Naval vessels (10/10 DONE)",
+      "items": {
+        "unit_composite_bowman": {
+          "mode": "sprite",
+          "h": 100,
+          "status": "done"
+        },
+        "unit_chariot": {
+          "mode": "sprite",
+          "h": 120,
+          "status": "done"
+        },
+        "unit_chariot_archer": {
+          "mode": "sprite",
+          "h": 120,
+          "status": "done"
+        },
+        "unit_horse_archer": {
+          "mode": "sprite",
+          "h": 122,
+          "status": "done"
+        },
+        "unit_war_elephant": {
+          "mode": "sprite",
+          "h": 138,
+          "status": "done"
+        },
+        "unit_fishing_boat": {
+          "mode": "sprite",
+          "h": 105,
+          "status": "done"
+        },
+        "unit_trade_boat": {
+          "mode": "sprite",
+          "h": 118,
+          "status": "done"
+        },
+        "unit_war_galley": {
+          "mode": "sprite",
+          "h": 128,
+          "status": "done"
+        },
+        "unit_trireme": {
+          "mode": "sprite",
+          "h": 138,
+          "status": "done"
+        },
+        "unit_transport_ship": {
+          "mode": "sprite",
+          "h": 130,
+          "status": "done"
+        }
+      }
+    },
+    "batch_3_four_age_buildings": {
+      "description": "4-Age architectural progression (_age0 Stone, _age1 Tool, _age2 Bronze, _age3 Iron) for 7 core buildings (1/28 DONE \u2014 resume at building_town_center_age1)",
+      "items": {
+        "building_town_center_age0": {
+          "mode": "sprite",
+          "w": 240,
+          "status": "done"
+        },
+        "building_town_center_age1": {
+          "mode": "sprite",
+          "w": 240,
+          "status": "pending"
+        },
+        "building_town_center_age2": {
+          "mode": "sprite",
+          "w": 240,
+          "status": "pending"
+        },
+        "building_town_center_age3": {
+          "mode": "sprite",
+          "w": 240,
+          "status": "pending"
+        },
+        "building_house_age0": {
+          "mode": "sprite",
+          "w": 148,
+          "status": "pending"
+        },
+        "building_house_age1": {
+          "mode": "sprite",
+          "w": 148,
+          "status": "pending"
+        },
+        "building_house_age2": {
+          "mode": "sprite",
+          "w": 148,
+          "status": "pending"
+        },
+        "building_house_age3": {
+          "mode": "sprite",
+          "w": 148,
+          "status": "pending"
+        },
+        "building_barracks_age0": {
+          "mode": "sprite",
+          "w": 215,
+          "status": "pending"
+        },
+        "building_barracks_age1": {
+          "mode": "sprite",
+          "w": 215,
+          "status": "pending"
+        },
+        "building_barracks_age2": {
+          "mode": "sprite",
+          "w": 215,
+          "status": "pending"
+        },
+        "building_barracks_age3": {
+          "mode": "sprite",
+          "w": 215,
+          "status": "pending"
+        },
+        "building_temple_age0": {
+          "mode": "sprite",
+          "w": 215,
+          "status": "pending"
+        },
+        "building_temple_age1": {
+          "mode": "sprite",
+          "w": 215,
+          "status": "pending"
+        },
+        "building_temple_age2": {
+          "mode": "sprite",
+          "w": 215,
+          "status": "pending"
+        },
+        "building_temple_age3": {
+          "mode": "sprite",
+          "w": 215,
+          "status": "pending"
+        },
+        "building_market_age0": {
+          "mode": "sprite",
+          "w": 215,
+          "status": "pending"
+        },
+        "building_market_age1": {
+          "mode": "sprite",
+          "w": 215,
+          "status": "pending"
+        },
+        "building_market_age2": {
+          "mode": "sprite",
+          "w": 215,
+          "status": "pending"
+        },
+        "building_market_age3": {
+          "mode": "sprite",
+          "w": 215,
+          "status": "pending"
+        },
+        "building_watch_tower_age0": {
+          "mode": "sprite",
+          "h": 168,
+          "status": "pending"
+        },
+        "building_watch_tower_age1": {
+          "mode": "sprite",
+          "h": 172,
+          "status": "pending"
+        },
+        "building_watch_tower_age2": {
+          "mode": "sprite",
+          "h": 178,
+          "status": "pending"
+        },
+        "building_watch_tower_age3": {
+          "mode": "sprite",
+          "h": 184,
+          "status": "pending"
+        },
+        "building_stone_wall_age0": {
+          "mode": "sprite",
+          "w": 92,
+          "status": "pending"
+        },
+        "building_stone_wall_age1": {
+          "mode": "sprite",
+          "w": 92,
+          "status": "pending"
+        },
+        "building_stone_wall_age2": {
+          "mode": "sprite",
+          "w": 92,
+          "status": "pending"
+        },
+        "building_stone_wall_age3": {
+          "mode": "sprite",
+          "w": 92,
+          "status": "pending"
+        }
+      }
+    }
+  }
+}

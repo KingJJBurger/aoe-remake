@@ -4,8 +4,8 @@ use aoe_assets::{AssetProvider, DummyPixelProvider, SpriteSurface};
 use aoe_net::{LockstepBuffer, NetEvent, ThreadedNetClient};
 use aoe_protocol::auth::{LoginRequest, RegisterRequest};
 use aoe_protocol::lobby::{
-    AiDifficulty, CivilizationId, GameSpeed, LobbyConfig, MapSize, MapType, PlayerColor, RevealMap,
-    StartingAge, StartingResources, VictoryCondition,
+    AiDifficulty, CivilizationId, GameSpeed, LobbyConfig, MapGeneratorStyle, MapSize, MapType,
+    PlayerColor, RevealMap, StartingAge, StartingResources, VictoryCondition,
 };
 use aoe_protocol::messages::{ClientMessage, ServerMessage};
 use aoe_protocol::sim_types::{
@@ -53,6 +53,22 @@ struct SkirmishSetupJson {
     seed: u64,
     #[serde(default)]
     full_tech_tree: bool,
+    #[serde(default = "default_cheats_enabled")]
+    cheats_enabled: bool,
+    #[serde(default = "default_auto_reseed_allowed")]
+    auto_reseed_allowed: bool,
+    #[serde(default = "default_map_generator")]
+    map_generator: i32, // 0 = Original1997, 1 = ModernNoise
+}
+
+const fn default_cheats_enabled() -> bool {
+    true
+}
+const fn default_auto_reseed_allowed() -> bool {
+    true
+}
+const fn default_map_generator() -> i32 {
+    1
 }
 
 const fn default_map_size() -> i32 {
@@ -136,6 +152,9 @@ impl AoeGameBridge {
                 teams_mode: 0,
                 seed: 1997,
                 full_tech_tree: false,
+                cheats_enabled: true,
+                auto_reseed_allowed: true,
+                map_generator: 1,
             });
 
         let map_size = map_size_from_index(cfg.map_size);
@@ -214,6 +233,9 @@ impl AoeGameBridge {
             reveal_map: reveal_map_from_index(cfg.reveal_map),
             game_speed: game_speed_from_index(cfg.game_speed),
             full_tech_tree: cfg.full_tech_tree,
+            cheats_enabled: cfg.cheats_enabled,
+            auto_reseed_allowed: cfg.auto_reseed_allowed,
+            map_generator: map_generator_from_index(cfg.map_generator),
             ticks_per_turn: 2,
             turn_delay: 0,
             players,
@@ -329,6 +351,9 @@ impl AoeGameBridge {
                 teams_mode: 0,
                 seed: 0,
                 full_tech_tree: false,
+                cheats_enabled: true,
+                auto_reseed_allowed: true,
+                map_generator: 1,
             });
         self.send_net(ClientMessage::CreateLobby {
             config: LobbyConfig {
@@ -345,6 +370,9 @@ impl AoeGameBridge {
                 ai_difficulty: ai_difficulty_from_index(cfg.ai_difficulty),
                 game_speed: game_speed_from_index(cfg.game_speed),
                 full_tech_tree: cfg.full_tech_tree,
+                cheats_enabled: cfg.cheats_enabled,
+                auto_reseed_allowed: cfg.auto_reseed_allowed,
+                map_generator: map_generator_from_index(cfg.map_generator),
             },
         })
     }
@@ -680,11 +708,63 @@ impl AoeGameBridge {
     }
 
     #[func]
+    fn get_map_elevation(&self) -> PackedByteArray {
+        match &self.world {
+            Some(w) => PackedByteArray::from(w.map.elevation.as_slice()),
+            None => PackedByteArray::new(),
+        }
+    }
+
+    #[func]
+    fn get_tile_elevation(&self, x: i32, y: i32) -> i32 {
+        self.world
+            .as_ref()
+            .map_or(0, |w| i32::from(w.map.elevation_at(TileCoord::new(x, y))))
+    }
+
+    #[func]
+    fn issue_trigger_cheat(&mut self, code: GString) {
+        self.dispatch_command(PlayerCommand::TriggerCheat {
+            code: code.to_string(),
+        });
+    }
+
+    #[func]
+    fn issue_set_auto_reseed_farms(&mut self, enabled: bool) {
+        self.dispatch_command(PlayerCommand::SetAutoReseedFarms { enabled });
+    }
+
+    #[func]
+    fn issue_send_taunt(&mut self, taunt_id: i32) {
+        if (1..=25).contains(&taunt_id) {
+            self.dispatch_command(PlayerCommand::SendTaunt {
+                taunt_id: taunt_id as u8,
+            });
+        }
+    }
+
+    #[func]
+    fn get_match_summary_json(&self) -> GString {
+        match &self.world {
+            Some(w) => {
+                let summary = w.match_summary();
+                GString::from(&serde_json::to_string(&summary).unwrap_or_default())
+            }
+            None => GString::new(),
+        }
+    }
+
+    #[func]
     fn get_fog_of_war(&self) -> PackedByteArray {
         match &self.world {
             Some(w) => PackedByteArray::from(w.fog_for_player(self.local_player_id)),
             None => PackedByteArray::new(),
         }
+    }
+
+    #[func]
+    fn get_sim_tick(&self) -> i64 {
+        self.world.as_ref().map_or(-1, |w| w.tick as i64)
     }
 
     #[func]
@@ -745,6 +825,9 @@ impl AoeGameBridge {
             119 => SpriteId::UnitWarGalley,
             120 => SpriteId::UnitTrireme,
             121 => SpriteId::UnitTransportShip,
+            122 => SpriteId::UnitBigDaddy,
+            123 => SpriteId::UnitPhotonMan,
+            124 => SpriteId::UnitNukeTrooper,
             200 => SpriteId::BuildingTownCenter,
             201 => SpriteId::BuildingHouse,
             202 => SpriteId::BuildingGranary,
@@ -948,6 +1031,13 @@ fn resource_from_index(idx: i32) -> ResourceKind {
         2 => ResourceKind::Gold,
         3 => ResourceKind::Stone,
         _ => ResourceKind::Food,
+    }
+}
+
+fn map_generator_from_index(idx: i32) -> MapGeneratorStyle {
+    match idx {
+        0 => MapGeneratorStyle::Original1997,
+        _ => MapGeneratorStyle::ModernNoise,
     }
 }
 

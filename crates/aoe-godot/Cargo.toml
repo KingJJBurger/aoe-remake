@@ -20,3 +20,8 @@ aoe-sim = { path = "../aoe-sim" }
 godot = { version = "0.4", features = ["api-4-4"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+
+# Godot on Android runs `gdext_rust_init` on the UI thread and class registration
+# on `GLThread`; without `experimental-threads`, gdext panics silently on startup.
+[target.'cfg(target_os = "android")'.dependencies]
+godot = { version = "0.4", features = ["api-4-4", "experimental-threads"] }

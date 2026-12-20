@@ -1,13 +1,16 @@
 class_name CameraController
 extends Camera2D
 
-## Smooth stepless zoom (clean Nearest-Neighbor pixel scaling) + WASD/arrow/MMB camera pan.
+## Smooth stepless zoom (clean Nearest-Neighbor pixel scaling) + WASD/arrow/MMB camera pan
+## + Touch/Trackpad pinch-to-zoom and drag panning.
 
 @export var min_zoom: float = 0.35
 @export var max_zoom: float = 4.0
 @export var zoom_step: float = 1.12
 @export var pan_speed: float = 650.0
 
+var touch_mode: bool = false
+var input_locked: bool = false
 var _target_zoom: float = 1.0
 var _dragging: bool = false
 
@@ -17,7 +20,37 @@ func _ready() -> void:
 	_target_zoom = 1.0
 
 
+func set_zoom_immediate(z: float) -> void:
+	var clamped := clampf(z, min_zoom, max_zoom)
+	_target_zoom = clamped
+	zoom = Vector2(clamped, clamped)
+
+
+func pan_by_screen_delta(screen_delta: Vector2) -> void:
+	position -= screen_delta / maxf(zoom.x, 0.01)
+
+
+func zoom_by_factor(factor: float, anchor_screen_pos: Vector2 = Vector2(-1.0, -1.0)) -> void:
+	if factor <= 0.0:
+		return
+	var old_z := zoom.x
+	var new_z := clampf(_target_zoom * factor, min_zoom, max_zoom)
+	if anchor_screen_pos.x >= 0.0 and anchor_screen_pos.y >= 0.0:
+		# Pinch-to-zoom: keep world point under pinch center anchored under the fingers
+		var vp_center := get_viewport_rect().size * 0.5
+		var offset_from_center := anchor_screen_pos - vp_center
+		var world_before := position + offset_from_center / maxf(old_z, 0.01)
+		_target_zoom = new_z
+		zoom = Vector2(new_z, new_z)
+		position = world_before - offset_from_center / maxf(new_z, 0.01)
+	else:
+		_target_zoom = new_z
+
+
 func _process(delta: float) -> void:
+	if input_locked:
+		_dragging = false
+		return
 	var move := Vector2.ZERO
 	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
 		move.y -= 1.0
@@ -36,8 +69,18 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if input_locked:
+		_dragging = false
+		return
+	if event is InputEventMagnifyGesture:
+		var mg := event as InputEventMagnifyGesture
+		zoom_by_factor(mg.factor, mg.position)
+		return
+
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
+		if touch_mode and mb.device == InputEvent.DEVICE_ID_EMULATION:
+			return
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
 			_target_zoom = clampf(_target_zoom * zoom_step, min_zoom, max_zoom)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
@@ -46,6 +89,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_dragging = mb.pressed
 	elif event is InputEventMouseMotion and _dragging:
 		var mm := event as InputEventMouseMotion
+		if touch_mode and mm.device == InputEvent.DEVICE_ID_EMULATION:
+			return
 		position -= mm.relative / zoom.x
 	elif event is InputEventKey and event.pressed:
 		var k := event as InputEventKey

@@ -12,8 +12,8 @@ pub use lockstep::{DesyncDetected, LockstepBuffer};
 #[cfg(test)]
 mod tests {
     use aoe_protocol::lobby::{
-        AiDifficulty, CivilizationId, GameSpeed, MapSize, MapType, PlayerColor, RevealMap,
-        StartingAge, StartingResources, VictoryCondition,
+        AiDifficulty, CivilizationId, GameSpeed, MapGeneratorStyle, MapSize, MapType, PlayerColor,
+        RevealMap, StartingAge, StartingResources, VictoryCondition,
     };
     use aoe_protocol::sim_types::{MatchInit, MatchPlayerConfig, TurnBundle};
     use aoe_sim::SimWorld;
@@ -34,6 +34,9 @@ mod tests {
             reveal_map: RevealMap::Normal,
             game_speed: GameSpeed::Normal,
             full_tech_tree: false,
+            cheats_enabled: true,
+            auto_reseed_allowed: true,
+            map_generator: MapGeneratorStyle::ModernNoise,
             ticks_per_turn: 2,
             turn_delay: 2,
             players: vec![MatchPlayerConfig {

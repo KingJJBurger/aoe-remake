@@ -245,6 +245,29 @@ impl RevealMap {
     }
 }
 
+/// World generation algorithm selectable in Setup & Lobby.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[repr(u8)]
+pub enum MapGeneratorStyle {
+    /// Authentic classic 1997 Age of Empires random-map layout (open plains, compact wood groves, classic plateaus).
+    Original1997 = 0,
+    /// Modern Minecraft-inspired 8-layer multi-noise & ridged-river terrain generator.
+    #[default]
+    ModernNoise = 1,
+}
+
+impl MapGeneratorStyle {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Original1997 => "Original AoE (1997)",
+            Self::ModernNoise => "Modern (Multi-Noise)",
+        }
+    }
+}
+
 /// Classic AoE 1 game speed multiplier.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
@@ -431,6 +454,20 @@ pub struct LobbyConfig {
     pub game_speed: GameSpeed,
     #[serde(default)]
     pub full_tech_tree: bool,
+    #[serde(default = "default_cheats_enabled")]
+    pub cheats_enabled: bool,
+    #[serde(default = "default_auto_reseed_allowed")]
+    pub auto_reseed_allowed: bool,
+    #[serde(default)]
+    pub map_generator: MapGeneratorStyle,
+}
+
+const fn default_cheats_enabled() -> bool {
+    true
+}
+
+const fn default_auto_reseed_allowed() -> bool {
+    true
 }
 
 impl Default for LobbyConfig {
@@ -438,7 +475,7 @@ impl Default for LobbyConfig {
         Self {
             name: "AoE 1 Match".to_string(),
             map_size: MapSize::Medium,
-            map_type: MapType::Highland,
+            map_type: MapType::Inland,
             max_players: 8,
             pop_limit: 50,
             map_seed: None,
@@ -449,6 +486,9 @@ impl Default for LobbyConfig {
             ai_difficulty: AiDifficulty::Moderate,
             game_speed: GameSpeed::Normal,
             full_tech_tree: false,
+            cheats_enabled: true,
+            auto_reseed_allowed: true,
+            map_generator: MapGeneratorStyle::ModernNoise,
         }
     }
 }

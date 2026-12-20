@@ -49,6 +49,23 @@ pub enum UnitAnimState {
     Death = 7,
 }
 
+/// Contextual visual role for Villagers (faithful to AoE 1 1997 loincloth villager -> hunter/lumberjack/miner/builder/butcher/farmer).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
+#[repr(u8)]
+pub enum VillagerRole {
+    #[default]
+    Default = 0,
+    Builder = 1,
+    Lumberjack = 2,
+    Miner = 3,
+    Forager = 4,
+    Hunter = 5,
+    Butcher = 6,
+    Farmer = 7,
+}
+
 /// Abstract projectile visual type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(u8)]
@@ -57,6 +74,10 @@ pub enum ProjectileKind {
     Stone = 1,
     Boulder = 2,
     Bolt = 3,
+    Laser = 4,
+    Rocket = 5,
+    Nuke = 6,
+    Spear = 7,
 }
 
 /// Abstract sprite identifier for entities and props.
@@ -86,6 +107,9 @@ pub enum SpriteId {
     UnitWarGalley = 119,
     UnitTrireme = 120,
     UnitTransportShip = 121,
+    UnitBigDaddy = 122,
+    UnitPhotonMan = 123,
+    UnitNukeTrooper = 124,
 
     // Buildings (200..216)
     BuildingTownCenter = 200,
@@ -143,6 +167,9 @@ impl From<UnitKind> for SpriteId {
             UnitKind::WarGalley => Self::UnitWarGalley,
             UnitKind::Trireme => Self::UnitTrireme,
             UnitKind::TransportShip => Self::UnitTransportShip,
+            UnitKind::BigDaddy => Self::UnitBigDaddy,
+            UnitKind::PhotonMan => Self::UnitPhotonMan,
+            UnitKind::NukeTrooper => Self::UnitNukeTrooper,
         }
     }
 }
@@ -204,4 +231,5 @@ pub enum SoundId {
     MarketTrade = 16,
     TechResearched = 17,
     Tribute = 18,
+    CheatActivated = 19,
 }

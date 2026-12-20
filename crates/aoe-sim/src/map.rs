@@ -14,7 +14,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 
-use aoe_protocol::lobby::{MapSize, MapType};
+use aoe_protocol::lobby::{MapGeneratorStyle, MapSize, MapType};
 use aoe_protocol::sim_types::TileCoord;
 use rand_chacha::ChaCha8Rng;
 use rand_core::RngCore;
@@ -181,12 +181,249 @@ pub struct IsoMap {
     /// Perlin-generated forest density (`0..=255`, >= 165 indicates organic woodland).
     #[serde(default)]
     pub forest_density: Vec<u8>,
+    /// Discrete AoE 1 terrain elevation (`0` = valley/waterline, `1..=3` = hills/plateaus).
+    /// Adjacent tiles differ by at most 1 level so hills always form walkable sloped ramps.
+    #[serde(default)]
+    pub elevation: Vec<u8>,
     /// Precomputed organic, fair, max-min spaced candidate spawns (up to 8 players).
     #[serde(default)]
     pub spawn_candidates: Vec<TileCoord>,
 }
 
 impl IsoMap {
+    /// Deterministically generates a terrain map using the selected `MapGeneratorStyle`.
+    #[must_use]
+    pub fn generate_with_style(
+        map_size: MapSize,
+        map_type: MapType,
+        style: MapGeneratorStyle,
+        rng: &mut ChaCha8Rng,
+    ) -> Self {
+        match style {
+            MapGeneratorStyle::Original1997 => {
+                Self::generate_original_1997(map_size, map_type, rng)
+            }
+            MapGeneratorStyle::ModernNoise => Self::generate(map_size, map_type, rng),
+        }
+    }
+
+    /// Clamps any arbitrary tile coordinate (e.g. from clicking outside unexplored fog) cleanly to the map border.
+    #[must_use]
+    pub fn clamp_tile(&self, tile: TileCoord) -> TileCoord {
+        TileCoord::new(
+            tile.x.clamp(0, i32::from(self.width).saturating_sub(1)),
+            tile.y.clamp(0, i32::from(self.height).saturating_sub(1)),
+        )
+    }
+
+    /// Authentic 1997 Age of Empires Random Map Generator:
+    /// Large open sandy/grassland regions (clean `BORDER.DRS` transitions), distinct round forest groves,
+    /// smooth classic plateau hills, and classic 1997 coastal/sea/river shapes.
+    #[must_use]
+    #[allow(clippy::too_many_lines)]
+    fn generate_original_1997(map_size: MapSize, map_type: MapType, rng: &mut ChaCha8Rng) -> Self {
+        let (width, height) = map_size.dimensions();
+        let total = usize::from(width) * usize::from(height);
+        let mut tiles = vec![TileTypeId::Grass; total];
+        let blocked = vec![false; total];
+        let forest_density = vec![0u8; total];
+        let mut elevation = vec![0u8; total];
+
+        let base_n = Perlin2D::from_rng(rng);
+        let hill_n = Perlin2D::from_rng(rng);
+        let coast_n = Perlin2D::from_rng(rng);
+
+        let w = i32::from(width);
+        let h = i32::from(height);
+        let cx = w / 2;
+        let cy = h / 2;
+        let macro_p = (w * 42 / 100).max(24);
+        let hill_p = (w * 30 / 100).max(18);
+        let coast_side = rng.next_u32() % 4;
+        // Classic AoE 1 Mediterranean climate: ~50% open golden desert/sand plains + sunlit grass patches!
+        let desert_bias: i64 = if rng.next_u32().is_multiple_of(2) {
+            40
+        } else {
+            -30
+        };
+
+        for y in 0..h {
+            for x in 0..w {
+                let idx = (y as usize) * usize::from(width) + (x as usize);
+                let n = base_n.fbm(x, y, macro_p, 2);
+                let cn = coast_n.fbm(x, y, (w / 3).max(16), 2);
+                let hn = hill_n.fbm(x, y, hill_p, 2);
+
+                let dx = x - cx;
+                let dy = y - cy;
+                let dist_sq = i64::from(dx) * i64::from(dx) + i64::from(dy) * i64::from(dy);
+                let r_norm =
+                    ((dist_sq * 1000) / i64::from((cx.max(1) * cx.max(1)).max(1))).min(2000);
+
+                let is_water = match map_type {
+                    MapType::Inland => n < -360 && r_norm < 700,
+                    MapType::Highland | MapType::HillCountry => n < -420 && r_norm < 500,
+                    MapType::Coastal => {
+                        let edge_dist = match coast_side {
+                            0 => x,
+                            1 => w - 1 - x,
+                            2 => y,
+                            _ => h - 1 - y,
+                        };
+                        i64::from(edge_dist) * 1000 / i64::from(w.max(1)) + (cn / 5) < 280
+                    }
+                    MapType::Mediterranean => r_norm + (cn / 3) < 270,
+                    MapType::Continental => r_norm + (cn / 3) > 740,
+                    MapType::Islands => {
+                        // Clean classic player islands on ring + small center island
+                        let ring_r = i64::from(w) * 30 / 100;
+                        let mut on_land = r_norm < 90;
+                        for k in 0..8 {
+                            let (gx, gy) = GRADS_16[(k * 2) % 16];
+                            let ix = cx + ((ring_r * gx) >> 10) as i32;
+                            let iy = cy + ((ring_r * gy) >> 10) as i32;
+                            let d2 = i64::from(x - ix).pow(2) + i64::from(y - iy).pow(2);
+                            let ir = i64::from((w / 8).max(7));
+                            if d2 * 1000 < ir * ir * (1000 + cn / 2) {
+                                on_land = true;
+                                break;
+                            }
+                        }
+                        !on_land
+                    }
+                    MapType::Rivers => {
+                        let river_y = cy + ((cn * i64::from(h / 5)) / 1000) as i32;
+                        (y - river_y).abs() <= (w / 28).clamp(2, 5)
+                    }
+                    MapType::Narrows => {
+                        let strait_x = cx + ((cn * i64::from(w / 6)) / 1000) as i32;
+                        let in_bridge = (y - cy).abs() <= (h / 12).clamp(4, 9);
+                        (x - strait_x).abs() <= (w / 10).clamp(5, 11) && !in_bridge
+                    }
+                };
+
+                if is_water {
+                    tiles[idx] = TileTypeId::Water;
+                } else {
+                    // Clean large-area AoE 1 Sand vs Grass regions (like the iconic 1997 Egyptian/Greek look!)
+                    tiles[idx] = if n + desert_bias < 10 {
+                        TileTypeId::Sand
+                    } else {
+                        TileTypeId::Grass
+                    };
+                    // Classic smooth AoE 1 plateau hills
+                    let hill_thresh = match map_type {
+                        MapType::HillCountry => 80,
+                        MapType::Highland => 120,
+                        _ => 210,
+                    };
+                    if hn > hill_thresh + 170 {
+                        elevation[idx] =
+                            if matches!(map_type, MapType::HillCountry | MapType::Highland) {
+                                3
+                            } else {
+                                2
+                            };
+                    } else if hn > hill_thresh + 60 {
+                        elevation[idx] = 2;
+                    } else if hn > hill_thresh {
+                        elevation[idx] = 1;
+                    }
+                }
+            }
+        }
+
+        // For Rivers: carve 3 clean Shallows crossing fords across the river!
+        if map_type == MapType::Rivers {
+            for frac in [22, 50, 78] {
+                let fx = (w * frac) / 100;
+                for y in 0..h {
+                    for dx in -2..=2 {
+                        let x = (fx + dx).clamp(0, w - 1);
+                        let idx = (y as usize) * usize::from(width) + (x as usize);
+                        if tiles[idx] == TileTypeId::Water {
+                            tiles[idx] = TileTypeId::Shallows;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Smooth shorelines & paint classic 2-tile sandy beach rim along every water coastline
+        let mut map = Self {
+            width,
+            height,
+            map_type,
+            tiles,
+            blocked,
+            forest_density,
+            elevation,
+            spawn_candidates: Vec::new(),
+        };
+
+        // Paint classic 2-tile sandy beach rim along every water coastline so BORDER 20000 waves look 1997-perfect!
+        let mut beach_tiles = Vec::new();
+        for y in 1..(h - 1) {
+            for x in 1..(w - 1) {
+                let idx = (y as usize) * usize::from(width) + (x as usize);
+                if map.tiles[idx] == TileTypeId::Water || map.tiles[idx] == TileTypeId::Shallows {
+                    continue;
+                }
+                let mut near_water = false;
+                for dy in -2..=2 {
+                    for dx in -2..=2 {
+                        let nx = (x + dx).clamp(0, w - 1);
+                        let ny = (y + dy).clamp(0, h - 1);
+                        let nt = map.tiles[(ny as usize) * usize::from(width) + (nx as usize)];
+                        if nt == TileTypeId::Water {
+                            near_water = true;
+                        }
+                    }
+                }
+                if near_water {
+                    beach_tiles.push(idx);
+                }
+            }
+        }
+        for idx in beach_tiles {
+            map.tiles[idx] = TileTypeId::Sand;
+            map.elevation[idx] = 0;
+        }
+
+        // Place classic distinct round AoE 1 forest groves (radius 3..5 tiles)
+        let grove_count = ((w * h) / 220).clamp(18, 120);
+        for _ in 0..grove_count {
+            let gx = 4 + (rng.next_u32() % ((w - 8).max(1) as u32)) as i32;
+            let gy = 4 + (rng.next_u32() % ((h - 8).max(1) as u32)) as i32;
+            let rad = 2 + (rng.next_u32() % 4) as i32;
+            for dy in -rad..=rad {
+                for dx in -rad..=rad {
+                    if dx * dx + dy * dy <= rad * rad + (rng.next_u32() % 3) as i32 {
+                        let nx = gx + dx;
+                        let ny = gy + dy;
+                        if let Some(i) = map.index(TileCoord::new(nx, ny))
+                            && map.tiles[i].is_walkable()
+                            && map.tiles[i] != TileTypeId::Shallows
+                        {
+                            map.forest_density[i] = 225;
+                            if map.tiles[i] == TileTypeId::Grass {
+                                map.tiles[i] = TileTypeId::ForestFloor;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        map.elevation = smooth_elevation(&map.elevation, &map.tiles, width, height);
+        map.spawn_candidates = map.compute_organic_spawns(8, rng);
+        let spawns_copy = map.spawn_candidates.clone();
+        for sp in spawns_copy {
+            map.flatten_terrace(sp, 4);
+        }
+        map
+    }
+
     /// Deterministically generates a realistic multi-noise terrain map for `map_size` and `map_type`.
     #[must_use]
     #[allow(clippy::too_many_lines)]
@@ -196,6 +433,7 @@ impl IsoMap {
         let mut tiles = vec![TileTypeId::Grass; total];
         let blocked = vec![false; total];
         let mut forest_density = vec![0u8; total];
+        let mut elevation = vec![0u8; total];
 
         // Minecraft-inspired Multi-Noise stack: 8 independent seeded Perlin fields!
         let continental = Perlin2D::from_rng(rng);
@@ -421,6 +659,42 @@ impl IsoMap {
                     }
                 };
                 tiles[idx] = tile;
+
+                // Discrete AoE 1 Hills & Plateaus (elevation 0..=3) driven by continental + erosion!
+                if !matches!(tile, TileTypeId::Water | TileTypeId::Shallows) {
+                    let hill_score = cont + (eros / 2);
+                    let elev: u8 = match map_type {
+                        MapType::HillCountry => {
+                            if hill_score > 350 {
+                                3
+                            } else if hill_score > 165 {
+                                2
+                            } else {
+                                u8::from(hill_score > -10)
+                            }
+                        }
+                        MapType::Highland => {
+                            if hill_score > 410 {
+                                3
+                            } else if hill_score > 220 {
+                                2
+                            } else {
+                                u8::from(hill_score > 65)
+                            }
+                        }
+                        MapType::Islands => u8::from(hill_score > 270),
+                        _ => {
+                            if hill_score > 440 {
+                                3
+                            } else if hill_score > 280 {
+                                2
+                            } else {
+                                u8::from(hill_score > 135)
+                            }
+                        }
+                    };
+                    elevation[idx] = elev;
+                }
             }
         }
 
@@ -434,6 +708,7 @@ impl IsoMap {
             for x in 1..(w - 1) {
                 let idx = (y as usize) * usize::from(width) + (x as usize);
                 if matches!(pre_beach[idx], TileTypeId::Water | TileTypeId::Shallows) {
+                    elevation[idx] = 0;
                     continue;
                 }
                 let mut water_neighbors = 0;
@@ -455,9 +730,14 @@ impl IsoMap {
                 if water_neighbors >= 1 {
                     tiles[idx] = TileTypeId::Sand;
                     forest_density[idx] = forest_density[idx].min(90);
+                    elevation[idx] = 0;
                 }
             }
         }
+
+        // Enforce AoE 1 smooth ramp continuity: |elev(a) - elev(b)| <= 1 across all neighbors,
+        // and keep water/shallows strictly at 0.
+        elevation = smooth_elevation(&elevation, &tiles, width, height);
 
         let mut map = Self {
             width,
@@ -466,11 +746,17 @@ impl IsoMap {
             tiles,
             blocked,
             forest_density,
+            elevation,
             spawn_candidates: Vec::new(),
         };
 
         // Compute fair, organic, well-spaced spawns using Max-Min Best-Candidate sampling!
         map.spawn_candidates = map.compute_organic_spawns(8, rng);
+        // Flatten gentle buildable terraces around every candidate spawn
+        let spawns_copy = map.spawn_candidates.clone();
+        for sp in spawns_copy {
+            map.flatten_terrace(sp, 4);
+        }
         map
     }
 
@@ -720,6 +1006,68 @@ impl IsoMap {
     }
 
     #[must_use]
+    pub fn elevation_at(&self, tile: TileCoord) -> u8 {
+        self.index(tile)
+            .and_then(|i| self.elevation.get(i).copied())
+            .unwrap_or(0)
+    }
+
+    /// Flattens a smooth terrace of radius `radius` around `center` so Town Centers and starting
+    /// buildings sit on even ground, then re-enforces 1-step ramp continuity nearby.
+    pub fn flatten_terrace(&mut self, center: TileCoord, radius: i32) {
+        let target_e = self.elevation_at(center).min(1);
+        for dy in -radius..=radius {
+            for dx in -radius..=radius {
+                let t = TileCoord::new(center.x + dx, center.y + dy);
+                if let Some(idx) = self.index(t)
+                    && !matches!(self.tiles[idx], TileTypeId::Water | TileTypeId::Shallows)
+                {
+                    self.elevation[idx] = target_e;
+                }
+            }
+        }
+        // Smooth ring outside the terrace so transitions remain <= 1 step
+        let ring = radius + 3;
+        for _ in 0..2 {
+            for dy in -ring..=ring {
+                for dx in -ring..=ring {
+                    let t = TileCoord::new(center.x + dx, center.y + dy);
+                    if let Some(idx) = self.index(t) {
+                        let mut min_n = self.elevation[idx];
+                        for (ox, oy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                            if let Some(ni) = self.index(TileCoord::new(t.x + ox, t.y + oy)) {
+                                min_n = min_n.min(self.elevation[ni]);
+                            }
+                        }
+                        if self.elevation[idx] > min_n.saturating_add(1) {
+                            self.elevation[idx] = min_n.saturating_add(1);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Checks whether a `footprint x footprint` building plot is flat (AoE 1 flat-ground rule).
+    /// 1x1 walls and towers may be placed on hill slopes; larger structures need uniform elevation.
+    #[must_use]
+    pub fn is_flat_footprint(&self, tile: TileCoord, footprint: u8) -> bool {
+        if footprint <= 1 {
+            return true;
+        }
+        let base_e = self.elevation_at(tile);
+        let fp = i32::from(footprint);
+        for dy in 0..fp {
+            for dx in 0..fp {
+                if self.elevation_at(TileCoord::new(tile.x + dx, tile.y + dy)) != base_e {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    #[must_use]
     pub fn nearest_navigable(&self, target: TileCoord, max_radius: i32) -> Option<TileCoord> {
         self.nearest_traversable(target, max_radius, true)
     }
@@ -776,7 +1124,17 @@ impl IsoMap {
                     continue;
                 }
 
-                let tentative_g = cur_g.saturating_add(step_cost);
+                let mut move_cost = step_cost;
+                if !naval {
+                    let cur_e = self.elevation_at(current);
+                    let nxt_e = self.elevation_at(next);
+                    if nxt_e > cur_e {
+                        move_cost += 5; // Climbing hills takes extra effort
+                    } else if nxt_e < cur_e {
+                        move_cost = (move_cost - 1).max(6);
+                    }
+                }
+                let tentative_g = cur_g.saturating_add(move_cost);
                 if tentative_g < g_score.get(&next).copied().unwrap_or(i32::MAX) {
                     came_from.insert(next, current);
                     g_score.insert(next, tentative_g);
@@ -836,6 +1194,81 @@ fn smooth_terrain(src: &[TileTypeId], width: u16, height: u16) -> Vec<TileTypeId
         }
     }
     out
+}
+
+/// Ensures smooth AoE 1 hill slopes: water/shallows stay at 0, isolated 1-tile spikes are removed,
+/// and no two adjacent tiles differ by more than 1 elevation level.
+fn smooth_elevation(src: &[u8], tiles: &[TileTypeId], width: u16, height: u16) -> Vec<u8> {
+    let mut cur = src.to_vec();
+    let w = i32::from(width);
+    let h = i32::from(height);
+    // Pass 1: zero out water/shallows and smooth 1-tile spikes
+    for y in 0..h {
+        for x in 0..w {
+            let idx = (y as usize) * usize::from(width) + (x as usize);
+            if matches!(tiles[idx], TileTypeId::Water | TileTypeId::Shallows) {
+                cur[idx] = 0;
+            }
+        }
+    }
+    let mut next = cur.clone();
+    for y in 1..(h - 1) {
+        for x in 1..(w - 1) {
+            let idx = (y as usize) * usize::from(width) + (x as usize);
+            if cur[idx] == 0 {
+                continue;
+            }
+            let mut same_or_higher = 0;
+            for (ox, oy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                let n = cur[((y + oy) as usize) * usize::from(width) + ((x + ox) as usize)];
+                if n >= cur[idx] {
+                    same_or_higher += 1;
+                }
+            }
+            if same_or_higher <= 1 {
+                next[idx] = cur[idx].saturating_sub(1);
+            }
+        }
+    }
+    cur = next;
+
+    // Passes 2..5: clamp gradient to max 1 elevation step per tile (walkable ramps!)
+    for _ in 0..4 {
+        let snap = cur.clone();
+        for y in 0..h {
+            for x in 0..w {
+                let idx = (y as usize) * usize::from(width) + (x as usize);
+                if matches!(tiles[idx], TileTypeId::Water | TileTypeId::Shallows) {
+                    cur[idx] = 0;
+                    continue;
+                }
+                let mut min_nb = snap[idx];
+                for (ox, oy) in [
+                    (-1, 0),
+                    (1, 0),
+                    (0, -1),
+                    (0, 1),
+                    (-1, -1),
+                    (1, 1),
+                    (-1, 1),
+                    (1, -1),
+                ] {
+                    let nx = x + ox;
+                    let ny = y + oy;
+                    if nx >= 0 && ny >= 0 && nx < w && ny < h {
+                        let n = snap[(ny as usize) * usize::from(width) + (nx as usize)];
+                        if n < min_nb {
+                            min_nb = n;
+                        }
+                    }
+                }
+                if cur[idx] > min_nb.saturating_add(1) {
+                    cur[idx] = min_nb.saturating_add(1);
+                }
+            }
+        }
+    }
+    cur
 }
 
 /// Exact integer square root for non-negative `i32`.
