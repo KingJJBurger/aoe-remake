@@ -1,6 +1,6 @@
 //! Authoritative lockstep match runner with headless `aoe-sim` verification and replay recording.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -72,6 +72,12 @@ pub fn spawn_match(
         let mut pending_cmds: BTreeMap<TurnNumber, Vec<TurnCommand>> = BTreeMap::new();
         let mut recorded_turns: Vec<TurnBundle> = Vec::new();
         let mut hash_history: BTreeMap<TurnNumber, [u8; 32]> = BTreeMap::new();
+        let mut connected_humans: BTreeSet<PlayerId> = init
+            .players
+            .iter()
+            .filter(|p| !p.is_ai)
+            .map(|p| p.player_id)
+            .collect();
 
         // Broadcast MatchInit to all participants
         for sender in player_senders.values() {
@@ -104,17 +110,20 @@ pub fn spawn_match(
 
                     current_turn += 1;
 
-                    if world.finished {
-                        let summary = world.match_summary();
-                        if let Err(e) = db.save_match_summary(&started_at, &summary).await {
-                            tracing::error!(match_id = %init.match_id, "failed to save match summary: {e}");
-                        }
-
-                        // Persist replay file asynchronously
-                        let _ = save_replay(&replay_dir, &init, recorded_turns).await;
-
-                        for sender in player_senders.values() {
-                            let _ = sender.send(ServerMessage::MatchEnded(summary.clone()));
+                    // Prevent zombie matches if all human players have disconnected/left.
+                    let all_channels_closed = player_senders.values().all(mpsc::UnboundedSender::is_closed);
+                    if world.finished || connected_humans.is_empty() || all_channels_closed {
+                        if world.finished {
+                            let summary = world.match_summary();
+                            if let Err(e) = db.save_match_summary(&started_at, &summary).await {
+                                tracing::error!(match_id = %init.match_id, "failed to save match summary: {e}");
+                            }
+                            let _ = save_replay(&replay_dir, &init, recorded_turns).await;
+                            for sender in player_senders.values() {
+                                let _ = sender.send(ServerMessage::MatchEnded(summary.clone()));
+                            }
+                        } else {
+                            tracing::info!(match_id = %init.match_id, "ending abandoned match (no connected human players left)");
                         }
                         break;
                     }
@@ -130,6 +139,7 @@ pub fn spawn_match(
                                 .push(TurnCommand { player_id, command });
                         }
                         Some(MatchInput::PlayerDisconnected { player_id }) => {
+                            connected_humans.remove(&player_id);
                             pending_cmds
                                 .entry(current_turn)
                                 .or_default()
@@ -137,6 +147,10 @@ pub fn spawn_match(
                                     player_id,
                                     command: PlayerCommand::Resign,
                                 });
+                            if connected_humans.is_empty() {
+                                tracing::info!(match_id = %init.match_id, "all human players left — cleaning up match");
+                                break;
+                            }
                         }
                         Some(MatchInput::ReportDesync { player_id, turn, client_hash }) => {
                             if let Some(&expected_hash) = hash_history.get(&turn)

@@ -59,6 +59,8 @@ struct SkirmishSetupJson {
     auto_reseed_allowed: bool,
     #[serde(default = "default_map_generator")]
     map_generator: i32, // 0 = Original1997, 1 = ModernNoise
+    #[serde(default)]
+    fill_with_ai: bool,
 }
 
 const fn default_cheats_enabled() -> bool {
@@ -155,6 +157,7 @@ impl AoeGameBridge {
                 cheats_enabled: true,
                 auto_reseed_allowed: true,
                 map_generator: 1,
+                fill_with_ai: false,
             });
 
         let map_size = map_size_from_index(cfg.map_size);
@@ -275,6 +278,10 @@ impl AoeGameBridge {
 
     #[func]
     fn connect_server(&mut self, ws_url: GString) -> bool {
+        if let Some(old) = self.net.take() {
+            old.shutdown();
+        }
+        self.local_user_id = None;
         match ThreadedNetClient::connect_nonblocking(ws_url.to_string()) {
             Ok(client) => {
                 self.net = Some(client);
@@ -282,6 +289,19 @@ impl AoeGameBridge {
             }
             Err(_) => false,
         }
+    }
+
+    #[func]
+    fn disconnect_server(&mut self) {
+        if let Some(old) = self.net.take() {
+            old.shutdown();
+        }
+        self.local_user_id = None;
+    }
+
+    #[func]
+    fn is_server_connected(&self) -> bool {
+        self.net.is_some()
     }
 
     #[func]
@@ -354,6 +374,7 @@ impl AoeGameBridge {
                 cheats_enabled: true,
                 auto_reseed_allowed: true,
                 map_generator: 1,
+                fill_with_ai: false,
             });
         self.send_net(ClientMessage::CreateLobby {
             config: LobbyConfig {
@@ -373,6 +394,7 @@ impl AoeGameBridge {
                 cheats_enabled: cfg.cheats_enabled,
                 auto_reseed_allowed: cfg.auto_reseed_allowed,
                 map_generator: map_generator_from_index(cfg.map_generator),
+                fill_with_ai: cfg.fill_with_ai,
             },
         })
     }
@@ -385,11 +407,41 @@ impl AoeGameBridge {
     }
 
     #[func]
+    fn leave_lobby(&self) -> bool {
+        self.send_net(ClientMessage::LeaveLobby)
+    }
+
+    #[func]
     fn set_ready(&self, ready: bool) -> bool {
         self.send_net(ClientMessage::UpdateLobbySlot {
             color: None,
             team: None,
             civ: None,
+            ready: Some(ready),
+        })
+    }
+
+    #[func]
+    fn update_lobby_slot(&self, civ_idx: i32, color_idx: i32, team: i32, ready: bool) -> bool {
+        let civ = if civ_idx >= 0 {
+            Some(civ_from_index(civ_idx))
+        } else {
+            None
+        };
+        let color = if (0..8).contains(&color_idx) {
+            Some(PlayerColor::ALL[color_idx as usize])
+        } else {
+            None
+        };
+        let team_opt = if (1..=8).contains(&team) {
+            Some(team as u8)
+        } else {
+            None
+        };
+        self.send_net(ClientMessage::UpdateLobbySlot {
+            color,
+            team: team_opt,
+            civ,
             ready: Some(ready),
         })
     }
@@ -413,6 +465,8 @@ impl AoeGameBridge {
                     out.push(r#"{"event":"connected"}"#);
                 }
                 NetEvent::Disconnected(reason) => {
+                    self.net = None;
+                    self.local_user_id = None;
                     let json = serde_json::json!({ "event": "disconnected", "reason": reason });
                     out.push(&json.to_string());
                 }

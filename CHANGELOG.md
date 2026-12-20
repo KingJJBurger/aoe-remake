@@ -5,9 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.4.1] - 2026-12-20
 
-### Added
+### Fixed & Improved
+- **Multiplayer Server Connection, Lobby Joining & Intuitive 3-Step UI (`aoe-protocol`, `aoe-server`, `aoe-godot`, `main.gd`)**:
+  - **Fixed `match already in progress` & `lobby not found` bugs**:
+    - `list_lobbies()` now returns only open joinable lobbies (never already-running matches).
+    - Server now auto-broadcasts live `LobbyList` updates to all connected clients on login, lobby create, join, leave, start, disconnect, and match end.
+    - Fixed self-join bug where clicking Join on your own 1-player lobby deleted the lobby before re-joining.
+    - Added ≥2-player start guard so hosts can no longer accidentally start a 1-player match when trying to mark themselves ready.
+    - Added automatic zombie-match cleanup in `match_runner.rs` when all human players disconnect/leave.
+    - Added optional **`fill_with_ai`** lobby rule so friends can play Co-op (e.g. 2v2 vs AI) on the dedicated server.
+  - **Redesigned Multiplayer Panel into a crisp 3-Step Flow**:
+    - Step 1: 1-Click `Verbinden & Einloggen` / `Neu registrieren & Verbinden` (remembers server URL & username in `user://mp_prefs.json`).
+    - Step 2: Live-updating open lobby browser showing host, map type/size, player count & ID, double-click join, auto-join when 1 open lobby exists, plus inline Lobby Creator.
+    - Step 3: Dedicated Lobby Waiting Room with live player list, Civ/Color/Team pickers, separate `Ich bin bereit!` toggle for guests, guarded `Match jetzt starten` button for host, and `Lobby verlassen`.
 - **External BYOA `original_assets/` Runtime Loader (`theme_loader.gd`, `audio_manager.gd`, `main.gd`, `export_presets.cfg`)**:
   - Compact clean builds (`Linux`, `Windows`, `Android`) now exclude copyrighted 1997 assets at export time and automatically detect & load an external `original_assets/` folder at runtime:
     - Next to the binary (`./original_assets/` on Windows & Linux)

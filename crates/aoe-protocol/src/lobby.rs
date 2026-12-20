@@ -428,6 +428,7 @@ impl CivilizationId {
 }
 
 /// Lobby match settings (mirrors full original AoE 1 Random Map setup).
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LobbyConfig {
     pub name: String,
@@ -460,6 +461,9 @@ pub struct LobbyConfig {
     pub auto_reseed_allowed: bool,
     #[serde(default)]
     pub map_generator: MapGeneratorStyle,
+    /// When enabled, unfilled slots up to `max_players` are populated with AI players at match start.
+    #[serde(default)]
+    pub fill_with_ai: bool,
 }
 
 const fn default_cheats_enabled() -> bool {
@@ -489,6 +493,7 @@ impl Default for LobbyConfig {
             cheats_enabled: true,
             auto_reseed_allowed: true,
             map_generator: MapGeneratorStyle::ModernNoise,
+            fill_with_ai: false,
         }
     }
 }
@@ -528,6 +533,8 @@ pub struct LobbySummary {
     pub name: String,
     pub host_username: String,
     pub map_size: MapSize,
+    #[serde(default)]
+    pub map_type: MapType,
     pub current_players: u8,
     pub max_players: u8,
     pub pop_limit: u16,

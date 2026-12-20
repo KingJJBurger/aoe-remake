@@ -101,6 +101,7 @@ async fn process_client_message(
                         )
                         .await;
                     let _ = tx.send(ServerMessage::AuthOk(auth));
+                    let _ = tx.send(ServerMessage::LobbyList(state.list_lobbies().await));
                 }
                 Err(e) => send_error(tx, "REGISTER_FAILED", e.to_string()),
             }
@@ -118,6 +119,7 @@ async fn process_client_message(
                         )
                         .await;
                     let _ = tx.send(ServerMessage::AuthOk(auth));
+                    let _ = tx.send(ServerMessage::LobbyList(state.list_lobbies().await));
                 }
                 Err(e) => send_error(tx, "LOGIN_FAILED", e.to_string()),
             }
@@ -138,6 +140,7 @@ async fn process_client_message(
                         session_token,
                         profile,
                     }));
+                    let _ = tx.send(ServerMessage::LobbyList(state.list_lobbies().await));
                 }
                 Err(e) => send_error(tx, "SESSION_INVALID", e.to_string()),
             }
@@ -164,12 +167,11 @@ async fn process_client_message(
             let list = state.list_lobbies().await;
             let _ = tx.send(ServerMessage::LobbyList(list));
         }
-        ClientMessage::CreateLobby { config } => match state.create_lobby(conn_id, config).await {
-            Ok(lobby) => {
-                let _ = tx.send(ServerMessage::LobbyUpdated(lobby));
+        ClientMessage::CreateLobby { config } => {
+            if let Err(e) = state.create_lobby(conn_id, config).await {
+                send_error(tx, "CREATE_LOBBY_FAILED", e);
             }
-            Err(e) => send_error(tx, "CREATE_LOBBY_FAILED", e),
-        },
+        }
         ClientMessage::JoinLobby { lobby_id } => {
             if let Err(e) = state.join_lobby(conn_id, &lobby_id).await {
                 send_error(tx, "JOIN_LOBBY_FAILED", e);
@@ -178,6 +180,7 @@ async fn process_client_message(
         ClientMessage::LeaveLobby => {
             state.leave_lobby(conn_id).await;
             let _ = tx.send(ServerMessage::LobbyLeft);
+            let _ = tx.send(ServerMessage::LobbyList(state.list_lobbies().await));
         }
         ClientMessage::UpdateLobbySlot {
             color,

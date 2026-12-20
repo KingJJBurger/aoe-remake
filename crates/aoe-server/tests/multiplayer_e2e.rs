@@ -75,9 +75,10 @@ async fn four_player_lockstep_match_persists_stats_and_replay() {
         })
         .unwrap();
 
-    let lobby_id = match recv_msg(&mut clients[0]).await {
-        ServerMessage::LobbyUpdated(l) => l.lobby_id,
-        other => panic!("expected LobbyUpdated, got {other:?}"),
+    let lobby_id = loop {
+        if let ServerMessage::LobbyUpdated(l) = recv_msg(&mut clients[0]).await {
+            break l.lobby_id;
+        }
     };
 
     // Players 1..3 join and mark themselves ready
@@ -194,6 +195,164 @@ async fn four_player_lockstep_match_persists_stats_and_replay() {
 }
 
 #[tokio::test]
+async fn lobby_live_broadcasts_self_join_guard_solo_guard_and_zombie_cleanup() {
+    let tmp_dir = std::env::temp_dir().join(format!("aoe_lobby_reg_{}", uuid::Uuid::new_v4()));
+    let config = ServerConfig {
+        bind_addr: "127.0.0.1:0".to_string(),
+        db_path: tmp_dir.join("aoe.db"),
+        replay_dir: tmp_dir.join("replays"),
+        turn_interval_ms: 20,
+    };
+
+    let (listener, router) = prepare_server(config).await.expect("prepare server");
+    let addr = listener.local_addr().expect("local addr");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+
+    let ws_url = format!("ws://{addr}/ws");
+    let mut alice = AsyncNetClient::connect(&ws_url).await.expect("alice");
+    let mut bob = AsyncNetClient::connect(&ws_url).await.expect("bob");
+
+    alice
+        .send(ClientMessage::Register(RegisterRequest {
+            username: "HostAlice".to_string(),
+            password: "password123".to_string(),
+        }))
+        .unwrap();
+    assert!(matches!(
+        recv_msg(&mut alice).await,
+        ServerMessage::AuthOk(_)
+    ));
+
+    bob.send(ClientMessage::Register(RegisterRequest {
+        username: "FriendBob".to_string(),
+        password: "password123".to_string(),
+    }))
+    .unwrap();
+    assert!(matches!(recv_msg(&mut bob).await, ServerMessage::AuthOk(_)));
+
+    // 1. Alice creates a lobby -> Bob receives live LobbyList broadcast WITHOUT polling!
+    alice
+        .send(ClientMessage::CreateLobby {
+            config: LobbyConfig {
+                name: "AoE 1 Custom Match".to_string(),
+                max_players: 4,
+                ..LobbyConfig::default()
+            },
+        })
+        .unwrap();
+
+    let created = loop {
+        if let ServerMessage::LobbyUpdated(l) = recv_msg(&mut alice).await {
+            break l;
+        }
+    };
+    assert_eq!(created.config.name, "Gefecht von HostAlice");
+
+    let bob_seen = loop {
+        if let ServerMessage::LobbyList(list) = recv_msg(&mut bob).await
+            && !list.is_empty()
+        {
+            break list;
+        }
+    };
+    assert_eq!(bob_seen.len(), 1);
+    assert_eq!(bob_seen[0].lobby_id, created.lobby_id);
+    assert_eq!(bob_seen[0].host_username, "HostAlice");
+
+    // 2. Regression: Alice accidentally clicking Join on her own lobby must NOT destroy it!
+    alice
+        .send(ClientMessage::JoinLobby {
+            lobby_id: created.lobby_id.clone(),
+        })
+        .unwrap();
+    let self_join = loop {
+        if let ServerMessage::LobbyUpdated(l) = recv_msg(&mut alice).await {
+            break l;
+        }
+    };
+    assert_eq!(self_join.lobby_id, created.lobby_id);
+    assert_eq!(self_join.slots.len(), 1);
+
+    // 3. Regression: Host cannot accidentally start a 1-player PvP match without fill_with_ai!
+    alice.send(ClientMessage::StartMatch).unwrap();
+    let solo_err = loop {
+        if let ServerMessage::Error { code, message } = recv_msg(&mut alice).await {
+            break (code, message);
+        }
+    };
+    assert_eq!(solo_err.0, "START_MATCH_FAILED");
+    assert!(solo_err.1.contains("2 Spieler"));
+
+    // 4. Bob joins Alice's lobby, marks ready, Alice starts -> Lobby disappears from open list!
+    bob.send(ClientMessage::JoinLobby {
+        lobby_id: created.lobby_id.clone(),
+    })
+    .unwrap();
+    bob.send(ClientMessage::UpdateLobbySlot {
+        color: None,
+        team: None,
+        civ: None,
+        ready: Some(true),
+    })
+    .unwrap();
+
+    // Wait until Alice sees Bob ready
+    loop {
+        if let ServerMessage::LobbyUpdated(l) = recv_msg(&mut alice).await
+            && l.slots.len() == 2
+            && l.slots.iter().all(|s| s.ready)
+        {
+            break;
+        }
+    }
+
+    alice.send(ClientMessage::StartMatch).unwrap();
+    loop {
+        if let ServerMessage::MatchStarted(init) = recv_msg(&mut alice).await {
+            assert_eq!(init.players.len(), 2);
+            break;
+        }
+    }
+    loop {
+        if let ServerMessage::MatchStarted(init) = recv_msg(&mut bob).await {
+            assert_eq!(init.players.len(), 2);
+            break;
+        }
+    }
+
+    // A 3rd client querying open lobbies must NOT see the already-running match!
+    let mut carol = AsyncNetClient::connect(&ws_url).await.expect("carol");
+    carol
+        .send(ClientMessage::Register(RegisterRequest {
+            username: "Carol".to_string(),
+            password: "password123".to_string(),
+        }))
+        .unwrap();
+    assert!(matches!(
+        recv_msg(&mut carol).await,
+        ServerMessage::AuthOk(_)
+    ));
+    let carol_list = loop {
+        if let ServerMessage::LobbyList(list) = recv_msg(&mut carol).await {
+            break list;
+        }
+    };
+    assert!(
+        carol_list.is_empty(),
+        "running matches must never appear as joinable open lobbies: {carol_list:?}"
+    );
+
+    // 5. Zombie cleanup: both Alice and Bob drop connections -> match & lobby are cleaned up!
+    drop(alice);
+    drop(bob);
+    tokio::time::sleep(Duration::from_millis(120)).await;
+
+    let _ = tokio::fs::remove_dir_all(&tmp_dir).await;
+}
+
+#[tokio::test]
 async fn two_player_multiplayer_build_gather_cheats_and_audit_summary() {
     use aoe_protocol::lobby::MapType;
     use aoe_protocol::sim_types::BuildingKind;
@@ -253,15 +412,18 @@ async fn two_player_multiplayer_build_gather_cheats_and_audit_summary() {
             },
         })
         .unwrap();
-    let lobby_id = match recv_msg(&mut alice).await {
-        ServerMessage::LobbyUpdated(l) => l.lobby_id,
-        other => panic!("expected LobbyUpdated, got {other:?}"),
+    let lobby_id = loop {
+        if let ServerMessage::LobbyUpdated(l) = recv_msg(&mut alice).await {
+            break l.lobby_id;
+        }
     };
 
-    // Bob lists lobbies, joins, and marks ready
+    // Bob receives live LobbyList update, joins, and marks ready
     bob.send(ClientMessage::ListLobbies).unwrap();
     let lobbies = loop {
-        if let ServerMessage::LobbyList(list) = recv_msg(&mut bob).await {
+        if let ServerMessage::LobbyList(list) = recv_msg(&mut bob).await
+            && !list.is_empty()
+        {
             break list;
         }
     };

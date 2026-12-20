@@ -138,8 +138,13 @@ impl AppState {
 
     pub async fn list_lobbies(&self) -> Vec<LobbySummary> {
         let g = self.coord.lock().await;
+        Self::open_lobbies_locked(&g)
+    }
+
+    fn open_lobbies_locked(g: &Coordinator) -> Vec<LobbySummary> {
         g.lobbies
             .values()
+            .filter(|room| !room.state.in_progress)
             .map(|room| {
                 let host_username = room
                     .state
@@ -152,6 +157,7 @@ impl AppState {
                     name: room.state.config.name.clone(),
                     host_username,
                     map_size: room.state.config.map_size,
+                    map_type: room.state.config.map_type,
                     current_players: room.state.slots.len() as u8,
                     max_players: room.state.config.max_players,
                     pop_limit: room.state.config.pop_limit,
@@ -159,6 +165,28 @@ impl AppState {
                 }
             })
             .collect()
+    }
+
+    fn broadcast_lobby_list_locked(g: &Coordinator) {
+        let list = Self::open_lobbies_locked(g);
+        for c in g.connections.values() {
+            if c.identity.is_some() && c.match_id.is_none() {
+                let _ = c.tx.send(ServerMessage::LobbyList(list.clone()));
+            }
+        }
+    }
+
+    fn detach_from_active_match_locked(g: &mut Coordinator, conn_id: ConnectionId) {
+        let (maybe_user_id, maybe_match_id) = match g.connections.get_mut(&conn_id) {
+            Some(c) => (c.identity.as_ref().map(|i| i.user_id), c.match_id.take()),
+            None => return,
+        };
+        if let (Some(user_id), Some(match_id)) = (maybe_user_id, maybe_match_id)
+            && let Some(handle) = g.matches.get(&match_id)
+            && let Some(&player_id) = handle.user_to_player.get(&user_id)
+        {
+            let _ = handle.tx.send(MatchInput::PlayerDisconnected { player_id });
+        }
     }
 
     pub async fn create_lobby(
@@ -171,12 +199,16 @@ impl AppState {
             .connections
             .get(&conn_id)
             .and_then(|c| c.identity.clone())
-            .ok_or_else(|| "authentication required".to_string())?;
+            .ok_or_else(|| "Anmeldung erforderlich (erst einloggen)".to_string())?;
 
-        // Remove from any previous lobby
+        // Cleanly leave any previous lobby or finished/abandoned match
+        Self::detach_from_active_match_locked(&mut g, conn_id);
         Self::remove_from_lobby_locked(&mut g, conn_id);
 
-        let config = raw_config.sanitized();
+        let mut config = raw_config.sanitized();
+        if config.name == "AoE 1 Custom Match" || config.name == "AoE 1 Match" {
+            config.name = format!("Gefecht von {}", identity.username);
+        }
         let lobby_id = Uuid::new_v4().to_string()[..8].to_string();
 
         let host_slot = LobbySlot {
@@ -210,38 +242,82 @@ impl AppState {
         );
         if let Some(c) = g.connections.get_mut(&conn_id) {
             c.lobby_id = Some(lobby_id);
+            let _ = c.tx.send(ServerMessage::LobbyUpdated(state.clone()));
         }
 
+        Self::broadcast_lobby_list_locked(&g);
         Ok(state)
     }
 
     pub async fn join_lobby(
         &self,
         conn_id: ConnectionId,
-        lobby_id: &str,
+        raw_lobby_id: &str,
     ) -> Result<LobbyState, String> {
         let mut g = self.coord.lock().await;
         let identity = g
             .connections
             .get(&conn_id)
             .and_then(|c| c.identity.clone())
-            .ok_or_else(|| "authentication required".to_string())?;
+            .ok_or_else(|| "Anmeldung erforderlich (erst einloggen)".to_string())?;
 
+        let needle = raw_lobby_id.trim();
+        let resolved_id = g
+            .lobbies
+            .keys()
+            .find(|k| k.eq_ignore_ascii_case(needle))
+            .cloned()
+            .ok_or_else(|| format!("Lobby `{needle}` wurde nicht gefunden (evtl. geschlossen)."))?;
+
+        // If the player is already inside this exact lobby, simply return its state instead of
+        // removing them first (which would destroy a 1-player lobby before re-joining!).
+        let already_here = g
+            .connections
+            .get(&conn_id)
+            .and_then(|c| c.lobby_id.as_deref())
+            == Some(resolved_id.as_str());
+        if already_here && let Some(room) = g.lobbies.get(&resolved_id) {
+            let state = room.state.clone();
+            if let Some(c) = g.connections.get(&conn_id) {
+                let _ = c.tx.send(ServerMessage::LobbyUpdated(state.clone()));
+            }
+            return Ok(state);
+        }
+
+        // Validate target room BEFORE leaving the current lobby so a failed join doesn't strand the user.
+        {
+            let room = g
+                .lobbies
+                .get(&resolved_id)
+                .ok_or_else(|| format!("Lobby `{needle}` nicht gefunden."))?;
+            if room.state.in_progress {
+                return Err("Match läuft bereits — bitte eine offene Lobby wählen.".to_string());
+            }
+            if !room.members.contains_key(&identity.user_id)
+                && room.state.slots.len() >= usize::from(room.state.config.max_players)
+            {
+                return Err("Lobby ist bereits voll.".to_string());
+            }
+        }
+
+        Self::detach_from_active_match_locked(&mut g, conn_id);
         Self::remove_from_lobby_locked(&mut g, conn_id);
 
         let room = g
             .lobbies
-            .get_mut(lobby_id)
-            .ok_or_else(|| format!("lobby `{lobby_id}` not found"))?;
+            .get_mut(&resolved_id)
+            .ok_or_else(|| format!("Lobby `{needle}` wurde gerade geschlossen."))?;
 
-        if room.state.in_progress {
-            return Err("match already in progress".to_string());
-        }
-        if room.state.slots.len() >= usize::from(room.state.config.max_players) {
-            return Err("lobby is full".to_string());
-        }
-        if room.members.contains_key(&identity.user_id) {
-            return Ok(room.state.clone());
+        if let std::collections::btree_map::Entry::Occupied(mut entry) =
+            room.members.entry(identity.user_id)
+        {
+            entry.insert(conn_id);
+            let updated = room.state.clone();
+            if let Some(c) = g.connections.get_mut(&conn_id) {
+                c.lobby_id = Some(resolved_id);
+                let _ = c.tx.send(ServerMessage::LobbyUpdated(updated.clone()));
+            }
+            return Ok(updated);
         }
 
         let used_colors: Vec<PlayerColor> = room.state.slots.iter().map(|s| s.color).collect();
@@ -267,7 +343,7 @@ impl AppState {
         let recipient_conns: Vec<ConnectionId> = room.members.values().copied().collect();
 
         if let Some(c) = g.connections.get_mut(&conn_id) {
-            c.lobby_id = Some(lobby_id.to_string());
+            c.lobby_id = Some(resolved_id);
         }
 
         for cid in recipient_conns {
@@ -276,12 +352,14 @@ impl AppState {
             }
         }
 
+        Self::broadcast_lobby_list_locked(&g);
         Ok(updated)
     }
 
     pub async fn leave_lobby(&self, conn_id: ConnectionId) {
         let mut g = self.coord.lock().await;
         Self::remove_from_lobby_locked(&mut g, conn_id);
+        Self::broadcast_lobby_list_locked(&g);
     }
 
     pub async fn update_lobby_slot(
@@ -365,13 +443,19 @@ impl AppState {
             .ok_or_else(|| "lobby not found".to_string())?;
 
         if room.state.host_user_id != user_id {
-            return Err("only the lobby host can start the match".to_string());
+            return Err("Nur der Lobby-Host kann das Match starten.".to_string());
         }
         if room.state.in_progress {
-            return Err("match is already running".to_string());
+            return Err("Match läuft bereits.".to_string());
+        }
+        if room.state.slots.len() < 2 && !room.state.config.fill_with_ai {
+            return Err(
+                "Mindestens 2 Spieler erforderlich — warte bis ein Mitspieler beitritt (oder aktiviere 'Mit KI auffüllen')."
+                    .to_string(),
+            );
         }
         if !room.state.slots.iter().all(|s| s.ready) {
-            return Err("all players must be ready before starting".to_string());
+            return Err("Alle Mitspieler müssen zuerst auf 'Bereit' klicken.".to_string());
         }
 
         room.state.in_progress = true;
@@ -382,7 +466,7 @@ impl AppState {
             .map_seed
             .unwrap_or_else(|| rand::rngs::OsRng.next_u64());
 
-        let players: Vec<MatchPlayerConfig> = room
+        let mut players: Vec<MatchPlayerConfig> = room
             .state
             .slots
             .iter()
@@ -398,6 +482,59 @@ impl AppState {
                 ai_difficulty: room.state.config.ai_difficulty,
             })
             .collect();
+
+        // Optionally populate empty lobby seats with AI opponents (e.g. 2v2 Co-op vs AI!)
+        if room.state.config.fill_with_ai {
+            let target_count = usize::from(room.state.config.max_players.clamp(2, 8));
+            let ai_civs = [
+                CivilizationId::Egyptian,
+                CivilizationId::Babylonian,
+                CivilizationId::Persian,
+                CivilizationId::Carthaginian,
+                CivilizationId::Macedonian,
+                CivilizationId::Hittite,
+                CivilizationId::Assyrian,
+                CivilizationId::Sumerian,
+            ];
+            let all_humans_same_team =
+                players.len() >= 2 && players.iter().all(|p| p.team == players[0].team);
+            let ai_coop_team = if all_humans_same_team {
+                if players[0].team == 1 { 2 } else { 1 }
+            } else {
+                0
+            };
+            let mut ai_idx = 0usize;
+            while players.len() < target_count {
+                let pid = players.len() as u8;
+                let used_colors: Vec<PlayerColor> = players.iter().map(|p| p.color).collect();
+                let color = PlayerColor::ALL
+                    .into_iter()
+                    .find(|c| !used_colors.contains(c))
+                    .unwrap_or(PlayerColor::ALL[usize::from(pid) % PlayerColor::ALL.len()]);
+                let civ = ai_civs[ai_idx % ai_civs.len()];
+                ai_idx += 1;
+                let team = if ai_coop_team > 0 {
+                    ai_coop_team
+                } else {
+                    pid + 1
+                };
+                players.push(MatchPlayerConfig {
+                    player_id: pid,
+                    user_id: -i64::from(pid + 1),
+                    username: format!(
+                        "KI {} ({}, {})",
+                        ai_idx,
+                        civ.label(),
+                        room.state.config.ai_difficulty.label()
+                    ),
+                    color,
+                    team,
+                    civ,
+                    is_ai: true,
+                    ai_difficulty: room.state.config.ai_difficulty,
+                });
+            }
+        }
 
         let init = MatchInit {
             match_id: match_id.clone(),
@@ -442,6 +579,7 @@ impl AppState {
             done_tx,
         );
         g.matches.insert(match_id, handle);
+        Self::broadcast_lobby_list_locked(&g);
 
         // Clean up finished match entry & lobby once match ends
         let coord_clone = Arc::clone(&self.coord);
@@ -459,6 +597,7 @@ impl AppState {
                         c.lobby_id = None;
                     }
                 }
+                Self::broadcast_lobby_list_locked(&g);
             }
         });
 
@@ -534,6 +673,7 @@ impl AppState {
         {
             let _ = handle.tx.send(MatchInput::PlayerDisconnected { player_id });
         }
+        Self::broadcast_lobby_list_locked(&g);
     }
 
     fn remove_from_lobby_locked(g: &mut Coordinator, conn_id: ConnectionId) {
