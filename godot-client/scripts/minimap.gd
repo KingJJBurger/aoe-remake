@@ -1,7 +1,14 @@
 class_name Minimap
 extends Control
 
-## Interactive AoE-style Isometric Minimap showing Fog of War, Terrain, Units, Buildings, and Camera Viewport.
+## Authentic 45-degree Isometric Diamond Minimap (Raute) matching Age of Empires (1997):
+## - Exact 2:1 diamond projection (`u = nx - ny`, `v = nx + ny - 1`) matching IsoRenderer world axes
+## - Constant-time 220x110 diamond texture rebuild (fast even on 256x256 XL maps)
+## - Shows Fog of War, Terrain, Hills, Gold/Forests, Buildings, Units & live Camera Viewport box
+## - Click/drag anywhere inside the diamond to pan the camera accurately
+
+const DIA_W := 220
+const DIA_H := 110
 
 var map_width: int = 0
 var map_height: int = 0
@@ -10,11 +17,18 @@ var map_elevation: PackedByteArray = PackedByteArray()
 var fog_grid: PackedByteArray = PackedByteArray()
 var snapshot: Dictionary = {}
 var camera: Camera2D
+var is_original_theme: bool = true
 
 var _img: Image
 var _tex: ImageTexture
 var _dragging: bool = false
 var _refresh_accum: float = 1.0
+
+
+func _ready() -> void:
+	_img = Image.create(DIA_W, DIA_H, false, Image.FORMAT_RGBA8)
+	_img.fill(Color(0, 0, 0, 0))
+	_tex = ImageTexture.create_from_image(_img)
 
 
 func set_map(w: int, h: int, tiles: PackedByteArray, elevation: PackedByteArray = PackedByteArray()) -> void:
@@ -24,9 +38,12 @@ func set_map(w: int, h: int, tiles: PackedByteArray, elevation: PackedByteArray 
 	map_elevation = elevation
 	fog_grid = PackedByteArray()
 	_refresh_accum = 1.0
-	if w > 0 and h > 0:
-		_img = Image.create(w, h, false, Image.FORMAT_RGBA8)
+	if _img == null:
+		_img = Image.create(DIA_W, DIA_H, false, Image.FORMAT_RGBA8)
 		_tex = ImageTexture.create_from_image(_img)
+	_img.fill(Color(0, 0, 0, 0))
+	_tex.update(_img)
+	queue_redraw()
 
 
 func update_minimap(new_snap: Dictionary, new_fog: PackedByteArray, delta: float) -> void:
@@ -40,27 +57,54 @@ func update_minimap(new_snap: Dictionary, new_fog: PackedByteArray, delta: float
 	queue_redraw()
 
 
+func _tile_to_dia_px(tx: float, ty: float) -> Vector2i:
+	var nx := clampf(tx / maxf(float(map_width), 1.0), 0.0, 0.999)
+	var ny := clampf(ty / maxf(float(map_height), 1.0), 0.0, 0.999)
+	var u := nx - ny
+	var v := nx + ny - 1.0
+	var px := clampi(int((u + 1.0) * 0.5 * float(DIA_W - 1)), 0, DIA_W - 1)
+	var py := clampi(int((v + 1.0) * 0.5 * float(DIA_H - 1)), 0, DIA_H - 1)
+	return Vector2i(px, py)
+
+
 func _rebuild_texture() -> void:
 	if map_tiles.size() < map_width * map_height:
 		return
 	var fog_ok := fog_grid.size() == map_width * map_height
-	for y in range(map_height):
-		var row := y * map_width
-		for x in range(map_width):
-			var fog := fog_grid[row + x] if fog_ok else 2
-			if fog == 0:
-				_img.set_pixel(x, y, Color(0.04, 0.04, 0.06, 1.0))
+	var elev_ok := map_elevation.size() == map_width * map_height
+	var half_w := float(DIA_W) * 0.5
+	var half_h := float(DIA_H) * 0.5
+	var mw_f := float(map_width)
+	var mh_f := float(map_height)
+	var clear_col := Color(0, 0, 0, 0)
+	var shroud_col := Color(0.03, 0.03, 0.04, 1.0)
+
+	for py in range(DIA_H):
+		var v := (float(py) + 0.5 - half_h) / half_h
+		var abs_v := absf(v)
+		for px in range(DIA_W):
+			var u := (float(px) + 0.5 - half_w) / half_w
+			if absf(u) + abs_v > 1.0:
+				_img.set_pixel(px, py, clear_col)
 				continue
-			var tid := map_tiles[row + x]
-			var col := _tile_color(tid)
-			if map_elevation.size() == map_width * map_height:
-				var elev := map_elevation[row + x]
+			var nx := (v + 1.0 + u) * 0.5
+			var ny := (v + 1.0 - u) * 0.5
+			var tx := clampi(int(nx * mw_f), 0, map_width - 1)
+			var ty := clampi(int(ny * mh_f), 0, map_height - 1)
+			var idx := ty * map_width + tx
+			var fog := fog_grid[idx] if fog_ok else 2
+			if fog == 0:
+				_img.set_pixel(px, py, shroud_col)
+				continue
+			var col := _tile_color(map_tiles[idx])
+			if elev_ok:
+				var elev := map_elevation[idx]
 				if elev > 0:
 					col = col.lightened(float(elev) * 0.08)
 			if fog == 1:
-				col = col * 0.45
+				col = col * 0.48
 				col.a = 1.0
-			_img.set_pixel(x, y, col)
+			_img.set_pixel(px, py, col)
 
 	var pcols: Dictionary = {}
 	for p in snapshot.get("players", []):
@@ -69,55 +113,95 @@ func _rebuild_texture() -> void:
 
 	for r in snapshot.get("resources", []):
 		var t: Dictionary = r["tile"]
-		var rx := clampi(int(t["x"]), 0, map_width - 1)
-		var ry := clampi(int(t["y"]), 0, map_height - 1)
-		var rcol := Color(0.95, 0.80, 0.15) if str(r["kind"]) == "Gold" else Color(0.18, 0.50, 0.18)
-		_img.set_pixel(rx, ry, rcol)
+		var pt := _tile_to_dia_px(float(t["x"]) + 0.5, float(t["y"]) + 0.5)
+		var rcol := Color(0.98, 0.84, 0.16) if str(r["kind"]) == "Gold" else (Color(0.75, 0.75, 0.78) if str(r["kind"]) == "Stone" else Color(0.14, 0.44, 0.14))
+		_img.set_pixel(pt.x, pt.y, rcol)
 
 	for b in snapshot.get("buildings", []):
 		var t: Dictionary = b["tile"]
-		var fp := int(b.get("footprint", 2))
+		var fp := float(b.get("footprint", 2))
 		var c: Color = pcols.get(int(b["owner"]), Color.WHITE)
-		for dy in range(fp):
-			for dx in range(fp):
-				var bx := clampi(int(t["x"]) + dx, 0, map_width - 1)
-				var by := clampi(int(t["y"]) + dy, 0, map_height - 1)
-				_img.set_pixel(bx, by, c)
+		var pt := _tile_to_dia_px(float(t["x"]) + fp * 0.5, float(t["y"]) + fp * 0.5)
+		for oy in range(-1, 2):
+			for ox in range(-1, 2):
+				var bx := clampi(pt.x + ox, 0, DIA_W - 1)
+				var by := clampi(pt.y + oy, 0, DIA_H - 1)
+				if _img.get_pixel(bx, by).a > 0.5:
+					_img.set_pixel(bx, by, c)
 
 	for u in snapshot.get("units", []):
-		var ux := clampi(int(float(u["pos_x_milli"]) / 1000.0), 0, map_width - 1)
-		var uy := clampi(int(float(u["pos_y_milli"]) / 1000.0), 0, map_height - 1)
-		var c: Color = pcols.get(int(u["owner"]), Color.WHITE)
-		_img.set_pixel(ux, uy, c.lightened(0.25))
+		var ux := float(u["pos_x_milli"]) / 1000.0
+		var uy := float(u["pos_y_milli"]) / 1000.0
+		var c: Color = pcols.get(int(u["owner"]), Color.WHITE).lightened(0.25)
+		var pt := _tile_to_dia_px(ux, uy)
+		_img.set_pixel(pt.x, pt.y, c)
+		if pt.x + 1 < DIA_W and _img.get_pixel(pt.x + 1, pt.y).a > 0.5:
+			_img.set_pixel(pt.x + 1, pt.y, c)
 
 	_tex.update(_img)
 
 
 func _tile_color(tid: int) -> Color:
 	match tid:
-		0: return Color(0.36, 0.54, 0.25)  # Grass
-		1: return Color(0.55, 0.44, 0.30)  # Dirt
-		2: return Color(0.82, 0.72, 0.46)  # Sand
-		3: return Color(0.14, 0.42, 0.68)  # Water
-		4: return Color(0.24, 0.40, 0.20)  # Forest
-		5: return Color(0.38, 0.62, 0.68)  # Shallows (River Ford)
-		_: return Color(0.24, 0.40, 0.20)
+		0: return Color(0.32, 0.56, 0.18)  # Grass
+		1: return Color(0.56, 0.44, 0.28)  # Dirt
+		2: return Color(0.84, 0.72, 0.46)  # Sand
+		3: return Color(0.10, 0.36, 0.72)  # Water
+		4: return Color(0.18, 0.40, 0.14)  # Forest
+		5: return Color(0.36, 0.64, 0.72)  # Shallows
+		_: return Color(0.26, 0.44, 0.18)
+
+
+func _diamond_rect() -> Rect2:
+	var pad := 6.0
+	var avail_w := maxf(size.x - pad * 2.0, 20.0)
+	var avail_h := maxf(size.y - pad * 2.0, 10.0)
+	var dia_w := minf(avail_w, avail_h * 2.0)
+	var dia_h := dia_w * 0.5
+	return Rect2((size.x - dia_w) * 0.5, (size.y - dia_h) * 0.5, dia_w, dia_h)
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.12, 0.10, 0.08, 0.95), true)
-	if _tex != null:
-		draw_texture_rect(_tex, Rect2(Vector2(4, 4), size - Vector2(8, 8)), false)
+	var bg_col := Color(0.76, 0.64, 0.45, 0.96) if is_original_theme else Color(0.11, 0.09, 0.07, 0.96)
+	var border_col := Color(0.45, 0.34, 0.18, 1.0) if is_original_theme else Color(0.72, 0.58, 0.32, 1.0)
+	draw_rect(Rect2(Vector2.ZERO, size), bg_col, true)
+	draw_rect(Rect2(Vector2.ZERO, size), border_col, false, 2.0)
 
-	# Draw camera center indicator
+	var drect := _diamond_rect()
+	var cx := drect.position.x + drect.size.x * 0.5
+	var cy := drect.position.y + drect.size.y * 0.5
+	var hw := drect.size.x * 0.5
+	var hh := drect.size.y * 0.5
+
+	var dia_poly := PackedVector2Array([
+		Vector2(cx, cy - hh),
+		Vector2(cx + hw, cy),
+		Vector2(cx, cy + hh),
+		Vector2(cx - hw, cy),
+	])
+	# Solid dark diamond cutout backing
+	draw_colored_polygon(dia_poly, Color(0.02, 0.02, 0.03, 1.0))
+
+	if _tex != null:
+		draw_texture_rect(_tex, drect, false)
+
+	# Authentic white camera viewport rectangle projected onto the diamond
 	if camera != null and map_width > 0 and map_height > 0:
 		var cam_tile := IsoRenderer.iso_to_tile(camera.position)
 		var nx := clampf(float(cam_tile.x) / float(map_width), 0.0, 1.0)
 		var ny := clampf(float(cam_tile.y) / float(map_height), 0.0, 1.0)
-		var pt := Vector2(4.0 + nx * (size.x - 8.0), 4.0 + ny * (size.y - 8.0))
-		draw_rect(Rect2(pt - Vector2(12, 8), Vector2(24, 16)), Color(1, 1, 1, 0.9), false, 1.5)
+		var u := nx - ny
+		var v := nx + ny - 1.0
+		var pt := Vector2(cx + u * hw, cy + v * hh)
+		var vp := get_viewport_rect().size / maxf(camera.zoom.x, 0.1)
+		var world_span_x := float(map_width + map_height) * 32.0
+		var world_span_y := float(map_width + map_height) * 16.0
+		var bw := clampf((vp.x / maxf(world_span_x, 1.0)) * drect.size.x, 14.0, drect.size.x * 0.7)
+		var bh := clampf((vp.y / maxf(world_span_y, 1.0)) * drect.size.y, 9.0, drect.size.y * 0.7)
+		draw_rect(Rect2(pt - Vector2(bw * 0.5, bh * 0.5), Vector2(bw, bh)), Color(1.0, 1.0, 1.0, 0.95), false, 1.5)
 
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.72, 0.58, 0.32, 1.0), false, 2.0)
+	var outline := PackedVector2Array([dia_poly[0], dia_poly[1], dia_poly[2], dia_poly[3], dia_poly[0]])
+	draw_polyline(outline, Color(0.86, 0.72, 0.42, 0.95), 2.0, true)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -154,7 +238,12 @@ func _gui_input(event: InputEvent) -> void:
 func _pan_camera_to_local(local_pos: Vector2) -> void:
 	if camera == null or map_width <= 0 or map_height <= 0:
 		return
-	var tx := clampf((local_pos.x - 4.0) / maxf(size.x - 8.0, 1.0), 0.0, 1.0) * float(map_width)
-	var ty := clampf((local_pos.y - 4.0) / maxf(size.y - 8.0, 1.0), 0.0, 1.0) * float(map_height)
-	camera.position = IsoRenderer.tile_to_iso(tx, ty)
+	var drect := _diamond_rect()
+	var cx := drect.position.x + drect.size.x * 0.5
+	var cy := drect.position.y + drect.size.y * 0.5
+	var u := (local_pos.x - cx) / maxf(drect.size.x * 0.5, 1.0)
+	var v := (local_pos.y - cy) / maxf(drect.size.y * 0.5, 1.0)
+	var nx := clampf((v + 1.0 + u) * 0.5, 0.0, 1.0)
+	var ny := clampf((v + 1.0 - u) * 0.5, 0.0, 1.0)
+	camera.position = IsoRenderer.tile_to_iso(nx * float(map_width), ny * float(map_height))
 	queue_redraw()

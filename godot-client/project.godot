@@ -14,6 +14,7 @@ config/features=PackedStringArray("4.4", "GL Compatibility")
 
 window/size/viewport_width=1366
 window/size/viewport_height=800
+window/subwindows/embed_subwindows=true
 window/stretch/mode="disabled"
 window/stretch/mode.android="canvas_items"
 window/stretch/aspect.android="expand"

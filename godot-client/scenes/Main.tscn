@@ -126,7 +126,7 @@ layout_mode = 2
 theme_override_constants/separation = 10
 
 [node name="LeftInfo" type="VBoxContainer" parent="CanvasLayer/BottomBar/HBox"]
-custom_minimum_size = Vector2(275, 0)
+custom_minimum_size = Vector2(288, 0)
 layout_mode = 2
 
 [node name="SelectionLabel" type="Label" parent="CanvasLayer/BottomBar/HBox/LeftInfo"]
@@ -153,7 +153,7 @@ theme_override_constants/h_separation = 5
 theme_override_constants/v_separation = 5
 
 [node name="Minimap" type="Control" parent="CanvasLayer/BottomBar/HBox"]
-custom_minimum_size = Vector2(166, 166)
+custom_minimum_size = Vector2(252, 156)
 layout_mode = 2
 script = ExtResource("5_map")
 

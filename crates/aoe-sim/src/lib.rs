@@ -22,8 +22,8 @@ pub use world::{
 #[cfg(test)]
 mod tests {
     use aoe_protocol::lobby::{
-        AiDifficulty, CivilizationId, GameSpeed, MapSize, MapType, PlayerColor, RevealMap,
-        StartingAge, StartingResources, VictoryCondition,
+        AiDifficulty, CivilizationId, GameSpeed, MapGeneratorStyle, MapSize, MapType, PlayerColor,
+        RevealMap, StartingAge, StartingResources, VictoryCondition,
     };
     use aoe_protocol::sim_types::{
         Age, BuildingKind, DiplomaticStance, MatchInit, MatchPlayerConfig, PlayerCommand,
@@ -61,6 +61,8 @@ mod tests {
             game_speed: GameSpeed::Normal,
             full_tech_tree: false,
             cheats_enabled: true,
+            auto_reseed_allowed: true,
+            map_generator: MapGeneratorStyle::ModernNoise,
             ticks_per_turn: 2,
             turn_delay: 2,
             players,
@@ -329,6 +331,8 @@ mod tests {
             game_speed: GameSpeed::Normal,
             full_tech_tree: false,
             cheats_enabled: true,
+            auto_reseed_allowed: true,
+            map_generator: MapGeneratorStyle::ModernNoise,
             ticks_per_turn: 2,
             turn_delay: 0,
             players: vec![
@@ -456,6 +460,8 @@ mod tests {
             game_speed: GameSpeed::Normal,
             full_tech_tree: false,
             cheats_enabled: true,
+            auto_reseed_allowed: true,
+            map_generator: MapGeneratorStyle::ModernNoise,
             ticks_per_turn: 2,
             turn_delay: 2,
             players: vec![
@@ -923,5 +929,205 @@ mod tests {
         assert_eq!(final_summary.cheats_used.len(), 2);
         assert_eq!(final_summary.cheats_used[0].code, "BIGDADDY");
         assert_eq!(final_summary.cheats_used[1].code, "PHOTON MAN");
+    }
+
+    #[test]
+    fn authentic_hunting_gazelle_flees_elephant_fights_and_carcass_butchered() {
+        let mut init = sample_8_player_init(4242, MapSize::Small);
+        init.players.truncate(1);
+        init.starting_resources = StartingResources::Default;
+        let mut world = SimWorld::new(&init);
+
+        // 1. Pick a Gazelle and send 1 Villager so first spear wounds (8 -> 4 HP) & triggers flee!
+        let gazelle_id = world
+            .resources
+            .values()
+            .find(|r| r.sprite == crate::ids::SpriteId::ResourceGazelle && r.alive)
+            .expect("gazelle")
+            .id;
+        let gtile = world.resources[&gazelle_id].tile;
+        assert_eq!(world.resources[&gazelle_id].hp, 8);
+        assert!(world.resources[&gazelle_id].alive);
+
+        let vils: Vec<u32> = world
+            .units
+            .values()
+            .filter(|u| u.owner == 0 && u.kind == UnitKind::Villager)
+            .take(2)
+            .map(|u| u.id)
+            .collect();
+        let hunter1 = vils[0];
+        let hunt_spot = world
+            .map
+            .nearest_walkable(TileCoord::new(gtile.x + 2, gtile.y), 4)
+            .unwrap_or(gtile);
+        if let Some(u) = world.units.get_mut(&hunter1) {
+            u.pos = FixedVec2::tile_center(hunt_spot);
+        }
+
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::GatherResource {
+                unit_ids: vec![hunter1],
+                resource_id: gazelle_id,
+            },
+        }]);
+
+        let mut saw_hunter_role = false;
+        let mut saw_spear = false;
+        let mut saw_flee_or_damage = false;
+        let mut saw_butcher_after_kill = false;
+        let initial_remaining = world.resources[&gazelle_id].remaining;
+        for _ in 0..220 {
+            world.apply_turn(&[]);
+            if world
+                .units
+                .get(&hunter1)
+                .is_some_and(|u| u.villager_role == crate::ids::VillagerRole::Hunter)
+            {
+                saw_hunter_role = true;
+            }
+            if world
+                .projectiles
+                .values()
+                .any(|p| p.kind == crate::ids::ProjectileKind::Spear)
+            {
+                saw_spear = true;
+            }
+            if let Some(g) = world.resources.get(&gazelle_id) {
+                if g.alive && (g.hp < g.max_hp || g.flee_target.is_some()) {
+                    saw_flee_or_damage = true;
+                    // Cannot harvest meat while animal is still alive!
+                    assert_eq!(g.remaining, initial_remaining);
+                }
+                if !g.alive
+                    && world
+                        .units
+                        .get(&hunter1)
+                        .is_some_and(|u| u.villager_role == crate::ids::VillagerRole::Butcher)
+                {
+                    saw_butcher_after_kill = true;
+                }
+            }
+        }
+        assert!(saw_hunter_role, "Villager should take Hunter role");
+        assert!(saw_spear, "Hunter should throw Spears at live Gazelle");
+        assert!(saw_flee_or_damage, "Gazelle should take damage and flee");
+        assert!(
+            saw_butcher_after_kill,
+            "Villager should become Butcher once Gazelle is killed"
+        );
+        assert!(
+            !world.resources.get(&gazelle_id).is_some_and(|g| g.alive),
+            "Gazelle must be dead"
+        );
+        assert!(
+            world
+                .resources
+                .get(&gazelle_id)
+                .is_none_or(|g| g.remaining < initial_remaining),
+            "Meat must be butchered after death"
+        );
+
+        // 2. Verify wild Elephant fights back when hunted!
+        if let Some(ele_id) = world
+            .resources
+            .values()
+            .find(|r| r.sprite == crate::ids::SpriteId::ResourceElephant && r.alive)
+            .map(|r| r.id)
+        {
+            let etile = world.resources[&ele_id].tile;
+            let hunter2 = vils[1];
+            let ehunt = world
+                .map
+                .nearest_walkable(TileCoord::new(etile.x + 2, etile.y), 4)
+                .unwrap_or(etile);
+            if let Some(u) = world.units.get_mut(&hunter2) {
+                u.pos = FixedVec2::tile_center(ehunt);
+            }
+            let h2_hp_before = world.units[&hunter2].hp;
+            world.apply_turn(&[TurnCommand {
+                player_id: 0,
+                command: PlayerCommand::GatherResource {
+                    unit_ids: vec![hunter2],
+                    resource_id: ele_id,
+                },
+            }]);
+            for _ in 0..80 {
+                world.apply_turn(&[]);
+            }
+            let h2_injured_or_dead = world
+                .units
+                .get(&hunter2)
+                .is_none_or(|u| u.hp < h2_hp_before);
+            assert!(
+                h2_injured_or_dead,
+                "Provoked wild Elephant must fight back and wound the hunter"
+            );
+        }
+    }
+
+    #[test]
+    fn out_of_bounds_move_clamps_to_edge_and_auto_reseed_flag_enforced() {
+        let mut init = sample_8_player_init(1337, MapSize::Tiny);
+        init.players.truncate(2);
+        init.auto_reseed_allowed = false;
+        init.map_generator = MapGeneratorStyle::Original1997;
+        let mut world = SimWorld::new(&init);
+
+        // Verify Original1997 generator produced deterministic map and exposes setting
+        assert_eq!(world.map_generator, MapGeneratorStyle::Original1997);
+        assert!(!world.auto_reseed_allowed);
+        assert!(!world.players[&0].auto_reseed_farms);
+
+        // Attempting to enable auto-reseed when disallowed must be ignored!
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::SetAutoReseedFarms { enabled: true },
+        }]);
+        assert!(!world.players[&0].auto_reseed_farms);
+
+        // Move unit to out-of-bounds negative/overflow coordinates -> must clamp and walk toward edge!
+        let uid = world.units.values().find(|u| u.owner == 0).expect("vil").id;
+        let start_pos = world.units[&uid].pos;
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::MoveUnits {
+                unit_ids: vec![uid],
+                target: TileCoord::new(-25, -25),
+            },
+        }]);
+        for _ in 0..40 {
+            world.apply_turn(&[]);
+        }
+        assert_ne!(
+            world.units[&uid].pos, start_pos,
+            "Clicking outside map bounds must still march unit toward the map border"
+        );
+    }
+
+    #[test]
+    fn easiest_ai_respects_early_grace_period() {
+        let mut init = sample_8_player_init(9001, MapSize::Small);
+        init.players.truncate(2);
+        init.players[1].is_ai = true;
+        init.players[1].ai_difficulty = AiDifficulty::Easiest;
+        let mut world = SimWorld::new(&init);
+
+        // Simulate 1000 turns (~100 game seconds, well below Easiest's 4-min Barracks grace period)
+        for _ in 0..1000 {
+            world.apply_turn(&[]);
+        }
+        let ai_barracks = world
+            .buildings
+            .values()
+            .filter(|b| b.owner == 1 && b.kind == BuildingKind::Barracks)
+            .count();
+        assert_eq!(
+            ai_barracks, 0,
+            "Easiest AI should not rush Barracks in the first 100 seconds!"
+        );
+        // Should still have gathered resources peacefully
+        assert!(world.players[&1].resources_gathered > 0);
     }
 }

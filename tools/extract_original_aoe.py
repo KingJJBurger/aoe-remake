@@ -292,32 +292,69 @@ def pick_angle_frames(
     return decode_slp_frames(blob, palette, player_color_base=player_color_base, frame_indices=indices)
 
 
+def pick_angle_frames_multi(
+    drs: DrsArchive,
+    slp_id: int,
+    palette: list[tuple[int, int, int]],
+    angle_5: int,
+    count: int = 4,
+    player_color_base: int = 16,
+) -> list[tuple[Image.Image, int, int]]:
+    """Extracts `count` frames for one of the 5 Genie facing angles (0=S, 1=SW, 2=W, 3=NW, 4=N)."""
+    blob = drs.get(slp_id)
+    if blob is None:
+        return []
+    total = slp_frame_count(blob)
+    if total <= 0:
+        return []
+    # Genie stores either 1 angle (single/symmetric), 5 angles (8-way mirrored), or 9 angles (16-way mirrored)
+    if total < 5:
+        avail = total
+        start = 0
+    elif total in (9, 18, 27, 36, 45, 54, 63, 72) and total % 5 != 0:
+        fpa = total // 9
+        a9 = min(8, angle_5 * 2)
+        start = a9 * fpa
+        avail = fpa
+    elif total % 5 == 0:
+        fpa = total // 5
+        start = min(4, max(0, angle_5)) * fpa
+        avail = fpa
+    else:
+        fpa = max(1, total // 5)
+        start = min(total - 1, min(4, max(0, angle_5)) * fpa)
+        avail = max(1, min(fpa, total - start))
+    indices = [start + (i * max(1, avail - 1)) // max(count - 1, 1) if avail > 1 else start for i in range(count)]
+    return decode_slp_frames(blob, palette, player_color_base=player_color_base, frame_indices=indices)
+
+
 def build_unit_sheet(
     drs: DrsArchive,
     palette: list[tuple[int, int, int]],
-    idle_spec: tuple[int, int, int],
-    walk_spec: tuple[int, int, int],
-    act_spec: tuple[int, int, int],
-    die_spec: tuple[int, int, int],
+    idle_slp: int,
+    walk_slp: int,
+    act_slp: int,
+    die_slp: int,
     out_sheet: Path,
     out_static: Path,
     player_color_base: int = 16,
     tint_rgb: tuple[float, float, float] | None = None,
 ) -> dict[str, Any]:
-    """Assembles a crisp 4x4 animated sprite sheet (rows: Idle, Walk, Action, Death) aligned by SLP hotspot."""
-    rows_raw = [
-        pick_angle_frames(drs, idle_spec[0], palette, idle_spec[1], idle_spec[2], 1, 4, player_color_base),
-        pick_angle_frames(drs, walk_spec[0], palette, walk_spec[1], walk_spec[2], 1, 4, player_color_base),
-        pick_angle_frames(drs, act_spec[0], palette, act_spec[1], act_spec[2], 1, 4, player_color_base),
-        pick_angle_frames(drs, die_spec[0], palette, die_spec[1], die_spec[2], 1, 4, player_color_base),
-    ]
-    # Fallback if any row missing
+    """Assembles a full 5-direction (8-way via mirror) 4x20 animated sprite sheet:
+    row = state * 5 + dir_5  (state: 0=Idle, 1=Walk, 2=Action, 3=Death; dir_5: 0=S, 1=SW, 2=W, 3=NW, 4=N).
+    """
+    state_slps = [idle_slp, walk_slp, act_slp, die_slp]
+    rows_raw: list[list[tuple[Image.Image, int, int]]] = []
+    for st_slp in state_slps:
+        for a5 in range(5):
+            fr = pick_angle_frames_multi(drs, st_slp, palette, a5, 4, player_color_base)
+            rows_raw.append(fr)
+
     fallback = next((r for r in rows_raw if r), [])
     if not fallback:
         raise RuntimeError(f"No frames decoded for {out_sheet.name}")
     rows_raw = [r if r else fallback for r in rows_raw]
 
-    # Compute unified bounding box around hotspot (hx, hy) so animation never jitters!
     max_left = max_right = max_up = max_down = 1
     for row in rows_raw:
         for img, hx, hy in row:
@@ -331,7 +368,7 @@ def build_unit_sheet(
     ox = max_left + 2
     oy = max_up + 2
 
-    sheet = Image.new("RGBA", (fw * 4, fh * 4), (0, 0, 0, 0))
+    sheet = Image.new("RGBA", (fw * 4, fh * 20), (0, 0, 0, 0))
     for r_idx, row in enumerate(rows_raw):
         for c_idx in range(4):
             img, hx, hy = row[c_idx % len(row)]
@@ -342,18 +379,58 @@ def build_unit_sheet(
             sheet.alpha_composite(img, (dx, dy))
 
     sheet.save(out_sheet)
-    # Also save crisp static portrait (row 0, col 0)
-    static_frame = sheet.crop((0, 0, fw, fh))
+    # Save crisp static portrait (Idle SW = row 1, col 0)
+    static_frame = sheet.crop((0, fh, fw, fh * 2))
     static_frame.save(out_static)
 
     return {
         "file": out_sheet.name,
         "cols": 4,
-        "rows": 4,
+        "rows": 20,
+        "angles": 5,
         "frame_w": fw,
         "frame_h": fh,
         "pivot_x": round(ox / fw, 4),
         "pivot_y": round(oy / fh, 4),
+    }
+
+
+def save_slp_atlas(
+    drs: DrsArchive,
+    slp_id: int,
+    palette: list[tuple[int, int, int]],
+    out_path: Path,
+    cols: int = 10,
+    max_frames: int = 68,
+    tint_rgb: tuple[float, float, float] | None = None,
+) -> dict[str, Any]:
+    """Saves all frames of a terrain/border SLP into a fixed-cell atlas with exact per-frame hotspots."""
+    blob = drs.get(slp_id)
+    if blob is None:
+        return {}
+    frames = decode_slp_frames(blob, palette)[:max_frames]
+    if not frames:
+        return {}
+    cw = max(im.width for im, _, _ in frames)
+    ch = max(im.height for im, _, _ in frames)
+    rows = (len(frames) + cols - 1) // cols
+    atlas = Image.new("RGBA", (cols * cw, rows * ch), (0, 0, 0, 0))
+    meta_frames = []
+    for i, (im, hx, hy) in enumerate(frames):
+        if tint_rgb is not None:
+            im = tint_image(im, tint_rgb)
+        gx = (i % cols) * cw
+        gy = (i // cols) * ch
+        atlas.alpha_composite(im, (gx, gy))
+        meta_frames.append([im.width, im.height, hx, hy])
+    atlas.save(out_path)
+    return {
+        "file": out_path.name,
+        "cols": cols,
+        "cell_w": cw,
+        "cell_h": ch,
+        "count": len(frames),
+        "frames": meta_frames,
     }
 
 
@@ -487,39 +564,200 @@ def extract_cdda_tracks() -> list[str]:
     return out_files
 
 
-def convert_intro_video() -> bool:
-    """Converts original 1997 INTRO.AVI (Indeo 4.1) to Godot-native Ogg Theora (.ogv)."""
+def convert_intro_video(force: bool = False) -> bool:
+    """Converts original 1997 INTRO.AVI (Indeo 4.1) to butter-smooth Godot Ogg Theora (.ogv).
+
+    Fixes FFmpeg's Indeo 4.1 B-frame decode-order bug (every 15-frame GOP outputs
+    [0,1,2, P3,B4,B5, P6,B7,B8, P9,B10,B11, stale12, B13,B14]) by reordering frames
+    into exact chronological display order [0,1,2, 4,5,3, 7,8,6, 10,11,9, blend(9,13), 13,14]
+    while preserving 100% exact 15.000 fps A/V synchronization!
+    """
     intro_avi = EXTRACT_DIR / "GAME" / "AVI" / "INTRO.AVI"
     if not intro_avi.exists():
         return False
     OUT_VIDEO.mkdir(parents=True, exist_ok=True)
     out_ogv = OUT_VIDEO / "intro_original.ogv"
-    if out_ogv.exists() and out_ogv.stat().st_size > 1_000_000:
+    marker = OUT_VIDEO / ".intro_fixed_v2"
+    if not force and out_ogv.exists() and marker.exists() and out_ogv.stat().st_size > 1_000_000:
         return True
-    print("==> Converting INTRO.AVI -> intro_original.ogv (Theora + Vorbis)...")
-    subprocess.run(
+    print("==> Re-encoding INTRO.AVI with Indeo 4.1 B-frame reorder fix -> intro_original.ogv (640x480 Theora+Vorbis)...")
+    import numpy as np
+
+    w, h = 320, 240
+    frame_bytes = w * h * 3
+    dec = subprocess.Popen(
+        [
+            "ffmpeg",
+            "-loglevel", "error",
+            "-i", str(intro_avi),
+            "-f", "rawvideo",
+            "-pix_fmt", "rgb24",
+            "pipe:1",
+        ],
+        stdout=subprocess.PIPE,
+    )
+    assert dec.stdout is not None
+    raw_frames: list[bytes] = []
+    while True:
+        buf = dec.stdout.read(frame_bytes)
+        if len(buf) < frame_bytes:
+            break
+        raw_frames.append(buf)
+    dec.wait()
+
+    enc = subprocess.Popen(
         [
             "ffmpeg",
             "-y",
-            "-loglevel",
-            "warning",
-            "-i",
-            str(intro_avi),
-            "-vf",
-            "scale=960:720:flags=lanczos,unsharp=3:3:0.5:3:3:0.0",
-            "-c:v",
-            "libtheora",
-            "-q:v",
-            "7",
-            "-c:a",
-            "libvorbis",
-            "-q:a",
-            "5",
+            "-loglevel", "warning",
+            "-f", "rawvideo",
+            "-pix_fmt", "rgb24",
+            "-s", f"{w}x{h}",
+            "-r", "15",
+            "-i", "pipe:0",
+            "-i", str(intro_avi),
+            "-map", "0:v:0",
+            "-map", "1:a:0",
+            "-vf", "scale=640:480:flags=lanczos,format=yuv420p",
+            "-r", "15",
+            "-g", "15",
+            "-c:v", "libtheora",
+            "-q:v", "8",
+            "-c:a", "libvorbis",
+            "-ar", "44100",
+            "-ac", "2",
+            "-q:a", "5",
             str(out_ogv),
         ],
-        check=True,
+        stdin=subprocess.PIPE,
     )
+    assert enc.stdin is not None
+    n = len(raw_frames)
+    order = [0, 1, 2, 4, 5, 3, 7, 8, 6, 10, 11, 9]
+    for g in range(0, n, 15):
+        if g + 15 <= n:
+            for p in order:
+                enc.stdin.write(raw_frames[g + p])
+            # Smooth midpoint blend for stale frame 12 -> 0 reversals & exact 15fps A/V sync!
+            a = np.frombuffer(raw_frames[g + 9], dtype=np.uint8).astype(np.uint16)
+            b = np.frombuffer(raw_frames[g + 13], dtype=np.uint8).astype(np.uint16)
+            mid = ((a + b) >> 1).astype(np.uint8).tobytes()
+            enc.stdin.write(mid)
+            enc.stdin.write(raw_frames[g + 13])
+            enc.stdin.write(raw_frames[g + 14])
+        else:
+            for k in range(g, n):
+                enc.stdin.write(raw_frames[k])
+    enc.stdin.close()
+    rc = enc.wait()
+    if rc != 0:
+        raise RuntimeError(f"ffmpeg intro encode failed with exit code {rc}")
+    marker.write_text("fixed_indeo4_v2\n", encoding="utf-8")
     return True
+
+
+def extract_hud_icons(interfac: DrsArchive, pal: list[tuple[int, int, int]]) -> dict[str, Any]:
+    """Extracts authentic 1997 HUD resource, stat, building, unit & command icons from INTERFAC.DRS."""
+    icons_dir = OUT_THEME / "icons"
+    icons_dir.mkdir(parents=True, exist_ok=True)
+    out: dict[str, str] = {}
+
+    def save_frames(slp_id: int, mapping: dict[str, int]) -> None:
+        blob = interfac.get(slp_id)
+        if not blob:
+            return
+        frames = decode_slp_frames(blob, pal)
+        for name, idx in mapping.items():
+            if 0 <= idx < len(frames):
+                p = icons_dir / f"{name}.png"
+                frames[idx][0].save(p)
+                out[name] = f"icons/{name}.png"
+
+    # Resource & stat icons (50731: 33x23)
+    save_frames(50731, {
+        "res_wood": 0,
+        "res_stone": 1,
+        "res_food": 2,
+        "res_gold": 3,
+        "res_pop": 4,
+        "stat_attack": 7,
+        "stat_armor": 8,
+        "stat_time": 9,
+        "stat_shield": 10,
+    })
+
+    # Building icons (50704: 50x50)
+    save_frames(50704, {
+        "bldg_town_center": 35,
+        "bldg_house": 15,
+        "bldg_granary": 11,
+        "bldg_storage_pit": 28,
+        "bldg_barracks": 3,
+        "bldg_archery_range": 1,
+        "bldg_stable": 25,
+        "bldg_watch_tower": 13,
+        "bldg_market": 21,
+        "bldg_farm": 10,
+        "bldg_stone_wall": 42,
+        "bldg_temple": 31,
+        "bldg_academy": 0,
+        "bldg_siege_workshop": 41,
+        "bldg_government_center": 20,
+        "bldg_wonder": 38,
+        "bldg_dock": 6,
+    })
+
+    # Unit & resource portraits (50730: 50x50)
+    save_frames(50730, {
+        "unit_villager": 0,
+        "unit_priest": 1,
+        "unit_clubman": 2,
+        "unit_axeman": 3,
+        "unit_swordsman": 4,
+        "unit_slinger": 5,
+        "unit_bowman": 6,
+        "unit_composite_bowman": 8,
+        "unit_ballista": 9,
+        "unit_chariot": 10,
+        "unit_cavalry": 11,
+        "unit_war_elephant": 12,
+        "unit_catapult": 14,
+        "unit_hoplite": 16,
+        "unit_fishing_boat": 18,
+        "unit_transport_ship": 19,
+        "unit_trade_boat": 20,
+        "unit_war_galley": 22,
+        "unit_trireme": 24,
+        "unit_chariot_archer": 28,
+        "unit_horse_archer": 29,
+        "unit_scout": 31,
+        "res_elephant": 33,
+        "res_fish": 34,
+        "res_tree": 35,
+        "res_berry": 36,
+        "res_gazelle": 37,
+        "res_stone_mine": 38,
+        "res_gold_mine": 39,
+        "res_artifact": 43,
+    })
+
+    # Command icons (50721: 50x50)
+    save_frames(50721, {
+        "cmd_build": 0,
+        "cmd_back": 1,
+        "cmd_repair": 2,
+        "cmd_stop": 3,
+        "cmd_patrol": 4,
+        "cmd_unload": 5,
+        "cmd_rally": 6,
+        "cmd_delete": 10,
+        "cmd_next": 11,
+        "cmd_attack": 12,
+        "cmd_heal": 13,
+        "cmd_group": 14,
+    })
+
+    return out
 
 
 def main() -> None:
@@ -535,6 +773,7 @@ def main() -> None:
     print("==> Loading DRS archives...")
     interfac = DrsArchive(data_dir / "INTERFAC.DRS")
     terrain = DrsArchive(data_dir / "TERRAIN.DRS")
+    border = DrsArchive(data_dir / "BORDER.DRS")
     graphics = DrsArchive(data_dir / "GRAPHICS.DRS")
     sounds = DrsArchive(data_dir / "SOUNDS.DRS")
 
@@ -547,16 +786,37 @@ def main() -> None:
         "sheets": {},
         "sprites": {},
         "age_buildings": {},
+        "terrain_atlases": {},
+        "border_atlases": {},
+        "icons": {},
     }
 
-    # 1. Isometric Terrain Tiles (65x33 directly from TERRAIN.DRS!)
-    print("==> Extracting isometric terrain tiles (TERRAIN.DRS)...")
+    # 1. Isometric Terrain Tiles + Full 25-Frame Multi-Tile/Slope Atlases + Authentic BORDER.DRS Transitions!
+    print("==> Extracting isometric terrain tiles, 3D hill slopes & BORDER.DRS transitions...")
     save_single_slp(terrain, 15001, pal_game, OUT_THEME / "tile_grass.png", frame_idx=0)
     save_single_slp(terrain, 15000, pal_game, OUT_THEME / "tile_sand.png", frame_idx=0)
     save_single_slp(terrain, 15000, pal_game, OUT_THEME / "tile_dirt.png", frame_idx=3, tint_rgb=(0.82, 0.72, 0.62))
     save_single_slp(terrain, 15003, pal_game, OUT_THEME / "tile_water.png", frame_idx=0)
     save_single_slp(terrain, 15002, pal_game, OUT_THEME / "tile_shallows.png", frame_idx=0, tint_rgb=(1.12, 1.16, 1.08))
     save_single_slp(terrain, 15001, pal_game, OUT_THEME / "tile_forest_floor.png", frame_idx=4, tint_rgb=(0.76, 0.84, 0.72))
+
+    # Full multi-variation + 16-slope atlases for authentic 1997 terrain chunk baking!
+    manifest["terrain_atlases"]["grass"] = save_slp_atlas(terrain, 15001, pal_game, OUT_THEME / "atlas_ter_grass.png", cols=5, max_frames=25)
+    manifest["terrain_atlases"]["sand"] = save_slp_atlas(terrain, 15000, pal_game, OUT_THEME / "atlas_ter_sand.png", cols=5, max_frames=25)
+    manifest["terrain_atlases"]["dirt"] = save_slp_atlas(terrain, 15000, pal_game, OUT_THEME / "atlas_ter_dirt.png", cols=5, max_frames=25, tint_rgb=(0.82, 0.72, 0.62))
+    manifest["terrain_atlases"]["forest"] = save_slp_atlas(terrain, 15001, pal_game, OUT_THEME / "atlas_ter_forest.png", cols=5, max_frames=25, tint_rgb=(0.76, 0.84, 0.72))
+    manifest["terrain_atlases"]["water"] = save_slp_atlas(terrain, 15003, pal_game, OUT_THEME / "atlas_ter_water.png", cols=5, max_frames=20)
+    manifest["terrain_atlases"]["shallows"] = save_slp_atlas(terrain, 15002, pal_game, OUT_THEME / "atlas_ter_shallows.png", cols=5, max_frames=20, tint_rgb=(1.12, 1.16, 1.08))
+
+    # Authentic BORDER.DRS transitions (flat + slope transitions!)
+    manifest["border_atlases"]["water_sand"] = save_slp_atlas(border, 20000, pal_game, OUT_THEME / "atlas_brd_water_sand.png", cols=6, max_frames=36)
+    manifest["border_atlases"]["grass_sand"] = save_slp_atlas(border, 20001, pal_game, OUT_THEME / "atlas_brd_grass_sand.png", cols=6, max_frames=36)
+    manifest["border_atlases"]["grass_dirt"] = save_slp_atlas(border, 20003, pal_game, OUT_THEME / "atlas_brd_grass_dirt.png", cols=6, max_frames=36)
+    manifest["border_atlases"]["shallows_sand"] = save_slp_atlas(border, 20004, pal_game, OUT_THEME / "atlas_brd_shallows_sand.png", cols=6, max_frames=36)
+
+    # 1b. Original HUD Icons (Resources, Stats, Buildings, Units, Commands)
+    print("==> Extracting original 1997 HUD icons (INTERFAC.DRS)...")
+    manifest["icons"] = extract_hud_icons(interfac, pal_game)
 
     # 2. Original Menu & Loading Screen Backdrops (INTERFAC.DRS)
     print("==> Extracting original 1997 Menu & Loading backdrops (INTERFAC.DRS)...")
@@ -572,33 +832,31 @@ def main() -> None:
 
     # 3. Buildings — base + authentic 4-Age architecture progression (Stone/Tool/Bronze/Iron)!
     print("==> Extracting buildings & 4-Age architecture variants (GRAPHICS.DRS)...")
-    # Base buildings (default representative sprite)
     building_map: dict[str, tuple[int, int]] = {
-        "building_town_center": (62, 1),       # GTownCentr2 Bronze
-        "building_house": (65, 1),             # GHouse1 Bronze
-        "building_granary": (64, 0),           # GGranary1
-        "building_storage_pit": (70, 0),       # GStore Pit2
-        "building_barracks": (61, 0),          # GBarrack2
-        "building_archery_range": (71, 0),     # GRange1
-        "building_stable": (72, 0),            # GStable1
-        "building_watch_tower": (75, 0),       # GGuard Twr
-        "building_market": (68, 0),            # GMarket2
-        "building_farm": (447, 0),             # Farm
-        "building_stone_wall": (69, 0),        # GWall Med
-        "building_temple": (73, 0),            # GTemple1
-        "building_academy": (60, 0),           # GAcademy
-        "building_siege_workshop": (63, 0),    # GSiege Wksp
-        "building_government_center": (66, 0), # GGovernment1
-        "building_wonder": (77, 0),            # GWonder (Greek Parthenon!)
-        "building_dock": (59, 0),              # GDock 2
-        "building_foundation": (489, 1),       # House Constr scaffolding
+        "building_town_center": (62, 1),
+        "building_house": (65, 1),
+        "building_granary": (64, 0),
+        "building_storage_pit": (70, 0),
+        "building_barracks": (61, 0),
+        "building_archery_range": (71, 0),
+        "building_stable": (72, 0),
+        "building_watch_tower": (75, 0),
+        "building_market": (68, 0),
+        "building_farm": (447, 0),
+        "building_stone_wall": (69, 0),
+        "building_temple": (73, 0),
+        "building_academy": (60, 0),
+        "building_siege_workshop": (63, 0),
+        "building_government_center": (66, 0),
+        "building_wonder": (77, 0),
+        "building_dock": (59, 0),
+        "building_foundation": (489, 1),
     }
     for stem, (slp_id, frame_idx) in building_map.items():
         manifest["sprites"][stem] = save_single_slp(
             graphics, slp_id, pal_game, OUT_THEME / f"{stem}.png", frame_idx=frame_idx
         )
 
-    # 4-Age variants for core buildings (age 0=Stone, 1=Tool, 2=Bronze, 3=Iron)
     age_buildings: dict[str, list[tuple[int, int]]] = {
         "building_town_center": [(280, 0), (280, 2), (62, 1), (62, 2)],
         "building_house": [(218, 0), (65, 0), (65, 1), (65, 2)],
@@ -619,62 +877,68 @@ def main() -> None:
                 graphics, slp_id, pal_game, out_p, frame_idx=fi
             )
 
-    # 4. Resources, Wildlife & Map Artifact
+    # 4. Resources, Wildlife & Map Artifact (static + animated wildlife!)
     print("==> Extracting resources, wildlife & artifact (GRAPHICS.DRS)...")
     resource_map: dict[str, tuple[int, int]] = {
-        "resource_berry_bush": (255, 0),  # Forage-Berry
-        "resource_tree": (504, 0),        # Lush Mediterranean Oak tree (Tree09)
-        "resource_gold_mine": (481, 0),   # Mine-Gold
-        "resource_stone_mine": (622, 0),  # Mine-Stone
-        "resource_gazelle": (478, 0),     # Gazelle
-        "resource_elephant": (428, 0),    # Wild Elephant
-        "resource_fish": (594, 0),        # Shore Fish
-        "map_artifact": (244, 0),         # Artifact1
+        "resource_berry_bush": (240, 0),
+        "resource_tree": (504, 0),
+        "resource_gold_mine": (481, 0),
+        "resource_stone_mine": (622, 0),
+        "resource_gazelle": (478, 0),
+        "resource_elephant": (428, 0),
+        "resource_fish": (594, 0),
+        "map_artifact": (244, 0),
+        "resource_gazelle_dead": (392, 0),
+        "resource_elephant_dead": (386, 0),
     }
     for stem, (slp_id, fi) in resource_map.items():
         manifest["sprites"][stem] = save_single_slp(
             graphics, slp_id, pal_game, OUT_THEME / f"{stem}.png", frame_idx=fi
         )
 
-    # 5. Naval Ships (5 ships)
-    print("==> Extracting naval ships (GRAPHICS.DRS)...")
-    ship_map: dict[str, tuple[int, int]] = {
-        "unit_fishing_boat": (474, 1),
-        "unit_trade_boat": (640, 1),
-        "unit_war_galley": (692, 1),
-        "unit_trireme": (693, 2),
-        "unit_transport_ship": (648, 1),
-    }
-    for stem, (slp_id, fi) in ship_map.items():
-        manifest["sprites"][stem] = save_single_slp(
-            graphics, slp_id, pal_game, OUT_THEME / f"{stem}.png", frame_idx=fi
-        )
-
-    # 6. All 17 Animated Land Units + 3 Iconic Cheat Units (4x4 animated sprite sheets!)
-    print("==> Extracting 20 animated 4x4 unit sprite sheets (incl. BigDaddy, PhotonMan, NukeTrooper)...")
-    # Format: stem -> (idle(slp,fpa,ang), walk(slp,fpa,ang), act(slp,fpa,ang), die(slp,fpa,ang), tint_or_None)
-    unit_sheets: dict[str, tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], tuple[float, float, float] | None]] = {
-        "unit_villager":         ((430, 6, 8),  (670, 15, 8), (628, 16, 8), (326, 10, 8), None),
-        "unit_clubman":          ((425, 6, 8),  (664, 15, 8), (212, 15, 8), (321, 10, 8), None),
-        "unit_axeman":           ((415, 8, 8),  (654, 15, 8), (205, 15, 8), (311, 10, 8), None),
-        "unit_bowman":           ((413, 5, 8),  (652, 10, 8), (203, 10, 8), (308, 10, 8), None),
-        "unit_scout":            ((445, 9, 8),  (651, 10, 8), (227, 9, 8),  (343, 18, 8), None),
-        "unit_swordsman":        ((416, 8, 8),  (655, 10, 8), (206, 15, 8), (311, 10, 8), None),
-        "unit_cavalry":          ((424, 13, 8), (663, 10, 8), (211, 13, 8), (318, 13, 8), None),
-        "unit_slinger":          ((414, 5, 8),  (653, 10, 8), (204, 10, 8), (309, 10, 8), None),
-        "unit_hoplite":          ((442, 5, 8),  (684, 10, 8), (225, 15, 8), (340, 10, 8), None),
-        "unit_priest":           ((443, 10, 8), (685, 15, 8), (634, 10, 8), (326, 10, 8), None),
-        "unit_catapult":         ((421, 1, 8),  (660, 4, 8),  (629, 8, 8),  (317, 4, 8),  None),
-        "unit_ballista":         ((417, 1, 8),  (656, 4, 8),  (207, 25, 8), (317, 4, 8),  None),
-        "unit_composite_bowman": ((439, 5, 8),  (681, 10, 8), (223, 10, 8), (337, 10, 8), None),
-        "unit_chariot":          ((426, 13, 8), (665, 10, 8), (213, 14, 8), (322, 15, 8), None),
-        "unit_chariot_archer":   ((412, 13, 8), (650, 10, 8), (202, 13, 8), (322, 15, 8), None),
-        "unit_horse_archer":     ((422, 8, 8),  (661, 10, 8), (209, 10, 8), (318, 13, 8), None),
-        "unit_war_elephant":     ((446, 10, 8), (666, 8, 8),  (228, 10, 8), (324, 12, 8), None),
-        # Iconic 1997 Cheat Units!
-        "unit_bigdaddy":         ((715, 1, 16), (713, 4, 16), (713, 4, 16), (496, 13, 1), None),
-        "unit_photon_man":       ((603, 10, 8), (603, 10, 8), (604, 2, 8),  (606, 10, 8), None),
-        "unit_nuke_trooper":     ((603, 10, 8), (603, 10, 8), (604, 2, 8),  (606, 10, 8), (1.18, 0.90, 0.72)),
+    # 5. All Animated 5-Direction (8-Way) Units, 7 Villager Roles, 5 Naval Ships & 2 Wildlife Sheets!
+    print("==> Extracting 34 full 5-direction (8-way) animated sprite sheets (incl. 7 Villager roles & Wildlife)...")
+    # Format: stem -> (idle_slp, walk_slp, act_slp, die_slp, tint_or_None)
+    unit_sheets: dict[str, tuple[int, int, int, int, tuple[float, float, float] | None]] = {
+        # Authentic Stone-Age Loincloth Villager (Default) + ALL 7 Contextual Roles!
+        "unit_villager":          (419, 658, 224, 315, None),  # Bare-chested loincloth Villager!
+        "unit_villager_builder":  (419, 658, 628, 315, None),  # Hammer construction
+        "unit_villager_lumber":   (440, 682, 627, 338, None),  # Axe woodchopper
+        "unit_villager_miner":    (440, 658, 633, 339, None),  # Pickaxe gold/stone miner
+        "unit_villager_forager":  (432, 672, 632, 328, None),  # Berry gatherer
+        "unit_villager_hunter":   (435, 676, 624, 332, None),  # Spear-throwing hunter!
+        "unit_villager_butcher":  (435, 272, 626, 332, None),  # Kneeling knife butcher + meat carrier!
+        "unit_villager_farmer":   (430, 670, 630, 326, None),  # Hoe farmer (ONLY on wheat farms!)
+        # Military Land Units (5 directions = full 8-way with mirroring!)
+        "unit_clubman":           (425, 664, 212, 321, None),
+        "unit_axeman":            (415, 654, 205, 311, None),
+        "unit_bowman":            (413, 652, 203, 308, None),
+        "unit_scout":             (445, 651, 227, 343, None),
+        "unit_swordsman":         (416, 655, 206, 311, None),
+        "unit_cavalry":           (424, 663, 211, 318, None),
+        "unit_slinger":           (414, 653, 204, 309, None),
+        "unit_hoplite":           (442, 684, 225, 340, None),
+        "unit_priest":            (443, 685, 634, 326, None),
+        "unit_catapult":          (421, 660, 629, 317, None),
+        "unit_ballista":          (417, 656, 207, 317, None),
+        "unit_composite_bowman":  (439, 681, 223, 337, None),
+        "unit_chariot":           (426, 665, 213, 322, None),
+        "unit_chariot_archer":    (412, 650, 202, 322, None),
+        "unit_horse_archer":      (422, 661, 209, 318, None),
+        "unit_war_elephant":      (446, 666, 228, 324, None),
+        # 5 Naval Ships (multi-direction sailing!)
+        "unit_fishing_boat":      (474, 474, 697, 474, None),
+        "unit_trade_boat":        (640, 640, 640, 640, None),
+        "unit_war_galley":        (692, 692, 692, 692, None),
+        "unit_trireme":           (693, 693, 693, 693, None),
+        "unit_transport_ship":    (648, 648, 648, 648, None),
+        # Iconic 1997 Cheat Units (5 directions!)
+        "unit_bigdaddy":          (715, 713, 713, 496, None),
+        "unit_photon_man":        (603, 603, 604, 606, None),
+        "unit_nuke_trooper":      (603, 603, 604, 606, (1.18, 0.90, 0.72)),
+        # Animated Wildlife (Idle/Graze, Walk/Flee, Attack/Die, Dead Carcass!)
+        "resource_gazelle":       (479, 480, 331, 392, None),
+        "resource_elephant":      (428, 667, 408, 386, None),
     }
     for stem, (idle_s, walk_s, act_s, die_s, tint) in unit_sheets.items():
         meta = build_unit_sheet(
@@ -693,53 +957,57 @@ def main() -> None:
     # 7. Extract Original Sound Effects (SOUNDS.DRS + INTERFAC.DRS WAVs -> OGG)
     print("==> Extracting original 1997 SFX (SOUNDS.DRS & INTERFAC.DRS -> OGG)...")
     sfx_map: dict[str, tuple[DrsArchive, int]] = {
-        "sfx_select.ogg": (sounds, 5118),        # homus.wav
-        "sfx_move.ogg": (sounds, 5143),          # mayte.wav / move acknowledgement
-        "sfx_chop.ogg": (sounds, 5048),          # chops2.wav
-        "sfx_build.ogg": (sounds, 5107),         # hammer.wav
-        "sfx_sword.ogg": (sounds, 5193),         # sword4.wav
-        "sfx_bow.ogg": (sounds, 5009),           # arrow1.wav
-        "sfx_catapult.ogg": (sounds, 5041),      # catapick.wav
-        "sfx_complete.ogg": (sounds, 5032),      # build.wav
-        "sfx_age_up.ogg": (interfac, 50300),     # age/UI fanfare
-        "sfx_heal.ogg": (sounds, 5109),          # heal.wav
-        "sfx_convert.ogg": (sounds, 5050),       # convert1.wav (WOLOLO!)
-        "sfx_fish.ogg": (sounds, 5182),          # splash1.wav
-        "sfx_trade.ogg": (sounds, 5142),         # market.wav
-        "sfx_death.ogg": (sounds, 5003),         # adeath.wav
-        "sfx_cheat.ogg": (sounds, 5071),         # dramatic elephant/cheat fanfare
+        "sfx_select.ogg": (sounds, 5118),
+        "sfx_move.ogg": (sounds, 5143),
+        "sfx_chop.ogg": (sounds, 5048),
+        "sfx_build.ogg": (sounds, 5107),
+        "sfx_sword.ogg": (sounds, 5193),
+        "sfx_bow.ogg": (sounds, 5009),
+        "sfx_catapult.ogg": (sounds, 5041),
+        "sfx_complete.ogg": (sounds, 5032),
+        "sfx_age_up.ogg": (interfac, 50300),
+        "sfx_heal.ogg": (sounds, 5109),
+        "sfx_convert.ogg": (sounds, 5050),
+        "sfx_fish.ogg": (sounds, 5182),
+        "sfx_trade.ogg": (sounds, 5142),
+        "sfx_death.ogg": (sounds, 5003),
+        "sfx_cheat.ogg": (sounds, 5071),
     }
     for fname, (arc, rid) in sfx_map.items():
         wav = arc.get(rid)
         if wav and wav[:4] == b"RIFF":
-            convert_wav_bytes_to_ogg(wav, OUT_AUDIO / fname)
+            out_f = OUT_AUDIO / fname
+            if not out_f.exists():
+                convert_wav_bytes_to_ogg(wav, out_f)
 
     # 8. Extract all 25 Iconic Original Taunts (TAUNT001..025.WAV -> OGG)
-    print("==> Converting all 25 original Taunts (TAUNT001..025.WAV -> OGG)...")
+    print("==> Verifying all 25 original Taunts (TAUNT001..025.WAV -> OGG)...")
     taunt_count = 0
     for i in range(1, 26):
         wav_p = sound_dir / f"TAUNT{i:03d}.WAV"
         if wav_p.exists():
-            convert_wav_bytes_to_ogg(wav_p.read_bytes(), OUT_AUDIO / f"taunt_{i:02d}.ogg")
+            out_t = OUT_AUDIO / f"taunt_{i:02d}.ogg"
+            if not out_t.exists():
+                convert_wav_bytes_to_ogg(wav_p.read_bytes(), out_t)
             taunt_count += 1
     manifest["taunt_count"] = taunt_count
 
     # 9. Rip Original Red Book CD Audio Music Tracks from AOE.bin / AOE.cue
-    print("==> Extracting original Red Book CD Audio soundtrack (AOE.bin / AOE.cue -> OGG)...")
+    print("==> Verifying original Red Book CD Audio soundtrack (AOE.bin / AOE.cue -> OGG)...")
     music_tracks = extract_cdda_tracks()
     manifest["music_tracks"] = music_tracks
-    print(f"    Extracted {len(music_tracks)} CD audio tracks!")
+    print(f"    Verified {len(music_tracks)} CD audio tracks!")
 
-    # 10. Convert Original INTRO.AVI -> intro_original.ogv
+    # 10. Convert Original INTRO.AVI -> intro_original.ogv (with Indeo 4.1 B-frame fix!)
     has_intro = convert_intro_video()
     manifest["has_intro_video"] = has_intro
 
     (OUT_THEME / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     print(
         f"DONE! Extracted original 1997 theme to {OUT_THEME}: "
-        f"{len(manifest['sprites'])} sprites, {len(manifest['sheets'])} animated sheets, "
-        f"{len(manifest['age_buildings'])} multi-age buildings, {taunt_count} taunts, "
-        f"{len(music_tracks)} CD music tracks, intro_video={has_intro}."
+        f"{len(manifest['sprites'])} sprites, {len(manifest['sheets'])} 5-dir sheets, "
+        f"{len(manifest['icons'])} HUD icons, {len(manifest['terrain_atlases'])} terrain atlases, "
+        f"{len(manifest['border_atlases'])} border atlases, intro_video={has_intro}."
     )
 
 

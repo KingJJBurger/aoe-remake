@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::lobby::{
-    AiDifficulty, CivilizationId, GameSpeed, MapSize, MapType, PlayerColor, RevealMap, StartingAge,
-    StartingResources, VictoryCondition,
+    AiDifficulty, CivilizationId, GameSpeed, MapGeneratorStyle, MapSize, MapType, PlayerColor,
+    RevealMap, StartingAge, StartingResources, VictoryCondition,
 };
 
 /// In-match player identifier (`0..8`).
@@ -379,6 +379,10 @@ pub struct MatchInit {
     pub full_tech_tree: bool,
     #[serde(default = "default_match_cheats")]
     pub cheats_enabled: bool,
+    #[serde(default = "default_match_auto_reseed")]
+    pub auto_reseed_allowed: bool,
+    #[serde(default)]
+    pub map_generator: MapGeneratorStyle,
     /// Number of simulation ticks per lockstep turn (e.g., 2 ticks @ 20Hz = 10 turns/sec).
     pub ticks_per_turn: u8,
     /// Lockstep command delay in turns (e.g., 2 turns = 200ms).
@@ -387,6 +391,10 @@ pub struct MatchInit {
 }
 
 const fn default_match_cheats() -> bool {
+    true
+}
+
+const fn default_match_auto_reseed() -> bool {
     true
 }
 

@@ -10,6 +10,7 @@ extends Camera2D
 @export var pan_speed: float = 650.0
 
 var touch_mode: bool = false
+var input_locked: bool = false
 var _target_zoom: float = 1.0
 var _dragging: bool = false
 
@@ -47,6 +48,9 @@ func zoom_by_factor(factor: float, anchor_screen_pos: Vector2 = Vector2(-1.0, -1
 
 
 func _process(delta: float) -> void:
+	if input_locked:
+		_dragging = false
+		return
 	var move := Vector2.ZERO
 	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
 		move.y -= 1.0
@@ -65,6 +69,9 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if input_locked:
+		_dragging = false
+		return
 	if event is InputEventMagnifyGesture:
 		var mg := event as InputEventMagnifyGesture
 		zoom_by_factor(mg.factor, mg.position)

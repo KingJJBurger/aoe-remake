@@ -12,8 +12,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use aoe_protocol::lobby::{
-    AiDifficulty, CivilizationId, GameSpeed, MapSize, MapType, RevealMap, StartingAge,
-    StartingResources, VictoryCondition,
+    AiDifficulty, CivilizationId, GameSpeed, MapGeneratorStyle, MapSize, MapType, RevealMap,
+    StartingAge, StartingResources, VictoryCondition,
 };
 use aoe_protocol::sim_types::{
     Age, BuildingKind, CheatAuditEntry, DiplomaticStance, EntityId, MatchInit, MatchPlayerSummary,
@@ -36,7 +36,7 @@ use crate::entity::{
 };
 use crate::fixed::{Fixed, FixedVec2};
 use crate::fog::{FOG_EXPLORED, FOG_VISIBLE, FogOfWar};
-use crate::ids::{ProjectileKind, SoundId, SpriteId, TileTypeId, UnitAnimState};
+use crate::ids::{ProjectileKind, SoundId, SpriteId, TileTypeId, UnitAnimState, VillagerRole};
 use crate::map::IsoMap;
 
 /// Simulation ticks executed per second (20 Hz).
@@ -80,6 +80,7 @@ pub struct RenderUnit {
     pub facing_left: bool,
     pub facing_dir: u8,
     pub anim_state: UnitAnimState,
+    pub villager_role: VillagerRole,
     pub stance: UnitStance,
     pub passengers: u8,
     pub is_idle: bool,
@@ -123,8 +124,15 @@ pub struct RenderResource {
     pub kind: ResourceKind,
     pub sprite: SpriteId,
     pub tile: TileCoord,
+    pub pos_x_milli: i64,
+    pub pos_y_milli: i64,
     pub remaining: u32,
     pub is_huntable: bool,
+    pub hp: i32,
+    pub max_hp: i32,
+    pub alive: bool,
+    pub facing_dir: u8,
+    pub anim_state: u8,
     pub owner: Option<PlayerId>,
 }
 
@@ -198,6 +206,8 @@ pub struct RenderSnapshot {
     pub reveal_map: RevealMap,
     pub game_speed: GameSpeed,
     pub cheats_enabled: bool,
+    pub auto_reseed_allowed: bool,
+    pub map_generator: MapGeneratorStyle,
     pub speed_cheat_mult: u8,
     pub state_hash: [u8; 32],
     pub finished: bool,
@@ -220,6 +230,7 @@ pub struct RenderSnapshot {
 
 /// Deterministic RTS world state.
 #[derive(Debug, Clone)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct SimWorld {
     pub match_id: String,
     pub map_size: MapSize,
@@ -232,6 +243,8 @@ pub struct SimWorld {
     pub game_speed: GameSpeed,
     pub full_tech_tree: bool,
     pub cheats_enabled: bool,
+    pub auto_reseed_allowed: bool,
+    pub map_generator: MapGeneratorStyle,
     pub speed_cheat_mult: u8,
     pub ticks_per_turn: u8,
     pub tick: u64,
@@ -262,7 +275,8 @@ impl SimWorld {
     #[must_use]
     pub fn new(init: &MatchInit) -> Self {
         let mut rng = ChaCha8Rng::seed_from_u64(init.seed);
-        let map = IsoMap::generate(init.map_size, init.map_type, &mut rng);
+        let map =
+            IsoMap::generate_with_style(init.map_size, init.map_type, init.map_generator, &mut rng);
         let fog = FogOfWar::new(map.width, map.height);
 
         let mut world = Self {
@@ -277,6 +291,8 @@ impl SimWorld {
             game_speed: init.game_speed,
             full_tech_tree: init.full_tech_tree,
             cheats_enabled: init.cheats_enabled,
+            auto_reseed_allowed: init.auto_reseed_allowed,
+            map_generator: init.map_generator,
             speed_cheat_mult: 1,
             ticks_per_turn: init.ticks_per_turn.max(1),
             tick: 0,
@@ -356,7 +372,7 @@ impl SimWorld {
                 buildings_constructed: 0,
                 buildings_razed: 0,
                 cheats_count: 0,
-                auto_reseed_farms: true,
+                auto_reseed_farms: init.auto_reseed_allowed,
                 pop_bonus: 0,
                 god_mode: false,
                 steroids_mode: false,
@@ -704,9 +720,18 @@ impl SimWorld {
                         kind: ResourceKind::Food,
                         sprite: SpriteId::ResourceFish,
                         tile: t,
+                        pos: FixedVec2::tile_center(t),
                         remaining: 250,
                         is_huntable: false,
                         owner: None,
+                        hp: 0,
+                        max_hp: 0,
+                        alive: false,
+                        facing_dir: 1,
+                        anim_state: 0,
+                        flee_target: None,
+                        aggro_unit_id: None,
+                        action_timer: 0,
                     },
                 );
                 fish_count += 1;
@@ -811,6 +836,7 @@ impl SimWorld {
                 facing_left: false,
                 facing_dir: 1,
                 anim_state: UnitAnimState::Idle,
+                villager_role: VillagerRole::Default,
                 passengers: Vec::new(),
             },
         );
@@ -904,6 +930,20 @@ impl SimWorld {
         if !is_farm && !is_huntable {
             self.map.set_blocked(tile, true);
         }
+        let (max_hp, alive) = if is_huntable {
+            if sprite == SpriteId::ResourceElephant {
+                (45, true)
+            } else {
+                (8, true)
+            }
+        } else {
+            (0, false)
+        };
+        let initial_dir = if is_huntable {
+            (self.rng.next_u32() % 8) as u8
+        } else {
+            1
+        };
         self.resources.insert(
             id,
             ResourceNode {
@@ -911,9 +951,18 @@ impl SimWorld {
                 kind,
                 sprite,
                 tile,
+                pos: FixedVec2::tile_center(tile),
                 remaining: amount,
                 is_huntable,
                 owner,
+                hp: max_hp,
+                max_hp,
+                alive,
+                facing_dir: initial_dir,
+                anim_state: 0,
+                flee_target: None,
+                aggro_unit_id: None,
+                action_timer: 0,
             },
         );
         Some(id)
@@ -1108,69 +1157,86 @@ impl SimWorld {
 
         match cmd {
             PlayerCommand::MoveUnits { unit_ids, target } => {
-                if !self.map.in_bounds(*target) {
-                    return;
-                }
+                let clamped = self.map.clamp_tile(*target);
                 let mut moved = false;
                 for &uid in unit_ids {
                     if let Some(u) = self.units.get(&uid) {
                         if u.owner != player_id {
                             continue;
                         }
-                        let path =
+                        let naval = u.kind.is_naval();
+                        let dest = if self.map.is_traversable(clamped, naval) {
+                            clamped
+                        } else {
                             self.map
-                                .find_path_mode(u.pos.to_tile(), *target, u.kind.is_naval());
+                                .nearest_traversable(clamped, 12, naval)
+                                .unwrap_or(clamped)
+                        };
+                        let path = self.map.find_path_mode(u.pos.to_tile(), dest, naval);
                         if let Some(u_mut) = self.units.get_mut(&uid) {
-                            u_mut.order = UnitOrder::MoveTo { target: *target };
-                            u_mut.guard_pos = FixedVec2::tile_center(*target);
+                            u_mut.order = UnitOrder::MoveTo { target: dest };
+                            u_mut.guard_pos = FixedVec2::tile_center(dest);
                             u_mut.path = path;
+                            if u_mut.kind == UnitKind::Villager && u_mut.carry_amount == 0 {
+                                u_mut.villager_role = VillagerRole::Default;
+                            }
                             moved = true;
                         }
                     }
                 }
                 if moved {
-                    self.emit_event(SoundId::UnitMove, *target, Some(player_id));
+                    self.emit_event(SoundId::UnitMove, clamped, Some(player_id));
                 }
             }
             PlayerCommand::AttackMove { unit_ids, target } => {
-                if !self.map.in_bounds(*target) {
-                    return;
-                }
+                let clamped = self.map.clamp_tile(*target);
                 let mut moved = false;
                 for &uid in unit_ids {
                     if let Some(u) = self.units.get(&uid)
                         && u.owner == player_id
                     {
-                        let path =
+                        let naval = u.kind.is_naval();
+                        let dest = if self.map.is_traversable(clamped, naval) {
+                            clamped
+                        } else {
                             self.map
-                                .find_path_mode(u.pos.to_tile(), *target, u.kind.is_naval());
+                                .nearest_traversable(clamped, 12, naval)
+                                .unwrap_or(clamped)
+                        };
+                        let path = self.map.find_path_mode(u.pos.to_tile(), dest, naval);
                         if let Some(u_mut) = self.units.get_mut(&uid) {
-                            u_mut.order = UnitOrder::AttackMove { target: *target };
-                            u_mut.guard_pos = FixedVec2::tile_center(*target);
+                            u_mut.order = UnitOrder::AttackMove { target: dest };
+                            u_mut.guard_pos = FixedVec2::tile_center(dest);
                             u_mut.path = path;
                             moved = true;
                         }
                     }
                 }
                 if moved {
-                    self.emit_event(SoundId::UnitMove, *target, Some(player_id));
+                    self.emit_event(SoundId::UnitMove, clamped, Some(player_id));
                 }
             }
             PlayerCommand::Patrol { unit_ids, target } => {
-                if !self.map.in_bounds(*target) {
-                    return;
-                }
+                let clamped = self.map.clamp_tile(*target);
                 let mut moved = false;
                 for &uid in unit_ids {
                     if let Some(u) = self.units.get(&uid)
                         && u.owner == player_id
                     {
+                        let naval = u.kind.is_naval();
+                        let dest = if self.map.is_traversable(clamped, naval) {
+                            clamped
+                        } else {
+                            self.map
+                                .nearest_traversable(clamped, 12, naval)
+                                .unwrap_or(clamped)
+                        };
                         let origin = u.pos.to_tile();
-                        let path = self.map.find_path_mode(origin, *target, u.kind.is_naval());
+                        let path = self.map.find_path_mode(origin, dest, naval);
                         if let Some(u_mut) = self.units.get_mut(&uid) {
                             u_mut.order = UnitOrder::Patrol {
                                 origin,
-                                target: *target,
+                                target: dest,
                                 going_to_target: true,
                             };
                             u_mut.path = path;
@@ -1179,7 +1245,7 @@ impl SimWorld {
                     }
                 }
                 if moved {
-                    self.emit_event(SoundId::UnitMove, *target, Some(player_id));
+                    self.emit_event(SoundId::UnitMove, clamped, Some(player_id));
                 }
             }
             PlayerCommand::SetUnitStance { unit_ids, stance } => {
@@ -1299,16 +1365,14 @@ impl SimWorld {
                 transport_id,
                 target,
             } => {
-                if !self.map.in_bounds(*target) {
-                    return;
-                }
+                let clamped = self.map.clamp_tile(*target);
                 if let Some(t) = self.units.get(transport_id)
                     && t.owner == player_id
                     && t.kind == UnitKind::TransportShip
                 {
-                    let path = self.map.find_path_mode(t.pos.to_tile(), *target, true);
+                    let path = self.map.find_path_mode(t.pos.to_tile(), clamped, true);
                     if let Some(t_mut) = self.units.get_mut(transport_id) {
-                        t_mut.order = UnitOrder::UnloadAt { target: *target };
+                        t_mut.order = UnitOrder::UnloadAt { target: clamped };
                         t_mut.path = path;
                     }
                 }
@@ -1687,11 +1751,11 @@ impl SimWorld {
                 }
             }
             PlayerCommand::SetRallyPoint { building_id, tile } => {
-                if self.map.in_bounds(*tile)
-                    && let Some(b) = self.buildings.get_mut(building_id)
+                let clamped = self.map.clamp_tile(*tile);
+                if let Some(b) = self.buildings.get_mut(building_id)
                     && b.owner == player_id
                 {
-                    b.rally_point = Some(*tile);
+                    b.rally_point = Some(clamped);
                 }
             }
             PlayerCommand::AdvanceAge { building_id } => {
@@ -1749,7 +1813,9 @@ impl SimWorld {
                 self.execute_cheat(player_id, code);
             }
             PlayerCommand::SetAutoReseedFarms { enabled } => {
-                if let Some(p) = self.players.get_mut(&player_id) {
+                if self.auto_reseed_allowed
+                    && let Some(p) = self.players.get_mut(&player_id)
+                {
                     p.auto_reseed_farms = *enabled;
                 }
             }
@@ -2141,9 +2207,29 @@ impl SimWorld {
         if let Some(b) = self.buildings.get(&id) {
             return Some(b.center());
         }
-        self.resources
-            .get(&id)
-            .map(|r| FixedVec2::tile_center(r.tile))
+        self.resources.get(&id).map(|r| r.pos)
+    }
+
+    const fn villager_role_for_resource(
+        sprite: SpriteId,
+        is_huntable: bool,
+        alive: bool,
+    ) -> VillagerRole {
+        if is_huntable {
+            if alive {
+                VillagerRole::Hunter
+            } else {
+                VillagerRole::Butcher
+            }
+        } else {
+            match sprite {
+                SpriteId::ResourceTree => VillagerRole::Lumberjack,
+                SpriteId::ResourceGoldMine | SpriteId::ResourceStoneMine => VillagerRole::Miner,
+                SpriteId::ResourceFarmPlot => VillagerRole::Farmer,
+                SpriteId::ResourceBerryBush => VillagerRole::Forager,
+                _ => VillagerRole::Default,
+            }
+        }
     }
 
     #[must_use]
@@ -2372,31 +2458,150 @@ impl SimWorld {
             self.corpses.remove(&cid);
         }
 
-        // 0b. Gentle deterministic roaming for untouched wild Gazelles/Elephants
-        if self.tick.is_multiple_of(50) {
-            let hunt_ids: Vec<EntityId> = self
-                .resources
-                .values()
-                .filter(|r| r.is_huntable)
-                .map(|r| r.id)
-                .collect();
-            for hid in hunt_ids {
+        // 0b. Live Wildlife AI: fleeing Gazelles, counter-attacking Elephants, gentle grazing
+        let mut wildlife_damage_events: Vec<(EntityId, i32, TileCoord)> = Vec::new();
+        let mut wildlife_sound_events: Vec<(SoundId, TileCoord, Option<PlayerId>)> = Vec::new();
+        let hunt_ids: Vec<EntityId> = self
+            .resources
+            .values()
+            .filter(|r| r.is_huntable && r.alive)
+            .map(|r| r.id)
+            .collect();
+        for hid in hunt_ids {
+            let Some((sprite, cur_pos, cur_tile, hp, max_hp, flee_t, aggro_u, act_t)) =
+                self.resources.get(&hid).map(|r| {
+                    (
+                        r.sprite,
+                        r.pos,
+                        r.tile,
+                        r.hp,
+                        r.max_hp,
+                        r.flee_target,
+                        r.aggro_unit_id,
+                        r.action_timer,
+                    )
+                })
+            else {
+                continue;
+            };
+            if act_t > 0
+                && let Some(r) = self.resources.get_mut(&hid)
+            {
+                r.action_timer -= 1;
+            }
+
+            // Elephant counter-attack against provoking hunter
+            if sprite == SpriteId::ResourceElephant
+                && let Some(target_uid) = aggro_u
+            {
+                let target_info = self
+                    .units
+                    .get(&target_uid)
+                    .map(|u| (u.pos, u.pos.to_tile()));
+                if let Some((tpos, ttile)) = target_info
+                    && cur_pos.distance(tpos) <= Fixed::from_int(10)
+                {
+                    let fdir = Self::iso_facing_dir(
+                        tpos.x.raw() - cur_pos.x.raw(),
+                        tpos.y.raw() - cur_pos.y.raw(),
+                    );
+                    if cur_pos.distance(tpos) <= Fixed::from_milli(1_650) {
+                        if let Some(r) = self.resources.get_mut(&hid) {
+                            r.facing_dir = fdir;
+                            r.anim_state = 2; // Attack swipe
+                            if r.action_timer == 0 {
+                                r.action_timer = 22;
+                                wildlife_damage_events.push((target_uid, 8, ttile));
+                                wildlife_sound_events.push((SoundId::AttackHit, ttile, None));
+                            }
+                        }
+                    } else {
+                        let (next_pos, _) = cur_pos.step_toward(tpos, Fixed::from_milli(78));
+                        let next_tile = next_pos.to_tile();
+                        if self.map.is_walkable(next_tile)
+                            && let Some(r) = self.resources.get_mut(&hid)
+                        {
+                            r.pos = next_pos;
+                            r.tile = next_tile;
+                            r.facing_dir = fdir;
+                            r.anim_state = 1;
+                        }
+                    }
+                    continue;
+                } else if let Some(r) = self.resources.get_mut(&hid) {
+                    r.aggro_unit_id = None;
+                    r.anim_state = 0;
+                }
+            }
+
+            // Fleeing or calmly strolling toward flee_target
+            if let Some(ft) = flee_t {
+                let target_pos = FixedVec2::tile_center(ft);
+                let spd = if hp < max_hp && sprite == SpriteId::ResourceGazelle {
+                    Fixed::from_milli(118) // Fast panicked Gazelle sprint
+                } else {
+                    Fixed::from_milli(36) // Calm grazing stroll
+                };
+                let fdir = Self::iso_facing_dir(
+                    target_pos.x.raw() - cur_pos.x.raw(),
+                    target_pos.y.raw() - cur_pos.y.raw(),
+                );
+                let (next_pos, arrived) = cur_pos.step_toward(target_pos, spd);
+                let next_tile = next_pos.to_tile();
+                if arrived || !self.map.is_walkable(next_tile) {
+                    if let Some(r) = self.resources.get_mut(&hid) {
+                        if self.map.is_walkable(next_tile) {
+                            r.pos = next_pos;
+                            r.tile = next_tile;
+                        }
+                        r.flee_target = None;
+                        r.anim_state = 0;
+                    }
+                } else if let Some(r) = self.resources.get_mut(&hid) {
+                    r.pos = next_pos;
+                    r.tile = next_tile;
+                    r.facing_dir = fdir;
+                    r.anim_state = 1;
+                }
+            } else if (self.tick + u64::from(hid) * 7).is_multiple_of(110) {
                 let being_hunted = self.units.values().any(
                     |u| matches!(u.order, UnitOrder::Gather { resource_id } if resource_id == hid),
                 );
-                if !being_hunted && let Some(cur_tile) = self.resources.get(&hid).map(|r| r.tile) {
-                    let dir = (self.rng.next_u32() % 4) as i32;
-                    let (dx, dy) = match dir {
-                        0 => (1, 0),
-                        1 => (-1, 0),
-                        2 => (0, 1),
-                        _ => (0, -1),
-                    };
-                    let cand = TileCoord::new(cur_tile.x + dx, cur_tile.y + dy);
-                    if self.map.is_walkable(cand)
+                if !being_hunted {
+                    let dx = (self.rng.next_u32() % 5) as i32 - 2;
+                    let dy = (self.rng.next_u32() % 5) as i32 - 2;
+                    let cand = self
+                        .map
+                        .clamp_tile(TileCoord::new(cur_tile.x + dx, cur_tile.y + dy));
+                    if (dx != 0 || dy != 0)
+                        && self.map.is_walkable(cand)
                         && let Some(r) = self.resources.get_mut(&hid)
                     {
-                        r.tile = cand;
+                        r.flee_target = Some(cand);
+                    }
+                }
+            } else if let Some(r) = self.resources.get_mut(&hid) {
+                r.anim_state = 0;
+            }
+        }
+
+        // Apply wildlife counter-attack damage (Elephants defending themselves)
+        for (target_uid, dmg, hit_tile) in wildlife_damage_events {
+            if let Some(v_owner) = self.units.get(&target_uid).map(|u| u.owner) {
+                if self.players.get(&v_owner).is_some_and(|p| p.god_mode) {
+                    continue;
+                }
+                let killed = if let Some(tu) = self.units.get_mut(&target_uid) {
+                    tu.hp -= dmg;
+                    tu.hp <= 0
+                } else {
+                    false
+                };
+                if killed && let Some(dead_u) = self.units.remove(&target_uid) {
+                    self.spawn_corpse(&dead_u);
+                    wildlife_sound_events.push((SoundId::UnitDeath, hit_tile, Some(v_owner)));
+                    if let Some(v) = self.players.get_mut(&v_owner) {
+                        v.units_lost += 1;
                     }
                 }
             }
@@ -2414,7 +2619,7 @@ impl SimWorld {
         let mut board_events: Vec<(EntityId, EntityId)> = Vec::new();
         let mut unload_events: Vec<(EntityId, TileCoord)> = Vec::new();
         let mut depleted_resources: Vec<EntityId> = Vec::new();
-        let mut sound_events: Vec<(SoundId, TileCoord, Option<PlayerId>)> = Vec::new();
+        let mut sound_events: Vec<(SoundId, TileCoord, Option<PlayerId>)> = wildlife_sound_events;
 
         for uid in unit_ids {
             let Some(unit) = self.units.get(&uid).cloned() else {
@@ -2467,6 +2672,9 @@ impl SimWorld {
             match next_unit.order.clone() {
                 UnitOrder::Idle => {
                     next_unit.anim_state = UnitAnimState::Idle;
+                    if next_unit.kind == UnitKind::Villager && next_unit.carry_amount == 0 {
+                        next_unit.villager_role = VillagerRole::Default;
+                    }
                 }
                 UnitOrder::MoveTo { .. } => {
                     Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
@@ -2668,10 +2876,10 @@ impl SimWorld {
                     }
                 }
                 UnitOrder::Gather { resource_id } => {
-                    let Some((res_tile, res_sprite, res_huntable)) = self
-                        .resources
-                        .get(&resource_id)
-                        .map(|r| (r.tile, r.sprite, r.is_huntable))
+                    let Some((res_tile, res_pos, res_sprite, res_huntable, res_alive, res_kind)) =
+                        self.resources
+                            .get(&resource_id)
+                            .map(|r| (r.tile, r.pos, r.sprite, r.is_huntable, r.alive, r.kind))
                     else {
                         next_unit.order = UnitOrder::Idle;
                         next_unit.anim_state = UnitAnimState::Idle;
@@ -2679,7 +2887,61 @@ impl SimWorld {
                         self.units.insert(uid, next_unit);
                         continue;
                     };
-                    let res_pos = FixedVec2::tile_center(res_tile);
+                    if next_unit.kind == UnitKind::Villager {
+                        next_unit.villager_role =
+                            Self::villager_role_for_resource(res_sprite, res_huntable, res_alive);
+                    }
+
+                    // Authentic AoE 1 Hunting: living Gazelles & Elephants must first be hunted
+                    // with thrown spears before they can be butchered for meat!
+                    if res_huntable && res_alive {
+                        let hunt_range = Fixed::from_milli(2_700);
+                        if next_unit.pos.distance(res_pos) > hunt_range {
+                            if next_unit.path.is_empty() || self.tick.is_multiple_of(8) {
+                                next_unit.path = self.map.find_path_mode(
+                                    next_unit.pos.to_tile(),
+                                    res_tile,
+                                    is_naval,
+                                );
+                            }
+                            Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
+                            next_unit.anim_state = UnitAnimState::Walk;
+                        } else {
+                            next_unit.path.clear();
+                            Self::face_toward(&mut next_unit, res_pos);
+                            next_unit.anim_state = UnitAnimState::Attack;
+                            if next_unit.action_timer == 0 {
+                                let spear_dmg =
+                                    if self.players.get(&next_unit.owner).is_some_and(|p| {
+                                        p.has_tech(TechId::HuntingDogs)
+                                            || p.civ == CivilizationId::Persian
+                                    }) {
+                                        6
+                                    } else {
+                                        4
+                                    };
+                                projectile_spawns.push((
+                                    next_unit.owner,
+                                    UnitKind::Villager,
+                                    ProjectileKind::Spear,
+                                    next_unit.pos,
+                                    resource_id,
+                                    res_pos,
+                                    spear_dmg,
+                                    0,
+                                ));
+                                next_unit.action_timer = 22;
+                                sound_events.push((
+                                    SoundId::BowShoot,
+                                    next_unit.pos.to_tile(),
+                                    Some(next_unit.owner),
+                                ));
+                            }
+                        }
+                        self.units.insert(uid, next_unit);
+                        continue;
+                    }
+
                     let reach = if res_sprite == SpriteId::ResourceFish {
                         Fixed::from_milli(2_400)
                     } else {
@@ -2699,13 +2961,7 @@ impl SimWorld {
                         Self::face_toward(&mut next_unit, res_pos);
                         next_unit.anim_state = UnitAnimState::Gather;
                         if next_unit.action_timer == 0 {
-                            let gt = self.gather_ticks_for(
-                                next_unit.owner,
-                                self.resources
-                                    .get(&resource_id)
-                                    .map_or(ResourceKind::Food, |r| r.kind),
-                                res_huntable,
-                            );
+                            let gt = self.gather_ticks_for(next_unit.owner, res_kind, res_huntable);
                             let gathered_kind = if let Some(res) =
                                 self.resources.get_mut(&resource_id)
                             {
@@ -2839,6 +3095,9 @@ impl SimWorld {
                     }
                 }
                 UnitOrder::Build { building_id } => {
+                    if next_unit.kind == UnitKind::Villager {
+                        next_unit.villager_role = VillagerRole::Builder;
+                    }
                     let Some((b_center, b_footprint, complete)) = self
                         .buildings
                         .get(&building_id)
@@ -2880,6 +3139,9 @@ impl SimWorld {
                     }
                 }
                 UnitOrder::Repair { building_id } => {
+                    if next_unit.kind == UnitKind::Villager {
+                        next_unit.villager_role = VillagerRole::Builder;
+                    }
                     let Some((b_center, b_footprint, needs_repair)) = self
                         .buildings
                         .get(&building_id)
@@ -3322,9 +3584,10 @@ impl SimWorld {
             self.projectiles.remove(&pid);
         }
 
-        // 5. Apply depleted resources (Modern QoL: Auto-Reseed Farms if enabled & affordable!)
+        // 5. Apply depleted resources (Modern QoL: Auto-Reseed Farms if allowed, enabled & affordable!)
         for rid in depleted_resources {
-            let auto_reseeded = if let Some(res) = self.resources.get(&rid)
+            let auto_reseeded = if self.auto_reseed_allowed
+                && let Some(res) = self.resources.get(&rid)
                 && res.sprite == SpriteId::ResourceFarmPlot
                 && let Some(owner) = res.owner
                 && let Some(p) = self.players.get(&owner)
@@ -3553,6 +3816,73 @@ impl SimWorld {
                         }
                     }
                 }
+            } else if let Some((res_sprite, res_pos, is_alive)) = self
+                .resources
+                .get(&target_id)
+                .filter(|r| r.is_huntable)
+                .map(|r| (r.sprite, r.pos, r.alive))
+                && is_alive
+            {
+                let killed = if let Some(res) = self.resources.get_mut(&target_id) {
+                    res.hp -= raw_damage.max(1);
+                    if res.hp <= 0 {
+                        res.hp = 0;
+                        res.alive = false;
+                        res.anim_state = 3; // Dead carcass ready for butchering
+                        res.flee_target = None;
+                        res.aggro_unit_id = None;
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
+                if killed {
+                    sound_events.push((SoundId::UnitDeath, hit_tile, None));
+                } else {
+                    // Nearest hunter from attacker_owner determines Gazelle flee vector or Elephant aggro
+                    let nearest_hunter = self
+                        .units
+                        .values()
+                        .filter(|u| u.owner == attacker_owner && u.kind == UnitKind::Villager)
+                        .min_by_key(|u| (u.pos.distance(res_pos), u.id))
+                        .map(|u| (u.id, u.pos));
+                    if let Some((hunter_id, hunter_pos)) = nearest_hunter {
+                        if res_sprite == SpriteId::ResourceGazelle {
+                            let dx = res_pos.x.raw() - hunter_pos.x.raw();
+                            let dy = res_pos.y.raw() - hunter_pos.y.raw();
+                            let step_x = if dx > 200 {
+                                6
+                            } else if dx < -200 {
+                                -6
+                            } else {
+                                ((self.rng.next_u32() % 5) as i32) - 2
+                            };
+                            let step_y = if dy > 200 {
+                                6
+                            } else if dy < -200 {
+                                -6
+                            } else {
+                                ((self.rng.next_u32() % 5) as i32) - 2
+                            };
+                            let raw_flee = self.map.clamp_tile(TileCoord::new(
+                                res_pos.to_tile().x + step_x,
+                                res_pos.to_tile().y + step_y,
+                            ));
+                            let flee_tile =
+                                self.map.nearest_walkable(raw_flee, 6).unwrap_or(raw_flee);
+                            if let Some(res) = self.resources.get_mut(&target_id) {
+                                res.flee_target = Some(flee_tile);
+                                res.anim_state = 1;
+                            }
+                        } else if res_sprite == SpriteId::ResourceElephant
+                            && let Some(res) = self.resources.get_mut(&target_id)
+                        {
+                            res.aggro_unit_id = Some(hunter_id);
+                        }
+                    }
+                }
             }
         }
 
@@ -3679,6 +4009,27 @@ impl SimWorld {
         }
     }
 
+    /// Deterministic 8-way isometric screen compass direction (`0=E, 1=SE, 2=S, 3=SW, 4=W, 5=NW, 6=N, 7=NE`).
+    /// Accounts for the exact 2:1 isometric projection (`screen_x ∝ 2*(dx-dy)`, `screen_y ∝ dx+dy`)
+    /// so every cardinal and diagonal tile step faces its true on-screen visual direction.
+    fn iso_facing_dir(dx: i64, dy: i64) -> u8 {
+        let horiz = (dx - dy) * 2;
+        let vert = dx + dy;
+        let abs_h = horiz.abs();
+        let abs_v = vert.abs();
+        if abs_h * 5 > abs_v * 12 {
+            if horiz >= 0 { 0 } else { 4 }
+        } else if abs_v * 5 > abs_h * 12 {
+            if vert >= 0 { 2 } else { 6 }
+        } else if horiz >= 0 {
+            if vert >= 0 { 1 } else { 7 }
+        } else if vert >= 0 {
+            3
+        } else {
+            5
+        }
+    }
+
     fn face_toward(unit: &mut Unit, target: FixedVec2) {
         let dx = target.x.raw() - unit.pos.x.raw();
         let dy = target.y.raw() - unit.pos.y.raw();
@@ -3689,21 +4040,8 @@ impl SimWorld {
         } else if horiz > 5 {
             unit.facing_left = false;
         }
-        // Deterministic 8-way compass facing (`0=E, 1=SE, 2=S, 3=SW, 4=W, 5=NW, 6=N, 7=NE`)
         if horiz.abs() > 5 || vert.abs() > 5 {
-            let abs_h = horiz.abs();
-            let abs_v = vert.abs();
-            unit.facing_dir = if abs_h > abs_v * 2 {
-                if horiz >= 0 { 0 } else { 4 }
-            } else if abs_v > abs_h * 2 {
-                if vert >= 0 { 2 } else { 6 }
-            } else if horiz >= 0 {
-                if vert >= 0 { 1 } else { 7 }
-            } else if vert >= 0 {
-                3
-            } else {
-                5
-            };
+            unit.facing_dir = Self::iso_facing_dir(dx, dy);
         }
     }
 
@@ -3816,9 +4154,10 @@ impl SimWorld {
 
         for r in self.resources.values() {
             hasher.update(&r.id.to_le_bytes());
-            hasher.update(&[r.kind as u8]);
-            hasher.update(&r.tile.x.to_le_bytes());
-            hasher.update(&r.tile.y.to_le_bytes());
+            hasher.update(&[r.kind as u8, u8::from(r.alive), r.facing_dir]);
+            hasher.update(&r.pos.x.raw().to_le_bytes());
+            hasher.update(&r.pos.y.raw().to_le_bytes());
+            hasher.update(&r.hp.to_le_bytes());
             hasher.update(&r.remaining.to_le_bytes());
         }
 
@@ -3953,6 +4292,7 @@ impl SimWorld {
                 facing_left: u.facing_left,
                 facing_dir: u.facing_dir,
                 anim_state: u.anim_state,
+                villager_role: u.villager_role,
                 stance: u.stance,
                 passengers: u.passengers.len() as u8,
                 is_idle: matches!(u.order, UnitOrder::Idle),
@@ -4037,9 +4377,16 @@ impl SimWorld {
                 kind: r.kind,
                 sprite: r.sprite,
                 tile: r.tile,
+                pos_x_milli: r.pos.x.raw(),
+                pos_y_milli: r.pos.y.raw(),
                 remaining: r.remaining,
                 is_huntable: r.is_huntable,
                 owner: r.owner,
+                hp: r.hp,
+                max_hp: r.max_hp,
+                alive: r.alive,
+                facing_dir: r.facing_dir,
+                anim_state: r.anim_state,
             })
             .collect();
 
@@ -4124,6 +4471,8 @@ impl SimWorld {
             reveal_map: self.reveal_map,
             game_speed: self.game_speed,
             cheats_enabled: self.cheats_enabled,
+            auto_reseed_allowed: self.auto_reseed_allowed,
+            map_generator: self.map_generator,
             speed_cheat_mult: self.speed_cheat_mult,
             state_hash: self.state_hash(),
             finished: self.finished,

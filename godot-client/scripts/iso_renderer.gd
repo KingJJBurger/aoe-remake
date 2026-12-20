@@ -1,18 +1,30 @@
 class_name IsoRenderer
 extends Node2D
 
-## Frustum-culled Isometric Renderer (Original AoE 1997 / 0 A.D. Ancient / Enhanced HQ / Classic Pixel):
-## - True 3D-feeling Hills & Elevation (ELEV_STEP vertical offset + sunlit/shaded slope facets + accurate hill clicking!)
-## - Age-evolving Building Architecture (Stone -> Tool -> Bronze -> Iron)
-## - 3-State Fog of War & Shroud + Shallows River Fords
-## - Real 4x4 Animated Sprite Sheets (Idle, Walk, Action, Death) incl. BigDaddy, Photon Man & Nuke Trooper
-## - Decaying Corpses, Construction Scaffolding, Building Fire/Smoke VFX, Laser/Rocket/Nuke Projectiles!
+## High-Performance Chunked Isometric Renderer (Original AoE 1997 / 0 A.D. / Enhanced HQ / Pixel):
+## - 16x16 GPU-baked Terrain Chunks with authentic 1997 TERRAIN.DRS 3x3 variations & BORDER.DRS curved transitions
+## - Dirty-checked 16x16 Fog-of-War Chunks (0 draw calls on revealed chunks, 0 per-tile _draw() loops!)
+## - True 3D Hills (ELEV_STEP vertical offset + earthen cliff skirts + directional lighting + hill clicking)
+## - Full 8-Direction 5-Angle Genie SLP Facing, 7 Contextual Villager Roles, Animated Wildlife + HP Bars
+## - Frustum-culled Y-sorted Entities, Age-evolving Buildings, Corpses, Fire/Smoke VFX, Spears/Lasers/Nukes!
 
 const TILE_W := 64.0
 const TILE_H := 32.0
 const HALF_W := 32.0
 const HALF_H := 16.0
-const ELEV_STEP := 11.0
+const ELEV_STEP := 8.0
+const CHUNK_SIZE := 16
+const MAX_CHUNK_BAKES_PER_FRAME := 4
+const MAX_CACHED_CHUNKS := 80
+
+const TERRAIN_ATLAS_KEYS := {
+	0: "grass",
+	1: "dirt",
+	2: "sand",
+	3: "water",
+	4: "forest",
+	5: "shallows",
+}
 
 var bridge: AoeGameBridge
 var theme_loader: ThemeLoader
@@ -35,8 +47,20 @@ var build_ghost_footprint: int = 2
 var build_ghost_tile: Vector2i = Vector2i.ZERO
 var build_ghost_valid: bool = false
 
+# Live performance telemetry exposed to Debug/Insights overlay (F11)
+var perf_draw_ms: float = 0.0
+var perf_chunks_drawn: int = 0
+var perf_chunks_cached: int = 0
+var perf_chunks_baked_last: int = 0
+var perf_entities_drawn: int = 0
+
 var _anim_time: float = 0.0
 var _command_markers: Array[Dictionary] = []
+var _terrain_chunks: Dictionary = {}  # Vector2i -> {tex, origin, last_used}
+var _fog_chunks: Dictionary = {}      # Vector2i -> {hash, mode, img, tex, origin, poly}
+var _fog_shroud_img: Image = null
+var _fog_explored_img: Image = null
+var _frame_counter: int = 0
 
 
 func add_command_marker(world_pos: Vector2, color: Color) -> void:
@@ -65,6 +89,17 @@ func elevation_at(tx: int, ty: int) -> int:
 	if idx < 0 or idx >= map_elevation.size():
 		return 0
 	return map_elevation[idx]
+
+
+func tile_type_at(tx: int, ty: int) -> int:
+	if map_tiles.is_empty() or map_width <= 0 or map_height <= 0:
+		return 0
+	var cx := clampi(tx, 0, map_width - 1)
+	var cy := clampi(ty, 0, map_height - 1)
+	var idx := cy * map_width + cx
+	if idx < 0 or idx >= map_tiles.size():
+		return 0
+	return map_tiles[idx]
 
 
 func elevation_at_f(tx: float, ty: float) -> float:
@@ -101,6 +136,13 @@ func iso_to_tile_elevated(world_pos: Vector2) -> Vector2i:
 	return iso_to_tile(world_pos)
 
 
+func invalidate_chunks() -> void:
+	_terrain_chunks.clear()
+	_fog_chunks.clear()
+	perf_chunks_cached = 0
+	queue_redraw()
+
+
 func _process(delta: float) -> void:
 	_anim_time += delta
 	if not _command_markers.is_empty():
@@ -120,7 +162,7 @@ func set_map_data(w: int, h: int, tiles: PackedByteArray, elevation: PackedByteA
 	map_elevation = elevation
 	fog_grid = PackedByteArray()
 	snapshot = {}
-	queue_redraw()
+	invalidate_chunks()
 
 
 func update_state(new_snapshot: Dictionary, new_fog: PackedByteArray) -> void:
@@ -140,8 +182,372 @@ func _fog_at(tx: int, ty: int) -> int:
 	return fog_grid[idx]
 
 
+func _ensure_fog_stamps() -> void:
+	if _fog_shroud_img != null and _fog_explored_img != null:
+		return
+	_fog_shroud_img = Image.create(67, 35, false, Image.FORMAT_RGBA8)
+	_fog_shroud_img.fill(Color(0, 0, 0, 0))
+	_fog_explored_img = Image.create(65, 33, false, Image.FORMAT_RGBA8)
+	_fog_explored_img.fill(Color(0, 0, 0, 0))
+	var shroud_col := Color(0.02, 0.03, 0.05, 1.0)
+	var exp_col := Color(0.05, 0.08, 0.14, 0.46)
+	for y in range(35):
+		var dy := absf(float(y) - 17.0)
+		var half_span := int(round((1.0 - dy / 17.5) * 33.5))
+		for x in range(maxi(0, 33 - half_span), mini(67, 34 + half_span)):
+			_fog_shroud_img.set_pixel(x, y, shroud_col)
+	for y in range(33):
+		var dy := absf(float(y) - 16.0)
+		var half_span := int(round((1.0 - dy / 16.4) * 32.4))
+		for x in range(maxi(0, 32 - half_span), mini(65, 33 + half_span)):
+			_fog_explored_img.set_pixel(x, y, exp_col)
+
+
+## Exact Genie Engine 12-frame flat BORDER.DRS selector (`0..11`).
+## Maps 4 cardinal edges (`NW=(tx-1,ty)`, `NE=(tx,ty-1)`, `SE=(tx+1,ty)`, `SW=(tx,ty+1)`)
+## and 4 outer diagonal corners (`N, E, S, W`) to the exact verified SLP frame index.
+func _pick_border_frame(tx: int, ty: int, match_set: Array[int]) -> int:
+	var nw := match_set.has(tile_type_at(tx - 1, ty))
+	var ne := match_set.has(tile_type_at(tx, ty - 1))
+	var se := match_set.has(tile_type_at(tx + 1, ty))
+	var sw := match_set.has(tile_type_at(tx, ty + 1))
+
+	if ne and se: return 4
+	if se and sw: return 5
+	if nw and ne: return 6
+	if nw and sw: return 7
+	if se: return 8
+	if nw: return 9
+	if ne: return 10
+	if sw: return 11
+
+	# Outer diagonal tips (when no cardinal edge borders `other`)
+	if match_set.has(tile_type_at(tx + 1, ty - 1)): return 0  # East tip
+	if match_set.has(tile_type_at(tx + 1, ty + 1)): return 1  # South tip
+	if match_set.has(tile_type_at(tx - 1, ty - 1)): return 2  # North tip
+	if match_set.has(tile_type_at(tx - 1, ty + 1)): return 3  # West tip
+	return -1
+
+
+func _chunk_bounds(cx: int, cy: int) -> Dictionary:
+	var x0 := cx * CHUNK_SIZE
+	var y0 := cy * CHUNK_SIZE
+	var cw := mini(CHUNK_SIZE, map_width - x0)
+	var ch := mini(CHUNK_SIZE, map_height - y0)
+	var origin_x := (x0 - (y0 + ch - 1)) * int(HALF_W) - 36
+	var max_wx := ((x0 + cw - 1) - y0) * int(HALF_W) + 36
+	var origin_y := (x0 + y0) * int(HALF_H) - int(ELEV_STEP * 3.0) - 20
+	var max_wy := ((x0 + cw - 1) + (y0 + ch - 1)) * int(HALF_H) + 56
+	return {
+		"x0": x0, "y0": y0, "cw": cw, "ch": ch,
+		"origin": Vector2i(origin_x, origin_y),
+		"w": maxi(max_wx - origin_x, 68),
+		"h": maxi(max_wy - origin_y, 40),
+	}
+
+
+func _draw_textured_slope_into_image(
+	img: Image,
+	ox: int,
+	oy: int,
+	drop_px: int,
+	is_se: bool,
+	src_img: Image,
+	src_rect: Rect2i,
+	shade: float,
+) -> void:
+	var img_w := img.get_width()
+	var img_h := img.get_height()
+	for s in range(33):
+		var px: int
+		var py_top: int
+		var sx: int
+		var sy: int
+		if is_se:
+			# Bottom (0, +16) -> Right (+32, 0)
+			px = ox + s
+			py_top = oy + 16 - (s >> 1)
+			sx = src_rect.position.x + clampi(32 + s, 0, src_rect.size.x - 1)
+			sy = src_rect.position.y + clampi(30 - (s >> 1), 0, src_rect.size.y - 1)
+		else:
+			# Left (-32, 0) -> Bottom (0, +16)
+			px = ox - 32 + s
+			py_top = oy + (s >> 1)
+			sx = src_rect.position.x + clampi(s, 0, src_rect.size.x - 1)
+			sy = src_rect.position.y + clampi(16 + (s >> 1), 0, src_rect.size.y - 1)
+		if px < 0 or px >= img_w:
+			continue
+		var y_end := mini(py_top + drop_px, img_h - 1)
+		for py in range(maxi(0, py_top), y_end + 1):
+			var dy := py - py_top
+			var sample_y := clampi(sy - (dy % 5), src_rect.position.y + 4, src_rect.position.y + src_rect.size.y - 2)
+			var c := src_img.get_pixel(sx, sample_y)
+			if c.a < 0.5:
+				c = src_img.get_pixel(src_rect.position.x + 32, src_rect.position.y + 16)
+			# Smooth vertical gradient fading naturally into the lower terrain
+			var grad := shade * (0.94 + 0.08 * (float(dy) / maxf(float(drop_px), 1.0)))
+			img.set_pixel(px, py, Color(clampf(c.r * grad, 0.0, 1.0), clampf(c.g * grad, 0.0, 1.0), clampf(c.b * grad, 0.0, 1.0), 1.0))
+
+
+func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
+	var b := _chunk_bounds(cx, cy)
+	var x0: int = b["x0"]
+	var y0: int = b["y0"]
+	var cw: int = b["cw"]
+	var ch: int = b["ch"]
+	var origin: Vector2i = b["origin"]
+	var img := Image.create(b["w"], b["h"], false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+
+	var is_orig := theme_loader.is_original()
+	var ter_atlases: Dictionary = {}
+	var brd_water_sand: Dictionary = {}
+	var brd_shallows_sand: Dictionary = {}
+	var brd_grass_sand: Dictionary = {}
+	var brd_grass_dirt: Dictionary = {}
+	if is_orig:
+		for tid in TERRAIN_ATLAS_KEYS:
+			ter_atlases[tid] = theme_loader.get_terrain_atlas(TERRAIN_ATLAS_KEYS[tid])
+		brd_water_sand = theme_loader.get_border_atlas("water_sand")
+		brd_shallows_sand = theme_loader.get_border_atlas("shallows_sand")
+		brd_grass_sand = theme_loader.get_border_atlas("grass_sand")
+		brd_grass_dirt = theme_loader.get_border_atlas("grass_dirt")
+
+	var land_tids: Array[int] = [0, 1, 2, 4]
+	var grass_tids: Array[int] = [0, 4]
+
+	# Paint back-to-front along isometric diagonal (lx + ly) so hills naturally overlap behind!
+	for diag in range(cw + ch - 1):
+		var lx_start := maxi(0, diag - (ch - 1))
+		var lx_end := mini(cw - 1, diag)
+		for lx in range(lx_start, lx_end + 1):
+			var ly := diag - lx
+			var tx := x0 + lx
+			var ty := y0 + ly
+			var tid := tile_type_at(tx, ty)
+			var elev := elevation_at(tx, ty)
+			var e_s := elevation_at(tx, ty + 1)
+			var e_e := elevation_at(tx + 1, ty)
+
+			var center_x := (tx - ty) * int(HALF_W) - origin.x
+			var center_y := (tx + ty) * int(HALF_H) - int(float(elev) * ELEV_STEP) - origin.y
+			var dst_pos := Vector2i(center_x - 32, center_y - 16)
+
+			# Resolve tile source image & rect first so 3D hill slopes inherit real sand/grass texture!
+			var src_img: Image = null
+			var src_r := Rect2i(0, 0, 65, 33)
+
+			if is_orig:
+				var brd_atlas: Dictionary = {}
+				var brd_frame := -1
+				if tid == 3 and not brd_water_sand.is_empty():
+					brd_frame = _pick_border_frame(tx, ty, land_tids)
+					if brd_frame >= 0:
+						brd_atlas = brd_water_sand
+				elif tid == 5 and not brd_shallows_sand.is_empty():
+					brd_frame = _pick_border_frame(tx, ty, land_tids)
+					if brd_frame >= 0:
+						brd_atlas = brd_shallows_sand
+				elif tid == 2 and not brd_grass_sand.is_empty():
+					brd_frame = _pick_border_frame(tx, ty, grass_tids)
+					if brd_frame >= 0:
+						brd_atlas = brd_grass_sand
+				elif tid == 1 and not brd_grass_dirt.is_empty():
+					brd_frame = _pick_border_frame(tx, ty, grass_tids)
+					if brd_frame >= 0:
+						brd_atlas = brd_grass_dirt
+
+				if brd_frame >= 0 and not brd_atlas.is_empty():
+					var bcols: int = brd_atlas["cols"]
+					var bcw: int = brd_atlas["cell_w"]
+					var bch: int = brd_atlas["cell_h"]
+					src_img = brd_atlas["image"]
+					src_r = Rect2i((brd_frame % bcols) * bcw, (brd_frame / bcols) * bch, 65, 33)
+				else:
+					var tatlas: Dictionary = ter_atlases.get(tid, {})
+					if not tatlas.is_empty():
+						var tcols: int = tatlas["cols"]
+						var tcw: int = tatlas["cell_w"]
+						var tch: int = tatlas["cell_h"]
+						var fidx := (tx % 3) + (ty % 3) * 3
+						if fidx >= int(tatlas["count"]):
+							fidx = 0
+						src_img = tatlas["image"]
+						src_r = Rect2i((fidx % tcols) * tcw, (fidx / tcols) * tch, 65, 33)
+
+			if src_img == null:
+				var timg := theme_loader.get_tile_image(bridge, tid)
+				if timg != null:
+					src_img = timg
+					src_r = Rect2i(0, 0, timg.get_width(), timg.get_height())
+
+			if src_img != null:
+				# Textured directional hill slopes (SW slightly shadowed 0.78, SE softly sunlit 0.90)
+				if elev > e_s:
+					var drop_s := int(float(elev - e_s) * ELEV_STEP) + 2
+					_draw_textured_slope_into_image(img, center_x, center_y, drop_s, false, src_img, src_r, 0.78)
+				if elev > e_e:
+					var drop_e := int(float(elev - e_e) * ELEV_STEP) + 2
+					_draw_textured_slope_into_image(img, center_x, center_y, drop_e, true, src_img, src_r, 0.90)
+
+				img.blend_rect(src_img, src_r, dst_pos)
+
+				if not is_orig:
+					var nb_offsets := [
+						Vector2i(-1, 0), Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1)
+					]
+					for off in nb_offsets:
+						var ntid := tile_type_at(tx + off.x, ty + off.y)
+						if ntid != tid and ntid > tid:
+							var nimg := theme_loader.get_tile_image(bridge, ntid)
+							if nimg != null:
+								var strip_r := Rect2i(
+									0 if off.x < 0 or off.y > 0 else 28,
+									0 if off.x < 0 or off.y < 0 else 14,
+									36, 18
+								)
+								img.blend_rect(nimg, strip_r, dst_pos + strip_r.position)
+
+	var tex := ImageTexture.create_from_image(img)
+	return {
+		"tex": tex,
+		"origin": Vector2(origin.x, origin.y),
+		"last_used": _frame_counter,
+	}
+
+
+func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
+	var key := Vector2i(cx, cy)
+	var b := _chunk_bounds(cx, cy)
+	var x0: int = b["x0"]
+	var y0: int = b["y0"]
+	var cw: int = b["cw"]
+	var ch: int = b["ch"]
+
+	# Super fast checksum over this chunk's <= 256 fog bytes
+	var h: int = 17
+	var vis_cnt := 0
+	var unexp_cnt := 0
+	var total := cw * ch
+	if fog_grid.is_empty():
+		vis_cnt = total
+	else:
+		for ly in range(ch):
+			var row_off := (y0 + ly) * map_width + x0
+			for lx in range(cw):
+				var fv: int = fog_grid[row_off + lx]
+				h = ((h * 31) + fv) & 0x7FFFFFFF
+				if fv == 2:
+					vis_cnt += 1
+				elif fv == 0:
+					unexp_cnt += 1
+
+	var existing: Dictionary = _fog_chunks.get(key, {})
+	if not existing.is_empty() and int(existing["hash"]) == h:
+		return existing
+
+	if vis_cnt == total:
+		var clear_entry := {"hash": h, "mode": "clear"}
+		_fog_chunks[key] = clear_entry
+		return clear_entry
+
+	var origin: Vector2i = b["origin"]
+	if unexp_cnt == total:
+		# Single black diamond polygon covering the entire unexplored chunk (1 draw call!)
+		var p_top := tile_to_iso(float(x0), float(y0)) + Vector2(0.0, -HALF_H - ELEV_STEP * 3.0)
+		var p_right := tile_to_iso(float(x0 + cw - 1), float(y0)) + Vector2(HALF_W + 2.0, 0.0)
+		var p_bot := tile_to_iso(float(x0 + cw - 1), float(y0 + ch - 1)) + Vector2(0.0, HALF_H + 34.0)
+		var p_left := tile_to_iso(float(x0), float(y0 + ch - 1)) + Vector2(-HALF_W - 2.0, 0.0)
+		var solid_entry := {
+			"hash": h,
+			"mode": "solid",
+			"poly": PackedVector2Array([p_top, p_right, p_bot, p_left]),
+		}
+		_fog_chunks[key] = solid_entry
+		return solid_entry
+
+	_ensure_fog_stamps()
+	var img: Image = existing.get("img", null)
+	if img == null or img.get_width() != b["w"] or img.get_height() != b["h"]:
+		img = Image.create(b["w"], b["h"], false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+
+	for ly in range(ch):
+		var ty := y0 + ly
+		var row_off := ty * map_width + x0
+		for lx in range(cw):
+			var fv: int = fog_grid[row_off + lx]
+			if fv == 2:
+				continue
+			var tx := x0 + lx
+			var elev := elevation_at(tx, ty)
+			var cx_px := (tx - ty) * int(HALF_W) - origin.x
+			var cy_px := (tx + ty) * int(HALF_H) - int(float(elev) * ELEV_STEP) - origin.y
+			if fv == 0:
+				img.blend_rect(_fog_shroud_img, Rect2i(0, 0, 67, 35), Vector2i(cx_px - 33, cy_px - 17))
+				if elev > 0:
+					var flat_cy := (tx + ty) * int(HALF_H) - origin.y
+					img.blend_rect(_fog_shroud_img, Rect2i(0, 0, 67, 35), Vector2i(cx_px - 33, flat_cy - 17))
+			else:
+				img.blend_rect(_fog_explored_img, Rect2i(0, 0, 65, 33), Vector2i(cx_px - 32, cy_px - 16))
+
+	var tex: ImageTexture = existing.get("tex", null)
+	if tex == null or tex.get_width() != img.get_width() or tex.get_height() != img.get_height():
+		tex = ImageTexture.create_from_image(img)
+	else:
+		tex.update(img)
+
+	var mixed_entry := {
+		"hash": h,
+		"mode": "tex",
+		"img": img,
+		"tex": tex,
+		"origin": Vector2(origin.x, origin.y),
+	}
+	_fog_chunks[key] = mixed_entry
+	return mixed_entry
+
+
+func _evict_lru_chunks_if_needed() -> void:
+	if _terrain_chunks.size() <= MAX_CACHED_CHUNKS:
+		return
+	var oldest_key := Vector2i(-1, -1)
+	var oldest_frame := _frame_counter
+	for k in _terrain_chunks:
+		var lu: int = int(_terrain_chunks[k]["last_used"])
+		if lu < oldest_frame:
+			oldest_frame = lu
+			oldest_key = k
+	if oldest_key.x >= 0:
+		_terrain_chunks.erase(oldest_key)
+		_fog_chunks.erase(oldest_key)
+
+
+## Maps Rust 8-way compass facing (`0=E, 1=SE, 2=S, 3=SW, 4=W, 5=NW, 6=N, 7=NE`)
+## to Genie Engine 5-angle row offset (`0=S, 1=SW, 2=W, 3=NW, 4=N`) and horizontal mirror sign (`+1` or `-1`).
+static func _facing_to_5angle(facing_dir: int) -> Vector2i:
+	match facing_dir & 7:
+		2: return Vector2i(0, 1)   # S
+		3: return Vector2i(1, 1)   # SW
+		4: return Vector2i(2, 1)   # W
+		5: return Vector2i(3, 1)   # NW
+		6: return Vector2i(4, 1)   # N
+		1: return Vector2i(1, -1)  # SE (mirror of SW)
+		0: return Vector2i(2, -1)  # E  (mirror of W)
+		7: return Vector2i(3, -1)  # NE (mirror of NW)
+		_: return Vector2i(1, -1)
+
+
 func _draw() -> void:
+	var t_start_us := Time.get_ticks_usec()
+	_frame_counter += 1
+	perf_chunks_drawn = 0
+	perf_chunks_baked_last = 0
+	perf_entities_drawn = 0
+
 	if bridge == null or theme_loader == null or map_width <= 0 or map_height <= 0:
+		return
+	if map_tiles.size() < map_width * map_height:
 		return
 
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if theme_loader.is_smooth_filtered() else CanvasItem.TEXTURE_FILTER_NEAREST
@@ -158,79 +564,48 @@ func _draw() -> void:
 	var min_y: int = clampi(mini(mini(corners[0].y, corners[1].y), mini(corners[2].y, corners[3].y)) - 4, 0, map_height - 1)
 	var max_y: int = clampi(maxi(maxi(corners[0].y, corners[1].y), maxi(corners[2].y, corners[3].y)) + 6, 0, map_height - 1)
 
-	# 1. Ground tiles with 3D Hills (vertical elevation lift + sunlit/shadowed slope shading!)
-	if map_tiles.size() < map_width * map_height:
-		return
-	for ty in range(min_y, max_y + 1):
-		var row_off := ty * map_width
-		for tx in range(min_x, max_x + 1):
-			var fog_val := _fog_at(tx, ty)
-			if fog_val == 0:
+	# 1. Chunked 16x16 GPU-baked Terrain & Dirty-Checked Fog (zero per-tile GDScript loop!)
+	var min_cx := min_x / CHUNK_SIZE
+	var max_cx := max_x / CHUNK_SIZE
+	var min_cy := min_y / CHUNK_SIZE
+	var max_cy := max_y / CHUNK_SIZE
+
+	var visible_chunks: Array[Vector2i] = []
+	for cy in range(min_cy, max_cy + 1):
+		for cx in range(min_cx, max_cx + 1):
+			visible_chunks.append(Vector2i(cx, cy))
+	# Sort chunks back-to-front by (cx + cy) so hill edges overlap naturally across chunk borders
+	visible_chunks.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return (a.x + a.y) < (b.x + b.y))
+
+	for ckey in visible_chunks:
+		var fog_entry := _get_or_update_fog_chunk(ckey.x, ckey.y)
+		if fog_entry["mode"] == "solid":
+			draw_colored_polygon(fog_entry["poly"], Color(0.02, 0.03, 0.05, 1.0))
+			perf_chunks_drawn += 1
+			continue
+
+		var tchunk: Dictionary = _terrain_chunks.get(ckey, {})
+		if tchunk.is_empty():
+			if perf_chunks_baked_last < MAX_CHUNK_BAKES_PER_FRAME:
+				tchunk = _bake_terrain_chunk(ckey.x, ckey.y)
+				_terrain_chunks[ckey] = tchunk
+				perf_chunks_baked_last += 1
+				_evict_lru_chunks_if_needed()
+			else:
 				continue
-			var tile_idx := row_off + tx
-			if tile_idx < 0 or tile_idx >= map_tiles.size():
-				continue
-			var tid: int = map_tiles[tile_idx]
-			var entry := theme_loader.get_tile_texture(bridge, tid)
-			if entry.is_empty():
-				continue
-			var elev := elevation_at(tx, ty)
-			var e_n := elevation_at(tx, ty - 1)
-			var e_s := elevation_at(tx, ty + 1)
-			var e_w := elevation_at(tx - 1, ty)
-			var e_e := elevation_at(tx + 1, ty)
+		else:
+			tchunk["last_used"] = _frame_counter
 
-			var pivot: Vector2 = entry["pivot"]
-			var draw_size: Vector2 = entry["draw_size"]
-			var center_iso: Vector2 = tile_to_iso(float(tx), float(ty)) - Vector2(0.0, float(elev) * ELEV_STEP)
+		draw_texture(tchunk["tex"], tchunk["origin"])
+		perf_chunks_drawn += 1
 
-			# Draw shaded cliff-skirt walls beneath elevated tiles dropping toward lower SE/SW neighbors!
-			if elev > e_s:
-				var drop_s := float(elev - e_s) * ELEV_STEP + 2.0
-				var p_left := center_iso + Vector2(-HALF_W, 0.0)
-				var p_bot := center_iso + Vector2(0.0, HALF_H)
-				var cliff_sw := PackedVector2Array([
-					p_left, p_bot, p_bot + Vector2(0.0, drop_s), p_left + Vector2(0.0, drop_s)
-				])
-				var sw_col := Color(0.28, 0.25, 0.18, 1.0) if fog_val == 2 else Color(0.14, 0.15, 0.18, 1.0)
-				draw_colored_polygon(cliff_sw, sw_col)
-			if elev > e_e:
-				var drop_e := float(elev - e_e) * ELEV_STEP + 2.0
-				var p_right := center_iso + Vector2(HALF_W, 0.0)
-				var p_bot := center_iso + Vector2(0.0, HALF_H)
-				var cliff_se := PackedVector2Array([
-					p_bot, p_right, p_right + Vector2(0.0, drop_e), p_bot + Vector2(0.0, drop_e)
-				])
-				var se_col := Color(0.42, 0.36, 0.26, 1.0) if fog_val == 2 else Color(0.20, 0.20, 0.24, 1.0)
-				draw_colored_polygon(cliff_se, se_col)
+		if fog_entry["mode"] == "tex":
+			draw_texture(fog_entry["tex"], fog_entry["origin"])
 
-			# Directional hill slope lighting (NW sunlight highlights facing slopes, SE slopes darker)
-			var slope_light := 1.0 + clampf(float((e_w - e_e) + (e_n - e_s)) * 0.08 + float(elev) * 0.035, -0.18, 0.18)
-			var tint := Color(slope_light, slope_light, slope_light, 1.0) if fog_val == 2 else Color(0.50 * slope_light, 0.54 * slope_light, 0.64 * slope_light, 1.0)
-			if tid == 3 and fog_val == 2:
-				var shimmer := 0.96 + 0.04 * sin(_anim_time * 2.2 + float(tx) * 0.7 + float(ty) * 0.5)
-				tint = Color(shimmer, shimmer, 1.0, 1.0)
-
-			draw_texture_rect(entry["texture"], Rect2(center_iso - pivot, draw_size), false, tint)
-
-			# Subtle ridge highlight line on hill crests so elevation tiers read cleanly
-			if elev > e_n or elev > e_w:
-				var crest_col := Color(1.0, 0.96, 0.80, 0.18 if fog_val == 2 else 0.08)
-				if elev > e_n:
-					draw_line(center_iso + Vector2(0.0, -HALF_H), center_iso + Vector2(HALF_W, 0.0), crest_col, 1.3)
-				if elev > e_w:
-					draw_line(center_iso + Vector2(-HALF_W, 0.0), center_iso + Vector2(0.0, -HALF_H), crest_col, 1.3)
-
-			if fog_val == 1:
-				var fog_poly := PackedVector2Array([
-					center_iso + Vector2(0.0, -HALF_H),
-					center_iso + Vector2(HALF_W, 0.0),
-					center_iso + Vector2(0.0, HALF_H),
-					center_iso + Vector2(-HALF_W, 0.0),
-				])
-				draw_colored_polygon(fog_poly, Color(0.06, 0.09, 0.16, 0.42))
+	perf_chunks_cached = _terrain_chunks.size()
 
 	if snapshot.is_empty():
+		perf_draw_ms = float(Time.get_ticks_usec() - t_start_us) / 1000.0
 		return
 
 	var player_colors: Dictionary = {}
@@ -249,6 +624,7 @@ func _draw() -> void:
 		var fog_val := maxi(_fog_at(tx + 1, ty + 1), 1)
 		var fog_tint := Color.WHITE if fog_val == 2 else Color(0.52, 0.56, 0.66, 1.0)
 		_draw_building(b, player_colors, fog_tint)
+		perf_entities_drawn += 1
 
 	for c in snapshot.get("corpses", []):
 		var cx: float = float(c["pos_x_milli"]) / 1000.0
@@ -256,24 +632,24 @@ func _draw() -> void:
 		if cx < min_x - 2 or cx > max_x + 2 or cy < min_y - 2 or cy > max_y + 2:
 			continue
 		_draw_corpse(c, player_colors)
+		perf_entities_drawn += 1
 
-	# 3. Y-sorted draw queue for upright entities
+	# 3. Frustum-culled Y-sorted draw queue for upright entities
 	var draw_items: Array[Dictionary] = []
 
 	for r in snapshot.get("resources", []):
 		if str(r.get("sprite", "")) == "ResourceFarmPlot":
 			continue
-		var t: Dictionary = r["tile"]
-		var tx: int = int(t["x"])
-		var ty: int = int(t["y"])
-		if tx < min_x - 1 or tx > max_x + 1 or ty < min_y - 1 or ty > max_y + 1:
+		var rx: float = float(r.get("pos_x_milli", int(r["tile"]["x"]) * 1000 + 500)) / 1000.0
+		var ry: float = float(r.get("pos_y_milli", int(r["tile"]["y"]) * 1000 + 500)) / 1000.0
+		if rx < min_x - 2 or rx > max_x + 2 or ry < min_y - 2 or ry > max_y + 2:
 			continue
-		var fog_val := _fog_at(tx, ty)
+		var fog_val := _fog_at(int(floor(rx)), int(floor(ry)))
 		if fog_val == 0:
 			continue
 		draw_items.append({
 			"kind": "resource",
-			"depth": float(tx + ty),
+			"depth": rx + ry,
 			"fog": fog_val,
 			"data": r,
 		})
@@ -321,6 +697,7 @@ func _draw() -> void:
 		})
 
 	draw_items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["depth"] < b["depth"])
+	perf_entities_drawn += draw_items.size()
 
 	for item in draw_items:
 		var fog_val: int = int(item["fog"])
@@ -348,10 +725,12 @@ func _draw() -> void:
 				)
 				break
 
-	# 5. Projectiles (Arrows, Stones, Catapult Boulders, Ballista Bolts, Laser, Rocket, Nuke!)
+	# 5. Projectiles (Arrows, Hunting Spears, Stones, Boulders, Bolts, Laser, Rocket, Nuke!)
 	for proj in snapshot.get("projectiles", []):
 		var px := float(proj["pos_x_milli"]) / 1000.0
 		var py := float(proj["pos_y_milli"]) / 1000.0
+		if px < min_x - 3 or px > max_x + 3 or py < min_y - 3 or py > max_y + 3:
+			continue
 		var tx_p := float(proj["target_x_milli"]) / 1000.0
 		var ty_p := float(proj["target_y_milli"]) / 1000.0
 		var p_pos := tile_to_iso_elevated(px, py) + Vector2(0, -18)
@@ -380,6 +759,11 @@ func _draw() -> void:
 				var tip := p_pos + dir * 7.0
 				draw_line(tail, tip, Color(0.35, 0.24, 0.14, 1.0), 3.0)
 				draw_circle(tip, 3.0, Color(0.92, 0.95, 1.0, 1.0))
+			"Spear":
+				var tail := p_pos - dir * 16.0
+				var tip := p_pos + dir * 7.0
+				draw_line(tail, tip, Color(0.54, 0.36, 0.18, 1.0), 2.5)
+				draw_circle(tip, 2.5, Color(0.88, 0.86, 0.80, 1.0))
 			"Stone":
 				draw_circle(p_pos, 3.2, Color(0.68, 0.68, 0.72, 1.0))
 			_:
@@ -414,6 +798,8 @@ func _draw() -> void:
 		draw_rect(drag_box_rect, Color(0.25, 0.9, 0.35, 0.18), true)
 		draw_rect(drag_box_rect, Color(0.35, 1.0, 0.45, 0.95), false, 2.4)
 
+	perf_draw_ms = float(Time.get_ticks_usec() - t_start_us) / 1000.0
+
 
 func _draw_corpse(c: Dictionary, player_colors: Dictionary) -> void:
 	var ux: float = float(c["pos_x_milli"]) / 1000.0
@@ -422,20 +808,24 @@ func _draw_corpse(c: Dictionary, player_colors: Dictionary) -> void:
 	var pct: float = clampf(float(c.get("progress_pct", 50)) / 100.0, 0.0, 1.0)
 	var fade := clampf(1.0 - maxf(0.0, (pct - 0.55) / 0.45), 0.0, 1.0)
 	var sprite_id := _sprite_enum_to_id(str(c["sprite"]))
-	var flip_x := -1.0 if bool(c.get("facing_left", false)) else 1.0
+	var facing_left: bool = bool(c.get("facing_left", false))
 
 	var sheet := theme_loader.get_unit_sheet(sprite_id)
 	if not sheet.is_empty():
-		var col_idx := mini(int(pct * 4.0), 3)
+		var col_idx := mini(int(pct * 4.0), int(sheet["cols"]) - 1)
+		var angles: int = int(sheet.get("angles", 1))
+		var row_idx := 3 * angles + (1 if angles == 5 else 0)
+		var flip_x := (1.0 if facing_left else -1.0) if angles == 5 else (-1.0 if facing_left else 1.0)
 		var fw: float = float(sheet["frame_w"])
 		var fh: float = float(sheet["frame_h"])
-		var src := Rect2(col_idx * fw, 3.0 * fh, fw, fh)
+		var src := Rect2(col_idx * fw, row_idx * fh, fw, fh)
 		var pivot: Vector2 = sheet["pivot"]
 		var draw_size: Vector2 = sheet["draw_size"]
 		draw_set_transform(world_p, 0.0, Vector2(flip_x, 1.0))
 		draw_texture_rect_region(sheet["texture"], Rect2(-pivot, draw_size), src, Color(1.0, 0.95, 0.95, fade))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	else:
+		var flip_x := -1.0 if facing_left else 1.0
 		var col_arr: Array = player_colors.get(int(c["owner"]), [200, 200, 200])
 		var entry := theme_loader.get_sprite_texture(bridge, sprite_id, col_arr)
 		if not entry.is_empty():
@@ -447,9 +837,45 @@ func _draw_corpse(c: Dictionary, player_colors: Dictionary) -> void:
 
 
 func _draw_resource(r: Dictionary, tint: Color) -> void:
-	var t: Dictionary = r["tile"]
-	var world_p := tile_to_iso_elevated(float(t["x"]) + 0.5, float(t["y"]) + 0.5)
+	var rx: float = float(r.get("pos_x_milli", int(r["tile"]["x"]) * 1000 + 500)) / 1000.0
+	var ry: float = float(r.get("pos_y_milli", int(r["tile"]["y"]) * 1000 + 500)) / 1000.0
+	var world_p := tile_to_iso_elevated(rx, ry)
 	var sprite_id := _sprite_enum_to_id(str(r["sprite"]))
+	var is_huntable: bool = bool(r.get("is_huntable", false))
+	var alive: bool = bool(r.get("alive", false))
+	var hp: int = int(r.get("hp", 0))
+	var max_hp: int = int(r.get("max_hp", 0))
+
+	# Animated 5-direction Gazelles & Elephants (live run/attack/graze + fallen butcher carcass!)
+	if is_huntable:
+		var wsheet := theme_loader.get_wildlife_sheet(sprite_id)
+		if not wsheet.is_empty():
+			var state_idx := clampi(int(r.get("anim_state", 0 if alive else 3)), 0, 3)
+			var fdir := int(r.get("facing_dir", 1))
+			var mapped := _facing_to_5angle(fdir)
+			var angles: int = int(wsheet.get("angles", 5))
+			var row_idx := state_idx * angles + mapped.x
+			var flip_x := float(mapped.y)
+			var cols: int = int(wsheet["cols"])
+			var col_idx := cols - 1
+			if alive:
+				var fps := 8.5 if state_idx == 1 else (7.0 if state_idx == 2 else 2.2)
+				col_idx = int(floor(_anim_time * fps + float(int(r["id"])) * 0.73)) % cols
+			var fw: float = float(wsheet["frame_w"])
+			var fh: float = float(wsheet["frame_h"])
+			var src := Rect2(col_idx * fw, row_idx * fh, fw, fh)
+			var pivot: Vector2 = wsheet["pivot"]
+			var draw_size: Vector2 = wsheet["draw_size"]
+			draw_set_transform(world_p, 0.0, Vector2(flip_x, 1.0))
+			draw_texture_rect_region(wsheet["texture"], Rect2(-pivot, draw_size), src, tint)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			if alive and max_hp > 0:
+				var bar_w := 30.0 if sprite_id == 305 else 22.0
+				var ratio := clampf(float(hp) / float(max_hp), 0.0, 1.0)
+				var bar_col := Color(0.28, 0.88, 0.34) if ratio > 0.5 else (Color(0.96, 0.74, 0.18) if ratio > 0.25 else Color(0.95, 0.25, 0.2))
+				_draw_bar(world_p + Vector2(-bar_w * 0.5, -pivot.y - 6.0), bar_w, ratio, bar_col)
+			return
+
 	var entry := theme_loader.get_sprite_texture(bridge, sprite_id, [180, 180, 180])
 	if entry.is_empty():
 		return
@@ -459,8 +885,22 @@ func _draw_resource(r: Dictionary, tint: Color) -> void:
 		draw_set_transform(world_p + Vector2(0, 2), 0.0, Vector2(1.0, 0.5))
 		draw_circle(Vector2.ZERO, draw_size.x * 0.28, Color(0, 0, 0, 0.24 * tint.r))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	var bob := sin(_anim_time * 3.0 + float(int(r["id"]))) * 2.0 if (bool(r.get("is_huntable", false)) or sprite_id == 306) else 0.0
-	draw_texture_rect(entry["texture"], Rect2(world_p - pivot + Vector2(0, bob), draw_size), false, tint)
+	if is_huntable and not alive:
+		# Fallen carcass fallback for non-original themes (tilted + slightly tinted)
+		draw_set_transform(world_p, 1.25, Vector2(1.0, 0.85))
+		draw_texture_rect(entry["texture"], Rect2(-pivot, draw_size), false, Color(tint.r * 0.78, tint.g * 0.65, tint.b * 0.62, 1.0))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	else:
+		var bob := sin(_anim_time * 3.0 + float(int(r["id"]))) * 2.0 if (is_huntable or sprite_id == 306) else 0.0
+		var flip_h := -1.0 if (is_huntable and int(r.get("facing_dir", 1)) in [3, 4, 5]) else 1.0
+		draw_set_transform(world_p + Vector2(0, bob), 0.0, Vector2(flip_h, 1.0))
+		draw_texture_rect(entry["texture"], Rect2(-pivot, draw_size), false, tint)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		if is_huntable and alive and max_hp > 0:
+			var bar_w := 30.0 if sprite_id == 305 else 22.0
+			var ratio := clampf(float(hp) / float(max_hp), 0.0, 1.0)
+			var bar_col := Color(0.28, 0.88, 0.34) if ratio > 0.5 else Color(0.95, 0.30, 0.22)
+			_draw_bar(world_p + Vector2(-bar_w * 0.5, -pivot.y - 6.0), bar_w, ratio, bar_col)
 
 
 func _draw_artifact(a: Dictionary, tint: Color) -> void:
@@ -566,6 +1006,7 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary) -> void:
 	var team_col := Color(float(col_arr[0]) / 255.0, float(col_arr[1]) / 255.0, float(col_arr[2]) / 255.0)
 	var anim := str(u.get("anim_state", "Idle"))
 	var facing_left: bool = bool(u.get("facing_left", false))
+	var facing_dir: int = int(u.get("facing_dir", 1))
 	var sprite_id := _sprite_enum_to_id(str(u["sprite"]))
 	var is_ship := sprite_id >= 117 and sprite_id <= 121
 	var flip_x := -1.0 if facing_left else 1.0
@@ -589,21 +1030,34 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary) -> void:
 	elif anim == "Convert":
 		draw_circle(world_p + Vector2(0, -24), 20.0 + sin(phase) * 5.0, Color(1.0, 0.85, 0.2, 0.32))
 
-	var sheet := theme_loader.get_unit_sheet(sprite_id)
+	var sheet: Dictionary = {}
+	if sprite_id == 100:
+		sheet = theme_loader.get_villager_sheet(str(u.get("villager_role", "Default")))
+	else:
+		sheet = theme_loader.get_unit_sheet(sprite_id)
+
 	var hp_bar_y := 46.0
 	if not sheet.is_empty():
-		var row_idx := 0
+		var state_idx := 0
 		var fps := 2.4
 		match anim:
 			"Walk":
-				row_idx = 1
+				state_idx = 1
 				fps = 8.0
 			"Attack", "Gather", "Build", "Heal", "Convert":
-				row_idx = 2
+				state_idx = 2
 				fps = 7.5
 			_:
-				row_idx = 0
+				state_idx = 0
 				fps = 2.2
+		var angles: int = int(sheet.get("angles", 1))
+		var row_idx := state_idx
+		if angles == 5:
+			var mapped := _facing_to_5angle(facing_dir)
+			row_idx = state_idx * 5 + mapped.x
+			flip_x = float(mapped.y)
+		else:
+			flip_x = -1.0 if facing_left else 1.0
 		var col_idx := int(floor(_anim_time * fps + float(uid) * 0.73)) % int(sheet["cols"])
 		var fw: float = float(sheet["frame_w"])
 		var fh: float = float(sheet["frame_h"])
@@ -647,10 +1101,11 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary) -> void:
 			draw_texture_rect(entry["texture"], Rect2(-pivot, draw_size), false, Color.WHITE)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	if anim == "Attack" and sin(phase * 1.6) > 0.72:
-		draw_circle(world_p + Vector2(14.0 * flip_x, -26.0), 4.5, Color(1.0, 0.85, 0.3, 0.85))
-	elif (anim == "Gather" or anim == "Build") and sin(phase * 1.4) > 0.78:
-		draw_circle(world_p + Vector2(11.0 * flip_x, -20.0), 3.0, Color(0.95, 0.82, 0.52, 0.85))
+	if not theme_loader.is_original():
+		if anim == "Attack" and sin(phase * 1.6) > 0.72:
+			draw_circle(world_p + Vector2(14.0 * flip_x, -26.0), 4.5, Color(1.0, 0.85, 0.3, 0.85))
+		elif (anim == "Gather" or anim == "Build") and sin(phase * 1.4) > 0.78:
+			draw_circle(world_p + Vector2(11.0 * flip_x, -20.0), 3.0, Color(0.95, 0.82, 0.52, 0.85))
 
 	var passengers := int(u.get("passengers", 0))
 	if passengers > 0:

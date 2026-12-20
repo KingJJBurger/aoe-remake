@@ -25,6 +25,7 @@ assets/original/
 assets/imported/
 godot-client/assets/themes/original/
 godot-client/assets/video/intro_original.*
+godot-client/assets/video/.intro_fixed*
 **/*.drs
 **/*.slp
 **/*.dat

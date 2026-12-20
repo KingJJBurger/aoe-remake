@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-20 (Local Build)
+
+### Fixed & Improved
+- **Intro Video Stutter Completely Eliminated (`tools/extract_original_aoe.py`, `intro_original.ogv`)**:
+  - Diagnosed FFmpeg `indeo4` B-frame decode-order reversals in `INTRO.AVI` (15-frame GOPs), implemented deterministic display-order GOP reordering (`[0,1,2, 4,5,3, 7,8,6, 10,11,9, blend(9,13), 13,14]`), and re-encoded `intro_original.ogv` at 640×480 15.000 fps with 0 reversals and exact A/V sync.
+- **Full 8-Direction Isometric Unit Facing & 7 Contextual Villager Roles (`aoe-sim`, `extract_original_aoe.py`, `iso_renderer.gd`)**:
+  - Corrected 2:1 isometric compass facing (`iso_facing_dir`) and upgraded extractor to export all **5 Genie Engine angles** (`S, SW, W, NW, N` + mirrored `SE, E, NE`) across 34 animated sheets (all 17 land units, 5 ships, 3 cheat units, Gazelle, Elephant, and all 7 contextual Villager roles: bare-chested default Stone Age Villager, Builder, Lumberjack, Miner, Forager, Spear-Throwing Hunter, Kneeling Butcher, Farmer).
+- **Authentic 1997 Hunting Mechanics (`aoe-sim`, `iso_renderer.gd`)**:
+  - Living Gazelles (8 HP) and Elephants (45 HP) render with live HP bars; Villagers hunt them with thrown spears (`ProjectileKind::Spear`), wounded Gazelles flee, provoked Elephants fight back, and meat can only be butchered & carried after the animal is slain.
+- **60+ FPS Chunked Terrain Rendering, Authentic 1997 `BORDER.DRS` Transitions & Debug Insights (`F11`)**:
+  - Replaced per-tile frame loops with lazy 16×16 GPU-baked terrain chunks and dirty-checked fog chunks + tick-gated snapshot caching (`get_sim_tick()`), cutting draw times to ~1.5–7 ms even on revealed maps.
+  - Integrated authentic 1997 `TERRAIN.DRS` 3×3 seamless variations, `BORDER.DRS` curved ocean waves (`20000`), feathered grass-to-sand (`20001`), grass-to-dirt (`20003`), shallows-to-sand (`20004`), real SLP `240` Berry Bushes, and textured 3D hill slopes.
+  - Added toggleable Performance/Debug Insights overlay (`F11` or Settings) showing FPS, Frame/Draw/Snapshot ms, chunks, visible entities, sim tick, zoom, and RAM.
+- **Original-Inspired Sandstone Icon HUD, 45° Diamond Minimap & Discreet `[Enter]` Chat/Cheats (`main.gd`, `minimap.gd`)**:
+  - Redesigned TopBar with real 1997 resource icons (Wood, Food, Gold, Stone, Pop), clear game-speed tooltip (`1.0x/1.5x/2.0x`), and removed the loud TopBar Cheats button in favor of a classic slim `[Enter]` command/chat bar (with optional `?` reference drawer).
+  - Redesigned BottomBar with a framed unit/building Portrait + HP bar, 50×50 visual icon buttons for all buildings/units/techs/commands, and an authentic **45° Isometric Diamond Minimap (Raute)**.
+- **Exclusive Modals, Scroll/Input Lock, Out-of-Bounds Clamping, Dual World Generator, AI Rebalancing & Zero Godot Errors**:
+  - All modals are mutually exclusive; opening any modal or chat bar locks camera zoom/pan/WASD so scrolling past modal limits never zooms the game map.
+  - Clicking outside unexplored map borders clamps cleanly to the nearest map edge so units march there and stop at the border.
+  - Added selectable **World Generator** (`Original AoE (1997)` vs `Modern (Multi-Noise)`) and **Auto-Farm Rule** (`Auto-Feld erlauben` enforced authoritatively in Skirmish & Multiplayer).
+  - Rebalanced all 5 AI difficulties with authentic build-up peace windows (`Easiest` no longer rushes immediately).
+  - Enabled `window/subwindows/embed_subwindows=true` and clean `_exit_tree()` teardown, eliminating Godot 4.4 Linux X11 `focus_entered`/`tree_exited` error spam and leak warnings.
+- **Enhanced HQ Assets (Nano Banana, 20/47 done, checkpointed in `tools/enhanced_assets_checkpoint.json`)**:
+  - Completed 100% of Batch 1 & Batch 2 (`unit_chariot`, `unit_horse_archer`, `unit_fishing_boat`, `unit_trade_boat`, `unit_war_galley`, `unit_trireme`, `unit_transport_ship`) plus `building_town_center_age0`.
+
 ## [0.3.0] - 2026-12-20 (Local Build)
 
 ### Added

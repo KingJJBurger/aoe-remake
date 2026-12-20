@@ -22,6 +22,10 @@ struct AiProfile {
     max_age: Age,
     raid_squad_size: usize,
     max_farms: usize,
+    /// Minimum match seconds before AI builds its first Barracks (authentic AoE 1 grace period!).
+    min_barracks_secs: u64,
+    /// Minimum match seconds before AI launches offensive raids (still defends base if attacked!).
+    min_raid_secs: u64,
     builds_towers: bool,
     builds_advanced_military: bool,
     researches_full_techs: bool,
@@ -30,51 +34,61 @@ struct AiProfile {
 const fn ai_profile(diff: AiDifficulty) -> AiProfile {
     match diff {
         AiDifficulty::Easiest => AiProfile {
-            decision_interval_turns: 20,
+            decision_interval_turns: 45,
             villager_cap: 4,
             max_age: Age::Tool,
-            raid_squad_size: 4,
+            raid_squad_size: 3,
             max_farms: 1,
+            min_barracks_secs: 240, // 4 min peaceful Stone Age build-up
+            min_raid_secs: 480,     // 8 min before any offensive raid
             builds_towers: false,
             builds_advanced_military: false,
             researches_full_techs: false,
         },
         AiDifficulty::Easy => AiProfile {
-            decision_interval_turns: 12,
+            decision_interval_turns: 28,
             villager_cap: 7,
             max_age: Age::Bronze,
-            raid_squad_size: 5,
+            raid_squad_size: 4,
             max_farms: 2,
+            min_barracks_secs: 150, // 2.5 min
+            min_raid_secs: 330,     // 5.5 min
             builds_towers: false,
             builds_advanced_military: false,
             researches_full_techs: false,
         },
         AiDifficulty::Moderate => AiProfile {
-            decision_interval_turns: 6,
+            decision_interval_turns: 12,
             villager_cap: 11,
             max_age: Age::Iron,
             raid_squad_size: 6,
             max_farms: 3,
+            min_barracks_secs: 90, // 1.5 min
+            min_raid_secs: 210,    // 3.5 min
             builds_towers: true,
             builds_advanced_military: true,
             researches_full_techs: true,
         },
         AiDifficulty::Hard => AiProfile {
-            decision_interval_turns: 3,
+            decision_interval_turns: 5,
             villager_cap: 16,
             max_age: Age::Iron,
             raid_squad_size: 8,
             max_farms: 5,
+            min_barracks_secs: 45,
+            min_raid_secs: 120,
             builds_towers: true,
             builds_advanced_military: true,
             researches_full_techs: true,
         },
         AiDifficulty::Hardest => AiProfile {
-            decision_interval_turns: 1,
+            decision_interval_turns: 2,
             villager_cap: 22,
             max_age: Age::Iron,
             raid_squad_size: 10,
             max_farms: 6,
+            min_barracks_secs: 15,
+            min_raid_secs: 75,
             builds_towers: true,
             builds_advanced_military: true,
             researches_full_techs: true,
@@ -197,14 +211,16 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
                 | MapType::Narrows
         );
 
+        let elapsed_secs = world.tick / crate::world::SIM_TICKS_PER_SECOND;
         let next_build = if pop_now + 2 >= pop_cap && pop_cap < world.pop_limit {
             Some(BuildingKind::House)
-        } else if count_b(BuildingKind::Barracks) == 0 {
-            Some(BuildingKind::Barracks)
         } else if count_b(BuildingKind::StoragePit) == 0 {
             Some(BuildingKind::StoragePit)
         } else if count_b(BuildingKind::Granary) == 0 {
             Some(BuildingKind::Granary)
+        } else if count_b(BuildingKind::Barracks) == 0 && elapsed_secs >= profile.min_barracks_secs
+        {
+            Some(BuildingKind::Barracks)
         } else if count_b(BuildingKind::Farm) < profile.max_farms && player.wood >= 130 {
             Some(BuildingKind::Farm)
         } else if is_water_map && count_b(BuildingKind::Dock) == 0 && player.wood >= 100 {
@@ -437,7 +453,8 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
     };
     try_train(&mut cmds, BuildingKind::Dock, boat_kind);
 
-    // 7. Launch raid squad once >= raid_squad_size idle land soldiers are ready
+    // 7. Defend base immediately if an enemy intrudes; launch offensive raids only after difficulty grace period!
+    let elapsed_secs = world.tick / crate::world::SIM_TICKS_PER_SECOND;
     let idle_soldiers: Vec<u32> = world
         .units
         .values()
@@ -451,25 +468,47 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
         .map(|u| u.id)
         .collect();
 
-    if idle_soldiers.len() >= profile.raid_squad_size {
-        let enemy_target = world
-            .buildings
+    if !idle_soldiers.is_empty() {
+        let base_intruder = world
+            .units
             .values()
-            .filter(|b| {
-                world.are_enemies(ai_player, b.owner)
-                    && world.players.get(&b.owner).is_some_and(|p| !p.defeated)
+            .filter(|u| {
+                world.are_enemies(ai_player, u.owner)
+                    && tc_center.distance(u.pos) <= crate::fixed::Fixed::from_milli(14_000)
             })
-            .min_by_key(|b| (tc_center.distance(b.center()), b.id))
-            .map(|b| b.id);
+            .min_by_key(|u| (tc_center.distance(u.pos), u.id))
+            .map(|u| u.id);
 
-        if let Some(target_id) = enemy_target {
+        if let Some(intruder_id) = base_intruder {
             cmds.push(TurnCommand {
                 player_id: ai_player,
                 command: PlayerCommand::AttackTarget {
                     unit_ids: idle_soldiers,
-                    target_id,
+                    target_id: intruder_id,
                 },
             });
+        } else if elapsed_secs >= profile.min_raid_secs
+            && idle_soldiers.len() >= profile.raid_squad_size
+        {
+            let enemy_target = world
+                .buildings
+                .values()
+                .filter(|b| {
+                    world.are_enemies(ai_player, b.owner)
+                        && world.players.get(&b.owner).is_some_and(|p| !p.defeated)
+                })
+                .min_by_key(|b| (tc_center.distance(b.center()), b.id))
+                .map(|b| b.id);
+
+            if let Some(target_id) = enemy_target {
+                cmds.push(TurnCommand {
+                    player_id: ai_player,
+                    command: PlayerCommand::AttackTarget {
+                        unit_ids: idle_soldiers,
+                        target_id,
+                    },
+                });
+            }
         }
     }
 

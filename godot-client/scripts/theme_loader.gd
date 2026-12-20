@@ -14,9 +14,12 @@ const THEME_PIXEL_CLASSIC := "pixel_classic"
 
 var active_theme: String = THEME_0AD
 var _tile_cache: Dictionary = {}
+var _tile_image_cache: Dictionary = {}
 var _sprite_cache: Dictionary = {}
 var _sheet_cache: Dictionary = {}
 var _backdrop_cache: Dictionary = {}
+var _atlas_cache: Dictionary = {}
+var _icon_cache: Dictionary = {}
 var _manifests: Dictionary = {}
 var has_original_assets: bool = false
 
@@ -150,9 +153,12 @@ func theme_display_label() -> String:
 
 func clear_cache() -> void:
 	_tile_cache.clear()
+	_tile_image_cache.clear()
 	_sprite_cache.clear()
 	_sheet_cache.clear()
 	_backdrop_cache.clear()
+	_atlas_cache.clear()
+	_icon_cache.clear()
 
 
 func is_smooth_filtered() -> bool:
@@ -218,26 +224,155 @@ func get_tile_texture(bridge: AoeGameBridge, tile_type_id: int) -> Dictionary:
 	return fallback
 
 
-## Returns a 4x4 animated sprite sheet descriptor for `sprite_id` (Original 1997 or 0 A.D. theme).
+## Returns a 65x33 RGBA8 Image for flat tile blitting during chunked terrain baking.
+func get_tile_image(bridge: AoeGameBridge, tile_type_id: int) -> Image:
+	if _tile_image_cache.has(tile_type_id):
+		return _tile_image_cache[tile_type_id]
+	var img: Image = null
+	if active_theme != THEME_PIXEL_CLASSIC and TILE_FILENAMES.has(tile_type_id):
+		var fname: String = TILE_FILENAMES[tile_type_id]
+		for dir in _theme_dirs():
+			img = _load_png_image(dir + fname)
+			if img != null:
+				break
+	if img == null:
+		var data: Dictionary = bridge.get_tile_surface(tile_type_id)
+		if not data.is_empty():
+			img = Image.create_from_data(int(data["width"]), int(data["height"]), false, Image.FORMAT_RGBA8, data["rgba"])
+	if img != null:
+		if img.is_compressed():
+			img.decompress()
+		if img.get_format() != Image.FORMAT_RGBA8:
+			img.convert(Image.FORMAT_RGBA8)
+		if img.get_width() != 65 or img.get_height() != 33:
+			img.resize(65, 33, Image.INTERPOLATE_BILINEAR if is_smooth_filtered() else Image.INTERPOLATE_NEAREST)
+	_tile_image_cache[tile_type_id] = img
+	return img
+
+
+## Returns raw Image + grid metadata for an Original 1997 terrain atlas (`grass`, `sand`, `dirt`, `forest`, `water`, `shallows`).
+func get_terrain_atlas(atlas_name: String) -> Dictionary:
+	var key := "ter:%s" % atlas_name
+	if _atlas_cache.has(key):
+		return _atlas_cache[key]
+	if active_theme != THEME_ORIGINAL:
+		return {}
+	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
+	var meta: Dictionary = manifest.get("terrain_atlases", {}).get(atlas_name, {})
+	if meta.is_empty():
+		_atlas_cache[key] = {}
+		return {}
+	var img := _load_png_image("res://assets/themes/original/" + str(meta.get("file", "")))
+	if img == null:
+		_atlas_cache[key] = {}
+		return {}
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	var entry := {
+		"image": img,
+		"cols": int(meta.get("cols", 5)),
+		"cell_w": int(meta.get("cell_w", 65)),
+		"cell_h": int(meta.get("cell_h", 49)),
+		"count": int(meta.get("count", 9)),
+	}
+	_atlas_cache[key] = entry
+	return entry
+
+
+## Returns raw Image + grid metadata for an Original 1997 BORDER.DRS atlas (`water_sand`, `grass_sand`, `grass_dirt`, `shallows_sand`).
+func get_border_atlas(atlas_name: String) -> Dictionary:
+	var key := "brd:%s" % atlas_name
+	if _atlas_cache.has(key):
+		return _atlas_cache[key]
+	if active_theme != THEME_ORIGINAL:
+		return {}
+	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
+	var meta: Dictionary = manifest.get("border_atlases", {}).get(atlas_name, {})
+	if meta.is_empty():
+		_atlas_cache[key] = {}
+		return {}
+	var img := _load_png_image("res://assets/themes/original/" + str(meta.get("file", "")))
+	if img == null:
+		_atlas_cache[key] = {}
+		return {}
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	var entry := {
+		"image": img,
+		"cols": int(meta.get("cols", 6)),
+		"cell_w": int(meta.get("cell_w", 65)),
+		"cell_h": int(meta.get("cell_h", 49)),
+		"count": int(meta.get("count", 12)),
+	}
+	_atlas_cache[key] = entry
+	return entry
+
+
+## Loads an authentic HUD icon (`res_wood`, `bldg_house`, `unit_villager`, `cmd_attack`, etc.).
+func get_icon(icon_key: String) -> Texture2D:
+	if icon_key.is_empty():
+		return null
+	if _icon_cache.has(icon_key):
+		return _icon_cache[icon_key]
+	var tex: Texture2D = null
+	if has_original_assets:
+		tex = _load_png_texture("res://assets/themes/original/icons/%s.png" % icon_key)
+	_icon_cache[icon_key] = tex
+	return tex
+
+
+## Returns an animated sprite sheet descriptor for `sprite_id` (Original 1997 5-angle or 0 A.D. 4x4).
 func get_unit_sheet(sprite_id: int) -> Dictionary:
 	if (active_theme != THEME_0AD and active_theme != THEME_ORIGINAL) or not SPRITE_STEMS.has(sprite_id):
 		return {}
-	if _sheet_cache.has(sprite_id):
-		return _sheet_cache[sprite_id]
+	return _load_named_sheet(SPRITE_STEMS[sprite_id], sprite_id)
+
+
+## Returns the authentic 1997 contextual Villager role sheet (bare-chested Default, Builder, Lumber, Miner, Forager, Hunter, Butcher, Farmer).
+func get_villager_sheet(role_name: String) -> Dictionary:
+	if active_theme != THEME_ORIGINAL:
+		return get_unit_sheet(100)
+	var stem := "unit_villager"
+	match role_name:
+		"Builder": stem = "unit_villager_builder"
+		"Lumberjack": stem = "unit_villager_lumber"
+		"Miner": stem = "unit_villager_miner"
+		"Forager": stem = "unit_villager_forager"
+		"Hunter": stem = "unit_villager_hunter"
+		"Butcher": stem = "unit_villager_butcher"
+		"Farmer": stem = "unit_villager_farmer"
+		_: stem = "unit_villager"
+	var s := _load_named_sheet(stem, 100)
+	if not s.is_empty():
+		return s
+	return _load_named_sheet("unit_villager", 100)
+
+
+## Returns the animated 5-direction sheet for Gazelles (304) and Elephants (305) in Original 1997 mode.
+func get_wildlife_sheet(sprite_id: int) -> Dictionary:
+	if active_theme != THEME_ORIGINAL or not SPRITE_STEMS.has(sprite_id):
+		return {}
+	return _load_named_sheet(SPRITE_STEMS[sprite_id], sprite_id)
+
+
+func _load_named_sheet(stem: String, sprite_id: int) -> Dictionary:
+	var cache_key := "%s:%s" % [active_theme, stem]
+	if _sheet_cache.has(cache_key):
+		return _sheet_cache[cache_key]
 
 	var manifest: Dictionary = _manifests.get(active_theme, {})
-	var stem: String = SPRITE_STEMS[sprite_id]
 	var sheets: Dictionary = manifest.get("sheets", {})
 	var meta: Dictionary = sheets.get(stem, {})
 	var sheet_file: String = str(meta.get("file", "sheet_%s.png" % stem))
 	var base_dir := "res://assets/themes/original/" if active_theme == THEME_ORIGINAL else "res://assets/themes/0ad/"
 	var tex := _load_png_texture(base_dir + sheet_file)
 	if tex == null:
-		_sheet_cache[sprite_id] = {}
+		_sheet_cache[cache_key] = {}
 		return {}
 
 	var cols: int = int(meta.get("cols", 4))
 	var rows: int = int(meta.get("rows", 4))
+	var angles: int = int(meta.get("angles", 1))
 	var fw: int = int(meta.get("frame_w", int(tex.get_width() / maxi(cols, 1))))
 	var fh: int = int(meta.get("frame_h", int(tex.get_height() / maxi(rows, 1))))
 	var scale := _original_sheet_scale(sprite_id) if active_theme == THEME_ORIGINAL else _sheet_display_scale(sprite_id)
@@ -247,12 +382,13 @@ func get_unit_sheet(sprite_id: int) -> Dictionary:
 		"texture": tex,
 		"cols": cols,
 		"rows": rows,
+		"angles": angles,
 		"frame_w": fw,
 		"frame_h": fh,
 		"draw_size": draw_size,
 		"pivot": pivot,
 	}
-	_sheet_cache[sprite_id] = entry
+	_sheet_cache[cache_key] = entry
 	return entry
 
 
@@ -357,10 +493,12 @@ func _target_display_height(sprite_id: int) -> float:
 
 func _original_sheet_scale(sprite_id: int) -> float:
 	match sprite_id:
-		122: return 1.15  # BigDaddy sports car!
-		123, 124: return 1.25  # Photon Man / Nuke Trooper
-		116: return 1.10  # War Elephant
-		_: return 1.18
+		117, 118, 119, 120, 121: return 1.04  # Naval ships
+		122: return 1.12  # BigDaddy sports car!
+		123, 124: return 1.20  # Photon Man / Nuke Trooper
+		116, 305: return 1.08  # War Elephant & Wild Elephant
+		304: return 1.06  # Wild Gazelle
+		_: return 1.14
 
 
 func _sheet_display_scale(sprite_id: int) -> float:
@@ -418,6 +556,33 @@ func _pivot_y(sprite_id: int) -> float:
 	if sprite_id >= 200 and sprite_id < 300:
 		return 0.70
 	return 0.76
+
+
+func _load_png_image(res_path: String) -> Image:
+	var img: Image = null
+	if FileAccess.file_exists(res_path):
+		var bytes := FileAccess.get_file_as_bytes(res_path)
+		if not bytes.is_empty():
+			var tmp := Image.new()
+			if tmp.load_png_from_buffer(bytes) == OK and not tmp.is_empty():
+				img = tmp
+	if img == null and ResourceLoader.exists(res_path):
+		var res := ResourceLoader.load(res_path)
+		if res is Texture2D:
+			var got: Image = res.get_image()
+			if got != null and not got.is_empty():
+				img = got.duplicate()
+	if img == null:
+		var abs_path := ProjectSettings.globalize_path(res_path)
+		if FileAccess.file_exists(abs_path):
+			img = Image.load_from_file(abs_path)
+	if img == null or img.is_empty():
+		return null
+	if img.is_compressed():
+		img.decompress()
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	return img
 
 
 func _load_png_texture(res_path: String) -> Texture2D:

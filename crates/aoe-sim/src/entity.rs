@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::data::ResourceCost;
 use crate::fixed::FixedVec2;
-use crate::ids::{ProjectileKind, SoundId, SpriteId, UnitAnimState};
+use crate::ids::{ProjectileKind, SoundId, SpriteId, UnitAnimState, VillagerRole};
 
 /// High-level state machine for a unit's current order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,6 +85,8 @@ pub struct Unit {
     /// 8-way facing compass (`0=E, 1=SE, 2=S, 3=SW, 4=W, 5=NW, 6=N, 7=NE`).
     pub facing_dir: u8,
     pub anim_state: UnitAnimState,
+    #[serde(default)]
+    pub villager_role: VillagerRole,
     /// Land units embarked aboard a `TransportShip` (max 5).
     pub passengers: Vec<Unit>,
 }
@@ -170,9 +172,20 @@ pub struct ResourceNode {
     pub kind: ResourceKind,
     pub sprite: SpriteId,
     pub tile: TileCoord,
+    pub pos: FixedVec2,
     pub remaining: u32,
-    /// True for roamable wild animals (Gazelle / Elephant).
+    /// True for wild animals (Gazelle / Elephant).
     pub is_huntable: bool,
+    /// Living wildlife HP (Gazelle=8, Elephant=45); must be hunted to 0 HP before meat can be butchered!
+    pub hp: i32,
+    pub max_hp: i32,
+    pub alive: bool,
+    pub facing_dir: u8,
+    /// Wildlife anim state: 0=Idle/Graze, 1=Move/Flee, 2=Attack, 3=Dead Carcass.
+    pub anim_state: u8,
+    pub flee_target: Option<TileCoord>,
+    pub aggro_unit_id: Option<EntityId>,
+    pub action_timer: u16,
     /// Optional owner for player-built Farms.
     pub owner: Option<PlayerId>,
 }

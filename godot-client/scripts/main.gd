@@ -60,6 +60,10 @@ var _last_seen_taunt_turn: int = -1
 
 var _sandbox_accum: float = 0.0
 var _latest_snapshot: Dictionary = {}
+var _last_fetched_tick: int = -1
+var _force_snapshot_refresh: bool = true
+var _perf_parse_ms: float = 0.0
+var _debug_overlay_visible: bool = false
 var _drag_start_world: Vector2 = Vector2.ZERO
 var _dragging_select: bool = false
 var _known_lobbies: Array = []
@@ -84,6 +88,7 @@ var _cli_show_loading: bool = false
 var _cli_show_summary: bool = false
 var _cli_run_cheats: bool = false
 var _cli_cheats_fired: bool = false
+var _cli_show_debug: bool = false
 
 # Touch / Mobile UI & Gesture State
 var _is_touch_ui: bool = false
@@ -138,12 +143,23 @@ var _menu_theme_btn: Button
 var _menu_intro_btn: Button
 var _menu_badge_lbl: Label
 
-# TopBar Modern QoL buttons & Live Chat/Cheat Feed
+# TopBar Modern QoL controls, Resource Icon Bar, Discreet Chat Bar & Debug Insights Overlay
 var _autofarm_btn: Button
-var _cheat_btn: Button
 var _settings_btn: Button
+var _res_bar: HBoxContainer
+var _res_val_labels: Dictionary = {}  # "wood","food","gold","stone","pop","age","clock" -> Label
+var _res_icon_rects: Dictionary = {}  # key -> TextureRect
+var _sel_portrait_row: HBoxContainer
+var _sel_portrait: TextureRect
+var _sel_hp_bar: ProgressBar
+var _sel_stats_lbl: Label
+var _chat_bar_panel: PanelContainer
+var _chat_bar_input: LineEdit
 var _chat_feed_panel: PanelContainer
 var _chat_feed_lbl: RichTextLabel
+var _debug_panel: PanelContainer
+var _debug_lbl: Label
+var _settings_debug_chk: CheckButton
 
 # Dynamic Setup / Diplomacy / TechTree / Cheat / Settings / Summary Panels
 var _setup_panel: PanelContainer
@@ -187,6 +203,8 @@ var _current_setup: Dictionary = {
 	"seed": 1997,
 	"full_tech_tree": false,
 	"cheats_enabled": true,
+	"auto_reseed_allowed": true,
+	"map_generator": 0,  # 0 = Original1997, 1 = ModernNoise
 }
 
 const INTRO_VIDEO_PATH := "res://assets/video/intro_original.ogv"
@@ -202,25 +220,25 @@ const LOADING_TIPS := [
 ]
 
 const BUILD_ECON := [
-	{"idx": 9, "fp": 2, "label": "Feld/Farm\n75H -> Nahrung [F]", "key": KEY_F},
-	{"idx": 1, "fp": 2, "label": "Haus (+4 Bev)\n30H [Q]", "key": KEY_Q},
-	{"idx": 2, "fp": 3, "label": "Kornspeicher\n120H [G]", "key": KEY_G},
-	{"idx": 3, "fp": 3, "label": "Lagergrube\n120H [E]", "key": KEY_E},
-	{"idx": 16, "fp": 3, "label": "Hafen (Küste)\n100H [D]", "key": KEY_D},
-	{"idx": 8, "fp": 3, "label": "Marktplatz\n150H Werkz. [M]", "key": KEY_M},
-	{"idx": 14, "fp": 3, "label": "Regierungsz.\n175H Bronze", "key": 0},
-	{"idx": 15, "fp": 4, "label": "Weltwunder\n1k H/G/S Eisen", "key": 0},
+	{"idx": 9, "fp": 2, "icon": "bldg_farm", "label": "Feld\n75H [F]", "tip": "Weizenfeld (75 Holz) — Liefert Nahrung", "key": KEY_F},
+	{"idx": 1, "fp": 2, "icon": "bldg_house", "label": "Haus\n30H [Q]", "tip": "Haus (30 Holz) — +4 Bevölkerungskapazität", "key": KEY_Q},
+	{"idx": 2, "fp": 3, "icon": "bldg_granary", "label": "Kornspeicher\n120H [G]", "tip": "Kornspeicher (120 Holz) — Abgabe Beeren/Feld & Mauer/Turm-Techs", "key": KEY_G},
+	{"idx": 3, "fp": 3, "icon": "bldg_storage_pit", "label": "Lagergrube\n120H [E]", "tip": "Lagergrube (120 Holz) — Abgabe Holz/Jagd/Gold/Stein & Schmiede-Techs", "key": KEY_E},
+	{"idx": 16, "fp": 3, "icon": "bldg_dock", "label": "Hafen\n100H [D]", "tip": "Hafen (100 Holz, an Küste) — Schiffe, Fischerboote & Seehandel", "key": KEY_D},
+	{"idx": 8, "fp": 3, "icon": "bldg_market", "label": "Marktplatz\n150H [M]", "tip": "Marktplatz (150 Holz, Werkz.) — Handeln & Wirtschafts-Techs", "key": KEY_M},
+	{"idx": 14, "fp": 3, "icon": "bldg_government_center", "label": "Regierungsz.\n175H", "tip": "Regierungszentrum (175 Holz, Bronze) — Architektur, Schrift, Ingenieurwesen", "key": 0},
+	{"idx": 15, "fp": 4, "icon": "bldg_wonder", "label": "Weltwunder\n1k H/G/S", "tip": "Weltwunder (1000 Holz/Gold/Stein, Eisen) — Startet Sieg-Countdown!", "key": 0},
 ]
 
 const BUILD_MIL := [
-	{"idx": 4, "fp": 3, "label": "Kaserne\n125H [B]", "key": KEY_B},
-	{"idx": 5, "fp": 3, "label": "Schießanlage\n150H Werkz. [R]", "key": KEY_R},
-	{"idx": 6, "fp": 3, "label": "Stall\n150H Werkz. [T]", "key": KEY_T},
-	{"idx": 7, "fp": 2, "label": "Wachturm\n150S Werkz. [W]", "key": KEY_W},
-	{"idx": 10, "fp": 1, "label": "Steinmauer\n5S Werkz. [X]", "key": KEY_X},
-	{"idx": 11, "fp": 3, "label": "Tempel (Priester)\n200H Bronze", "key": 0},
-	{"idx": 12, "fp": 3, "label": "Akademie (Hoplit)\n200H Bronze", "key": 0},
-	{"idx": 13, "fp": 3, "label": "Belagerungswerk.\n200H Bronze", "key": 0},
+	{"idx": 4, "fp": 3, "icon": "bldg_barracks", "label": "Kaserne\n125H [B]", "tip": "Kaserne (125 Holz) — Keulen, Axt, Schleuderer, Schwertkämpfer", "key": KEY_B},
+	{"idx": 5, "fp": 3, "icon": "bldg_archery_range", "label": "Schießanl.\n150H [R]", "tip": "Schießanlage (150 Holz, Werkz.) — Bogenschützen & Streitwagen-Bog.", "key": KEY_R},
+	{"idx": 6, "fp": 3, "icon": "bldg_stable", "label": "Stall\n150H [T]", "tip": "Stall (150 Holz, Werkz.) — Späher, Streitwagen, Kavallerie, Kriegselefant", "key": KEY_T},
+	{"idx": 7, "fp": 2, "icon": "bldg_watch_tower", "label": "Wachturm\n150S [W]", "tip": "Wachturm (150 Stein, Werkz.) — Automatische Verteidigung", "key": KEY_W},
+	{"idx": 10, "fp": 1, "icon": "bldg_stone_wall", "label": "Mauer\n5S [X]", "tip": "Steinmauer (5 Stein, Werkz.) — Befestigung (Shift für Mauerzug)", "key": KEY_X},
+	{"idx": 11, "fp": 3, "icon": "bldg_temple", "label": "Tempel\n200H", "tip": "Tempel (200 Holz, Bronze) — Priester (Heilen & Wololo-Bekehrung)", "key": 0},
+	{"idx": 12, "fp": 3, "icon": "bldg_academy", "label": "Akademie\n200H", "tip": "Akademie (200 Holz, Bronze) — Hopliten-Phalanx", "key": 0},
+	{"idx": 13, "fp": 3, "icon": "bldg_siege_workshop", "label": "Belagerung\n200H", "tip": "Belagerungswerkstatt (200 Holz, Bronze) — Katapulte & Ballisten", "key": 0},
 ]
 
 
@@ -259,6 +277,11 @@ func _ready() -> void:
 			_cli_show_summary = true
 		elif arg == "--run-cheats":
 			_cli_run_cheats = true
+		elif arg == "--show-debug":
+			_cli_show_debug = true
+		elif arg.begins_with("--map-gen="):
+			var mg := arg.substr("--map-gen=".length()).to_lower()
+			_current_setup["map_generator"] = 0 if (mg == "original" or mg == "0") else 1
 		elif arg.begins_with("--map-type="):
 			var mt := arg.substr("--map-type=".length())
 			if mt.is_valid_int():
@@ -277,9 +300,15 @@ func _ready() -> void:
 	if parsed_civs is Array:
 		_civ_catalog = parsed_civs
 
-	# Add Modern QoL TopBar controls (Desktop; hidden on Touch where they live in Menu Drawer)
+	# Add Original-inspired Resource Icon TopBar, Portrait Card, Discreet Chat Bar & Debug Insights Overlay
 	_build_modern_topbar_controls()
+	_build_selection_portrait_card()
 	_build_chat_feed_overlay()
+	_build_discreet_chat_bar()
+	_build_debug_insights_overlay()
+	_apply_hud_theme_styling()
+	if _cli_show_debug:
+		_set_debug_overlay(true)
 
 	# Build Full-Screen Lifecycle Screens (Main Menu -> Loading -> Intro Video)
 	_build_main_menu_screen()
@@ -323,6 +352,16 @@ func _ready() -> void:
 			_enter_loading_screen(AppScreen.MAIN_MENU, 1.15, false, "AGE OF EMPIRES — WIRD GELADEN...")
 
 
+func _exit_tree() -> void:
+	if _intro_video != null and _intro_video.is_playing():
+		_intro_video.stop()
+		_intro_video.stream = null
+	if renderer != null:
+		renderer.invalidate_chunks()
+	if theme_loader != null:
+		theme_loader.clear_cache()
+
+
 func _has_intro_video() -> bool:
 	return ResourceLoader.exists(INTRO_VIDEO_PATH) or FileAccess.file_exists(INTRO_VIDEO_PATH) or FileAccess.file_exists(ProjectSettings.globalize_path(INTRO_VIDEO_PATH))
 
@@ -337,6 +376,10 @@ func _set_ingame_hud_visible(vis: bool) -> void:
 		banner_label.visible = false
 	if _chat_feed_panel != null and not vis:
 		_chat_feed_panel.visible = false
+	if _chat_bar_panel != null and not vis:
+		_chat_bar_panel.visible = false
+	if _debug_panel != null:
+		_debug_panel.visible = vis and _debug_overlay_visible
 	if _touch_rail != null:
 		_touch_rail.visible = vis and _is_touch_ui
 	if _touch_confirm_bar != null and not vis:
@@ -423,8 +466,13 @@ func _close_all_modals() -> void:
 	if _cheat_panel != null: _cheat_panel.visible = false
 	if _settings_panel != null: _settings_panel.visible = false
 	if _summary_panel != null: _summary_panel.visible = false
+	if _chat_bar_panel != null: _chat_bar_panel.visible = false
 	if mp_panel != null: mp_panel.visible = false
 	if _mobile_menu_panel != null: _mobile_menu_panel.visible = false
+
+
+func _is_chat_bar_open() -> bool:
+	return _chat_bar_panel != null and _chat_bar_panel.visible
 
 
 func _start_skirmish_from_setup() -> void:
@@ -433,6 +481,8 @@ func _start_skirmish_from_setup() -> void:
 	_cli_cheats_fired = false
 	_last_seen_turn = -1
 	_last_seen_taunt_turn = -1
+	_last_fetched_tick = -1
+	_force_snapshot_refresh = true
 	pause_btn.text = "Pause"
 	_command_mode = ""
 	_touch_box_mode = false
@@ -460,11 +510,15 @@ func _sync_map_from_bridge() -> void:
 	var elev := bridge.get_map_elevation()
 	renderer.set_map_data(w, h, tiles, elev)
 	minimap.set_map(w, h, tiles, elev)
+	minimap.is_original_theme = theme_loader.is_original()
+	_last_fetched_tick = -1
+	_force_snapshot_refresh = true
 	var snap := _fetch_snapshot()
 	var fog := bridge.get_fog_of_war()
 	if not snap.is_empty():
 		renderer.update_state(snap, fog)
 		minimap.update_minimap(snap, fog, 1.0)
+		_update_hud(snap)
 
 
 func _center_camera_on_player_base() -> void:
@@ -489,9 +543,13 @@ func _update_speed_button_label() -> void:
 		0: speed_btn.text = "1.0x"
 		2: speed_btn.text = "2.0x"
 		_: speed_btn.text = "1.5x"
+	speed_btn.tooltip_text = "Spielgeschwindigkeit: 1.0x (Langsam) / 1.5x (Normal) / 2.0x (Schnell)\nSteuert das Gesamttempo von Bewegung, Sammeln, Bauen & Kampf."
 
 
 func _process(delta: float) -> void:
+	# Lock map camera zoom/pan/WASD whenever we are not actively playing or any modal/chat bar is open!
+	camera.input_locked = (_app_screen != AppScreen.IN_GAME) or _any_modal_open() or _is_chat_bar_open()
+
 	if _app_screen == AppScreen.LOADING:
 		_loading_elapsed += delta
 		var pct := clampf(_loading_elapsed / maxf(_loading_duration, 0.1), 0.0, 1.0) * 100.0
@@ -510,6 +568,7 @@ func _process(delta: float) -> void:
 			for code in ["PEPPERONI PIZZA", "BIGDADDY", "PHOTON MAN", "AGEUP", "NO FOG"]:
 				bridge.issue_trigger_cheat(code)
 				bridge.step_local_sandbox()
+			_force_snapshot_refresh = true
 
 		if not _paused:
 			_sandbox_accum += delta
@@ -519,19 +578,27 @@ func _process(delta: float) -> void:
 				bridge.step_local_sandbox()
 
 		if bridge.has_active_world():
-			var snap := _fetch_snapshot()
-			var fog := bridge.get_fog_of_war()
-			if not snap.is_empty():
-				renderer.update_state(snap, fog)
-				minimap.update_minimap(snap, fog, delta)
-				_update_hud(snap)
-				_play_sim_events(snap)
-				_update_build_ghost_hover()
-				_update_hover_tooltip()
-				_rebuild_action_panel(false)
-				if bool(snap.get("finished", false)) and not _summary_shown_for_match:
-					_summary_shown_for_match = true
-					_open_summary_panel()
+			var cur_tick := bridge.get_sim_tick()
+			if _force_snapshot_refresh or cur_tick != _last_fetched_tick:
+				_force_snapshot_refresh = false
+				_last_fetched_tick = cur_tick
+				var snap := _fetch_snapshot()
+				var fog := bridge.get_fog_of_war()
+				if not snap.is_empty():
+					renderer.update_state(snap, fog)
+					minimap.update_minimap(snap, fog, delta)
+					_update_hud(snap)
+					_play_sim_events(snap)
+					_rebuild_action_panel(false)
+					if bool(snap.get("finished", false)) and not _summary_shown_for_match:
+						_summary_shown_for_match = true
+						_open_summary_panel()
+			elif not _latest_snapshot.is_empty():
+				minimap.update_minimap(_latest_snapshot, renderer.fog_grid, delta)
+			_update_build_ghost_hover()
+			_update_hover_tooltip()
+			if _debug_overlay_visible:
+				_update_debug_insights(delta)
 
 		if _is_touch_ui:
 			_process_touch_timers()
@@ -547,13 +614,14 @@ func _process(delta: float) -> void:
 			renderer.selected_unit_ids = vils
 			_rebuild_action_panel(true)
 			if _screenshot_open_setup:
+				_close_all_modals()
 				_setup_panel.visible = true
 			if _cli_show_summary:
 				bridge.issue_resign()
 				bridge.step_local_sandbox()
 				_fetch_snapshot()
 				_open_summary_panel()
-		elif _screenshot_frames >= 18:
+		elif _screenshot_frames >= 22:
 			var img := get_viewport().get_texture().get_image()
 			if img != null:
 				img.save_png(_screenshot_path)
@@ -561,10 +629,13 @@ func _process(delta: float) -> void:
 
 
 func _fetch_snapshot() -> Dictionary:
+	var t0 := Time.get_ticks_usec()
 	var raw := bridge.get_render_snapshot_json()
 	if raw.is_empty():
+		_perf_parse_ms = 0.0
 		return {}
 	var parsed = JSON.parse_string(raw)
+	_perf_parse_ms = float(Time.get_ticks_usec() - t0) / 1000.0
 	if parsed is Dictionary:
 		_latest_snapshot = parsed
 		return parsed
@@ -638,16 +709,21 @@ func _update_hud(snap: Dictionary) -> void:
 			var wg := int(p.get("workers_gold", 0))
 			var ws := int(p.get("workers_stone", 0))
 			var af := bool(p.get("auto_reseed_farms", true))
+			var af_allowed := bool(snap.get("auto_reseed_allowed", true))
 			var ch_cnt := int(p.get("cheats_count", 0))
 			var god := bool(p.get("god_mode", false))
 			var ster := bool(p.get("steroids_mode", false))
 
 			if _autofarm_btn != null:
+				_autofarm_btn.visible = af_allowed and not _is_touch_ui
 				_autofarm_btn.text = "Feld:AN" if af else "Feld:AUS"
 			if _mobile_autofarm_btn != null:
-				_mobile_autofarm_btn.text = "Auto-Feld: AN" if af else "Auto-Feld: AUS"
-			if _settings_autofarm_chk != null and _settings_autofarm_chk.button_pressed != af:
-				_settings_autofarm_chk.set_pressed_no_signal(af)
+				_mobile_autofarm_btn.disabled = not af_allowed
+				_mobile_autofarm_btn.text = ("Auto-Feld: AN" if af else "Auto-Feld: AUS") if af_allowed else "Auto-Feld: Gesperrt"
+			if _settings_autofarm_chk != null:
+				_settings_autofarm_chk.disabled = not af_allowed
+				if _settings_autofarm_chk.button_pressed != af:
+					_settings_autofarm_chk.set_pressed_no_signal(af)
 
 			var badges := ""
 			if god:
@@ -657,32 +733,21 @@ func _update_hud(snap: Dictionary) -> void:
 			if ch_cnt > 0:
 				badges += " [CH:%d]" % ch_cnt
 
-			if _is_touch_ui:
-				hud_label.text = "N:%d(%d) H:%d(%d) G:%d(%d) S:%d(%d) | %d/%d | %s | %02d:%02d" % [
-					int(p["food"]), wf,
-					int(p["wood"]), ww,
-					int(p["gold"]), wg,
-					int(p["stone"]), ws,
-					int(p["pop_current"]),
-					int(p["pop_capacity"]),
-					_age_label(str(p["age"])),
-					mm,
-					ss,
-				]
+			if not _res_val_labels.is_empty():
+				(_res_val_labels["wood"] as Label).text = "%d" % int(p["wood"]) if ww == 0 else "%d (%d)" % [int(p["wood"]), ww]
+				(_res_val_labels["food"] as Label).text = "%d" % int(p["food"]) if wf == 0 else "%d (%d)" % [int(p["food"]), wf]
+				(_res_val_labels["gold"] as Label).text = "%d" % int(p["gold"]) if wg == 0 else "%d (%d)" % [int(p["gold"]), wg]
+				(_res_val_labels["stone"] as Label).text = "%d" % int(p["stone"]) if ws == 0 else "%d (%d)" % [int(p["stone"]), ws]
+				(_res_val_labels["pop"] as Label).text = "%d/%d" % [int(p["pop_current"]), int(p["pop_capacity"])]
+				(_res_val_labels["age"] as Label).text = "%s%s" % [_age_label(str(p["age"])), badges]
+				(_res_val_labels["clock"] as Label).text = "%02d:%02d | %d Pkt" % [mm, ss, int(p.get("score", 0))]
 			else:
-				hud_label.text = "N:%d(%d) H:%d(%d) G:%d(%d) S:%d(%d) | %d/%d | %s | Pkt %d%s | %02d:%02d" % [
-					int(p["food"]), wf,
-					int(p["wood"]), ww,
-					int(p["gold"]), wg,
-					int(p["stone"]), ws,
-					int(p["pop_current"]),
-					int(p["pop_capacity"]),
-					_age_short_label(str(p["age"])),
-					int(p.get("score", 0)),
-					badges,
-					mm,
-					ss,
+				hud_label.text = "H:%d N:%d G:%d S:%d | %d/%d | %s | %02d:%02d" % [
+					int(p["wood"]), int(p["food"]), int(p["gold"]), int(p["stone"]),
+					int(p["pop_current"]), int(p["pop_capacity"]),
+					_age_short_label(str(p["age"])), mm, ss,
 				]
+			_refresh_selection_portrait()
 			if bool(snap.get("finished", false)):
 				banner_label.visible = not (_summary_panel != null and _summary_panel.visible)
 				var won := (int(snap.get("winner_team", -1)) == int(p["team"])) and not bool(p["defeated"])
@@ -737,14 +802,21 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 	var tile := renderer.iso_to_tile_elevated(world_pos)
 	for r in _latest_snapshot.get("resources", []):
 		var rt: Dictionary = r["tile"]
-		var rpos := renderer.tile_to_iso_elevated(float(rt["x"]) + 0.5, float(rt["y"]) + 0.5)
+		var rx := float(r.get("pos_x_milli", int(rt["x"]) * 1000 + 500)) / 1000.0
+		var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
+		var rpos := renderer.tile_to_iso_elevated(rx, ry)
 		if rpos.distance_to(world_pos) <= res_r or (int(rt["x"]) == tile.x and int(rt["y"]) == tile.y):
 			var sp := str(r.get("sprite", ""))
 			var rem := int(r.get("remaining", 0))
+			var r_alive := bool(r.get("alive", false))
+			var r_hp := int(r.get("hp", 0))
+			var r_mhp := int(r.get("max_hp", 0))
 			match sp:
 				"ResourceBerryBush": return "Beerenstrauch (%d Nahrung)" % rem
-				"ResourceGazelle": return "Wilde Gazelle (%d Nahrung — Jagd!)" % rem
-				"ResourceElephant": return "Wilder Elefant (%d Nahrung — Großwild!)" % rem
+				"ResourceGazelle":
+					return ("Wilde Gazelle (HP %d/%d | %d Nahrung — Speerjagd, flieht!)" % [r_hp, r_mhp, rem]) if r_alive else ("Gazellen-Kadaver (%d Nahrung — Schlachten!)" % rem)
+				"ResourceElephant":
+					return ("Wilder Elefant (HP %d/%d | %d Nahrung — Großwild, wehrt sich!)" % [r_hp, r_mhp, rem]) if r_alive else ("Elefanten-Kadaver (%d Nahrung — Schlachten!)" % rem)
 				"ResourceFish": return "Fischschwarm (%d Nahrung — Arbeiter oder Fischerboot!)" % rem
 				"ResourceFarmPlot": return "Weizenfeld (%d Nahrung)" % rem
 				"ResourceTree": return "Wald / Baum (%d Holz)" % rem
@@ -843,15 +915,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		if k.keycode == KEY_F10:
 			_on_settings_pressed()
 			return
+		if k.keycode == KEY_F11:
+			_set_debug_overlay(not _debug_overlay_visible)
+			return
 		if k.keycode == KEY_ESCAPE:
 			_cancel_build_ghost()
 			_command_mode = ""
 			_close_all_modals()
 			return
-		if (k.keycode == KEY_ENTER or k.keycode == KEY_KP_ENTER) and not _any_modal_open():
-			_on_cheat_panel_pressed()
+		if (k.keycode == KEY_ENTER or k.keycode == KEY_KP_ENTER) and not _any_modal_open() and not _is_chat_bar_open():
+			_open_discreet_chat_bar()
 			return
-		if _any_modal_open():
+		if _any_modal_open() or _is_chat_bar_open():
 			return
 
 		# Control Groups (Ctrl+1..9 assign, 1..9 select)
@@ -869,7 +944,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 
 		if k.keycode == KEY_TAB:
-			mp_panel.visible = not mp_panel.visible
+			_on_toggle_mp_pressed()
 		elif k.keycode == KEY_H:
 			_center_camera_on_player_base()
 		elif k.keycode == KEY_PERIOD:
@@ -911,7 +986,7 @@ func _unhandled_input(event: InputEvent) -> void:
 						return
 		return
 
-	if _any_modal_open():
+	if _any_modal_open() or _is_chat_bar_open():
 		return
 
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
@@ -979,24 +1054,32 @@ func _is_screen_pos_over_hud(screen_pos: Vector2) -> bool:
 	return false
 
 
+func _clamp_map_tile(tile: Vector2i) -> Vector2i:
+	if renderer.map_width <= 0 or renderer.map_height <= 0:
+		return tile
+	return Vector2i(clampi(tile.x, 0, renderer.map_width - 1), clampi(tile.y, 0, renderer.map_height - 1))
+
+
 func _execute_command_mode_at(world_pos: Vector2) -> void:
-	var tile := renderer.iso_to_tile_elevated(world_pos)
+	var raw_tile := renderer.iso_to_tile_elevated(world_pos)
+	var tile := _clamp_map_tile(raw_tile)
+	var marker_pos := world_pos if tile == raw_tile else renderer.tile_to_iso_elevated(float(tile.x) + 0.5, float(tile.y) + 0.5)
 	var packed := PackedInt32Array(renderer.selected_unit_ids)
 	if _command_mode == "rally" and renderer.selected_building_id >= 0:
 		bridge.issue_set_rally_point(renderer.selected_building_id, tile.x, tile.y)
-		renderer.add_command_marker(world_pos, Color(0.25, 0.90, 1.0))
+		renderer.add_command_marker(marker_pos, Color(0.25, 0.90, 1.0))
 		audio_mgr.play_sfx("UnitMove")
 		_command_mode = ""
 		return
 	if _command_mode == "attack_move" and not packed.is_empty():
 		bridge.issue_attack_move(packed, tile.x, tile.y)
-		renderer.add_command_marker(world_pos, Color(1.0, 0.30, 0.25))
+		renderer.add_command_marker(marker_pos, Color(1.0, 0.30, 0.25))
 	elif _command_mode == "patrol" and not packed.is_empty():
 		bridge.issue_patrol(packed, tile.x, tile.y)
-		renderer.add_command_marker(world_pos, Color(0.35, 0.85, 1.0))
+		renderer.add_command_marker(marker_pos, Color(0.35, 0.85, 1.0))
 	elif _command_mode == "unload" and not packed.is_empty():
 		bridge.issue_unload_transport(packed[0], tile.x, tile.y)
-		renderer.add_command_marker(world_pos, Color(0.25, 0.95, 0.85))
+		renderer.add_command_marker(marker_pos, Color(0.25, 0.95, 0.85))
 	audio_mgr.play_sfx("UnitMove")
 	_command_mode = ""
 
@@ -1291,10 +1374,12 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 				audio_mgr.play_sfx("UnitMove")
 				return
 
-		# Tap empty ground/water -> Move / Sail!
-		var tile := renderer.iso_to_tile_elevated(world_pos)
+		# Tap empty ground/water (or beyond map border -> clamp to edge!)
+		var raw_tile := renderer.iso_to_tile_elevated(world_pos)
+		var tile := _clamp_map_tile(raw_tile)
+		var marker_pos := world_pos if tile == raw_tile else renderer.tile_to_iso_elevated(float(tile.x) + 0.5, float(tile.y) + 0.5)
 		bridge.issue_move_units(packed, tile.x, tile.y)
-		renderer.add_command_marker(world_pos, Color(0.30, 1.0, 0.45))
+		renderer.add_command_marker(marker_pos, Color(0.30, 1.0, 0.45))
 		audio_mgr.play_sfx("UnitMove")
 		return
 
@@ -1440,13 +1525,15 @@ func _select_in_rect(rect: Rect2, touch_mode: bool = false) -> void:
 
 
 func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) -> void:
-	var tile := renderer.iso_to_tile_elevated(world_pos)
+	var raw_tile := renderer.iso_to_tile_elevated(world_pos)
+	var tile := _clamp_map_tile(raw_tile)
+	var marker_pos := world_pos if tile == raw_tile else renderer.tile_to_iso_elevated(float(tile.x) + 0.5, float(tile.y) + 0.5)
 	var unit_r := _touch_unit_hit_radius() if touch_mode else 28.0
 	var res_r := _touch_resource_hit_radius() if touch_mode else 44.0
 
 	if renderer.selected_unit_ids.is_empty() and renderer.selected_building_id >= 0:
 		bridge.issue_set_rally_point(renderer.selected_building_id, tile.x, tile.y)
-		renderer.add_command_marker(world_pos, Color(0.25, 0.90, 1.0))
+		renderer.add_command_marker(marker_pos, Color(0.25, 0.90, 1.0))
 		audio_mgr.play_sfx("UnitMove")
 		return
 
@@ -1519,7 +1606,9 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 		var best_dist := res_r
 		for r in _latest_snapshot.get("resources", []):
 			var rt: Dictionary = r["tile"]
-			var rpos := renderer.tile_to_iso_elevated(float(rt["x"]) + 0.5, float(rt["y"]) + 0.5)
+			var rx := float(r.get("pos_x_milli", int(rt["x"]) * 1000 + 500)) / 1000.0
+			var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
+			var rpos := renderer.tile_to_iso_elevated(rx, ry)
 			var d := rpos.distance_to(world_pos)
 			if d < best_dist:
 				best_dist = d
@@ -1531,9 +1620,9 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 			audio_mgr.play_sfx("UnitMove")
 			return
 
-	# 4. Otherwise Move / Sail!
+	# 4. Otherwise Move / Sail (clamped to map border if clicked outside unexplored edge!)
 	bridge.issue_move_units(packed, tile.x, tile.y)
-	renderer.add_command_marker(world_pos, Color(0.30, 1.0, 0.45))
+	renderer.add_command_marker(marker_pos, Color(0.30, 1.0, 0.45))
 
 
 func _selected_unit_ids_of(kind_name: String) -> Array[int]:
@@ -1676,153 +1765,186 @@ func _rebuild_action_panel(force: bool) -> void:
 
 	if ctx.begins_with("villager:"):
 		selection_label.text = "Dorfbewohner (%d) — %s" % [renderer.selected_unit_ids.size(), "Wirtschaft & Hafen" if _build_page == 0 else "Militär & Verteidigung"]
-		hint_label.text = "Tippe Ressource zum Sammeln, Boden zum Bewegen oder wähle Gebäude." if _is_touch_ui else "Sammeln: Beeren, Gazellen/Elefanten, Fisch, Felder, Holz, Gold, Stein | [Del] Löschen"
-		_add_action_button(">> Militär" if (_is_touch_ui and _build_page == 0) else ("<< Wirtschaft" if _is_touch_ui else (">> Militär-Bauten" if _build_page == 0 else "<< Wirtschaft/Hafen")), func() -> void:
-			_build_page = 1 - _build_page
-			_rebuild_action_panel(true)
+		hint_label.text = "Tippe Ressource zum Sammeln oder wähle Bauwerk." if _is_touch_ui else "Rechtsklick: Sammeln/Jagen/Bauen | [Del] Auflösen"
+		_add_action_button(
+			">> Militär" if _build_page == 0 else "<< Wirtschaft",
+			func() -> void:
+				_build_page = 1 - _build_page
+				_rebuild_action_panel(true),
+			"cmd_next" if _build_page == 0 else "cmd_back",
+			"Wechselt zwischen Wirtschafts- und Militärgebäuden"
 		)
 		var menu := BUILD_ECON if _build_page == 0 else BUILD_MIL
 		for binfo in menu:
 			var idx: int = int(binfo["idx"])
 			var fp: int = int(binfo["fp"])
-			_add_action_button(_format_action_label(str(binfo["label"])), func() -> void: _begin_build_ghost(idx, fp))
+			_add_action_button(
+				_format_action_label(str(binfo["label"])),
+				func() -> void: _begin_build_ghost(idx, fp),
+				str(binfo.get("icon", "")),
+				str(binfo.get("tip", ""))
+			)
 		if _is_touch_ui:
-			_add_action_button("Stopp", func() -> void: bridge.issue_stop_units(packed_sel))
+			_add_action_button("Stopp", func() -> void: bridge.issue_stop_units(packed_sel), "cmd_stop")
 			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= _delete_confirm_until_ms else "Löschen"
-			_add_action_button(del_txt, func() -> void: _trigger_delete_selected_with_confirm())
+			_add_action_button(del_txt, func() -> void: _trigger_delete_selected_with_confirm(), "cmd_delete")
 	elif ctx.begins_with("priest:"):
 		selection_label.text = "Priester (%d)" % renderer.selected_unit_ids.size()
-		hint_label.text = "Tippe verwundeten Freund = Heilen | Feind = Bekehren" if _is_touch_ui else "Rechtsklick Freund = Heilen | Feind = Bekehren (mit Monotheismus auch Gebäude!)"
-		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: bridge.issue_stop_units(packed_sel))
-		_add_action_button(_format_action_label("Patrouille [P]"), func() -> void: _command_mode = "patrol")
+		hint_label.text = "Tippe verwundeten Freund = Heilen | Feind = Bekehren" if _is_touch_ui else "Rechtsklick Freund = Heilen | Feind = Bekehren (Wololo!)"
+		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: bridge.issue_stop_units(packed_sel), "cmd_stop")
+		_add_action_button(_format_action_label("Patrouille [P]"), func() -> void: _command_mode = "patrol", "cmd_patrol")
 		if _is_touch_ui:
 			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= _delete_confirm_until_ms else "Löschen"
-			_add_action_button(del_txt, func() -> void: _trigger_delete_selected_with_confirm())
+			_add_action_button(del_txt, func() -> void: _trigger_delete_selected_with_confirm(), "cmd_delete")
 	elif ctx.begins_with("transport:"):
 		selection_label.text = "Transportschiff (%d)" % renderer.selected_unit_ids.size()
-		hint_label.text = "Landeinheit wählen & Schiff antippen zum Einsteigen | 'Ausladen' für Küste" if _is_touch_ui else "Landeinheiten rechtsklicken auf Schiff zum Einsteigen | Klicke 'Ausladen' für Küste"
-		_add_action_button("Truppen\nausladen", func() -> void: _command_mode = "unload")
-		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: bridge.issue_stop_units(packed_sel))
+		hint_label.text = "Landeinheit wählen & Schiff antippen zum Einsteigen | 'Ausladen' für Küste" if _is_touch_ui else "Landeinheiten rechtsklicken auf Schiff | 'Ausladen' für Küste"
+		_add_action_button("Truppen\nausladen", func() -> void: _command_mode = "unload", "cmd_unload")
+		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: bridge.issue_stop_units(packed_sel), "cmd_stop")
 		if _is_touch_ui:
 			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= _delete_confirm_until_ms else "Löschen"
-			_add_action_button(del_txt, func() -> void: _trigger_delete_selected_with_confirm())
+			_add_action_button(del_txt, func() -> void: _trigger_delete_selected_with_confirm(), "cmd_delete")
 	elif ctx.begins_with("military:"):
 		selection_label.text = "Militär / Flotte (%d)" % renderer.selected_unit_ids.size()
-		hint_label.text = "Tippe Boden = Marsch | Feind = Angriff | Doppel-Tippen = Alle gleichen Typs" if _is_touch_ui else "Hotkeys: [A] Angriff-Marsch | [P] Patrouille | [S] Stopp | [Strg+1..9] Gruppe | [Del] Auflösen"
-		_add_action_button(_format_action_label("Angriff-Marsch [A]"), func() -> void: _command_mode = "attack_move")
-		_add_action_button(_format_action_label("Patrouille [P]"), func() -> void: _command_mode = "patrol")
-		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: bridge.issue_stop_units(packed_sel))
-		_add_action_button("Haltung:\nAggressiv", func() -> void: bridge.issue_set_stance(packed_sel, 0))
-		_add_action_button("Haltung:\nDefensiv", func() -> void: bridge.issue_set_stance(packed_sel, 1))
-		_add_action_button("Haltung:\nStandhaft", func() -> void: bridge.issue_set_stance(packed_sel, 2))
-		_add_action_button("Haltung:\nKein Angriff", func() -> void: bridge.issue_set_stance(packed_sel, 3))
+		hint_label.text = "Tippe Boden = Marsch | Feind = Angriff | Doppel-Tippen = Alle" if _is_touch_ui else "[A] Angriff-Marsch | [P] Patrouille | [S] Stopp | [Strg+1..9] Gruppe"
+		_add_action_button(_format_action_label("Angriff [A]"), func() -> void: _command_mode = "attack_move", "cmd_attack", "Angriffs-Marsch: greift Gegner auf dem Weg automatisch an")
+		_add_action_button(_format_action_label("Patrouille [P]"), func() -> void: _command_mode = "patrol", "cmd_patrol", "Patrouille zwischen Startpunkt und Zielpunkt")
+		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: bridge.issue_stop_units(packed_sel), "cmd_stop")
+		_add_action_button("Aggressiv", func() -> void: bridge.issue_set_stance(packed_sel, 0), "stat_attack", "Haltung: Aggressiv (verfolgt Feinde in Sichtweite)")
+		_add_action_button("Defensiv", func() -> void: bridge.issue_set_stance(packed_sel, 1), "stat_shield", "Haltung: Defensiv (verteidigt nahe Umgebung)")
+		_add_action_button("Standhaft", func() -> void: bridge.issue_set_stance(packed_sel, 2), "stat_armor", "Haltung: Standhaft (hält Position)")
+		_add_action_button("Kein Angr.", func() -> void: bridge.issue_set_stance(packed_sel, 3), "cmd_stop", "Haltung: Kein automatischer Angriff")
 		if _is_touch_ui:
 			var del_txt := "Sicher?\nAuflösen" if Time.get_ticks_msec() <= _delete_confirm_until_ms else "Auflösen"
-			_add_action_button(del_txt, func() -> void: _trigger_delete_selected_with_confirm())
+			_add_action_button(del_txt, func() -> void: _trigger_delete_selected_with_confirm(), "cmd_delete")
 	elif ctx.begins_with("building:") and not selected_b.is_empty():
 		var bkind := str(selected_b["kind"])
 		var bid := int(selected_b["id"])
 		var bpct := int(selected_b.get("build_percent", 100))
 		var qlen := int(selected_b.get("queue_len", 0))
-		selection_label.text = "%s (HP %d/%d | Bau %d%% | Queue %d)" % [
-			bkind, int(selected_b["hp"]), int(selected_b["max_hp"]), bpct, qlen
+		selection_label.text = "%s (%d/%d HP | Bau %d%%)" % [
+			_building_german_name(bkind), int(selected_b["hp"]), int(selected_b["max_hp"]), bpct
 		]
 		if bpct < 100:
-			hint_label.text = "Im Bau – weitere Dorfbewohner beschleunigen den Bau."
+			hint_label.text = "Im Bau — weitere Dorfbewohner beschleunigen den Bau."
 			if _is_touch_ui:
 				var del_txt := "Sicher?\nAbreißen" if Time.get_ticks_msec() <= _delete_confirm_until_ms else "Abreißen"
-				_add_action_button(del_txt, func() -> void: _trigger_delete_selected_with_confirm())
+				_add_action_button(del_txt, func() -> void: _trigger_delete_selected_with_confirm(), "cmd_delete")
+			_refresh_selection_portrait()
 			return
-		hint_label.text = "Tippe 'Sammelpunkt' (oder lange auf Karte drücken) für Zielpunkt." if _is_touch_ui else "Rechtsklick auf Karte setzt Sammelpunkt | [Del] Gebäude abreißen"
+		hint_label.text = "Tippe 'Sammelpunkt' für Zielpunkt." if _is_touch_ui else "Rechtsklick setzt Sammelpunkt | Queue: %d | [Del] Abreißen" % qlen
 		if qlen > 0:
-			_add_action_button("Abbrechen\n(Erstattung)", func() -> void: bridge.issue_cancel_train(bid, 0))
+			_add_action_button("Abbruch\n(100% Zur.)", func() -> void: bridge.issue_cancel_train(bid, 0), "cmd_delete", "Bricht aktuelles Training ab und erstattet Rohstoffe")
 		match bkind:
 			"TownCenter":
-				_add_action_button(_format_action_label("Dorfbewohner\n50N [V]"), func() -> void: bridge.issue_train_unit(bid, 0))
-				_add_action_button(_format_action_label("Zeitalter +\n500/800/1k+800G [U]"), func() -> void: bridge.issue_advance_age(bid))
+				_add_action_button(_format_action_label("Bewohner\n50N [V]"), func() -> void: bridge.issue_train_unit(bid, 0), "unit_villager", "Dorfbewohner (50 Nahrung) — Sammelt, jagt & baut")
+				_add_action_button(_format_action_label("Zeitalter +\n[U]"), func() -> void: bridge.issue_advance_age(bid), "cmd_next", "Nächstes Zeitalter erforschen (500N / 800N / 1000N+800G)")
 			"Barracks":
-				_add_action_button("Keulenträger\n50N", func() -> void: bridge.issue_train_unit(bid, 1))
-				_add_action_button("Axtkämpfer\n50N (Werkz.)", func() -> void: bridge.issue_train_unit(bid, 2))
-				_add_action_button("Steinschleuderer\n30N 30H (Werkz.)", func() -> void: bridge.issue_train_unit(bid, 7))
-				_add_action_button("Schwertkämpfer\n35N 15G (Bronze)", func() -> void: bridge.issue_train_unit(bid, 5))
+				_add_action_button("Keule\n50N", func() -> void: bridge.issue_train_unit(bid, 1), "unit_clubman", "Keulenträger (50 Nahrung, Steinzeit)")
+				_add_action_button("Axtkämpfer\n50N", func() -> void: bridge.issue_train_unit(bid, 2), "unit_axeman", "Axtkämpfer (50 Nahrung, Werkzeugzeit)")
+				_add_action_button("Schleuderer\n30N 30H", func() -> void: bridge.issue_train_unit(bid, 7), "unit_slinger", "Steinschleuderer (30N 30H, Werkzeugzeit — gut gegen Bogenschützen)")
+				_add_action_button("Schwert\n35N 15G", func() -> void: bridge.issue_train_unit(bid, 5), "unit_swordsman", "Schwertkämpfer (35N 15G, Bronzezeit)")
 			"ArcheryRange":
-				_add_action_button("Bogenschütze\n40N 20H (Werkz.)", func() -> void: bridge.issue_train_unit(bid, 3))
-				_add_action_button("Kompositbogen\n40N 20H 15G (Brz.)", func() -> void: bridge.issue_train_unit(bid, 12))
-				_add_action_button("Streitwagen-Bog.\n40N 70H (Rad)", func() -> void: bridge.issue_train_unit(bid, 14))
-				_add_action_button("Ber. Bogensch.\n50N 70G (Eisen)", func() -> void: bridge.issue_train_unit(bid, 15))
+				_add_action_button("Bogen\n40N 20H", func() -> void: bridge.issue_train_unit(bid, 3), "unit_bowman", "Bogenschütze (40N 20H, Werkzeugzeit)")
+				_add_action_button("Komposit\n40N 20H 15G", func() -> void: bridge.issue_train_unit(bid, 12), "unit_composite_bowman", "Kompositbogen (40N 20H 15G, Bronzezeit)")
+				_add_action_button("Wagen-Bog.\n40N 70H", func() -> void: bridge.issue_train_unit(bid, 14), "unit_chariot_archer", "Streitwagen-Bogenschütze (40N 70H, benötigt Rad)")
+				_add_action_button("Ber. Bogen\n50N 70G", func() -> void: bridge.issue_train_unit(bid, 15), "unit_horse_archer", "Berittener Bogenschütze (50N 70G, Eisenzeit)")
 			"Stable":
-				_add_action_button("Späher (Pferd)\n80N (Werkz.)", func() -> void: bridge.issue_train_unit(bid, 4))
-				_add_action_button("Streitwagen\n40N 60H (Rad)", func() -> void: bridge.issue_train_unit(bid, 13))
-				_add_action_button("Kavallerie\n70N 80G (Bronze)", func() -> void: bridge.issue_train_unit(bid, 6))
-				_add_action_button("Kriegselefant\n170N 40G (Eisen)", func() -> void: bridge.issue_train_unit(bid, 16))
+				_add_action_button("Späher\n80N", func() -> void: bridge.issue_train_unit(bid, 4), "unit_scout", "Späher (80 Nahrung, Werkzeugzeit — schnell & hohe Sicht)")
+				_add_action_button("Streitwagen\n40N 60H", func() -> void: bridge.issue_train_unit(bid, 13), "unit_chariot", "Streitwagen (40N 60H, benötigt Rad)")
+				_add_action_button("Kavallerie\n70N 80G", func() -> void: bridge.issue_train_unit(bid, 6), "unit_cavalry", "Kavallerie (70N 80G, Bronzezeit)")
+				_add_action_button("Elefant\n170N 40G", func() -> void: bridge.issue_train_unit(bid, 16), "unit_war_elephant", "Kriegselefant (170N 40G, Eisenzeit — Flächenschaden!)")
 			"Dock":
-				hint_label.text = "Hafen: Fischerboote fangen Fisch, Handelsboote fahren zu anderen Häfen, Schiffe beherrschen das Meer!"
-				_add_action_button("Fischerboot\n50H (Stein)", func() -> void: bridge.issue_train_unit(bid, 17))
-				_add_action_button("Handelsboot\n100H (Werkz.)", func() -> void: bridge.issue_train_unit(bid, 18))
-				_add_action_button("Kriegsgaleere\n135H (Werkz.)", func() -> void: bridge.issue_train_unit(bid, 19))
-				_add_action_button("Trireme\n135H 50G (Bronze)", func() -> void: bridge.issue_train_unit(bid, 20))
-				_add_action_button("Transportschiff\n150H (Werkz.)", func() -> void: bridge.issue_train_unit(bid, 21))
+				hint_label.text = "Hafen: Fischerboote, Handelsboote & Kriegsschiffe!"
+				_add_action_button("Fischerboot\n50H", func() -> void: bridge.issue_train_unit(bid, 17), "unit_fishing_boat", "Fischerboot (50 Holz, Steinzeit)")
+				_add_action_button("Handelsboot\n100H", func() -> void: bridge.issue_train_unit(bid, 18), "unit_trade_boat", "Handelsboot (100 Holz, Werkzeugzeit — Goldhandel zwischen Häfen)")
+				_add_action_button("Galeere\n135H", func() -> void: bridge.issue_train_unit(bid, 19), "unit_war_galley", "Kriegsgaleere (135 Holz, Werkzeugzeit)")
+				_add_action_button("Trireme\n135H 50G", func() -> void: bridge.issue_train_unit(bid, 20), "unit_trireme", "Trireme (135H 50G, Bronzezeit)")
+				_add_action_button("Transport\n150H", func() -> void: bridge.issue_train_unit(bid, 21), "unit_transport_ship", "Transportschiff (150 Holz — fasst 5 Landeinheiten)")
 			"Academy":
-				_add_action_button("Hoplit (Phalanx)\n35N 30G (Anti-Kav)", func() -> void: bridge.issue_train_unit(bid, 8))
+				_add_action_button("Hoplit\n35N 30G", func() -> void: bridge.issue_train_unit(bid, 8), "unit_hoplite", "Hoplit-Phalanx (35N 30G, Bronzezeit — stark gegen Kavallerie)")
 			"Temple":
-				_add_action_button("Priester\n125G (Heilen/Wololo)", func() -> void: bridge.issue_train_unit(bid, 9))
-				_add_tech_button(bid, 11, "Medicine", "Medizin (2x Heil)\n150G Bronze", my_techs)
-				_add_tech_button(bid, 25, "Mysticism", "Mystik (2x HP)\n120G Bronze", my_techs)
-				_add_tech_button(bid, 26, "Monotheism", "Monotheismus\n350G Eisen", my_techs)
+				_add_action_button("Priester\n125G", func() -> void: bridge.issue_train_unit(bid, 9), "unit_priest", "Priester (125 Gold — Heilen & Wololo-Bekehrung)")
+				_add_tech_button(bid, 11, "Medicine", "Medizin\n150G", my_techs, "cmd_heal")
+				_add_tech_button(bid, 25, "Mysticism", "Mystik\n120G", my_techs, "unit_priest")
+				_add_tech_button(bid, 26, "Monotheism", "Monotheism.\n350G", my_techs, "bldg_temple")
 			"SiegeWorkshop":
-				_add_action_button("Katapult (Splash)\n180H 80G", func() -> void: bridge.issue_train_unit(bid, 10))
-				_add_action_button("Ballista (Bolzen)\n150H 80G", func() -> void: bridge.issue_train_unit(bid, 11))
+				_add_action_button("Katapult\n180H 80G", func() -> void: bridge.issue_train_unit(bid, 10), "unit_catapult", "Katapult (180H 80G — Flächenschaden gegen Gebäude & Gruppen)")
+				_add_action_button("Ballista\n150H 80G", func() -> void: bridge.issue_train_unit(bid, 11), "unit_ballista", "Ballista (150H 80G — schnelle Bolzen)")
 			"StoragePit":
-				_add_tech_button(bid, 3, "HuntingDogs", "Jagdhunde\n75N Stein", my_techs)
-				_add_tech_button(bid, 0, "Toolworking", "Werkzeuge (+2)\n120N Werkz.", my_techs)
-				_add_tech_button(bid, 12, "Metalworking", "Metallbau (+2)\n200N 120G Brz.", my_techs)
-				_add_tech_button(bid, 13, "Metallurgy", "Metallurgie (+3)\n300N 180G Eis.", my_techs)
-				_add_tech_button(bid, 1, "LeatherArmor", "Lederrüst. (+2)\n100N Werkz.", my_techs)
-				_add_tech_button(bid, 14, "ScaleArmor", "Schuppenr. (+2)\n150N 80G Brz.", my_techs)
-				_add_tech_button(bid, 15, "ChainMail", "Kettenhemd (+2)\n220N 140G Eis.", my_techs)
-				_add_tech_button(bid, 2, "BronzeShield", "Bronzeschild\n150N 80G Brz.", my_techs)
-				_add_tech_button(bid, 16, "IronShield", "Eisenschild\n220N 160G Eis.", my_techs)
+				_add_tech_button(bid, 3, "HuntingDogs", "Jagdhunde\n75N", my_techs, "res_gazelle")
+				_add_tech_button(bid, 0, "Toolworking", "Werkzeug +2\n120N", my_techs, "stat_attack")
+				_add_tech_button(bid, 12, "Metalworking", "Metall +2\n200N 120G", my_techs, "stat_attack")
+				_add_tech_button(bid, 13, "Metallurgy", "Metallurg. +3\n300N 180G", my_techs, "stat_attack")
+				_add_tech_button(bid, 1, "LeatherArmor", "Leder +2\n100N", my_techs, "stat_armor")
+				_add_tech_button(bid, 14, "ScaleArmor", "Schuppen +2\n150N 80G", my_techs, "stat_armor")
+				_add_tech_button(bid, 15, "ChainMail", "Kette +2\n220N 140G", my_techs, "stat_armor")
+				_add_tech_button(bid, 2, "BronzeShield", "Br.-Schild\n150N 80G", my_techs, "stat_shield")
+				_add_tech_button(bid, 16, "IronShield", "Ei.-Schild\n220N 160G", my_techs, "stat_shield")
 			"Market":
-				hint_label.text = "Marktplatz: Handeln & Wirtschafts-/Rad-Technologien erforschen."
-				_add_action_button("Verk. 100H->Gold", func() -> void: bridge.issue_market_trade(1, 2, 100))
-				_add_action_button("Verk. 100N->Gold", func() -> void: bridge.issue_market_trade(0, 2, 100))
-				_add_action_button("Kaufe 100N", func() -> void: bridge.issue_market_trade(2, 0, 100))
-				_add_action_button("Kaufe 100H", func() -> void: bridge.issue_market_trade(2, 1, 100))
-				_add_tech_button(bid, 4, "Woodworking", "Holzfällerei\n120N 75H Wkz.", my_techs)
-				_add_tech_button(bid, 19, "Artisanship", "Handwerk\n170N 150H Brz.", my_techs)
-				_add_tech_button(bid, 5, "Domestication", "Felder +125N\n200N 50H Wkz.", my_techs)
-				_add_tech_button(bid, 18, "Plow", "Pflug +150N\n250N 75H Brz.", my_techs)
-				_add_tech_button(bid, 6, "GoldMining", "Goldabbau\n120N 100H Wkz.", my_techs)
-				_add_tech_button(bid, 7, "StoneMining", "Steinabbau\n120N 100H Wkz.", my_techs)
-				_add_tech_button(bid, 17, "Wheel", "Rad (+30%/Wagen)\n175N 75H Brz.", my_techs)
-				_add_tech_button(bid, 20, "Coinage", "Münzwesen\n100N 100G Brz.", my_techs)
+				hint_label.text = "Marktplatz: Handeln & Wirtschafts-/Rad-Techs."
+				_add_action_button("100H→Gold", func() -> void: bridge.issue_market_trade(1, 2, 100), "res_wood", "Verkauft 100 Holz für Gold")
+				_add_action_button("100N→Gold", func() -> void: bridge.issue_market_trade(0, 2, 100), "res_food", "Verkauft 100 Nahrung für Gold")
+				_add_action_button("Kaufe 100N", func() -> void: bridge.issue_market_trade(2, 0, 100), "res_gold", "Kauft 100 Nahrung mit Gold")
+				_add_action_button("Kaufe 100H", func() -> void: bridge.issue_market_trade(2, 1, 100), "res_gold", "Kauft 100 Holz mit Gold")
+				_add_tech_button(bid, 4, "Woodworking", "Holzfäll.\n120N 75H", my_techs, "res_wood")
+				_add_tech_button(bid, 19, "Artisanship", "Handwerk\n170N 150H", my_techs, "res_wood")
+				_add_tech_button(bid, 5, "Domestication", "Domestik.\n200N 50H", my_techs, "bldg_farm")
+				_add_tech_button(bid, 18, "Plow", "Pflug\n250N 75H", my_techs, "bldg_farm")
+				_add_tech_button(bid, 6, "GoldMining", "Goldabbau\n120N 100H", my_techs, "res_gold")
+				_add_tech_button(bid, 7, "StoneMining", "Steinabbau\n120N 100H", my_techs, "res_stone")
+				_add_tech_button(bid, 17, "Wheel", "Rad (+30%)\n175N 75H", my_techs, "unit_chariot")
+				_add_tech_button(bid, 20, "Coinage", "Münzwesen\n100N 100G", my_techs, "res_gold")
 			"Granary":
-				_add_tech_button(bid, 8, "GuardTower", "Wachturm-Upgr.\n200N 100S Brz.", my_techs)
-				_add_tech_button(bid, 21, "BallistaTower", "Ballistaturm\n300N 200S Eis.", my_techs)
-				_add_tech_button(bid, 9, "MediumWall", "Mittl. Mauer\n180N 100S Brz.", my_techs)
-				_add_tech_button(bid, 22, "FortifiedWall", "Festungsmauer\n300N 175S Eis.", my_techs)
+				_add_tech_button(bid, 8, "GuardTower", "Wachturm+\n200N 100S", my_techs, "bldg_watch_tower")
+				_add_tech_button(bid, 21, "BallistaTower", "Ballistaturm\n300N 200S", my_techs, "bldg_watch_tower")
+				_add_tech_button(bid, 9, "MediumWall", "Mittl. Mauer\n180N 100S", my_techs, "bldg_stone_wall")
+				_add_tech_button(bid, 22, "FortifiedWall", "Festungsm.\n300N 175S", my_techs, "bldg_stone_wall")
 			"GovernmentCenter":
-				_add_tech_button(bid, 10, "Architecture", "Architektur (+25%)\n150N 175H Brz.", my_techs)
-				_add_tech_button(bid, 24, "Writing", "Schrift (Allianz-Sicht)\n200N Brz.", my_techs)
-				_add_tech_button(bid, 23, "Engineering", "Ingenieur (+2 Belag.)\n200N 120H Eis.", my_techs)
+				_add_tech_button(bid, 10, "Architecture", "Architektur\n150N 175H", my_techs, "bldg_government_center")
+				_add_tech_button(bid, 24, "Writing", "Schrift\n200N", my_techs, "bldg_government_center")
+				_add_tech_button(bid, 23, "Engineering", "Ingenieur\n200N 120H", my_techs, "unit_catapult")
 			"WatchTower":
-				hint_label.text = "Wachturm: Verteidigt automatisch gegen feindliche Einheiten in Reichweite."
+				hint_label.text = "Wachturm: Verteidigt automatisch gegen Gegner in Reichweite."
 			"Wonder":
-				hint_label.text = "Weltwunder! Verteidige es bis zum Ablauf des Countdowns für den Sieg!"
+				hint_label.text = "Weltwunder! Verteidige es bis zum Ablauf des Countdowns!"
 			_:
 				hint_label.text = "Wirtschafts-/Verteidigungsgebäude."
 		if _is_touch_ui:
 			if bkind in ["TownCenter", "Barracks", "ArcheryRange", "Stable", "Dock", "Academy", "Temple", "SiegeWorkshop"]:
-				_add_action_button("Sammelpunkt", func() -> void: _command_mode = "rally")
+				_add_action_button("Sammelpunkt", func() -> void: _command_mode = "rally", "cmd_rally")
 			var del_b_txt := "Sicher?\nAbreißen" if Time.get_ticks_msec() <= _delete_confirm_until_ms else "Abreißen"
-			_add_action_button(del_b_txt, func() -> void: _trigger_delete_selected_with_confirm())
+			_add_action_button(del_b_txt, func() -> void: _trigger_delete_selected_with_confirm(), "cmd_delete")
 	else:
 		if _is_touch_ui:
 			selection_label.text = "Touch-Steuerung aktiv"
-			hint_label.text = "1 Finger: Karte bewegen | 2 Finger: Zoom | Tippen: Wählen & Befehle | 'Rahmen': Gruppe wählen"
+			hint_label.text = "1 Finger: Karte | 2 Finger: Zoom | Tippen: Wählen & Befehle"
 		else:
-			selection_label.text = "Nichts ausgewählt  |  [.] Freier Arbeiter  |  [H] Basis  |  [F10] Setup"
-			hint_label.text = "Tipp: Klicke 'Setup / Neu' um Zeitalter, Gegner-Stärke, Kartentyp (z.B. Inseln/Mittelmeer), Volk & Deathmatch einzustellen!"
+			selection_label.text = "Bereit — Einheit oder Gebäude anklicken"
+			hint_label.text = "[.] Freier Arbeiter | [H] Basis | [Enter] Chat/Cheats | [F11] FPS-Insights"
+	_refresh_selection_portrait()
+
+
+func _building_german_name(bkind: String) -> String:
+	match bkind:
+		"TownCenter": return "Dorfzentrum"
+		"House": return "Haus"
+		"Granary": return "Kornspeicher"
+		"StoragePit": return "Lagergrube"
+		"Barracks": return "Kaserne"
+		"ArcheryRange": return "Schießanlage"
+		"Stable": return "Stall"
+		"WatchTower": return "Wachturm"
+		"Market": return "Marktplatz"
+		"Farm": return "Weizenfeld"
+		"StoneWall": return "Steinmauer"
+		"Temple": return "Tempel"
+		"Academy": return "Akademie"
+		"SiegeWorkshop": return "Belagerungswerkstatt"
+		"GovernmentCenter": return "Regierungszentrum"
+		"Wonder": return "Weltwunder"
+		"Dock": return "Hafen"
+		_: return bkind
 
 
 func _format_action_label(raw_label: String) -> String:
@@ -1834,13 +1956,39 @@ func _format_action_label(raw_label: String) -> String:
 	return out
 
 
-func _add_tech_button(bid: int, tech_idx: int, tech_name: String, label: String, researched: Array) -> void:
+func _style_hud_action_button(btn: Button, icon_key: String, tip: String) -> void:
+	if not icon_key.is_empty():
+		var tex := theme_loader.get_icon(icon_key)
+		if tex != null:
+			btn.icon = tex
+			btn.expand_icon = true
+			btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	if not tip.is_empty():
+		btn.tooltip_text = tip
+	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	btn.add_theme_font_size_override("font_size", 15 if _is_touch_ui else 12)
+	if not _is_touch_ui:
+		if theme_loader.is_original():
+			btn.add_theme_stylebox_override("normal", _make_button_style(Color(0.84, 0.75, 0.56, 0.98), Color(0.42, 0.31, 0.16, 1.0), 2, 6, 4))
+			btn.add_theme_stylebox_override("hover", _make_button_style(Color(0.92, 0.84, 0.65, 1.0), Color(0.58, 0.42, 0.18, 1.0), 2, 6, 4))
+			btn.add_theme_stylebox_override("pressed", _make_button_style(Color(0.72, 0.62, 0.44, 1.0), Color(0.32, 0.22, 0.10, 1.0), 2, 6, 4))
+			btn.add_theme_color_override("font_color", Color(0.14, 0.09, 0.04))
+			btn.add_theme_color_override("font_hover_color", Color(0.08, 0.05, 0.02))
+			btn.add_theme_color_override("font_pressed_color", Color(0.10, 0.06, 0.02))
+		else:
+			btn.add_theme_stylebox_override("normal", _make_button_style(Color(0.16, 0.13, 0.10, 0.95), Color(0.64, 0.52, 0.28, 0.90), 1, 6, 4))
+			btn.add_theme_stylebox_override("hover", _make_button_style(Color(0.24, 0.19, 0.13, 0.98), Color(0.90, 0.74, 0.38, 1.0), 1, 6, 4))
+			btn.add_theme_color_override("font_color", Color(0.95, 0.91, 0.82))
+
+
+func _add_tech_button(bid: int, tech_idx: int, tech_name: String, label: String, researched: Array, icon_key: String = "") -> void:
 	var done := researched.has(tech_name)
 	var btn := Button.new()
-	btn.text = ("[OK] " + label.split("\n")[0]) if done else label
+	btn.text = ("✓ " + label.split("\n")[0]) if done else label
 	btn.disabled = done
-	btn.custom_minimum_size = Vector2(150, 62) if _is_touch_ui else Vector2(132, 38)
+	btn.custom_minimum_size = Vector2(154, 62) if _is_touch_ui else Vector2(138, 46)
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_hud_action_button(btn, icon_key, "Technologie: %s" % tech_name)
 	if _is_touch_ui:
 		btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	btn.pressed.connect(func() -> void:
@@ -1850,11 +1998,12 @@ func _add_tech_button(bid: int, tech_idx: int, tech_name: String, label: String,
 	action_grid.add_child(btn)
 
 
-func _add_action_button(label: String, callback: Callable) -> void:
+func _add_action_button(label: String, callback: Callable, icon_key: String = "", tooltip: String = "") -> void:
 	var btn := Button.new()
 	btn.text = label
-	btn.custom_minimum_size = Vector2(150, 62) if _is_touch_ui else Vector2(132, 38)
+	btn.custom_minimum_size = Vector2(154, 62) if _is_touch_ui else Vector2(138, 46)
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_hud_action_button(btn, icon_key, tooltip)
 	if _is_touch_ui:
 		btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	btn.pressed.connect(func() -> void:
@@ -1943,6 +2092,8 @@ func _build_setup_panel() -> void:
 	_add_setup_dropdown(grid, "Bev.-Limit:", "pop_limit", ["25", "50", "75", "100", "150", "200"], 2)
 	_add_setup_dropdown(grid, "Teams:", "teams_mode", ["Jeder gegen Jeden", "2 Teams (Ausgeglichen)", "Du gegen KI-Allianz"], 0)
 	_add_setup_dropdown(grid, "Cheats erlauben:", "cheats_enabled", ["Ja (Original & Modern)", "Nein (Fair-Play)"], 0)
+	_add_setup_dropdown(grid, "Weltgenerator:", "map_generator", ["Original AoE (1997)", "Modern (Multi-Noise)"], 0 if theme_loader.is_original() else 1)
+	_add_setup_dropdown(grid, "Auto-Feld erlauben:", "auto_reseed_allowed", ["Ja (Modern QoL)", "Nein (Original / MP Fair)"], 0)
 
 	var seed_lbl := Label.new()
 	seed_lbl.text = "Karten-Seed (0=Zufall):"
@@ -2030,6 +2181,8 @@ func _read_setup_from_ui() -> void:
 		"seed": raw_seed,
 		"full_tech_tree": false,
 		"cheats_enabled": (_setup_opts["cheats_enabled"] as OptionButton).selected == 0,
+		"map_generator": (_setup_opts["map_generator"] as OptionButton).selected,
+		"auto_reseed_allowed": (_setup_opts["auto_reseed_allowed"] as OptionButton).selected == 0,
 	}
 
 
@@ -2234,14 +2387,18 @@ func _on_pause_pressed() -> void:
 
 
 func _on_tech_tree_pressed() -> void:
-	_tech_panel.visible = not _tech_panel.visible
-	if _tech_panel.visible:
+	var opening := not _tech_panel.visible
+	_close_all_modals()
+	_tech_panel.visible = opening
+	if opening:
 		_refresh_tech_tree_panel()
 
 
 func _on_diplomacy_pressed() -> void:
-	_diplo_panel.visible = not _diplo_panel.visible
-	if _diplo_panel.visible:
+	var opening := not _diplo_panel.visible
+	_close_all_modals()
+	_diplo_panel.visible = opening
+	if opening:
 		_refresh_diplomacy_panel()
 
 
@@ -2265,6 +2422,13 @@ func _sync_theme_everywhere() -> void:
 		var idx := themes.find(theme_loader.active_theme)
 		if idx >= 0:
 			_settings_theme_opt.selected = idx
+	if renderer != null:
+		renderer.invalidate_chunks()
+	if minimap != null:
+		minimap.is_original_theme = theme_loader.is_original()
+		minimap.queue_redraw()
+	_apply_hud_theme_styling()
+	_rebuild_action_panel(true)
 	audio_mgr.set_audio_theme(theme_loader.active_theme)
 	_refresh_menu_backdrops()
 
@@ -2277,7 +2441,9 @@ func _on_music_pressed() -> void:
 
 
 func _on_new_skirmish_pressed() -> void:
-	_setup_panel.visible = not _setup_panel.visible
+	var opening := not _setup_panel.visible
+	_close_all_modals()
+	_setup_panel.visible = opening
 
 
 func _on_connect_pressed() -> void:
@@ -2317,7 +2483,9 @@ func _on_start_match_pressed() -> void:
 
 
 func _on_toggle_mp_pressed() -> void:
-	mp_panel.visible = not mp_panel.visible
+	var opening := not mp_panel.visible
+	_close_all_modals()
+	mp_panel.visible = opening
 
 
 func _handle_net_event_json(raw: String) -> void:
@@ -2431,7 +2599,6 @@ func _build_mobile_ui() -> void:
 	new_game_btn.visible = false
 	mp_toggle_btn.visible = false
 	if _autofarm_btn != null: _autofarm_btn.visible = false
-	if _cheat_btn != null: _cheat_btn.visible = false
 	if _settings_btn != null: _settings_btn.visible = false
 
 	_mobile_base_btn = Button.new()
@@ -2751,8 +2918,8 @@ func _apply_responsive_layout() -> void:
 	bottom_bar.offset_bottom = -ins_b
 
 	left_info.custom_minimum_size = Vector2(clampf(safe_w * 0.18, 210.0, 260.0), 0.0)
-	var map_side := clampf(bottom_h - 24.0, 168.0, 196.0)
-	minimap.custom_minimum_size = Vector2(map_side, map_side)
+	var map_h := clampf(bottom_h - 24.0, 148.0, 176.0)
+	minimap.custom_minimum_size = Vector2(clampf(map_h * 1.65, 220.0, 290.0), map_h)
 	action_grid.columns = 3 if safe_w < 1180.0 else 4
 
 	# Right-side Touch Rail (above BottomBar, growing inward to the left, clear of rounded corners)
@@ -2863,37 +3030,375 @@ func _make_card_style(bg: Color, border: Color, border_w: int = 2, radius: int =
 
 
 func _build_modern_topbar_controls() -> void:
-	top_bar.add_theme_constant_override("separation", 4)
-	hud_label.add_theme_font_size_override("font_size", 13)
+	top_bar.add_theme_constant_override("separation", 5)
+	hud_label.visible = false
+
+	# Authentic AoE 1997 Resource Icon Bar (Wood, Food, Gold, Stone, Pop, Age, Clock/Score)
+	_res_bar = HBoxContainer.new()
+	_res_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_res_bar.add_theme_constant_override("separation", 10 if not _is_touch_ui else 6)
+	top_bar.add_child(_res_bar)
+	top_bar.move_child(_res_bar, 0)
+
+	var res_defs := [
+		["wood", "res_wood", "Holz (Arbeiter)"],
+		["food", "res_food", "Nahrung (Arbeiter)"],
+		["gold", "res_gold", "Gold (Arbeiter)"],
+		["stone", "res_stone", "Stein (Arbeiter)"],
+		["pop", "res_pop", "Bevölkerung / Limit"],
+	]
+	for rd in res_defs:
+		var rkey: String = rd[0]
+		var ikey: String = rd[1]
+		var tip: String = rd[2]
+		var slot := HBoxContainer.new()
+		slot.add_theme_constant_override("separation", 4)
+		slot.tooltip_text = tip
+		var tr := TextureRect.new()
+		tr.custom_minimum_size = Vector2(22, 22)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.texture = theme_loader.get_icon(ikey)
+		slot.add_child(tr)
+		_res_icon_rects[rkey] = tr
+		var vl := Label.new()
+		vl.text = "0"
+		vl.add_theme_font_size_override("font_size", 14)
+		vl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		slot.add_child(vl)
+		_res_val_labels[rkey] = vl
+		_res_bar.add_child(slot)
+
+	var age_lbl := Label.new()
+	age_lbl.text = "Steinzeit"
+	age_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	age_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	age_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	age_lbl.add_theme_font_size_override("font_size", 15)
+	_res_bar.add_child(age_lbl)
+	_res_val_labels["age"] = age_lbl
+
+	var clk_lbl := Label.new()
+	clk_lbl.text = "00:00"
+	clk_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	clk_lbl.add_theme_font_size_override("font_size", 13)
+	_res_bar.add_child(clk_lbl)
+	_res_val_labels["clock"] = clk_lbl
+
 	tech_btn.text = "Tech"
 	diplo_btn.text = "Diplo"
 	music_btn.text = "♪:AN"
 	new_game_btn.text = "Setup"
 	mp_toggle_btn.text = "MP"
+	_update_speed_button_label()
 
 	_autofarm_btn = Button.new()
 	_autofarm_btn.text = "Feld:AN"
-	_autofarm_btn.tooltip_text = "Weizenfelder automatisch neu aussäen (Modern QoL)"
+	_autofarm_btn.tooltip_text = "Weizenfelder automatisch neu aussäen (Modern QoL — in Setup/MP sperrbar)"
 	_autofarm_btn.pressed.connect(_on_autofarm_toggled)
 	top_bar.add_child(_autofarm_btn)
 	top_bar.move_child(_autofarm_btn, tech_btn.get_index())
 
-	_cheat_btn = Button.new()
-	_cheat_btn.text = "Cheats"
-	_cheat_btn.tooltip_text = "Chat, Original-1997 & Moderne Cheats + Taunts [Enter]"
-	_cheat_btn.pressed.connect(_on_cheat_panel_pressed)
-	top_bar.add_child(_cheat_btn)
-	top_bar.move_child(_cheat_btn, mp_toggle_btn.get_index())
-
 	_settings_btn = Button.new()
-	_settings_btn.text = "⚙"
-	_settings_btn.tooltip_text = "Einstellungen, Statistik & Hauptmenü [F10]"
+	_settings_btn.text = "Menü ⚙"
+	_settings_btn.tooltip_text = "Einstellungen, FPS-Insights [F11], Statistik & Hauptmenü [F10]"
 	_settings_btn.pressed.connect(_on_settings_pressed)
 	top_bar.add_child(_settings_btn)
 
-	for b in [idle_btn, speed_btn, pause_btn, _autofarm_btn, tech_btn, diplo_btn, theme_btn, music_btn, new_game_btn, _cheat_btn, mp_toggle_btn, _settings_btn]:
+	for b in [idle_btn, speed_btn, pause_btn, _autofarm_btn, tech_btn, diplo_btn, theme_btn, music_btn, new_game_btn, mp_toggle_btn, _settings_btn]:
 		if b != null:
 			b.add_theme_font_size_override("font_size", 13)
+
+
+func _build_selection_portrait_card() -> void:
+	_sel_portrait_row = HBoxContainer.new()
+	_sel_portrait_row.add_theme_constant_override("separation", 8)
+	left_info.add_child(_sel_portrait_row)
+	left_info.move_child(_sel_portrait_row, 0)
+
+	var frame := PanelContainer.new()
+	frame.custom_minimum_size = Vector2(56, 56)
+	frame.add_theme_stylebox_override("panel", _make_card_style(Color(0.06, 0.05, 0.04, 0.96), Color(0.55, 0.42, 0.22, 1.0), 2, 3))
+	_sel_portrait_row.add_child(frame)
+
+	_sel_portrait = TextureRect.new()
+	_sel_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_sel_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	frame.add_child(_sel_portrait)
+
+	var stat_col := VBoxContainer.new()
+	stat_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stat_col.add_theme_constant_override("separation", 4)
+	_sel_portrait_row.add_child(stat_col)
+
+	_sel_hp_bar = ProgressBar.new()
+	_sel_hp_bar.min_value = 0.0
+	_sel_hp_bar.max_value = 100.0
+	_sel_hp_bar.value = 100.0
+	_sel_hp_bar.show_percentage = false
+	_sel_hp_bar.custom_minimum_size = Vector2(0, 10)
+	_sel_hp_bar.add_theme_stylebox_override("background", _make_card_style(Color(0.18, 0.05, 0.05, 1.0), Color(0.35, 0.28, 0.16, 1.0), 1, 2))
+	_sel_hp_bar.add_theme_stylebox_override("fill", _make_card_style(Color(0.18, 0.82, 0.24, 1.0), Color(0.35, 0.96, 0.40, 1.0), 0, 2))
+	stat_col.add_child(_sel_hp_bar)
+
+	_sel_stats_lbl = Label.new()
+	_sel_stats_lbl.text = ""
+	_sel_stats_lbl.add_theme_font_size_override("font_size", 12)
+	_sel_stats_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD
+	stat_col.add_child(_sel_stats_lbl)
+
+
+func _refresh_selection_portrait() -> void:
+	if _sel_portrait == null or _sel_portrait_row == null:
+		return
+	if not renderer.selected_unit_ids.is_empty():
+		var uid := renderer.selected_unit_ids[0]
+		for u in _latest_snapshot.get("units", []):
+			if int(u["id"]) == uid:
+				_sel_portrait_row.visible = true
+				var ikey := _unit_kind_to_icon(str(u["kind"]))
+				_sel_portrait.texture = theme_loader.get_icon(ikey)
+				var hp := int(u["hp"])
+				var mhp := maxi(int(u["max_hp"]), 1)
+				_sel_hp_bar.max_value = float(mhp)
+				_sel_hp_bar.value = float(hp)
+				var role_txt := ""
+				if str(u["kind"]) == "Villager":
+					role_txt = " (%s)" % _villager_role_label(str(u.get("villager_role", "Default")))
+				var carry_txt := ""
+				if u.get("carrying") != null and int(u.get("carry_amount", 0)) > 0:
+					carry_txt = " | Trägt %d %s" % [int(u["carry_amount"]), str(u["carrying"])]
+				_sel_stats_lbl.text = "%s%s\nHP %d/%d%s" % [str(u["kind"]), role_txt, hp, mhp, carry_txt]
+				return
+	elif renderer.selected_building_id >= 0:
+		for b in _latest_snapshot.get("buildings", []):
+			if int(b["id"]) == renderer.selected_building_id:
+				_sel_portrait_row.visible = true
+				_sel_portrait.texture = theme_loader.get_icon(_building_kind_to_icon(str(b["kind"])))
+				var hp := int(b["hp"])
+				var mhp := maxi(int(b["max_hp"]), 1)
+				_sel_hp_bar.max_value = float(mhp)
+				_sel_hp_bar.value = float(hp)
+				_sel_stats_lbl.text = "%s\nHP %d/%d | Bau %d%%" % [_building_german_name(str(b["kind"])), hp, mhp, int(b.get("build_percent", 100))]
+				return
+	_sel_portrait_row.visible = false
+
+
+func _villager_role_label(role_name: String) -> String:
+	match role_name:
+		"Builder": return "Baumeister"
+		"Lumberjack": return "Holzfäller"
+		"Miner": return "Bergarbeiter"
+		"Forager": return "Sammler"
+		"Hunter": return "Jäger"
+		"Butcher": return "Schlachter"
+		"Farmer": return "Bauer"
+		_: return "Bewohner"
+
+
+func _unit_kind_to_icon(ukind: String) -> String:
+	match ukind:
+		"Villager": return "unit_villager"
+		"Clubman": return "unit_clubman"
+		"Axeman": return "unit_axeman"
+		"Bowman": return "unit_bowman"
+		"Scout": return "unit_scout"
+		"Swordsman": return "unit_swordsman"
+		"Cavalry": return "unit_cavalry"
+		"Slinger": return "unit_slinger"
+		"Hoplite": return "unit_hoplite"
+		"Priest": return "unit_priest"
+		"Catapult": return "unit_catapult"
+		"Ballista": return "unit_ballista"
+		"CompositeBowman": return "unit_composite_bowman"
+		"Chariot": return "unit_chariot"
+		"ChariotArcher": return "unit_chariot_archer"
+		"HorseArcher": return "unit_horse_archer"
+		"WarElephant": return "unit_war_elephant"
+		"FishingBoat": return "unit_fishing_boat"
+		"TradeBoat": return "unit_trade_boat"
+		"WarGalley": return "unit_war_galley"
+		"Trireme": return "unit_trireme"
+		"TransportShip": return "unit_transport_ship"
+		_: return "unit_villager"
+
+
+func _building_kind_to_icon(bkind: String) -> String:
+	match bkind:
+		"TownCenter": return "bldg_town_center"
+		"House": return "bldg_house"
+		"Granary": return "bldg_granary"
+		"StoragePit": return "bldg_storage_pit"
+		"Barracks": return "bldg_barracks"
+		"ArcheryRange": return "bldg_archery_range"
+		"Stable": return "bldg_stable"
+		"WatchTower": return "bldg_watch_tower"
+		"Market": return "bldg_market"
+		"Farm": return "bldg_farm"
+		"StoneWall": return "bldg_stone_wall"
+		"Temple": return "bldg_temple"
+		"Academy": return "bldg_academy"
+		"SiegeWorkshop": return "bldg_siege_workshop"
+		"GovernmentCenter": return "bldg_government_center"
+		"Wonder": return "bldg_wonder"
+		"Dock": return "bldg_dock"
+		_: return "bldg_town_center"
+
+
+func _apply_hud_theme_styling() -> void:
+	var orig := theme_loader.is_original()
+	if orig:
+		# Authentic 1997 Age of Empires Sandstone / Papyrus HUD palette!
+		top_bar_bg.color = Color(0.83, 0.74, 0.56, 0.98)
+		bottom_bar.add_theme_stylebox_override("panel", _make_card_style(Color(0.80, 0.70, 0.52, 0.98), Color(0.42, 0.30, 0.14, 1.0), 3, 2))
+		for k in _res_val_labels:
+			(_res_val_labels[k] as Label).add_theme_color_override("font_color", Color(0.12, 0.08, 0.03))
+		selection_label.add_theme_color_override("font_color", Color(0.12, 0.07, 0.02))
+		hint_label.add_theme_color_override("font_color", Color(0.24, 0.17, 0.08))
+		if _sel_stats_lbl != null:
+			_sel_stats_lbl.add_theme_color_override("font_color", Color(0.14, 0.09, 0.03))
+		for b in [idle_btn, speed_btn, pause_btn, _autofarm_btn, tech_btn, diplo_btn, theme_btn, music_btn, new_game_btn, mp_toggle_btn, _settings_btn]:
+			if b != null and not _is_touch_ui:
+				b.add_theme_stylebox_override("normal", _make_button_style(Color(0.76, 0.66, 0.48, 0.98), Color(0.42, 0.30, 0.14, 1.0), 2, 7, 3))
+				b.add_theme_stylebox_override("hover", _make_button_style(Color(0.88, 0.79, 0.60, 1.0), Color(0.55, 0.38, 0.16, 1.0), 2, 7, 3))
+				b.add_theme_color_override("font_color", Color(0.12, 0.07, 0.02))
+				b.add_theme_color_override("font_hover_color", Color(0.05, 0.03, 0.01))
+	else:
+		# Sleek dark ancient bronze-gold palette for 0 A.D. / Enhanced HQ / Classic Pixel
+		top_bar_bg.color = Color(0.10, 0.085, 0.068, 0.96)
+		bottom_bar.add_theme_stylebox_override("panel", _make_card_style(Color(0.10, 0.085, 0.068, 0.96), Color(0.70, 0.56, 0.30, 1.0), 2, 4))
+		for k in _res_val_labels:
+			(_res_val_labels[k] as Label).add_theme_color_override("font_color", Color(0.96, 0.91, 0.78))
+		selection_label.add_theme_color_override("font_color", Color(0.98, 0.88, 0.55))
+		hint_label.add_theme_color_override("font_color", Color(0.80, 0.77, 0.70))
+		if _sel_stats_lbl != null:
+			_sel_stats_lbl.add_theme_color_override("font_color", Color(0.92, 0.89, 0.80))
+		for b in [idle_btn, speed_btn, pause_btn, _autofarm_btn, tech_btn, diplo_btn, theme_btn, music_btn, new_game_btn, mp_toggle_btn, _settings_btn]:
+			if b != null and not _is_touch_ui:
+				b.add_theme_stylebox_override("normal", _make_button_style(Color(0.17, 0.14, 0.10, 0.95), Color(0.62, 0.50, 0.28, 0.90), 1, 7, 3))
+				b.add_theme_stylebox_override("hover", _make_button_style(Color(0.26, 0.21, 0.14, 0.98), Color(0.88, 0.72, 0.36, 1.0), 1, 7, 3))
+				b.add_theme_color_override("font_color", Color(0.95, 0.92, 0.84))
+				b.add_theme_color_override("font_hover_color", Color(1.0, 0.97, 0.88))
+
+
+func _build_discreet_chat_bar() -> void:
+	_chat_bar_panel = PanelContainer.new()
+	_chat_bar_panel.visible = false
+	_chat_bar_panel.anchor_left = 0.0
+	_chat_bar_panel.anchor_right = 0.0
+	_chat_bar_panel.anchor_top = 1.0
+	_chat_bar_panel.anchor_bottom = 1.0
+	_chat_bar_panel.offset_left = 12.0
+	_chat_bar_panel.offset_right = 540.0
+	_chat_bar_panel.offset_top = -228.0
+	_chat_bar_panel.offset_bottom = -188.0
+	_chat_bar_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.08, 0.07, 0.05, 0.92), Color(0.78, 0.62, 0.32, 0.95), 2, 5))
+	canvas_layer.add_child(_chat_bar_panel)
+
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 6)
+	_chat_bar_panel.add_child(h)
+
+	var lbl := Label.new()
+	lbl.text = "Chat:"
+	lbl.add_theme_color_override("font_color", Color(0.96, 0.84, 0.48))
+	h.add_child(lbl)
+
+	_chat_bar_input = LineEdit.new()
+	_chat_bar_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_chat_bar_input.placeholder_text = "Befehl / Cheat (z.B. BIGDADDY) oder Taunt 1-25..."
+	_chat_bar_input.text_submitted.connect(func(txt: String) -> void:
+		_submit_cheat_code(txt)
+		_chat_bar_input.text = ""
+		_chat_bar_panel.visible = false
+	)
+	h.add_child(_chat_bar_input)
+
+	var ok_b := Button.new()
+	ok_b.text = "OK"
+	ok_b.pressed.connect(func() -> void:
+		_submit_cheat_code(_chat_bar_input.text)
+		_chat_bar_input.text = ""
+		_chat_bar_panel.visible = false
+	)
+	h.add_child(ok_b)
+
+	var ref_b := Button.new()
+	ref_b.text = "?"
+	ref_b.tooltip_text = "Cheat- & Taunt-Übersicht öffnen"
+	ref_b.pressed.connect(func() -> void:
+		_chat_bar_panel.visible = false
+		_on_cheat_panel_pressed()
+	)
+	h.add_child(ref_b)
+
+
+func _open_discreet_chat_bar() -> void:
+	if _chat_bar_panel == null or _chat_bar_input == null:
+		return
+	_close_all_modals()
+	_chat_bar_panel.visible = true
+	_chat_bar_input.text = ""
+	_chat_bar_input.grab_focus()
+
+
+func _build_debug_insights_overlay() -> void:
+	_debug_panel = PanelContainer.new()
+	_debug_panel.visible = false
+	_debug_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_debug_panel.anchor_left = 1.0
+	_debug_panel.anchor_right = 1.0
+	_debug_panel.anchor_top = 0.0
+	_debug_panel.anchor_bottom = 0.0
+	_debug_panel.offset_left = -310.0
+	_debug_panel.offset_right = -10.0
+	_debug_panel.offset_top = 48.0
+	_debug_panel.offset_bottom = 228.0
+	_debug_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.03, 0.05, 0.07, 0.84), Color(0.32, 0.78, 0.92, 0.80), 1, 5))
+	canvas_layer.add_child(_debug_panel)
+
+	var m := MarginContainer.new()
+	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	m.add_theme_constant_override("margin_left", 10)
+	m.add_theme_constant_override("margin_right", 10)
+	m.add_theme_constant_override("margin_top", 6)
+	m.add_theme_constant_override("margin_bottom", 6)
+	_debug_panel.add_child(m)
+
+	_debug_lbl = Label.new()
+	_debug_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_debug_lbl.add_theme_font_size_override("font_size", 12)
+	_debug_lbl.add_theme_color_override("font_color", Color(0.74, 0.96, 1.0))
+	m.add_child(_debug_lbl)
+
+
+func _set_debug_overlay(enabled: bool) -> void:
+	_debug_overlay_visible = enabled
+	if _debug_panel != null:
+		_debug_panel.visible = enabled and (_app_screen == AppScreen.IN_GAME)
+	if _settings_debug_chk != null and _settings_debug_chk.button_pressed != enabled:
+		_settings_debug_chk.set_pressed_no_signal(enabled)
+
+
+func _update_debug_insights(delta: float) -> void:
+	if _debug_lbl == null:
+		return
+	var fps := Engine.get_frames_per_second()
+	var frame_ms := delta * 1000.0
+	var mem_mb := float(OS.get_static_memory_usage()) / (1024.0 * 1024.0)
+	var u_cnt: int = _latest_snapshot.get("units", []).size()
+	var b_cnt: int = _latest_snapshot.get("buildings", []).size()
+	var r_cnt: int = _latest_snapshot.get("resources", []).size()
+	var mgen := str(_latest_snapshot.get("map_generator", "ModernNoise"))
+	_debug_lbl.text = "PERFORMANCE INSIGHTS [F11]\nFPS: %d  (%.1f ms/Frame)\nDraw: %.2f ms | Snap: %.2f ms\nChunks: %d sichtbar / %d Cache (%d neu)\nEntities: %d gez. (U:%d B:%d R:%d)\nSim-Tick: %d | Zoom: %.2fx\nMap: %dx%d (%s)\nTheme: %s | RAM: %.1f MB" % [
+		fps, frame_ms,
+		renderer.perf_draw_ms, _perf_parse_ms,
+		renderer.perf_chunks_drawn, renderer.perf_chunks_cached, renderer.perf_chunks_baked_last,
+		renderer.perf_entities_drawn, u_cnt, b_cnt, r_cnt,
+		_last_fetched_tick, camera.zoom.x,
+		renderer.map_width, renderer.map_height, mgen,
+		theme_loader.active_theme, mem_mb,
+	]
 
 
 func _build_chat_feed_overlay() -> void:
@@ -3425,6 +3930,14 @@ func _build_settings_panel() -> void:
 			bridge.issue_set_auto_reseed_farms(on)
 	)
 	vbox.add_child(_settings_autofarm_chk)
+
+	_settings_debug_chk = CheckButton.new()
+	_settings_debug_chk.text = "Performance- & Debug-Insights anzeigen [F11] (FPS, Chunks, Draw ms)"
+	_settings_debug_chk.button_pressed = _debug_overlay_visible
+	_settings_debug_chk.toggled.connect(func(on: bool) -> void:
+		_set_debug_overlay(on)
+	)
+	vbox.add_child(_settings_debug_chk)
 
 	_settings_ingame_box = HBoxContainer.new()
 	_settings_ingame_box.add_theme_constant_override("separation", 8)
