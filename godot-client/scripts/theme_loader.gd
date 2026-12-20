@@ -22,6 +22,8 @@ var _atlas_cache: Dictionary = {}
 var _icon_cache: Dictionary = {}
 var _manifests: Dictionary = {}
 var has_original_assets: bool = false
+var original_assets_root: String = ""
+var original_assets_is_external: bool = false
 
 const TILE_FILENAMES := {
 	0: "tile_grass.png",
@@ -92,18 +94,108 @@ const SPRITE_STEMS := {
 
 
 func _init() -> void:
-	_load_manifest(THEME_ORIGINAL, "res://assets/themes/original/manifest.json")
+	_detect_and_load_original_assets()
 	_load_manifest(THEME_0AD, "res://assets/themes/0ad/manifest.json")
-	has_original_assets = not _manifests.get(THEME_ORIGINAL, {}).is_empty()
 	if has_original_assets:
 		active_theme = THEME_ORIGINAL
+
+
+func _detect_and_load_original_assets() -> void:
+	var candidates: Array[Dictionary] = []
+
+	# 1. Explicit CLI override: --original-assets=/path/to/original_assets
+	var all_args: PackedStringArray = OS.get_cmdline_user_args()
+	all_args.append_array(OS.get_cmdline_args())
+	for arg in all_args:
+		if arg.begins_with("--original-assets="):
+			var custom := arg.substr("--original-assets=".length()).strip_edges()
+			if not custom.is_empty():
+				candidates.append({"path": custom, "external": true})
+
+	# 2. External folder placed right next to the binary (Windows .exe / Linux .x86_64)
+	var exe_dir := OS.get_executable_path().get_base_dir()
+	if not exe_dir.is_empty() and not OS.has_feature("editor"):
+		candidates.append({"path": exe_dir.path_join("original_assets"), "external": true})
+		candidates.append({"path": exe_dir.path_join("assets/themes/original"), "external": true})
+
+	# 3. Current working directory (handy when launching from a folder or script)
+	var cwd_da := DirAccess.open(".")
+	if cwd_da != null:
+		var cwd := cwd_da.get_current_dir()
+		if not cwd.is_empty():
+			candidates.append({"path": cwd.path_join("original_assets"), "external": true})
+
+	# 4. Godot user data directory (Desktop user:// & Android internal app files)
+	var user_dir := OS.get_user_data_dir()
+	if not user_dir.is_empty():
+		candidates.append({"path": user_dir.path_join("original_assets"), "external": true})
+
+	# 5. Android USB-accessible app-specific external files directory (no root/permissions needed)
+	if OS.has_feature("android"):
+		candidates.append({"path": "/storage/emulated/0/Android/data/com.kingjjburger.aoeremake/files/original_assets", "external": true})
+		candidates.append({"path": "/sdcard/Android/data/com.kingjjburger.aoeremake/files/original_assets", "external": true})
+		var docs_dir := OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
+		if not docs_dir.is_empty():
+			candidates.append({"path": docs_dir.path_join("AoE-Original-Assets"), "external": true})
+
+	# 6. Embedded fallback (Godot Editor or legacy all-in-one dev build)
+	candidates.append({"path": "res://assets/themes/original", "external": false})
+
+	for cand in candidates:
+		var base: String = str(cand["path"]).rstrip("/")
+		if base.is_empty():
+			continue
+		var manifest_path := base + "/manifest.json"
+		if _try_load_manifest_exact(THEME_ORIGINAL, manifest_path):
+			original_assets_root = base + "/"
+			original_assets_is_external = bool(cand["external"])
+			has_original_assets = true
+			return
+
+	original_assets_root = ""
+	original_assets_is_external = false
+	has_original_assets = false
+
+
+func _try_load_manifest_exact(theme_key: String, path: String) -> bool:
+	if not FileAccess.file_exists(path):
+		return false
+	var txt := FileAccess.get_file_as_string(path)
+	if txt.is_empty():
+		return false
+	var parsed = JSON.parse_string(txt)
+	if parsed is Dictionary and not parsed.is_empty():
+		_manifests[theme_key] = parsed
+		return true
+	return false
+
+
+func get_original_intro_video_path() -> String:
+	if not original_assets_root.is_empty():
+		var rels: PackedStringArray = ["video/intro_original.ogv", "intro_original.ogv"]
+		for rel in rels:
+			var p: String = original_assets_root + rel
+			if FileAccess.file_exists(p):
+				return p
+	const EMBEDDED_VIDEO := "res://assets/video/intro_original.ogv"
+	if ResourceLoader.exists(EMBEDDED_VIDEO) or FileAccess.file_exists(EMBEDDED_VIDEO):
+		return EMBEDDED_VIDEO
+	return ""
+
+
+func original_assets_source_label() -> String:
+	if not has_original_assets:
+		return "Nicht installiert (externer Ordner 'original_assets/' nicht gefunden)"
+	if original_assets_is_external:
+		return "Extern geladen (%s)" % original_assets_root.rstrip("/")
+	return "Eingebettet (Editor/Dev)"
 
 
 func _load_manifest(theme_key: String, res_path: String) -> void:
 	var txt := ""
 	if FileAccess.file_exists(res_path):
 		txt = FileAccess.get_file_as_string(res_path)
-	else:
+	elif OS.has_feature("editor"):
 		var abs_path := ProjectSettings.globalize_path(res_path)
 		if FileAccess.file_exists(abs_path):
 			txt = FileAccess.get_file_as_string(abs_path)
@@ -172,7 +264,12 @@ func is_original() -> bool:
 func _theme_dirs() -> Array[String]:
 	match active_theme:
 		THEME_ORIGINAL:
-			return ["res://assets/themes/original/", "res://assets/themes/0ad/", "res://assets/themes/hq/"]
+			var dirs: Array[String] = []
+			if not original_assets_root.is_empty():
+				dirs.append(original_assets_root)
+			dirs.append("res://assets/themes/0ad/")
+			dirs.append("res://assets/themes/hq/")
+			return dirs
 		THEME_0AD:
 			return ["res://assets/themes/0ad/", "res://assets/themes/hq/"]
 		THEME_HQ:
@@ -187,12 +284,13 @@ func get_menu_backdrop(kind: String) -> Texture2D:
 		return _backdrop_cache[key]
 	var fname := "%s_bg.png" % kind
 	var search_dirs: Array[String] = []
-	if active_theme == THEME_HQ:
-		search_dirs = ["res://assets/themes/hq/", "res://assets/themes/original/"]
-	elif active_theme == THEME_ORIGINAL:
-		search_dirs = ["res://assets/themes/original/", "res://assets/themes/hq/"]
+	if active_theme == THEME_ORIGINAL and not original_assets_root.is_empty():
+		search_dirs.append(original_assets_root)
+		search_dirs.append("res://assets/themes/hq/")
 	else:
-		search_dirs = ["res://assets/themes/hq/", "res://assets/themes/original/"]
+		search_dirs.append("res://assets/themes/hq/")
+		if not original_assets_root.is_empty():
+			search_dirs.append(original_assets_root)
 	for d in search_dirs:
 		var tex := _load_png_texture(d + fname)
 		if tex != null:
@@ -255,14 +353,14 @@ func get_terrain_atlas(atlas_name: String) -> Dictionary:
 	var key := "ter:%s" % atlas_name
 	if _atlas_cache.has(key):
 		return _atlas_cache[key]
-	if active_theme != THEME_ORIGINAL:
+	if active_theme != THEME_ORIGINAL or original_assets_root.is_empty():
 		return {}
 	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
 	var meta: Dictionary = manifest.get("terrain_atlases", {}).get(atlas_name, {})
 	if meta.is_empty():
 		_atlas_cache[key] = {}
 		return {}
-	var img := _load_png_image("res://assets/themes/original/" + str(meta.get("file", "")))
+	var img := _load_png_image(original_assets_root + str(meta.get("file", "")))
 	if img == null:
 		_atlas_cache[key] = {}
 		return {}
@@ -284,14 +382,14 @@ func get_border_atlas(atlas_name: String) -> Dictionary:
 	var key := "brd:%s" % atlas_name
 	if _atlas_cache.has(key):
 		return _atlas_cache[key]
-	if active_theme != THEME_ORIGINAL:
+	if active_theme != THEME_ORIGINAL or original_assets_root.is_empty():
 		return {}
 	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
 	var meta: Dictionary = manifest.get("border_atlases", {}).get(atlas_name, {})
 	if meta.is_empty():
 		_atlas_cache[key] = {}
 		return {}
-	var img := _load_png_image("res://assets/themes/original/" + str(meta.get("file", "")))
+	var img := _load_png_image(original_assets_root + str(meta.get("file", "")))
 	if img == null:
 		_atlas_cache[key] = {}
 		return {}
@@ -315,8 +413,8 @@ func get_icon(icon_key: String) -> Texture2D:
 	if _icon_cache.has(icon_key):
 		return _icon_cache[icon_key]
 	var tex: Texture2D = null
-	if has_original_assets:
-		tex = _load_png_texture("res://assets/themes/original/icons/%s.png" % icon_key)
+	if has_original_assets and not original_assets_root.is_empty():
+		tex = _load_png_texture(original_assets_root + "icons/%s.png" % icon_key)
 	_icon_cache[icon_key] = tex
 	return tex
 
@@ -364,7 +462,10 @@ func _load_named_sheet(stem: String, sprite_id: int) -> Dictionary:
 	var sheets: Dictionary = manifest.get("sheets", {})
 	var meta: Dictionary = sheets.get(stem, {})
 	var sheet_file: String = str(meta.get("file", "sheet_%s.png" % stem))
-	var base_dir := "res://assets/themes/original/" if active_theme == THEME_ORIGINAL else "res://assets/themes/0ad/"
+	var base_dir := original_assets_root if active_theme == THEME_ORIGINAL else "res://assets/themes/0ad/"
+	if base_dir.is_empty():
+		_sheet_cache[cache_key] = {}
+		return {}
 	var tex := _load_png_texture(base_dir + sheet_file)
 	if tex == null:
 		_sheet_cache[cache_key] = {}
@@ -439,7 +540,7 @@ func get_sprite_texture(bridge: AoeGameBridge, sprite_id: int, color_rgb: Array)
 
 func _make_static_entry(tex: Texture2D, sprite_id: int, dir: String, stem: String, age_idx: int) -> Dictionary:
 	var sz := tex.get_size()
-	if dir.ends_with("/original/"):
+	if not original_assets_root.is_empty() and dir == original_assets_root:
 		# Authentic 1997 Genie SLP native pixel proportions + exact SLP hotspot pivot!
 		var scale := 1.0
 		if sprite_id == 209 or sprite_id == 307:
@@ -558,24 +659,31 @@ func _pivot_y(sprite_id: int) -> float:
 	return 0.76
 
 
-func _load_png_image(res_path: String) -> Image:
+func _load_png_image(path: String) -> Image:
+	if path.is_empty():
+		return null
 	var img: Image = null
-	if FileAccess.file_exists(res_path):
-		var bytes := FileAccess.get_file_as_bytes(res_path)
-		if not bytes.is_empty():
-			var tmp := Image.new()
-			if tmp.load_png_from_buffer(bytes) == OK and not tmp.is_empty():
-				img = tmp
-	if img == null and ResourceLoader.exists(res_path):
-		var res := ResourceLoader.load(res_path)
-		if res is Texture2D:
-			var got: Image = res.get_image()
-			if got != null and not got.is_empty():
-				img = got.duplicate()
-	if img == null:
-		var abs_path := ProjectSettings.globalize_path(res_path)
-		if FileAccess.file_exists(abs_path):
-			img = Image.load_from_file(abs_path)
+	var is_res := path.begins_with("res://")
+	if is_res:
+		if FileAccess.file_exists(path):
+			var bytes := FileAccess.get_file_as_bytes(path)
+			if not bytes.is_empty():
+				var tmp := Image.new()
+				if tmp.load_png_from_buffer(bytes) == OK and not tmp.is_empty():
+					img = tmp
+		if img == null and ResourceLoader.exists(path):
+			var res := ResourceLoader.load(path)
+			if res is Texture2D:
+				var got: Image = res.get_image()
+				if got != null and not got.is_empty():
+					img = got.duplicate()
+		if img == null and OS.has_feature("editor"):
+			var abs_path := ProjectSettings.globalize_path(path)
+			if FileAccess.file_exists(abs_path):
+				img = Image.load_from_file(abs_path)
+	else:
+		if FileAccess.file_exists(path):
+			img = Image.load_from_file(path)
 	if img == null or img.is_empty():
 		return null
 	if img.is_compressed():
@@ -585,24 +693,34 @@ func _load_png_image(res_path: String) -> Image:
 	return img
 
 
-func _load_png_texture(res_path: String) -> Texture2D:
-	if ResourceLoader.exists(res_path):
-		var res := ResourceLoader.load(res_path)
-		if res is Texture2D:
-			return res
-	if FileAccess.file_exists(res_path):
-		var bytes := FileAccess.get_file_as_bytes(res_path)
-		if not bytes.is_empty():
-			var img := Image.new()
-			if img.load_png_from_buffer(bytes) == OK and not img.is_empty():
-				return ImageTexture.create_from_image(img)
-	var abs_path := ProjectSettings.globalize_path(res_path)
-	if not FileAccess.file_exists(abs_path):
+func _load_png_texture(path: String) -> Texture2D:
+	if path.is_empty():
 		return null
-	var img := Image.load_from_file(abs_path)
-	if img == null or img.is_empty():
+	var is_res := path.begins_with("res://")
+	if is_res:
+		if ResourceLoader.exists(path):
+			var res := ResourceLoader.load(path)
+			if res is Texture2D:
+				return res
+		if FileAccess.file_exists(path):
+			var bytes := FileAccess.get_file_as_bytes(path)
+			if not bytes.is_empty():
+				var img := Image.new()
+				if img.load_png_from_buffer(bytes) == OK and not img.is_empty():
+					return ImageTexture.create_from_image(img)
+		if OS.has_feature("editor"):
+			var abs_path := ProjectSettings.globalize_path(path)
+			if FileAccess.file_exists(abs_path):
+				var img := Image.load_from_file(abs_path)
+				if img != null and not img.is_empty():
+					return ImageTexture.create_from_image(img)
 		return null
-	return ImageTexture.create_from_image(img)
+	if not FileAccess.file_exists(path):
+		return null
+	var ext_img := Image.load_from_file(path)
+	if ext_img == null or ext_img.is_empty():
+		return null
+	return ImageTexture.create_from_image(ext_img)
 
 
 func _dict_to_texture_entry(data: Dictionary) -> Dictionary:

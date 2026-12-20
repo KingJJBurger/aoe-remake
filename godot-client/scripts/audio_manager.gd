@@ -9,6 +9,7 @@ extends Node
 var music_enabled: bool = true
 var sfx_enabled: bool = true
 var audio_theme: String = "0ad_ancient"
+var original_assets_root: String = ""
 var music_volume_linear: float = 0.55
 var sfx_volume_linear: float = 0.80
 
@@ -20,26 +21,26 @@ var _last_play_ms: Dictionary = {}
 var _music_tracks: Array[AudioStream] = []
 var _music_idx: int = 0
 
-const SFX_ORIG_PATHS := {
-	"UnitSelect": "res://assets/themes/original/audio/sfx_select.ogg",
-	"UnitMove": "res://assets/themes/original/audio/sfx_move.ogg",
-	"GatherChop": "res://assets/themes/original/audio/sfx_chop.ogg",
-	"BuildHammer": "res://assets/themes/original/audio/sfx_build.ogg",
-	"AttackHit": "res://assets/themes/original/audio/sfx_sword.ogg",
-	"BowShoot": "res://assets/themes/original/audio/sfx_bow.ogg",
-	"BuildingComplete": "res://assets/themes/original/audio/sfx_complete.ogg",
-	"UnitTrained": "res://assets/themes/original/audio/sfx_complete.ogg",
-	"AgeAdvance": "res://assets/themes/original/audio/sfx_age_up.ogg",
-	"TechResearched": "res://assets/themes/original/audio/sfx_age_up.ogg",
-	"Tribute": "res://assets/themes/original/audio/sfx_trade.ogg",
-	"UnitDeath": "res://assets/themes/original/audio/sfx_death.ogg",
-	"Victory": "res://assets/themes/original/audio/sfx_age_up.ogg",
-	"CatapultHit": "res://assets/themes/original/audio/sfx_catapult.ogg",
-	"PriestHeal": "res://assets/themes/original/audio/sfx_heal.ogg",
-	"PriestConvert": "res://assets/themes/original/audio/sfx_convert.ogg",
-	"FishSplash": "res://assets/themes/original/audio/sfx_fish.ogg",
-	"MarketTrade": "res://assets/themes/original/audio/sfx_trade.ogg",
-	"CheatActivated": "res://assets/themes/original/audio/sfx_cheat.ogg",
+const SFX_ORIG_REL_PATHS := {
+	"UnitSelect": "audio/sfx_select.ogg",
+	"UnitMove": "audio/sfx_move.ogg",
+	"GatherChop": "audio/sfx_chop.ogg",
+	"BuildHammer": "audio/sfx_build.ogg",
+	"AttackHit": "audio/sfx_sword.ogg",
+	"BowShoot": "audio/sfx_bow.ogg",
+	"BuildingComplete": "audio/sfx_complete.ogg",
+	"UnitTrained": "audio/sfx_complete.ogg",
+	"AgeAdvance": "audio/sfx_age_up.ogg",
+	"TechResearched": "audio/sfx_age_up.ogg",
+	"Tribute": "audio/sfx_trade.ogg",
+	"UnitDeath": "audio/sfx_death.ogg",
+	"Victory": "audio/sfx_age_up.ogg",
+	"CatapultHit": "audio/sfx_catapult.ogg",
+	"PriestHeal": "audio/sfx_heal.ogg",
+	"PriestConvert": "audio/sfx_convert.ogg",
+	"FishSplash": "audio/sfx_fish.ogg",
+	"MarketTrade": "audio/sfx_trade.ogg",
+	"CheatActivated": "audio/sfx_cheat.ogg",
 }
 
 const SFX_0AD_PATHS := {
@@ -111,6 +112,19 @@ func _ready() -> void:
 	_start_music()
 
 
+func set_original_assets_root(root: String) -> void:
+	var norm := root.rstrip("/") + "/" if not root.is_empty() else ""
+	if original_assets_root == norm:
+		return
+	original_assets_root = norm
+	_taunt_cache.clear()
+	if audio_theme == "original_1997":
+		_streams.clear()
+		_music_tracks.clear()
+		_load_audio_assets()
+		_start_music()
+
+
 func set_audio_theme(theme_key: String) -> void:
 	if audio_theme == theme_key:
 		return
@@ -157,8 +171,8 @@ func _apply_volumes() -> void:
 func _load_audio_assets() -> void:
 	for key in SFX_FALLBACK_PATHS:
 		var stream: AudioStream = null
-		if audio_theme == "original_1997" and SFX_ORIG_PATHS.has(key):
-			stream = _load_audio_file(SFX_ORIG_PATHS[key])
+		if audio_theme == "original_1997" and not original_assets_root.is_empty() and SFX_ORIG_REL_PATHS.has(key):
+			stream = _load_audio_file(original_assets_root + SFX_ORIG_REL_PATHS[key])
 		if stream == null and (audio_theme == "0ad_ancient" or audio_theme == "original_1997") and SFX_0AD_PATHS.has(key):
 			stream = _load_audio_file(SFX_0AD_PATHS[key])
 		if stream == null:
@@ -169,10 +183,10 @@ func _load_audio_assets() -> void:
 
 func _start_music() -> void:
 	_music_tracks.clear()
-	if audio_theme == "original_1997":
-		# Original Stephen Rippy Red Book CD Audio tracks!
+	if audio_theme == "original_1997" and not original_assets_root.is_empty():
+		# Original Stephen Rippy Red Book CD Audio tracks (loaded from external original_assets/ or embedded)!
 		for tr in [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 2, 3, 4]:
-			var p := "res://assets/themes/original/audio/music_cd_%02d.ogg" % tr
+			var p := original_assets_root + ("audio/music_cd_%02d.ogg" % tr)
 			var s := _load_audio_file(p)
 			if s != null:
 				_music_tracks.append(s)
@@ -236,8 +250,8 @@ func play_sfx(sound_name: String) -> void:
 func play_taunt(taunt_id: int) -> void:
 	if not sfx_enabled or taunt_id < 1 or taunt_id > 25:
 		return
-	if not _taunt_cache.has(taunt_id):
-		var path := "res://assets/themes/original/audio/taunt_%02d.ogg" % taunt_id
+	if not _taunt_cache.has(taunt_id) and not original_assets_root.is_empty():
+		var path := original_assets_root + ("audio/taunt_%02d.ogg" % taunt_id)
 		var st := _load_audio_file(path)
 		if st != null:
 			_taunt_cache[taunt_id] = st
@@ -253,21 +267,32 @@ func play_taunt(taunt_id: int) -> void:
 			return
 
 
-func _load_audio_file(res_path: String) -> AudioStream:
-	if ResourceLoader.exists(res_path):
-		var res := ResourceLoader.load(res_path)
-		if res is AudioStream:
-			return res
-	var data := PackedByteArray()
-	if FileAccess.file_exists(res_path):
-		data = FileAccess.get_file_as_bytes(res_path)
+func _load_audio_file(path: String) -> AudioStream:
+	if path.is_empty():
+		return null
+	var is_res := path.begins_with("res://")
+	if is_res:
+		if ResourceLoader.exists(path):
+			var res := ResourceLoader.load(path)
+			if res is AudioStream:
+				return res
 	else:
-		var abs_path := ProjectSettings.globalize_path(res_path)
+		if not FileAccess.file_exists(path):
+			return null
+		if path.to_lower().ends_with(".ogg"):
+			var ogg := AudioStreamOggVorbis.load_from_file(path)
+			if ogg != null:
+				return ogg
+	var data := PackedByteArray()
+	if FileAccess.file_exists(path):
+		data = FileAccess.get_file_as_bytes(path)
+	elif is_res and OS.has_feature("editor"):
+		var abs_path := ProjectSettings.globalize_path(path)
 		if FileAccess.file_exists(abs_path):
 			data = FileAccess.get_file_as_bytes(abs_path)
 	if data.is_empty():
 		return null
-	if res_path.ends_with(".ogg"):
+	if path.to_lower().ends_with(".ogg"):
 		return AudioStreamOggVorbis.load_from_buffer(data)
 	var mp3 := AudioStreamMP3.new()
 	mp3.data = data

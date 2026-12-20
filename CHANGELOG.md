@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **External BYOA `original_assets/` Runtime Loader (`theme_loader.gd`, `audio_manager.gd`, `main.gd`, `export_presets.cfg`)**:
+  - Compact clean builds (`Linux`, `Windows`, `Android`) now exclude copyrighted 1997 assets at export time and automatically detect & load an external `original_assets/` folder at runtime:
+    - Next to the binary (`./original_assets/` on Windows & Linux)
+    - CLI override (`--original-assets=/path/to/dir`)
+    - Godot user data dir (`user://original_assets/`)
+    - Android USB-accessible app files dir (`/sdcard/Android/data/com.kingjjburger.aoeremake/files/original_assets/`)
+  - Loads all 1997 PNG sprites, 5-angle sheets, 4-Age buildings, `TERRAIN.DRS`/`BORDER.DRS` atlases, 68 HUD icons, OGG SFX/taunts/Stephen Rippy CD music tracks, and `video/intro_original.ogv` natively without re-importing or rebuilding binaries.
+  - Added clean text resource labels (`H:`, `N:`, `G:`, `S:`, `Bev:`) and hidden empty portrait frame when running without `original_assets/`.
+
 ## [0.4.0] - 2026-12-20 (Local Build)
 
 ### Fixed & Improved

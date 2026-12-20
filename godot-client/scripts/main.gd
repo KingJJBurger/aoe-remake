@@ -294,6 +294,7 @@ func _ready() -> void:
 				"pixel": theme_loader.set_theme(ThemeLoader.THEME_PIXEL_CLASSIC)
 
 	theme_btn.text = _compact_theme_btn_label()
+	audio_mgr.set_original_assets_root(theme_loader.original_assets_root)
 	audio_mgr.set_audio_theme(theme_loader.active_theme)
 
 	var parsed_civs = JSON.parse_string(bridge.get_civ_list_json())
@@ -363,7 +364,7 @@ func _exit_tree() -> void:
 
 
 func _has_intro_video() -> bool:
-	return ResourceLoader.exists(INTRO_VIDEO_PATH) or FileAccess.file_exists(INTRO_VIDEO_PATH) or FileAccess.file_exists(ProjectSettings.globalize_path(INTRO_VIDEO_PATH))
+	return not theme_loader.get_original_intro_video_path().is_empty()
 
 
 func _set_ingame_hud_visible(vis: bool) -> void:
@@ -408,17 +409,19 @@ func _enter_intro_video(return_to_menu: bool) -> void:
 	_set_app_screen(AppScreen.INTRO_VIDEO)
 	audio_mgr.pause_music_temporarily(true)
 	if _intro_video != null:
+		var video_path := theme_loader.get_original_intro_video_path()
 		var stream: VideoStream = null
-		if ResourceLoader.exists(INTRO_VIDEO_PATH):
-			var loaded = ResourceLoader.load(INTRO_VIDEO_PATH)
+		if video_path.begins_with("res://") and ResourceLoader.exists(video_path):
+			var loaded = ResourceLoader.load(video_path)
 			if loaded is VideoStream:
 				stream = loaded
-		if stream == null:
+		if stream == null and not video_path.is_empty():
 			var th := VideoStreamTheora.new()
-			th.file = INTRO_VIDEO_PATH
+			th.file = video_path
 			stream = th
 		_intro_video.stream = stream
-		_intro_video.play()
+		if stream != null:
+			_intro_video.play()
 
 
 func _finish_intro_video() -> void:
@@ -734,11 +737,12 @@ func _update_hud(snap: Dictionary) -> void:
 				badges += " [CH:%d]" % ch_cnt
 
 			if not _res_val_labels.is_empty():
-				(_res_val_labels["wood"] as Label).text = "%d" % int(p["wood"]) if ww == 0 else "%d (%d)" % [int(p["wood"]), ww]
-				(_res_val_labels["food"] as Label).text = "%d" % int(p["food"]) if wf == 0 else "%d (%d)" % [int(p["food"]), wf]
-				(_res_val_labels["gold"] as Label).text = "%d" % int(p["gold"]) if wg == 0 else "%d (%d)" % [int(p["gold"]), wg]
-				(_res_val_labels["stone"] as Label).text = "%d" % int(p["stone"]) if ws == 0 else "%d (%d)" % [int(p["stone"]), ws]
-				(_res_val_labels["pop"] as Label).text = "%d/%d" % [int(p["pop_current"]), int(p["pop_capacity"])]
+				var has_ico := theme_loader.has_original_assets
+				(_res_val_labels["wood"] as Label).text = ("" if has_ico else "H:") + ("%d" % int(p["wood"]) if ww == 0 else "%d (%d)" % [int(p["wood"]), ww])
+				(_res_val_labels["food"] as Label).text = ("" if has_ico else "N:") + ("%d" % int(p["food"]) if wf == 0 else "%d (%d)" % [int(p["food"]), wf])
+				(_res_val_labels["gold"] as Label).text = ("" if has_ico else "G:") + ("%d" % int(p["gold"]) if wg == 0 else "%d (%d)" % [int(p["gold"]), wg])
+				(_res_val_labels["stone"] as Label).text = ("" if has_ico else "S:") + ("%d" % int(p["stone"]) if ws == 0 else "%d (%d)" % [int(p["stone"]), ws])
+				(_res_val_labels["pop"] as Label).text = ("" if has_ico else "Bev:") + "%d/%d" % [int(p["pop_current"]), int(p["pop_capacity"])]
 				(_res_val_labels["age"] as Label).text = "%s%s" % [_age_label(str(p["age"])), badges]
 				(_res_val_labels["clock"] as Label).text = "%02d:%02d | %d Pkt" % [mm, ss, int(p.get("score", 0))]
 			else:
@@ -2416,7 +2420,10 @@ func _sync_theme_everywhere() -> void:
 	if _menu_theme_btn != null:
 		_menu_theme_btn.text = "Grafik-%s" % lbl
 	if _menu_badge_lbl != null:
-		_menu_badge_lbl.text = "Aktives Grafik- & Audio-Paket: %s" % lbl.replace("Theme: ", "")
+		var src_hint := ""
+		if theme_loader.is_original():
+			src_hint = " [Externes BYOA-Paket]" if theme_loader.original_assets_is_external else " [Eingebettet]"
+		_menu_badge_lbl.text = "Aktives Grafik- & Audio-Paket: %s%s" % [lbl.replace("Theme: ", ""), src_hint]
 	if _settings_theme_opt != null:
 		var themes := theme_loader.available_themes()
 		var idx := themes.find(theme_loader.active_theme)
@@ -3059,6 +3066,7 @@ func _build_modern_topbar_controls() -> void:
 		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		tr.texture = theme_loader.get_icon(ikey)
+		tr.visible = (tr.texture != null)
 		slot.add_child(tr)
 		_res_icon_rects[rkey] = tr
 		var vl := Label.new()
@@ -3158,6 +3166,8 @@ func _refresh_selection_portrait() -> void:
 				_sel_portrait_row.visible = true
 				var ikey := _unit_kind_to_icon(str(u["kind"]))
 				_sel_portrait.texture = theme_loader.get_icon(ikey)
+				if _sel_portrait.get_parent() is Control:
+					(_sel_portrait.get_parent() as Control).visible = (_sel_portrait.texture != null)
 				var hp := int(u["hp"])
 				var mhp := maxi(int(u["max_hp"]), 1)
 				_sel_hp_bar.max_value = float(mhp)
@@ -3175,6 +3185,8 @@ func _refresh_selection_portrait() -> void:
 			if int(b["id"]) == renderer.selected_building_id:
 				_sel_portrait_row.visible = true
 				_sel_portrait.texture = theme_loader.get_icon(_building_kind_to_icon(str(b["kind"])))
+				if _sel_portrait.get_parent() is Control:
+					(_sel_portrait.get_parent() as Control).visible = (_sel_portrait.texture != null)
 				var hp := int(b["hp"])
 				var mhp := maxi(int(b["max_hp"]), 1)
 				_sel_hp_bar.max_value = float(mhp)
@@ -3614,7 +3626,10 @@ func _build_main_menu_screen() -> void:
 	vbox.add_child(sub)
 
 	_menu_badge_lbl = Label.new()
-	_menu_badge_lbl.text = "Aktives Grafik- & Audio-Paket: %s" % theme_loader.theme_display_label().replace("Theme: ", "")
+	var init_src_hint := ""
+	if theme_loader.is_original():
+		init_src_hint = " [Externes BYOA-Paket]" if theme_loader.original_assets_is_external else " [Eingebettet]"
+	_menu_badge_lbl.text = "Aktives Grafik- & Audio-Paket: %s%s" % [theme_loader.theme_display_label().replace("Theme: ", ""), init_src_hint]
 	_menu_badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_menu_badge_lbl.add_theme_font_size_override("font_size", 13)
 	_menu_badge_lbl.add_theme_color_override("font_color", Color(0.68, 0.88, 0.65))
@@ -3938,6 +3953,17 @@ func _build_settings_panel() -> void:
 		_set_debug_overlay(on)
 	)
 	vbox.add_child(_settings_debug_chk)
+
+	var byoa_lbl := Label.new()
+	byoa_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	byoa_lbl.add_theme_font_size_override("font_size", 11)
+	if theme_loader.has_original_assets:
+		byoa_lbl.text = "Original-1997-Assets: %s" % theme_loader.original_assets_source_label()
+		byoa_lbl.add_theme_color_override("font_color", Color(0.65, 0.90, 0.65))
+	else:
+		byoa_lbl.text = "Original-1997-Assets nicht gefunden. Lege deinen Ordner 'original_assets/' neben die App (Android: Android/data/com.kingjjburger.aoeremake/files/original_assets/)."
+		byoa_lbl.add_theme_color_override("font_color", Color(0.88, 0.80, 0.56))
+	vbox.add_child(byoa_lbl)
 
 	_settings_ingame_box = HBoxContainer.new()
 	_settings_ingame_box.add_theme_constant_override("separation", 8)

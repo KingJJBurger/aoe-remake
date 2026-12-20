@@ -23,6 +23,8 @@ godot-client/bin/
 *.cue
 assets/original/
 assets/imported/
+original_assets/
+**/original_assets/
 godot-client/assets/themes/original/
 godot-client/assets/video/intro_original.*
 godot-client/assets/video/.intro_fixed*
