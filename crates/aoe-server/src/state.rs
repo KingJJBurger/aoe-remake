@@ -411,6 +411,7 @@ impl AppState {
             reveal_map: room.state.config.reveal_map,
             game_speed: room.state.config.game_speed,
             full_tech_tree: room.state.config.full_tech_tree,
+            cheats_enabled: room.state.config.cheats_enabled,
             ticks_per_turn: 2,
             turn_delay: 2,
             players: players.clone(),

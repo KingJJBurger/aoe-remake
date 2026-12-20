@@ -6,6 +6,7 @@ extends Control
 var map_width: int = 0
 var map_height: int = 0
 var map_tiles: PackedByteArray = PackedByteArray()
+var map_elevation: PackedByteArray = PackedByteArray()
 var fog_grid: PackedByteArray = PackedByteArray()
 var snapshot: Dictionary = {}
 var camera: Camera2D
@@ -16,10 +17,11 @@ var _dragging: bool = false
 var _refresh_accum: float = 1.0
 
 
-func set_map(w: int, h: int, tiles: PackedByteArray) -> void:
+func set_map(w: int, h: int, tiles: PackedByteArray, elevation: PackedByteArray = PackedByteArray()) -> void:
 	map_width = w
 	map_height = h
 	map_tiles = tiles
+	map_elevation = elevation
 	fog_grid = PackedByteArray()
 	_refresh_accum = 1.0
 	if w > 0 and h > 0:
@@ -51,6 +53,10 @@ func _rebuild_texture() -> void:
 				continue
 			var tid := map_tiles[row + x]
 			var col := _tile_color(tid)
+			if map_elevation.size() == map_width * map_height:
+				var elev := map_elevation[row + x]
+				if elev > 0:
+					col = col.lightened(float(elev) * 0.08)
 			if fog == 1:
 				col = col * 0.45
 				col.a = 1.0

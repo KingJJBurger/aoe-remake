@@ -125,6 +125,33 @@ impl AssetProvider for DummyPixelProvider {
                 s
             }
 
+            // Iconic 1997 Cheat Units (BigDaddy sports car, Photon Man, Nuke Trooper)
+            SpriteId::UnitBigDaddy => {
+                let mut s = SpriteSurface::new(36, 26, 18, 22);
+                Self::draw_rect(&mut s, 3, 12, 30, 10, [18, 18, 22, 255]);
+                Self::draw_rect(&mut s, 8, 7, 18, 7, [40, 44, 54, 255]);
+                Self::draw_rect(&mut s, 12, 9, 10, 4, team_rgba);
+                Self::draw_rect(&mut s, 6, 20, 6, 4, [12, 12, 12, 255]);
+                Self::draw_rect(&mut s, 24, 20, 6, 4, [12, 12, 12, 255]);
+                s
+            }
+            SpriteId::UnitPhotonMan | SpriteId::UnitNukeTrooper => {
+                let mut s = SpriteSurface::new(24, 32, 12, 28);
+                let suit = if matches!(sprite, SpriteId::UnitNukeTrooper) {
+                    [235, 195, 120, 255]
+                } else {
+                    [232, 240, 248, 255]
+                };
+                Self::draw_rect(&mut s, 8, 4, 8, 7, suit);
+                Self::draw_rect(&mut s, 10, 6, 5, 3, [40, 220, 255, 255]);
+                Self::draw_rect(&mut s, 7, 11, 10, 12, suit);
+                Self::draw_rect(&mut s, 9, 13, 6, 6, team_rgba);
+                Self::draw_rect(&mut s, 16, 13, 7, 3, [255, 70, 50, 255]);
+                Self::draw_rect(&mut s, 8, 23, 3, 7, suit);
+                Self::draw_rect(&mut s, 13, 23, 3, 7, suit);
+                s
+            }
+
             // Naval Ships
             SpriteId::UnitFishingBoat
             | SpriteId::UnitTradeBoat

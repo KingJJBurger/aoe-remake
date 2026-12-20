@@ -34,6 +34,7 @@ mod tests {
             reveal_map: RevealMap::Normal,
             game_speed: GameSpeed::Normal,
             full_tech_tree: false,
+            cheats_enabled: true,
             ticks_per_turn: 2,
             turn_delay: 2,
             players: vec![MatchPlayerConfig {

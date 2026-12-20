@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-20 (Local Build)
+
+### Added
+- **Original 1997 AoE CD Asset Extractor & Reverse-Engineering Tool (`tools/extract_original_aoe.py`, BYOA, strictly `.gitignore`d)**:
+  - Full DRS v1.00 archive reader, JASC-PAL palette parser, Genie Engine SLP v2.0N decoder, Red Book CDDA BIN/CUE ripper, and FFmpeg Theora/Vorbis converter.
+  - Extracts 6 isometric terrain tiles, 3 iconic 1024×768 UI backdrops (War Elephant title screen, Stone Age sunset loading screen, victory hall), 31 static sprites, 10 multi-age architecture sets (`_age0.._age3`: Stone, Tool, Bronze, Iron), 20 animated 4×4 sprite sheets (incl. `BIGDADDY` rocket car, `PHOTON MAN`, `E=MC2 TROOPER`), 15 original SFX (incl. *Wololo!*), all 25 voice taunts (`taunt_01..25.ogg`), 13 Stephen Rippy CD music tracks, and the skippable 3m03s Original Intro Video (`intro_original.ogv`).
+  - Reverse-engineered `EMPIRES.DAT` (`VER 3.7`) & German `LANGUAGE.DLL` into `docs/ORIGINAL_AOE_ANALYSIS.md` and `docs/ROADMAP.md`.
+- **3D Isometric Hills & Elevation Mechanics (`aoe-sim`, `aoe-godot`, `iso_renderer.gd`, `minimap.gd`)**:
+  - Added deterministic per-tile elevation (`0..=3`) with multi-noise hill generation (dramatic on `Hügelland`/`Hochland`), smooth ±1 elevation ramps, flat spawn terraces, and flat-ground checks for ≥2×2 buildings.
+  - Authentic AoE 1 elevation gameplay: land units move slower uphill (68% speed) and faster downhill (112% speed), slope-weighted A* pathfinding, **+50% downhill combat damage bonus** / -15% uphill penalty, and +1 LOS bonus on high ground.
+  - 3D isometric rendering with vertical `ELEV_STEP` offsets, sunlit/shaded slope facets & cliff skirts, exact top-down elevation-aware picking (`iso_to_tile_elevated`), elevation hover tooltips, and topographic minimap shading.
+- **Full Game Lifecycle & Authentic UX Flow (`main.gd`)**:
+  - Skippable Original Intro Video (`INTRO_VIDEO`) → short skippable atmospheric Loading Screen (`LOADING`, with rotating gameplay tips) → Main Menu (`MAIN_MENU`) → Original-style Match Setup (never drops straight into a live game on launch!) → Live Game → Modern Post-Game Statistics & Cheat Audit Log.
+- **Original 1997 + Modern Cheats, Voice Taunts & Cheat Audit Log (`aoe-protocol`, `aoe-sim`, `aoe-godot`, `main.gd`)**:
+  - All iconic 1997 cheats (`PEPPERONI PIZZA`, `WOODSTOCK`, `COINAGE`, `QUARRY`, `REVEAL MAP`, `NO FOG`, `STEROIDS`, `BIGDADDY`/`BIGMOMMA`, `PHOTON MAN`, `E=MC2 TROOPER`, `HOYOHOYO`, `BIG BERTHA`, `ICBM`, `FLYING DUTCHMAN`, `DIEDIEDIE`/`HOME RUN`, `HARI KARI`/`RESIGN`, `KILL1..8`) plus modern QoL/fun cheats (`AGEUP`/`FASTAGE`, `GIFTALL`, `MAXPOP`, `GODMODE`, `SPAWNARMY`, `SPEEDX4`, `PEACE`) and classic voice taunts `1..=25`, accessible via `[Enter]` chat/cheat modal or 1-click desktop/touch buttons.
+  - Deterministic `CheatAuditEntry` logging into `SimWorld::cheat_log` & `MatchSummary::cheats_used`, prominently displayed in the Post-Game Summary (`Cheat-Protokoll`) with `[MM:SS]`, player name, category (`Original 1997` / `Modern`), code, and effect (or green `✓ Fair-Play` badge when no cheats were used).
+- **Modern HUD QoL & Architecture Polish**:
+  - Worker-per-resource HUD counters (`N:x(w) H:x(w) G:x(w) S:x(w)`), Auto-Reseed Farms toggle (`Auto-Feld`), Settings dialog (Music/SFX volume sliders, live 4-theme switcher, Auto-Farm, Intro replay, Surrender & Summary, Main Menu), live fading Chat/Cheat feed, and 4-Age evolving building graphics.
+- **Enhanced HQ Assets (Nano Banana, 12/47 generated + checkpointed in `tools/enhanced_assets_checkpoint.json`)**:
+  - Generated & alpha-processed `menu_bg`, `loading_bg`, `summary_bg`, `tile_shallows`, `building_dock`, `building_foundation`, `unit_bigdaddy`, `unit_photon_man`, `unit_nuke_trooper`, `unit_composite_bowman`, `unit_chariot_archer`, and `unit_war_elephant`.
+- **Multi-ABI Android Support (`arm64-v8a` + `x86_64`)**:
+  - Enabled dual-ABI Android builds in `aoe_godot.gdextension` and `export_presets.cfg` for native execution on both ARM64 phones and x86_64 Android Emulators.
+
 ## [0.2.0] - 2026-12-10
 
 ### Fixed & Improved

@@ -17,8 +17,14 @@ godot-client/*.translation
 godot-client/bin/
 
 # BYOA Guardrail: NEVER commit copyrighted original AoE 1 CD assets!
+/AOE/
+*.iso
+*.bin
+*.cue
 assets/original/
 assets/imported/
+godot-client/assets/themes/original/
+godot-client/assets/video/intro_original.*
 **/*.drs
 **/*.slp
 **/*.dat

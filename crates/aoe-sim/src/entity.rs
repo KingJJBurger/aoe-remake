@@ -188,6 +188,7 @@ pub struct Artifact {
 
 /// Per-player economy, age, researched techs, diplomacy, AI config, stats, and match status.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct PlayerState {
     pub player_id: PlayerId,
     pub user_id: i64,
@@ -208,6 +209,36 @@ pub struct PlayerState {
     pub units_killed: u32,
     pub units_lost: u32,
     pub resources_gathered: u64,
+    #[serde(default)]
+    pub food_gathered: u64,
+    #[serde(default)]
+    pub wood_gathered: u64,
+    #[serde(default)]
+    pub gold_gathered: u64,
+    #[serde(default)]
+    pub stone_gathered: u64,
+    #[serde(default)]
+    pub buildings_constructed: u32,
+    #[serde(default)]
+    pub buildings_razed: u32,
+    #[serde(default)]
+    pub cheats_count: u32,
+    #[serde(default)]
+    pub auto_reseed_farms: bool,
+    #[serde(default)]
+    pub pop_bonus: u16,
+    #[serde(default)]
+    pub god_mode: bool,
+    #[serde(default)]
+    pub steroids_mode: bool,
+    #[serde(default)]
+    pub hoyohoyo_active: bool,
+    #[serde(default)]
+    pub big_bertha_active: bool,
+    #[serde(default)]
+    pub icbm_active: bool,
+    #[serde(default)]
+    pub flying_dutchman_active: bool,
 }
 
 impl PlayerState {
@@ -247,13 +278,36 @@ impl PlayerState {
     }
 
     pub fn add_resource(&mut self, kind: ResourceKind, amount: u32) {
+        let amt64 = u64::from(amount);
+        match kind {
+            ResourceKind::Food => {
+                self.food = self.food.saturating_add(amount);
+                self.food_gathered = self.food_gathered.saturating_add(amt64);
+            }
+            ResourceKind::Wood => {
+                self.wood = self.wood.saturating_add(amount);
+                self.wood_gathered = self.wood_gathered.saturating_add(amt64);
+            }
+            ResourceKind::Gold => {
+                self.gold = self.gold.saturating_add(amount);
+                self.gold_gathered = self.gold_gathered.saturating_add(amt64);
+            }
+            ResourceKind::Stone => {
+                self.stone = self.stone.saturating_add(amount);
+                self.stone_gathered = self.stone_gathered.saturating_add(amt64);
+            }
+        }
+        self.resources_gathered = self.resources_gathered.saturating_add(amt64);
+    }
+
+    /// Grants cheat resources without inflating normal economy gathered totals.
+    pub fn grant_cheat_resource(&mut self, kind: ResourceKind, amount: u32) {
         match kind {
             ResourceKind::Food => self.food = self.food.saturating_add(amount),
             ResourceKind::Wood => self.wood = self.wood.saturating_add(amount),
             ResourceKind::Gold => self.gold = self.gold.saturating_add(amount),
             ResourceKind::Stone => self.stone = self.stone.saturating_add(amount),
         }
-        self.resources_gathered = self.resources_gathered.saturating_add(u64::from(amount));
     }
 
     #[must_use]

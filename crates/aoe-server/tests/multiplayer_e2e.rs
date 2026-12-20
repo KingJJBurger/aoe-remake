@@ -192,3 +192,231 @@ async fn four_player_lockstep_match_persists_stats_and_replay() {
 
     let _ = tokio::fs::remove_dir_all(&tmp_dir).await;
 }
+
+#[tokio::test]
+async fn two_player_multiplayer_build_gather_cheats_and_audit_summary() {
+    use aoe_protocol::lobby::MapType;
+    use aoe_protocol::sim_types::BuildingKind;
+
+    let tmp_dir = std::env::temp_dir().join(format!("aoe_2p_{}", uuid::Uuid::new_v4()));
+    let config = ServerConfig {
+        bind_addr: "127.0.0.1:0".to_string(),
+        db_path: tmp_dir.join("aoe.db"),
+        replay_dir: tmp_dir.join("replays"),
+        turn_interval_ms: 20,
+    };
+
+    let (listener, router) = prepare_server(config.clone())
+        .await
+        .expect("prepare server");
+    let addr = listener.local_addr().expect("local addr");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+
+    let ws_url = format!("ws://{addr}/ws");
+    let mut alice = AsyncNetClient::connect(&ws_url)
+        .await
+        .expect("alice connect");
+    let mut bob = AsyncNetClient::connect(&ws_url).await.expect("bob connect");
+
+    alice
+        .send(ClientMessage::Register(RegisterRequest {
+            username: "Alice".to_string(),
+            password: "password123".to_string(),
+        }))
+        .unwrap();
+    assert!(matches!(
+        recv_msg(&mut alice).await,
+        ServerMessage::AuthOk(_)
+    ));
+
+    bob.send(ClientMessage::Register(RegisterRequest {
+        username: "Bob".to_string(),
+        password: "password123".to_string(),
+    }))
+    .unwrap();
+    assert!(matches!(recv_msg(&mut bob).await, ServerMessage::AuthOk(_)));
+
+    // Alice creates a 2-player HillCountry lobby with cheats enabled
+    alice
+        .send(ClientMessage::CreateLobby {
+            config: LobbyConfig {
+                name: "Alice vs Bob 1v1".to_string(),
+                map_size: MapSize::Tiny,
+                map_type: MapType::HillCountry,
+                max_players: 2,
+                pop_limit: 75,
+                map_seed: Some(1997_2026),
+                cheats_enabled: true,
+                ..LobbyConfig::default()
+            },
+        })
+        .unwrap();
+    let lobby_id = match recv_msg(&mut alice).await {
+        ServerMessage::LobbyUpdated(l) => l.lobby_id,
+        other => panic!("expected LobbyUpdated, got {other:?}"),
+    };
+
+    // Bob lists lobbies, joins, and marks ready
+    bob.send(ClientMessage::ListLobbies).unwrap();
+    let lobbies = loop {
+        if let ServerMessage::LobbyList(list) = recv_msg(&mut bob).await {
+            break list;
+        }
+    };
+    assert_eq!(lobbies.len(), 1);
+    assert_eq!(lobbies[0].lobby_id, lobby_id);
+
+    bob.send(ClientMessage::JoinLobby {
+        lobby_id: lobby_id.clone(),
+    })
+    .unwrap();
+    bob.send(ClientMessage::UpdateLobbySlot {
+        color: None,
+        team: None,
+        civ: None,
+        ready: Some(true),
+    })
+    .unwrap();
+
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    alice.send(ClientMessage::StartMatch).unwrap();
+
+    let init_a = loop {
+        if let ServerMessage::MatchStarted(i) = recv_msg(&mut alice).await {
+            break i;
+        }
+    };
+    let init_b = loop {
+        if let ServerMessage::MatchStarted(i) = recv_msg(&mut bob).await {
+            break i;
+        }
+    };
+    assert_eq!(init_a.players.len(), 2);
+    assert!(init_a.cheats_enabled);
+
+    let mut world_a = SimWorld::new(&init_a);
+    let mut world_b = SimWorld::new(&init_b);
+    let mut buf_a = LockstepBuffer::new();
+    let mut buf_b = LockstepBuffer::new();
+
+    // Alice builds a house & triggers PEPPERONI PIZZA + BIGDADDY; Bob sends taunt #11 & AGEUP
+    let alice_vil = world_a
+        .units
+        .values()
+        .find(|u| u.owner == 0)
+        .expect("alice vil")
+        .id;
+    let alice_tc = world_a
+        .buildings
+        .values()
+        .find(|b| b.owner == 0)
+        .expect("alice tc")
+        .tile;
+    let mut house_tile = TileCoord::new(alice_tc.x + 4, alice_tc.y);
+    for dy in -6..=6 {
+        for dx in -6..=6 {
+            let cand = TileCoord::new(alice_tc.x + dx, alice_tc.y + dy);
+            if world_a.can_place_building(0, BuildingKind::House, cand) {
+                house_tile = cand;
+                break;
+            }
+        }
+    }
+
+    alice
+        .send(ClientMessage::SubmitCommand {
+            target_turn: 1,
+            command: PlayerCommand::ConstructBuilding {
+                builder_ids: vec![alice_vil],
+                kind: BuildingKind::House,
+                tile: house_tile,
+            },
+        })
+        .unwrap();
+    alice
+        .send(ClientMessage::SubmitCommand {
+            target_turn: 2,
+            command: PlayerCommand::TriggerCheat {
+                code: "BIGDADDY".to_string(),
+            },
+        })
+        .unwrap();
+    bob.send(ClientMessage::SubmitCommand {
+        target_turn: 2,
+        command: PlayerCommand::SendTaunt { taunt_id: 11 },
+    })
+    .unwrap();
+    bob.send(ClientMessage::SubmitCommand {
+        target_turn: 3,
+        command: PlayerCommand::TriggerCheat {
+            code: "AGEUP".to_string(),
+        },
+    })
+    .unwrap();
+
+    // Play 20 synchronized lockstep turns and verify ZERO desync!
+    let mut got_a = 0;
+    let mut got_b = 0;
+    while got_a < 20 || got_b < 20 {
+        if got_a < 20
+            && let ServerMessage::Turn(b) = recv_msg(&mut alice).await
+        {
+            buf_a.push_bundle(b);
+            let (_, desync) = buf_a.drain_into(&mut world_a);
+            assert!(desync.is_none(), "Alice desynced: {desync:?}");
+            got_a += 1;
+        }
+        if got_b < 20
+            && let ServerMessage::Turn(b) = recv_msg(&mut bob).await
+        {
+            buf_b.push_bundle(b);
+            let (_, desync) = buf_b.drain_into(&mut world_b);
+            assert!(desync.is_none(), "Bob desynced: {desync:?}");
+            got_b += 1;
+        }
+    }
+
+    assert_eq!(
+        world_a.state_hash(),
+        world_b.state_hash(),
+        "Alice and Bob must have bit-identical Blake3 state hashes!"
+    );
+    assert!(
+        world_a
+            .units
+            .values()
+            .any(|u| u.owner == 0 && u.kind == aoe_protocol::sim_types::UnitKind::BigDaddy)
+    );
+    assert_eq!(world_b.players[&1].age, aoe_protocol::sim_types::Age::Tool);
+
+    // Bob resigns -> MatchEnded carries BOTH players' cheats in cheats_used!
+    bob.send(ClientMessage::SubmitCommand {
+        target_turn: 22,
+        command: PlayerCommand::Resign,
+    })
+    .unwrap();
+
+    let summary = loop {
+        if let ServerMessage::MatchEnded(s) = recv_msg(&mut alice).await {
+            break s;
+        }
+    };
+    assert_eq!(summary.winner_team, Some(1));
+    assert_eq!(summary.cheats_used.len(), 2);
+    assert!(
+        summary
+            .cheats_used
+            .iter()
+            .any(|c| c.player_name == "Alice" && c.code == "BIGDADDY")
+    );
+    assert!(
+        summary
+            .cheats_used
+            .iter()
+            .any(|c| c.player_name == "Bob" && c.code == "AGEUP")
+    );
+
+    let _ = tokio::fs::remove_dir_all(&tmp_dir).await;
+}

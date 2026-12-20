@@ -1,19 +1,46 @@
 class_name AudioManager
 extends Node
 
-## Polyphonic RTS Sound & Music Manager supporting both 0 A.D. CC-BY-SA OGG audio
-## and bundled fallback MP3 studio SFX.
+## Polyphonic RTS Sound, Music & Classic Taunt Manager supporting:
+## - Original AoE (1997) BYOA extracted SFX (Wololo!, Homus, Swords), 25 Taunts & 13 CD Audio tracks
+## - 0 A.D. CC-BY-SA OGG audio
+## - Bundled MP3 fallback studio SFX
 
 var music_enabled: bool = true
 var sfx_enabled: bool = true
-var use_0ad_audio: bool = true
+var audio_theme: String = "0ad_ancient"
+var music_volume_linear: float = 0.55
+var sfx_volume_linear: float = 0.80
 
 var _music_player: AudioStreamPlayer
 var _sfx_players: Array[AudioStreamPlayer] = []
 var _streams: Dictionary = {}
+var _taunt_cache: Dictionary = {}
 var _last_play_ms: Dictionary = {}
 var _music_tracks: Array[AudioStream] = []
 var _music_idx: int = 0
+
+const SFX_ORIG_PATHS := {
+	"UnitSelect": "res://assets/themes/original/audio/sfx_select.ogg",
+	"UnitMove": "res://assets/themes/original/audio/sfx_move.ogg",
+	"GatherChop": "res://assets/themes/original/audio/sfx_chop.ogg",
+	"BuildHammer": "res://assets/themes/original/audio/sfx_build.ogg",
+	"AttackHit": "res://assets/themes/original/audio/sfx_sword.ogg",
+	"BowShoot": "res://assets/themes/original/audio/sfx_bow.ogg",
+	"BuildingComplete": "res://assets/themes/original/audio/sfx_complete.ogg",
+	"UnitTrained": "res://assets/themes/original/audio/sfx_complete.ogg",
+	"AgeAdvance": "res://assets/themes/original/audio/sfx_age_up.ogg",
+	"TechResearched": "res://assets/themes/original/audio/sfx_age_up.ogg",
+	"Tribute": "res://assets/themes/original/audio/sfx_trade.ogg",
+	"UnitDeath": "res://assets/themes/original/audio/sfx_death.ogg",
+	"Victory": "res://assets/themes/original/audio/sfx_age_up.ogg",
+	"CatapultHit": "res://assets/themes/original/audio/sfx_catapult.ogg",
+	"PriestHeal": "res://assets/themes/original/audio/sfx_heal.ogg",
+	"PriestConvert": "res://assets/themes/original/audio/sfx_convert.ogg",
+	"FishSplash": "res://assets/themes/original/audio/sfx_fish.ogg",
+	"MarketTrade": "res://assets/themes/original/audio/sfx_trade.ogg",
+	"CheatActivated": "res://assets/themes/original/audio/sfx_cheat.ogg",
+}
 
 const SFX_0AD_PATHS := {
 	"UnitSelect": "res://assets/themes/0ad/audio/sfx_select.ogg",
@@ -30,6 +57,7 @@ const SFX_0AD_PATHS := {
 	"UnitDeath": "res://assets/themes/0ad/audio/sfx_sword.ogg",
 	"Victory": "res://assets/themes/0ad/audio/sfx_age_up.ogg",
 	"CatapultHit": "res://assets/themes/0ad/audio/sfx_catapult.ogg",
+	"CheatActivated": "res://assets/themes/0ad/audio/sfx_age_up.ogg",
 }
 
 const SFX_FALLBACK_PATHS := {
@@ -51,6 +79,7 @@ const SFX_FALLBACK_PATHS := {
 	"PriestConvert": "res://assets/audio/sfx_convert.mp3",
 	"FishSplash": "res://assets/audio/sfx_fish.mp3",
 	"MarketTrade": "res://assets/audio/sfx_trade.mp3",
+	"CheatActivated": "res://assets/audio/sfx_age_up.mp3",
 }
 
 const SFX_COOLDOWN_MS := {
@@ -69,34 +98,68 @@ const SFX_COOLDOWN_MS := {
 
 func _ready() -> void:
 	_music_player = AudioStreamPlayer.new()
-	_music_player.volume_db = -14.0
 	_music_player.finished.connect(_on_music_finished)
 	add_child(_music_player)
 
 	for _i in range(12):
 		var p := AudioStreamPlayer.new()
-		p.volume_db = -6.0
 		add_child(p)
 		_sfx_players.append(p)
 
+	_apply_volumes()
 	_load_audio_assets()
 	_start_music()
 
 
-func set_0ad_mode(enabled: bool) -> void:
-	if use_0ad_audio == enabled:
+func set_audio_theme(theme_key: String) -> void:
+	if audio_theme == theme_key:
 		return
-	use_0ad_audio = enabled
+	audio_theme = theme_key
 	_streams.clear()
 	_music_tracks.clear()
 	_load_audio_assets()
 	_start_music()
 
 
+func set_0ad_mode(enabled: bool) -> void:
+	set_audio_theme("0ad_ancient" if enabled else "hq_generated")
+
+
+func set_music_volume_linear(val: float) -> void:
+	music_volume_linear = clampf(val, 0.0, 1.0)
+	_apply_volumes()
+
+
+func set_sfx_volume_linear(val: float) -> void:
+	sfx_volume_linear = clampf(val, 0.0, 1.0)
+	_apply_volumes()
+
+
+func pause_music_temporarily(paused: bool) -> void:
+	if _music_player == null:
+		return
+	if paused:
+		_music_player.stream_paused = true
+	else:
+		_music_player.stream_paused = false
+		if music_enabled and _music_player.stream != null and not _music_player.playing:
+			_music_player.play()
+
+
+func _apply_volumes() -> void:
+	if _music_player != null:
+		_music_player.volume_db = -80.0 if music_volume_linear <= 0.01 else linear_to_db(music_volume_linear) - 8.0
+	var sdb := -80.0 if sfx_volume_linear <= 0.01 else linear_to_db(sfx_volume_linear) - 3.0
+	for p in _sfx_players:
+		p.volume_db = sdb
+
+
 func _load_audio_assets() -> void:
 	for key in SFX_FALLBACK_PATHS:
 		var stream: AudioStream = null
-		if use_0ad_audio and SFX_0AD_PATHS.has(key):
+		if audio_theme == "original_1997" and SFX_ORIG_PATHS.has(key):
+			stream = _load_audio_file(SFX_ORIG_PATHS[key])
+		if stream == null and (audio_theme == "0ad_ancient" or audio_theme == "original_1997") and SFX_0AD_PATHS.has(key):
 			stream = _load_audio_file(SFX_0AD_PATHS[key])
 		if stream == null:
 			stream = _load_audio_file(SFX_FALLBACK_PATHS[key])
@@ -106,7 +169,14 @@ func _load_audio_assets() -> void:
 
 func _start_music() -> void:
 	_music_tracks.clear()
-	if use_0ad_audio:
+	if audio_theme == "original_1997":
+		# Original Stephen Rippy Red Book CD Audio tracks!
+		for tr in [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 2, 3, 4]:
+			var p := "res://assets/themes/original/audio/music_cd_%02d.ogg" % tr
+			var s := _load_audio_file(p)
+			if s != null:
+				_music_tracks.append(s)
+	if _music_tracks.is_empty() and (audio_theme == "0ad_ancient" or audio_theme == "hq_generated"):
 		for p in [
 			"res://assets/themes/0ad/audio/music_mediterranean.ogg",
 			"res://assets/themes/0ad/audio/music_city_state.ogg",
@@ -122,7 +192,7 @@ func _start_music() -> void:
 	if not _music_tracks.is_empty():
 		_music_idx = 0
 		_music_player.stream = _music_tracks[0]
-		if music_enabled:
+		if music_enabled and not _music_player.stream_paused:
 			_music_player.play()
 
 
@@ -158,7 +228,27 @@ func play_sfx(sound_name: String) -> void:
 	for p in _sfx_players:
 		if not p.playing:
 			p.stream = _streams[sound_name]
-			p.pitch_scale = randf_range(0.94, 1.06)
+			p.pitch_scale = randf_range(0.95, 1.05)
+			p.play()
+			return
+
+
+func play_taunt(taunt_id: int) -> void:
+	if not sfx_enabled or taunt_id < 1 or taunt_id > 25:
+		return
+	if not _taunt_cache.has(taunt_id):
+		var path := "res://assets/themes/original/audio/taunt_%02d.ogg" % taunt_id
+		var st := _load_audio_file(path)
+		if st != null:
+			_taunt_cache[taunt_id] = st
+	var stream: AudioStream = _taunt_cache.get(taunt_id, null)
+	if stream == null:
+		play_sfx("UnitSelect")
+		return
+	for p in _sfx_players:
+		if not p.playing:
+			p.stream = stream
+			p.pitch_scale = 1.0
 			p.play()
 			return
 

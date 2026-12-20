@@ -159,10 +159,17 @@ script = ExtResource("5_map")
 
 [node name="MpPanel" type="PanelContainer" parent="CanvasLayer"]
 visible = false
-offset_left = 20.0
-offset_top = 48.0
-offset_right = 430.0
-offset_bottom = 456.0
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -240.0
+offset_top = -235.0
+offset_right = 240.0
+offset_bottom = 235.0
+grow_horizontal = 2
+grow_vertical = 2
 
 [node name="VBox" type="VBoxContainer" parent="CanvasLayer/MpPanel"]
 layout_mode = 2
@@ -226,11 +233,11 @@ layout_mode = 2
 
 [node name="StartBtn" type="Button" parent="CanvasLayer/MpPanel/VBox"]
 layout_mode = 2
-text = "Bereit & Match starten"
+text = "Bereit melden / Match starten (Host)"
 
 [node name="StatusLabel" type="Label" parent="CanvasLayer/MpPanel/VBox"]
 layout_mode = 2
-text = "Status: Singleplayer Skirmish aktiv"
+text = "Ablauf: 1. Verbinden -> 2. Registrieren/Login -> 3. Lobby erstellen/beitreten -> 4. Alle 'Bereit' -> Host startet!"
 autowrap_mode = 2
 
 [node name="CloseMpBtn" type="Button" parent="CanvasLayer/MpPanel/VBox"]

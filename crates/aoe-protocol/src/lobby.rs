@@ -431,6 +431,12 @@ pub struct LobbyConfig {
     pub game_speed: GameSpeed,
     #[serde(default)]
     pub full_tech_tree: bool,
+    #[serde(default = "default_cheats_enabled")]
+    pub cheats_enabled: bool,
+}
+
+const fn default_cheats_enabled() -> bool {
+    true
 }
 
 impl Default for LobbyConfig {
@@ -438,7 +444,7 @@ impl Default for LobbyConfig {
         Self {
             name: "AoE 1 Match".to_string(),
             map_size: MapSize::Medium,
-            map_type: MapType::Highland,
+            map_type: MapType::Inland,
             max_players: 8,
             pop_limit: 50,
             map_seed: None,
@@ -449,6 +455,7 @@ impl Default for LobbyConfig {
             ai_difficulty: AiDifficulty::Moderate,
             game_speed: GameSpeed::Normal,
             full_tech_tree: false,
+            cheats_enabled: true,
         }
     }
 }

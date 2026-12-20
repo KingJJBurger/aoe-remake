@@ -103,6 +103,12 @@ pub enum UnitKind {
     WarGalley = 19,
     Trireme = 20,
     TransportShip = 21,
+    /// Iconic 1997 `BIGDADDY` / `BIGMOMMA` cheat rocket sports car (`Winsett's_Z`).
+    BigDaddy = 22,
+    /// Iconic 1997 `PHOTON MAN` cheat laser trooper (`Soldier_Laser`).
+    PhotonMan = 23,
+    /// Iconic 1997 `E=MC2 TROOPER` cheat nuclear splash trooper (`Soldier_Nuker`).
+    NukeTrooper = 24,
 }
 
 impl UnitKind {
@@ -117,6 +123,12 @@ impl UnitKind {
                 | Self::Trireme
                 | Self::TransportShip
         )
+    }
+
+    /// True for special cheat-spawned units.
+    #[must_use]
+    pub const fn is_cheat_unit(self) -> bool {
+        matches!(self, Self::BigDaddy | Self::PhotonMan | Self::NukeTrooper)
     }
 }
 
@@ -312,6 +324,12 @@ pub enum PlayerCommand {
     StopUnits { unit_ids: Vec<EntityId> },
     /// Delete owned units or buildings (Del key).
     DeleteEntities { entity_ids: Vec<EntityId> },
+    /// Submit an original 1997 or modern cheat code (recorded in deterministic audit log).
+    TriggerCheat { code: String },
+    /// Toggle modern QoL Auto-Reseed Farms for this player.
+    SetAutoReseedFarms { enabled: bool },
+    /// Broadcast a classic AoE 1 voice taunt (`1..=25`).
+    SendTaunt { taunt_id: u8 },
     /// Voluntarily resign from the match.
     Resign,
 }
@@ -359,11 +377,17 @@ pub struct MatchInit {
     pub game_speed: GameSpeed,
     #[serde(default)]
     pub full_tech_tree: bool,
+    #[serde(default = "default_match_cheats")]
+    pub cheats_enabled: bool,
     /// Number of simulation ticks per lockstep turn (e.g., 2 ticks @ 20Hz = 10 turns/sec).
     pub ticks_per_turn: u8,
     /// Lockstep command delay in turns (e.g., 2 turns = 200ms).
     pub turn_delay: u8,
     pub players: Vec<MatchPlayerConfig>,
+}
+
+const fn default_match_cheats() -> bool {
+    true
 }
 
 /// Authoritative lockstep bundle broadcast by `aoe-server` once per turn.
@@ -373,6 +397,18 @@ pub struct TurnBundle {
     pub commands: Vec<TurnCommand>,
     /// 32-byte Blake3 hash of the server's headless `aoe-sim` world AFTER applying this turn.
     pub server_state_hash: [u8; 32],
+}
+
+/// Deterministic record of every cheat activated during a match (displayed in Post-Game Summary).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheatAuditEntry {
+    pub tick: u64,
+    pub match_seconds: u32,
+    pub player_id: PlayerId,
+    pub player_name: String,
+    pub code: String,
+    pub category: String,
+    pub effect: String,
 }
 
 /// Per-player statistics computed at the end of a match.
@@ -388,6 +424,24 @@ pub struct MatchPlayerSummary {
     pub units_lost: u32,
     pub resources_gathered: u64,
     pub score: u64,
+    #[serde(default)]
+    pub food_gathered: u64,
+    #[serde(default)]
+    pub wood_gathered: u64,
+    #[serde(default)]
+    pub gold_gathered: u64,
+    #[serde(default)]
+    pub stone_gathered: u64,
+    #[serde(default)]
+    pub buildings_constructed: u32,
+    #[serde(default)]
+    pub buildings_razed: u32,
+    #[serde(default)]
+    pub techs_researched: u32,
+    #[serde(default)]
+    pub age_reached: u8,
+    #[serde(default)]
+    pub cheats_count: u32,
 }
 
 /// Match end summary broadcast to clients and persisted into SQLite.
@@ -398,4 +452,6 @@ pub struct MatchSummary {
     pub duration_secs: u64,
     pub winner_team: Option<u8>,
     pub players: Vec<MatchPlayerSummary>,
+    #[serde(default)]
+    pub cheats_used: Vec<CheatAuditEntry>,
 }

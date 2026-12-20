@@ -16,9 +16,9 @@ use aoe_protocol::lobby::{
     StartingResources, VictoryCondition,
 };
 use aoe_protocol::sim_types::{
-    Age, BuildingKind, DiplomaticStance, EntityId, MatchInit, MatchPlayerSummary, MatchSummary,
-    PlayerCommand, PlayerId, ResourceKind, TechId, TileCoord, TurnCommand, TurnNumber, UnitKind,
-    UnitStance,
+    Age, BuildingKind, CheatAuditEntry, DiplomaticStance, EntityId, MatchInit, MatchPlayerSummary,
+    MatchSummary, PlayerCommand, PlayerId, ResourceKind, TechId, TileCoord, TurnCommand,
+    TurnNumber, UnitKind, UnitStance,
 };
 use rand_chacha::ChaCha8Rng;
 use rand_core::{RngCore, SeedableRng};
@@ -113,6 +113,7 @@ pub struct RenderBuilding {
     pub queue_len: u8,
     pub train_percent: u8,
     pub rally_point: Option<TileCoord>,
+    pub owner_age: u8,
 }
 
 /// Read-only render record for a resource node (berries, trees, gold, stone, hunt, fish, farm).
@@ -150,6 +151,7 @@ pub struct RenderArtifact {
 
 /// Read-only player HUD summary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct RenderPlayerHud {
     pub player_id: PlayerId,
     pub username: String,
@@ -172,6 +174,15 @@ pub struct RenderPlayerHud {
     pub score: u64,
     pub units_killed: u32,
     pub has_market: bool,
+    pub workers_food: u16,
+    pub workers_wood: u16,
+    pub workers_gold: u16,
+    pub workers_stone: u16,
+    pub workers_idle: u16,
+    pub auto_reseed_farms: bool,
+    pub cheats_count: u32,
+    pub god_mode: bool,
+    pub steroids_mode: bool,
 }
 
 /// Complete read-only render snapshot exported across the FFI/GDExtension boundary.
@@ -186,6 +197,8 @@ pub struct RenderSnapshot {
     pub victory: VictoryCondition,
     pub reveal_map: RevealMap,
     pub game_speed: GameSpeed,
+    pub cheats_enabled: bool,
+    pub speed_cheat_mult: u8,
     pub state_hash: [u8; 32],
     pub finished: bool,
     pub winner_team: Option<u8>,
@@ -199,6 +212,10 @@ pub struct RenderSnapshot {
     pub projectiles: Vec<RenderProjectile>,
     pub artifacts: Vec<RenderArtifact>,
     pub events: Vec<SimEvent>,
+    pub cheat_log: Vec<CheatAuditEntry>,
+    pub chat_feed: Vec<String>,
+    pub recent_taunts: Vec<(PlayerId, u8)>,
+    pub summary: Option<MatchSummary>,
 }
 
 /// Deterministic RTS world state.
@@ -214,6 +231,8 @@ pub struct SimWorld {
     pub reveal_map: RevealMap,
     pub game_speed: GameSpeed,
     pub full_tech_tree: bool,
+    pub cheats_enabled: bool,
+    pub speed_cheat_mult: u8,
     pub ticks_per_turn: u8,
     pub tick: u64,
     pub turn: TurnNumber,
@@ -229,6 +248,9 @@ pub struct SimWorld {
     pub artifacts: BTreeMap<EntityId, Artifact>,
     pub wonder_timers: BTreeMap<EntityId, u64>,
     pub recent_events: Vec<SimEvent>,
+    pub cheat_log: Vec<CheatAuditEntry>,
+    pub chat_feed: Vec<String>,
+    pub recent_taunts: Vec<(PlayerId, u8)>,
     pub finished: bool,
     pub winner_team: Option<u8>,
     next_entity_id: EntityId,
@@ -254,6 +276,8 @@ impl SimWorld {
             reveal_map: init.reveal_map,
             game_speed: init.game_speed,
             full_tech_tree: init.full_tech_tree,
+            cheats_enabled: init.cheats_enabled,
+            speed_cheat_mult: 1,
             ticks_per_turn: init.ticks_per_turn.max(1),
             tick: 0,
             turn: 0,
@@ -269,6 +293,9 @@ impl SimWorld {
             artifacts: BTreeMap::new(),
             wonder_timers: BTreeMap::new(),
             recent_events: Vec::new(),
+            cheat_log: Vec::new(),
+            chat_feed: Vec::new(),
+            recent_taunts: Vec::new(),
             finished: false,
             winner_team: None,
             next_entity_id: 1,
@@ -322,6 +349,21 @@ impl SimWorld {
                 units_killed: 0,
                 units_lost: 0,
                 resources_gathered: 0,
+                food_gathered: 0,
+                wood_gathered: 0,
+                gold_gathered: 0,
+                stone_gathered: 0,
+                buildings_constructed: 0,
+                buildings_razed: 0,
+                cheats_count: 0,
+                auto_reseed_farms: true,
+                pop_bonus: 0,
+                god_mode: false,
+                steroids_mode: false,
+                hoyohoyo_active: false,
+                big_bertha_active: false,
+                icbm_active: false,
+                flying_dutchman_active: false,
             };
             if cfg.is_ai {
                 world.ai_players.insert(cfg.player_id);
@@ -392,6 +434,7 @@ impl SimWorld {
                 }
             }
         }
+        self.map.flatten_terrace(center, 6);
 
         // Town Center (3x3)
         let tc_tile = TileCoord::new(center.x - 1, center.y - 1);
@@ -694,8 +737,13 @@ impl SimWorld {
             return base;
         };
         let mut hp = civ_unit_max_hp(p.civ, kind, base);
-        if kind == UnitKind::Priest && p.has_tech(TechId::Mysticism) {
-            hp *= 2;
+        if kind == UnitKind::Priest {
+            if p.has_tech(TechId::Mysticism) {
+                hp *= 2;
+            }
+            if p.hoyohoyo_active {
+                hp = hp.max(600);
+            }
         }
         hp
     }
@@ -708,6 +756,9 @@ impl SimWorld {
         let mut spd = civ_unit_speed(p.civ, kind, base);
         if kind == UnitKind::Villager && p.has_tech(TechId::Wheel) {
             spd = Fixed::from_milli((spd.raw() * 130) / 100);
+        }
+        if kind == UnitKind::Priest && p.hoyohoyo_active {
+            spd = Fixed::from_milli((spd.raw() * 240) / 100);
         }
         spd
     }
@@ -871,6 +922,9 @@ impl SimWorld {
     /// Checks whether a square `footprint x footprint` land building can be placed at `tile`.
     #[must_use]
     pub fn can_place_building_footprint(&self, tile: TileCoord, footprint: u8) -> bool {
+        if !self.map.is_flat_footprint(tile, footprint) {
+            return false;
+        }
         for dy in 0..i32::from(footprint) {
             for dx in 0..i32::from(footprint) {
                 let t = TileCoord::new(tile.x + dx, tile.y + dy);
@@ -947,7 +1001,8 @@ impl SimWorld {
             .filter(|b| b.owner == player_id && b.is_complete())
             .map(|b| building_stats(b.kind).pop_provided)
             .sum();
-        raw.min(self.pop_limit)
+        let bonus = self.players.get(&player_id).map_or(0, |p| p.pop_bonus);
+        raw.saturating_add(bonus).min(self.pop_limit)
     }
 
     /// Executes one authoritative lockstep turn.
@@ -957,6 +1012,7 @@ impl SimWorld {
         }
 
         self.recent_events.clear();
+        self.recent_taunts.clear();
         let mut sorted: Vec<TurnCommand> = commands.to_vec();
 
         if !self.ai_players.is_empty() {
@@ -972,7 +1028,8 @@ impl SimWorld {
             self.execute_command(tc.player_id, &tc.command);
         }
 
-        for _ in 0..self.ticks_per_turn {
+        let steps = u16::from(self.ticks_per_turn) * u16::from(self.speed_cheat_mult.max(1));
+        for _ in 0..steps {
             self.step_tick();
             if self.finished {
                 break;
@@ -1013,17 +1070,25 @@ impl SimWorld {
 
         for b in self.buildings.values() {
             if let Some(teams) = team_shares.get(&b.owner) {
-                let los = building_stats(b.kind).line_of_sight;
+                let btile = b.center().to_tile();
+                let elev_bonus = u8::from(self.map.elevation_at(btile) >= 2);
+                let los = building_stats(b.kind)
+                    .line_of_sight
+                    .saturating_add(elev_bonus);
                 for &team in teams {
-                    self.fog.reveal_circle(team, b.center().to_tile(), los);
+                    self.fog.reveal_circle(team, btile, los);
                 }
             }
         }
         for u in self.units.values() {
             if let Some(teams) = team_shares.get(&u.owner) {
-                let los = self.effective_unit_los(u.owner, u.kind);
+                let utile = u.pos.to_tile();
+                let elev_bonus = u8::from(self.map.elevation_at(utile) >= 2);
+                let los = self
+                    .effective_unit_los(u.owner, u.kind)
+                    .saturating_add(elev_bonus);
                 for &team in teams {
-                    self.fog.reveal_circle(team, u.pos.to_tile(), los);
+                    self.fog.reveal_circle(team, utile, los);
                 }
             }
         }
@@ -1359,11 +1424,16 @@ impl SimWorld {
                 if !player.deduct(cost) {
                     return;
                 }
+                let t_ticks = if player.steroids_mode {
+                    1
+                } else {
+                    u_stats.train_ticks
+                };
                 if let Some(b_mut) = self.buildings.get_mut(building_id) {
                     b_mut.train_queue.push(TrainQueueItem {
                         kind: *unit_kind,
-                        remaining_ticks: u_stats.train_ticks,
-                        total_ticks: u_stats.train_ticks,
+                        remaining_ticks: t_ticks,
+                        total_ticks: t_ticks,
                     });
                 }
             }
@@ -1675,12 +1745,353 @@ impl SimWorld {
                 }
                 self.check_victory();
             }
+            PlayerCommand::TriggerCheat { code } => {
+                self.execute_cheat(player_id, code);
+            }
+            PlayerCommand::SetAutoReseedFarms { enabled } => {
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.auto_reseed_farms = *enabled;
+                }
+            }
+            PlayerCommand::SendTaunt { taunt_id } => {
+                if (1..=25).contains(taunt_id) {
+                    let pname = self
+                        .players
+                        .get(&player_id)
+                        .map_or_else(|| format!("Spieler {player_id}"), |p| p.username.clone());
+                    self.recent_taunts.push((player_id, *taunt_id));
+                    self.push_chat(format!("[Taunt #{taunt_id}] {pname}"));
+                }
+            }
             PlayerCommand::Resign => {
                 if let Some(p) = self.players.get_mut(&player_id) {
                     p.defeated = true;
                 }
                 self.check_victory();
             }
+        }
+    }
+
+    fn push_chat(&mut self, msg: String) {
+        self.chat_feed.push(msg);
+        if self.chat_feed.len() > 24 {
+            let excess = self.chat_feed.len() - 24;
+            self.chat_feed.drain(0..excess);
+        }
+    }
+
+    fn player_tc_or_spawn(&self, player_id: PlayerId) -> TileCoord {
+        if let Some(b) = self
+            .buildings
+            .values()
+            .find(|b| b.owner == player_id && b.kind == BuildingKind::TownCenter)
+        {
+            return TileCoord::new(b.tile.x, b.tile.y + i32::from(b.footprint));
+        }
+        if let Some(u) = self.units.values().find(|u| u.owner == player_id) {
+            return u.pos.to_tile();
+        }
+        TileCoord::new(
+            i32::from(self.map.width) / 2,
+            i32::from(self.map.height) / 2,
+        )
+    }
+
+    /// Executes an Original 1997 or Modern cheat code deterministically and appends an audit record.
+    #[allow(clippy::too_many_lines)]
+    fn execute_cheat(&mut self, player_id: PlayerId, raw_code: &str) {
+        let trimmed = raw_code.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        // Numeric 1..=25 in chat acts as classic AoE 1 voice taunt!
+        if let Ok(taunt_num) = trimmed.parse::<u8>()
+            && (1..=25).contains(&taunt_num)
+        {
+            let pname = self
+                .players
+                .get(&player_id)
+                .map_or_else(|| format!("Spieler {player_id}"), |p| p.username.clone());
+            self.recent_taunts.push((player_id, taunt_num));
+            self.push_chat(format!("[Taunt #{taunt_num}] {pname}"));
+            return;
+        }
+
+        let norm = trimmed.to_uppercase();
+        let pname = self
+            .players
+            .get(&player_id)
+            .map_or_else(|| format!("Spieler {player_id}"), |p| p.username.clone());
+
+        if !self.cheats_enabled {
+            self.push_chat(format!(
+                "[System] Cheats sind in diesem Gefecht deaktiviert ({pname}: {norm})."
+            ));
+            return;
+        }
+
+        let tc_spot = self.player_tc_or_spawn(player_id);
+        let outcome: Option<(&'static str, String)> = match norm.as_str() {
+            // --- ORIGINAL 1997 AGE OF EMPIRES CHEATS ---
+            "PEPPERONI PIZZA" => {
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.grant_cheat_resource(ResourceKind::Food, 1000);
+                }
+                Some(("Original 1997", "+1000 Nahrung".to_string()))
+            }
+            "WOODSTOCK" => {
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.grant_cheat_resource(ResourceKind::Wood, 1000);
+                }
+                Some(("Original 1997", "+1000 Holz".to_string()))
+            }
+            "COINAGE" => {
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.grant_cheat_resource(ResourceKind::Gold, 1000);
+                }
+                Some(("Original 1997", "+1000 Gold".to_string()))
+            }
+            "QUARRY" => {
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.grant_cheat_resource(ResourceKind::Stone, 1000);
+                }
+                Some(("Original 1997", "+1000 Stein".to_string()))
+            }
+            "REVEAL MAP" => {
+                if let Some(team) = self.players.get(&player_id).map(|p| p.team) {
+                    self.fog.mark_all_explored(team);
+                }
+                Some(("Original 1997", "Gesamte Karte erkundet".to_string()))
+            }
+            "NO FOG" => {
+                self.reveal_map = RevealMap::AllVisible;
+                let teams: BTreeSet<u8> = self.players.values().map(|p| p.team).collect();
+                for t in teams {
+                    self.fog.mark_all_visible(t);
+                }
+                Some(("Original 1997", "Nebel des Krieges entfernt".to_string()))
+            }
+            "STEROIDS" => {
+                let active = if let Some(p) = self.players.get_mut(&player_id) {
+                    p.steroids_mode = !p.steroids_mode;
+                    p.steroids_mode
+                } else {
+                    false
+                };
+                Some((
+                    "Original 1997",
+                    if active {
+                        "Sofort-Bau & Sofort-Ausbildung AN".to_string()
+                    } else {
+                        "Sofort-Bau & Sofort-Ausbildung AUS".to_string()
+                    },
+                ))
+            }
+            "BIGDADDY" | "BIGMOMMA" => {
+                self.spawn_unit(player_id, UnitKind::BigDaddy, tc_spot);
+                Some((
+                    "Original 1997",
+                    "Raketen-Sportwagen (Winsett's Z) gespawnt!".to_string(),
+                ))
+            }
+            "PHOTON MAN" => {
+                self.spawn_unit(player_id, UnitKind::PhotonMan, tc_spot);
+                Some((
+                    "Original 1997",
+                    "Laser-Raumfahrer (Photon Man) gespawnt!".to_string(),
+                ))
+            }
+            "E=MC2 TROOPER" => {
+                self.spawn_unit(player_id, UnitKind::NukeTrooper, tc_spot);
+                Some((
+                    "Original 1997",
+                    "Nuklear-Trooper (E=MC2) gespawnt!".to_string(),
+                ))
+            }
+            "HOYOHOYO" => {
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.hoyohoyo_active = true;
+                }
+                for u in self.units.values_mut() {
+                    if u.owner == player_id && u.kind == UnitKind::Priest {
+                        u.max_hp = u.max_hp.max(600);
+                        u.hp = u.max_hp;
+                    }
+                }
+                Some((
+                    "Original 1997",
+                    "Turbo-Priester (600 HP + 2.4x Tempo)".to_string(),
+                ))
+            }
+            "BIG BERTHA" => {
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.big_bertha_active = true;
+                }
+                Some((
+                    "Original 1997",
+                    "Super-Katapulte (+80% Schaden, +6 Reichweite)".to_string(),
+                ))
+            }
+            "ICBM" => {
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.icbm_active = true;
+                }
+                Some((
+                    "Original 1997",
+                    "Langstrecken-Ballisten (+40 Reichweite)".to_string(),
+                ))
+            }
+            "FLYING DUTCHMAN" => {
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.flying_dutchman_active = true;
+                }
+                Some((
+                    "Original 1997",
+                    "Kriegsschiffe können an Land fahren!".to_string(),
+                ))
+            }
+            "DIEDIEDIE" | "HOME RUN" => {
+                let my_team = self.players.get(&player_id).map(|p| p.team);
+                for p in self.players.values_mut() {
+                    if Some(p.team) != my_team {
+                        p.defeated = true;
+                    }
+                }
+                Some(("Original 1997", "Sofortsieg ausgelöst!".to_string()))
+            }
+            "HARI KARI" | "RESIGN" => {
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.defeated = true;
+                }
+                Some(("Original 1997", "Selbstaufgabe".to_string()))
+            }
+            "KILL1" | "KILL2" | "KILL3" | "KILL4" | "KILL5" | "KILL6" | "KILL7" | "KILL8" => {
+                let slot = norm.as_bytes()[4] - b'1';
+                if let Some(target) = self.players.get_mut(&slot) {
+                    target.defeated = true;
+                    let tname = target.username.clone();
+                    Some(("Original 1997", format!("Spieler {tname} besiegt")))
+                } else {
+                    None
+                }
+            }
+            // --- MODERN CHEATS ---
+            "AGEUP" | "FASTAGE" => {
+                let new_age = if let Some(p) = self.players.get_mut(&player_id)
+                    && let Some((next, _)) = next_age(p.age)
+                {
+                    p.age = next;
+                    Some(next)
+                } else {
+                    None
+                };
+                new_age.map(|a| ("Modern", format!("Sofort-Aufstieg in Zeitalter {a:?}")))
+            }
+            "GIFTALL" => {
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.grant_cheat_resource(ResourceKind::Food, 2500);
+                    p.grant_cheat_resource(ResourceKind::Wood, 2500);
+                    p.grant_cheat_resource(ResourceKind::Gold, 2500);
+                    p.grant_cheat_resource(ResourceKind::Stone, 2500);
+                }
+                Some(("Modern", "+2500 von allen 4 Rohstoffen".to_string()))
+            }
+            "MAXPOP" => {
+                self.pop_limit = 200;
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.pop_bonus = p.pop_bonus.saturating_add(50);
+                }
+                Some(("Modern", "Bev.-Limit auf 200 & +50 Wohnraum".to_string()))
+            }
+            "GODMODE" => {
+                let active = if let Some(p) = self.players.get_mut(&player_id) {
+                    p.god_mode = !p.god_mode;
+                    p.god_mode
+                } else {
+                    false
+                };
+                Some((
+                    "Modern",
+                    if active {
+                        "Unverwundbarkeit AN".to_string()
+                    } else {
+                        "Unverwundbarkeit AUS".to_string()
+                    },
+                ))
+            }
+            "SPAWNARMY" => {
+                for kind in [
+                    UnitKind::Hoplite,
+                    UnitKind::Hoplite,
+                    UnitKind::Hoplite,
+                    UnitKind::Hoplite,
+                    UnitKind::CompositeBowman,
+                    UnitKind::CompositeBowman,
+                    UnitKind::CompositeBowman,
+                    UnitKind::CompositeBowman,
+                    UnitKind::WarElephant,
+                    UnitKind::WarElephant,
+                    UnitKind::Catapult,
+                    UnitKind::Catapult,
+                    UnitKind::Priest,
+                    UnitKind::Priest,
+                ] {
+                    self.spawn_unit(player_id, kind, tc_spot);
+                }
+                Some(("Modern", "Elite-Armee (14 Einheiten) gespawnt".to_string()))
+            }
+            "SPEEDX4" => {
+                self.speed_cheat_mult = if self.speed_cheat_mult > 1 { 1 } else { 4 };
+                Some((
+                    "Modern",
+                    if self.speed_cheat_mult > 1 {
+                        "4x Turbo-Simulation AN".to_string()
+                    } else {
+                        "4x Turbo-Simulation AUS".to_string()
+                    },
+                ))
+            }
+            "PEACE" => {
+                let all_ids: Vec<PlayerId> = self.players.keys().copied().collect();
+                for other in all_ids {
+                    if other != player_id {
+                        if let Some(p) = self.players.get_mut(&player_id) {
+                            p.diplomacy.insert(other, DiplomaticStance::Ally);
+                        }
+                        if let Some(o) = self.players.get_mut(&other) {
+                            o.diplomacy.insert(player_id, DiplomaticStance::Ally);
+                        }
+                    }
+                }
+                Some(("Modern", "Weltfrieden (alle auf Verbündet)".to_string()))
+            }
+            _ => None,
+        };
+
+        if let Some((category, effect)) = outcome {
+            let match_seconds = (self.tick / SIM_TICKS_PER_SECOND) as u32;
+            if let Some(p) = self.players.get_mut(&player_id) {
+                p.cheats_count = p.cheats_count.saturating_add(1);
+            }
+            self.cheat_log.push(CheatAuditEntry {
+                tick: self.tick,
+                match_seconds,
+                player_id,
+                player_name: pname.clone(),
+                code: norm.clone(),
+                category: category.to_string(),
+                effect: effect.clone(),
+            });
+            let mins = match_seconds / 60;
+            let secs = match_seconds % 60;
+            self.push_chat(format!(
+                "[{mins:02}:{secs:02}] CHEAT ({category}) {pname}: {norm} -> {effect}"
+            ));
+            self.emit_event(SoundId::CheatActivated, tc_spot, Some(player_id));
+            self.check_victory();
+        } else {
+            // Treat unknown non-cheat string as normal chat message
+            self.push_chat(format!("{pname}: {trimmed}"));
         }
     }
 
@@ -1864,6 +2275,9 @@ impl SimWorld {
         {
             atk = (atk * 120) / 100;
         }
+        if kind == UnitKind::Catapult && p.big_bertha_active {
+            atk = (atk * 180) / 100;
+        }
         atk
     }
 
@@ -1927,6 +2341,12 @@ impl SimWorld {
             && matches!(kind, UnitKind::Catapult | UnitKind::Ballista)
         {
             r += Fixed::from_int(2);
+        }
+        if kind == UnitKind::Catapult && p.big_bertha_active {
+            r += Fixed::from_int(6);
+        }
+        if kind == UnitKind::Ballista && p.icbm_active {
+            r += Fixed::from_int(40);
         }
         r
     }
@@ -2049,7 +2469,7 @@ impl SimWorld {
                     next_unit.anim_state = UnitAnimState::Idle;
                 }
                 UnitOrder::MoveTo { .. } => {
-                    Self::advance_along_path(&mut next_unit, unit_speed);
+                    Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
                     next_unit.anim_state = UnitAnimState::Walk;
                     if next_unit.path.is_empty() {
                         next_unit.order = UnitOrder::Idle;
@@ -2073,7 +2493,7 @@ impl SimWorld {
                                 self.map
                                     .find_path_mode(next_unit.pos.to_tile(), target, is_naval);
                         }
-                        Self::advance_along_path(&mut next_unit, unit_speed);
+                        Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
                         next_unit.anim_state = UnitAnimState::Walk;
                         if next_unit.path.is_empty() {
                             next_unit.order = UnitOrder::Idle;
@@ -2113,7 +2533,7 @@ impl SimWorld {
                             };
                         } else {
                             let _ = dest;
-                            Self::advance_along_path(&mut next_unit, unit_speed);
+                            Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
                         }
                         next_unit.anim_state = UnitAnimState::Walk;
                     }
@@ -2148,7 +2568,7 @@ impl SimWorld {
                                 true,
                             );
                         }
-                        Self::advance_along_path(&mut next_unit, unit_speed);
+                        Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
                         next_unit.anim_state = UnitAnimState::Walk;
                     } else if going_to_target {
                         // Pick up trade gold proportional to distance between the two docks
@@ -2230,7 +2650,7 @@ impl SimWorld {
                             next_unit.path =
                                 self.map.find_path(next_unit.pos.to_tile(), tpos.to_tile());
                         }
-                        Self::advance_along_path(&mut next_unit, unit_speed);
+                        Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
                         next_unit.anim_state = UnitAnimState::Walk;
                     }
                 }
@@ -2243,7 +2663,7 @@ impl SimWorld {
                         next_unit.order = UnitOrder::Idle;
                         next_unit.anim_state = UnitAnimState::Idle;
                     } else {
-                        Self::advance_along_path(&mut next_unit, unit_speed);
+                        Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
                         next_unit.anim_state = UnitAnimState::Walk;
                     }
                 }
@@ -2273,7 +2693,7 @@ impl SimWorld {
                                 is_naval,
                             );
                         }
-                        Self::advance_along_path(&mut next_unit, unit_speed);
+                        Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
                         next_unit.anim_state = UnitAnimState::Walk;
                     } else {
                         Self::face_toward(&mut next_unit, res_pos);
@@ -2366,7 +2786,7 @@ impl SimWorld {
                                 is_naval,
                             );
                         }
-                        Self::advance_along_path(&mut next_unit, unit_speed);
+                        Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
                         next_unit.anim_state = UnitAnimState::Walk;
                     } else {
                         let carried_kind = next_unit.carry_kind;
@@ -2439,7 +2859,7 @@ impl SimWorld {
                                 .map
                                 .find_path(next_unit.pos.to_tile(), b_center.to_tile());
                         }
-                        Self::advance_along_path(&mut next_unit, unit_speed);
+                        Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
                         next_unit.anim_state = UnitAnimState::Walk;
                     } else {
                         Self::face_toward(&mut next_unit, b_center);
@@ -2480,7 +2900,7 @@ impl SimWorld {
                                 .map
                                 .find_path(next_unit.pos.to_tile(), b_center.to_tile());
                         }
-                        Self::advance_along_path(&mut next_unit, unit_speed);
+                        Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
                         next_unit.anim_state = UnitAnimState::Walk;
                     } else {
                         Self::face_toward(&mut next_unit, b_center);
@@ -2535,7 +2955,7 @@ impl SimWorld {
                             next_unit.path =
                                 self.map.find_path(next_unit.pos.to_tile(), tpos.to_tile());
                         }
-                        Self::advance_along_path(&mut next_unit, unit_speed);
+                        Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
                         next_unit.anim_state = UnitAnimState::Walk;
                     }
                 }
@@ -2627,7 +3047,7 @@ impl SimWorld {
                             next_unit.path =
                                 self.map.find_path(next_unit.pos.to_tile(), tpos.to_tile());
                         }
-                        Self::advance_along_path(&mut next_unit, unit_speed);
+                        Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
                         next_unit.anim_state = UnitAnimState::Walk;
                     }
                 }
@@ -2648,7 +3068,25 @@ impl SimWorld {
                         Self::face_toward(&mut next_unit, target_pos);
                         next_unit.anim_state = UnitAnimState::Attack;
                         if next_unit.action_timer == 0 {
-                            let atk = self.effective_unit_attack(next_unit.owner, next_unit.kind);
+                            let mut atk =
+                                self.effective_unit_attack(next_unit.owner, next_unit.kind);
+                            // Authentic 1997 AoE 1 High-Ground Combat Multiplier (+50% downhill, -15% uphill!)
+                            let att_elev = self.map.elevation_at(next_unit.pos.to_tile());
+                            let def_elev = self.map.elevation_at(target_pos.to_tile());
+                            if att_elev > def_elev {
+                                atk = (atk * 3) / 2;
+                            } else if att_elev < def_elev {
+                                atk = ((atk * 85) / 100).max(1);
+                            }
+                            let mut splash_raw = stats.splash_radius.raw();
+                            if next_unit.kind == UnitKind::Catapult
+                                && self
+                                    .players
+                                    .get(&next_unit.owner)
+                                    .is_some_and(|p| p.big_bertha_active)
+                            {
+                                splash_raw += 2_000;
+                            }
                             if let Some(pkind) = stats.projectile {
                                 projectile_spawns.push((
                                     next_unit.owner,
@@ -2658,7 +3096,7 @@ impl SimWorld {
                                     target_id,
                                     target_pos,
                                     atk,
-                                    stats.splash_radius.raw(),
+                                    splash_raw,
                                 ));
                                 sound_events.push((
                                     SoundId::BowShoot,
@@ -2672,7 +3110,7 @@ impl SimWorld {
                                     next_unit.kind,
                                     atk,
                                     target_pos.to_tile(),
-                                    stats.splash_radius.raw(),
+                                    splash_raw,
                                 ));
                                 sound_events.push((
                                     SoundId::AttackHit,
@@ -2702,7 +3140,7 @@ impl SimWorld {
                                 is_naval,
                             );
                         }
-                        Self::advance_along_path(&mut next_unit, unit_speed);
+                        Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
                         next_unit.anim_state = UnitAnimState::Walk;
                     }
                 }
@@ -2884,8 +3322,38 @@ impl SimWorld {
             self.projectiles.remove(&pid);
         }
 
-        // 5. Apply depleted resources (and remove expired Farm building if a Farm plot ran dry)
+        // 5. Apply depleted resources (Modern QoL: Auto-Reseed Farms if enabled & affordable!)
         for rid in depleted_resources {
+            let auto_reseeded = if let Some(res) = self.resources.get(&rid)
+                && res.sprite == SpriteId::ResourceFarmPlot
+                && let Some(owner) = res.owner
+                && let Some(p) = self.players.get(&owner)
+                && p.auto_reseed_farms
+            {
+                let cost = civ_building_cost(p.civ, BuildingKind::Farm);
+                let mut food_cap: u32 = 250;
+                if p.has_tech(TechId::Domestication) {
+                    food_cap += 125;
+                }
+                if p.has_tech(TechId::Plow) {
+                    food_cap += 150;
+                }
+                if let Some(p_mut) = self.players.get_mut(&owner)
+                    && p_mut.deduct(cost)
+                {
+                    if let Some(res_mut) = self.resources.get_mut(&rid) {
+                        res_mut.remaining = food_cap;
+                    }
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if auto_reseeded {
+                continue;
+            }
             if let Some(res) = self.resources.remove(&rid) {
                 if !res.is_huntable
                     && res.sprite != SpriteId::ResourceFarmPlot
@@ -2909,7 +3377,10 @@ impl SimWorld {
         // 6. Apply construction progress & auto-activate Farms + Wonders on completion
         let mut completed_farms: Vec<(PlayerId, TileCoord, EntityId)> = Vec::new();
         for (bid, owner, btile, builder_uid) in build_progress_events {
-            let speed_mult = if self
+            let steroids = self.players.get(&owner).is_some_and(|p| p.steroids_mode);
+            let speed_mult = if steroids {
+                10_000
+            } else if self
                 .players
                 .get(&owner)
                 .is_some_and(|p| p.has_tech(TechId::Architecture))
@@ -2921,12 +3392,18 @@ impl SimWorld {
             if let Some(b) = self.buildings.get_mut(&bid)
                 && !b.is_complete()
             {
-                b.build_progress = (b.build_progress + speed_mult).min(b.build_required);
+                b.build_progress = b
+                    .build_progress
+                    .saturating_add(speed_mult)
+                    .min(b.build_required);
                 b.hp =
                     (b.max_hp * i32::from(b.build_progress) / i32::from(b.build_required)).max(15);
                 if b.is_complete() {
                     let kind = b.kind;
                     let b_center_tile = b.center().to_tile();
+                    if let Some(p) = self.players.get_mut(&owner) {
+                        p.buildings_constructed = p.buildings_constructed.saturating_add(1);
+                    }
                     sound_events.push((SoundId::BuildingComplete, btile, Some(owner)));
                     if kind == BuildingKind::Farm {
                         completed_farms.push((owner, b_center_tile, builder_uid));
@@ -3033,6 +3510,9 @@ impl SimWorld {
             if let Some((victim_owner, victim_kind)) =
                 self.units.get(&target_id).map(|u| (u.owner, u.kind))
             {
+                if self.players.get(&victim_owner).is_some_and(|p| p.god_mode) {
+                    continue;
+                }
                 let armor = self.effective_unit_armor(victim_owner, victim_kind);
                 let bonus = bonus_damage_vs_unit(attacker_kind, victim_kind);
                 let dmg = (raw_damage + bonus - armor).max(1);
@@ -3052,14 +3532,25 @@ impl SimWorld {
                         v.units_lost += 1;
                     }
                 }
-            } else if let Some(target_b) = self.buildings.get_mut(&target_id) {
+            } else if let Some(b_owner) = self.buildings.get(&target_id).map(|b| b.owner) {
+                if self.players.get(&b_owner).is_some_and(|p| p.god_mode) {
+                    continue;
+                }
                 let bonus = bonus_damage_vs_building(attacker_kind);
-                target_b.hp -= (raw_damage + bonus).max(1);
-                if target_b.hp <= 0 {
+                let razed = if let Some(target_b) = self.buildings.get_mut(&target_id) {
+                    target_b.hp -= (raw_damage + bonus).max(1);
+                    target_b.hp <= 0
+                } else {
+                    false
+                };
+                if razed {
                     self.wonder_timers.remove(&target_id);
                     if let Some(b) = self.buildings.remove(&target_id) {
                         sound_events.push((SoundId::UnitDeath, hit_tile, Some(b.owner)));
                         self.unblock_building(&b);
+                        if let Some(a) = self.players.get_mut(&attacker_owner) {
+                            a.buildings_razed = a.buildings_razed.saturating_add(1);
+                        }
                     }
                 }
             }
@@ -3216,11 +3707,25 @@ impl SimWorld {
         }
     }
 
-    fn advance_along_path(unit: &mut Unit, speed: Fixed) {
+    fn advance_along_path(unit: &mut Unit, speed: Fixed, map: &IsoMap) {
         if let Some(&next_tile) = unit.path.first() {
             let target_pos = FixedVec2::tile_center(next_tile);
             Self::face_toward(unit, target_pos);
-            let (new_pos, arrived) = unit.pos.step_toward(target_pos, speed);
+            // Authentic AoE 1 Hill Slope Movement: climbing uphill slows land units (~68%), downhill slightly faster (~112%).
+            let eff_speed = if unit.kind.is_naval() {
+                speed
+            } else {
+                let cur_e = map.elevation_at(unit.pos.to_tile());
+                let nxt_e = map.elevation_at(next_tile);
+                match nxt_e.cmp(&cur_e) {
+                    std::cmp::Ordering::Greater => {
+                        Fixed::from_milli(((speed.raw() * 68) / 100).max(18))
+                    }
+                    std::cmp::Ordering::Less => Fixed::from_milli((speed.raw() * 112) / 100),
+                    std::cmp::Ordering::Equal => speed,
+                }
+            };
+            let (new_pos, arrived) = unit.pos.step_toward(target_pos, eff_speed);
             unit.pos = new_pos;
             if arrived {
                 unit.path.remove(0);
@@ -3323,6 +3828,9 @@ impl SimWorld {
             hasher.update(&proj.pos.y.raw().to_le_bytes());
         }
 
+        hasher.update(&self.map.elevation);
+        hasher.update(&(self.cheat_log.len() as u32).to_le_bytes());
+
         *hasher.finalize().as_bytes()
     }
 
@@ -3350,6 +3858,40 @@ impl SimWorld {
                 let has_market = self.buildings.values().any(|b| {
                     b.owner == p.player_id && b.kind == BuildingKind::Market && b.is_complete()
                 });
+                let mut food_workers: u16 = 0;
+                let mut lumber_workers: u16 = 0;
+                let mut gold_workers: u16 = 0;
+                let mut stone_workers: u16 = 0;
+                let mut idle_workers: u16 = 0;
+                for u in self.units.values() {
+                    if u.owner != p.player_id || u.kind != UnitKind::Villager {
+                        continue;
+                    }
+                    match u.order {
+                        UnitOrder::Idle => idle_workers = idle_workers.saturating_add(1),
+                        UnitOrder::Gather { resource_id } => {
+                            if let Some(rk) = self.resources.get(&resource_id).map(|r| r.kind) {
+                                match rk {
+                                    ResourceKind::Food => food_workers += 1,
+                                    ResourceKind::Wood => lumber_workers += 1,
+                                    ResourceKind::Gold => gold_workers += 1,
+                                    ResourceKind::Stone => stone_workers += 1,
+                                }
+                            }
+                        }
+                        UnitOrder::ReturnResource { .. } => {
+                            if let Some(rk) = u.carry_kind {
+                                match rk {
+                                    ResourceKind::Food => food_workers += 1,
+                                    ResourceKind::Wood => lumber_workers += 1,
+                                    ResourceKind::Gold => gold_workers += 1,
+                                    ResourceKind::Stone => stone_workers += 1,
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 RenderPlayerHud {
                     player_id: p.player_id,
                     username: p.username.clone(),
@@ -3372,6 +3914,15 @@ impl SimWorld {
                     score: p.score(),
                     units_killed: p.units_killed,
                     has_market,
+                    workers_food: food_workers,
+                    workers_wood: lumber_workers,
+                    workers_gold: gold_workers,
+                    workers_stone: stone_workers,
+                    workers_idle: idle_workers,
+                    auto_reseed_farms: p.auto_reseed_farms,
+                    cheats_count: p.cheats_count,
+                    god_mode: p.god_mode,
+                    steroids_mode: p.steroids_mode,
                 }
             })
             .collect();
@@ -3463,6 +4014,7 @@ impl SimWorld {
                     queue_len: b.train_queue.len().min(255) as u8,
                     train_percent,
                     rally_point: b.rally_point,
+                    owner_age: self.players.get(&b.owner).map_or(0, |p| p.age as u8),
                 }
             })
             .collect();
@@ -3555,6 +4107,12 @@ impl SimWorld {
             .cloned()
             .collect();
 
+        let summary = if self.finished {
+            Some(self.match_summary())
+        } else {
+            None
+        };
+
         RenderSnapshot {
             tick: self.tick,
             turn: self.turn,
@@ -3565,6 +4123,8 @@ impl SimWorld {
             victory: self.victory,
             reveal_map: self.reveal_map,
             game_speed: self.game_speed,
+            cheats_enabled: self.cheats_enabled,
+            speed_cheat_mult: self.speed_cheat_mult,
             state_hash: self.state_hash(),
             finished: self.finished,
             winner_team: self.winner_team,
@@ -3578,6 +4138,10 @@ impl SimWorld {
             projectiles,
             artifacts,
             events,
+            cheat_log: self.cheat_log.clone(),
+            chat_feed: self.chat_feed.clone(),
+            recent_taunts: self.recent_taunts.clone(),
+            summary,
         }
     }
 
@@ -3597,6 +4161,15 @@ impl SimWorld {
                 units_lost: p.units_lost,
                 resources_gathered: p.resources_gathered,
                 score: p.score(),
+                food_gathered: p.food_gathered,
+                wood_gathered: p.wood_gathered,
+                gold_gathered: p.gold_gathered,
+                stone_gathered: p.stone_gathered,
+                buildings_constructed: p.buildings_constructed,
+                buildings_razed: p.buildings_razed,
+                techs_researched: p.techs.len() as u32,
+                age_reached: p.age as u8,
+                cheats_count: p.cheats_count,
             })
             .collect();
 
@@ -3606,6 +4179,7 @@ impl SimWorld {
             duration_secs: self.tick / SIM_TICKS_PER_SECOND,
             winner_team: self.winner_team,
             players,
+            cheats_used: self.cheat_log.clone(),
         }
     }
 }
