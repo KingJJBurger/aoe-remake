@@ -368,6 +368,25 @@ func _pick_border_frame(tx: int, ty: int, match_set: Array[int]) -> int:
 	return -1
 
 
+## Exact verified BORDER.DRS 20004 selector for Sand (`tid == 2`) bordering Shallows (`tid == 5`).
+## Unlike 20000 (Water base + Sand edge), 20004 is Sand base + Shallows edge!
+func _pick_shallows_sand_frame(tx: int, ty: int, match_set: Array[int]) -> int:
+	var nw := match_set.has(tile_type_at(tx - 1, ty))
+	var ne := match_set.has(tile_type_at(tx, ty - 1))
+	var se := match_set.has(tile_type_at(tx + 1, ty))
+	var sw := match_set.has(tile_type_at(tx, ty + 1))
+
+	if ne and se: return 4
+	if se and sw: return 5
+	if nw and ne: return 6
+	if nw and sw: return 7
+	if nw: return 8
+	if se: return 9
+	if sw: return 10
+	if ne: return 11
+	return -1
+
+
 func _chunk_bounds(cx: int, cy: int) -> Dictionary:
 	var x0 := cx * CHUNK_SIZE
 	var y0 := cy * CHUNK_SIZE
@@ -483,7 +502,8 @@ func _fill_fog_quad_into_image(
 				var w1 := ((c.y - a.y) * (fx - c.x) + (a.x - c.x) * (fy - c.y)) * inv_d
 				if w1 < -0.01 or (w0 + w1) > 1.01:
 					continue
-				img.set_pixel(px, py, col)
+				if col.a >= 0.95 or img.get_pixel(px, py).a < 0.5:
+					img.set_pixel(px, py, col)
 
 
 func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
@@ -521,6 +541,7 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 	var has_water_anim := false
 	var land_tids: Array[int] = [0, 1, 2, 4]
 	var grass_tids: Array[int] = [0, 4]
+	var shallows_tids: Array[int] = [5]
 
 	# Paint back-to-front along isometric diagonal (lx + ly) so hills naturally overlap behind!
 	for diag in range(cw + ch - 1):
@@ -558,11 +579,15 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 					if brd_frame >= 0:
 						brd_atlas = brd_water_sand
 						brd_anim = brd_water_sand_anim
-				elif tid == 5 and not brd_shallows_sand.is_empty():
-					brd_frame = _pick_border_frame(tx, ty, land_tids)
+				elif tid == 2 and not brd_shallows_sand.is_empty():
+					brd_frame = _pick_shallows_sand_frame(tx, ty, shallows_tids)
 					if brd_frame >= 0:
 						brd_atlas = brd_shallows_sand
 						brd_anim = brd_shallows_sand_anim
+					elif not brd_grass_sand.is_empty():
+						brd_frame = _pick_border_frame(tx, ty, grass_tids)
+						if brd_frame >= 0:
+							brd_atlas = brd_grass_sand
 				elif tid == 2 and not brd_grass_sand.is_empty():
 					brd_frame = _pick_border_frame(tx, ty, grass_tids)
 					if brd_frame >= 0:
@@ -635,29 +660,31 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 					var shade := clampf(1.0 + (hE - hW) * 0.13 + (hS - hN) * 0.10, 0.76, 1.18)
 					_blit_sloped_quad_into_image(img, pN, pE, pS, pW, src_img, src_r, shade)
 				else:
-					img.blend_rect(src_img, src_r, dst_pos)
-					# Deep Water vs Coastal Water: darken open-ocean water tiles surrounded by water!
+					# Deep Water vs Coastal Water: darken open-ocean tiles directly from src_img (no double-darkened seams!)
+					var is_deep_water := false
 					if tid == 3:
-						var is_deep := true
+						is_deep_water = true
 						for ndy: int in [-1, 0, 1]:
 							for ndx: int in [-1, 0, 1]:
 								if tile_type_at(tx + ndx, ty + ndy) != 3:
-									is_deep = false
+									is_deep_water = false
 									break
-							if not is_deep:
+							if not is_deep_water:
 								break
-						if is_deep:
-							var dw0 := maxi(0, dst_pos.x)
-							var dh0 := maxi(0, dst_pos.y)
-							var dw1 := mini(b["w"], dst_pos.x + 65)
-							var dh1 := mini(b["h"], dst_pos.y + 33)
-							for dpy in range(dh0, dh1):
-								for dpx in range(dw0, dw1):
-									var rel_x := absf(float(dpx - dst_pos.x) - 32.0) / 32.5
-									var rel_y := absf(float(dpy - dst_pos.y) - 16.0) / 16.5
-									if rel_x + rel_y <= 1.0:
-										var dc := img.get_pixel(dpx, dpy)
-										img.set_pixel(dpx, dpy, Color(dc.r * 0.78, dc.g * 0.84, dc.b * 0.96, dc.a))
+					if is_deep_water:
+						var dw0 := maxi(0, dst_pos.x)
+						var dh0 := maxi(0, dst_pos.y)
+						var dw1 := mini(b["w"], dst_pos.x + src_r.size.x)
+						var dh1 := mini(b["h"], dst_pos.y + src_r.size.y)
+						for dpy in range(dh0, dh1):
+							var sy := src_r.position.y + (dpy - dst_pos.y)
+							for dpx in range(dw0, dw1):
+								var sx := src_r.position.x + (dpx - dst_pos.x)
+								var sc := src_img.get_pixel(sx, sy)
+								if sc.a > 0.5:
+									img.set_pixel(dpx, dpy, Color(sc.r * 0.78, sc.g * 0.84, sc.b * 0.96, 1.0))
+					else:
+						img.blend_rect(src_img, src_r, dst_pos)
 
 				if not is_orig and not is_sloped:
 					var nb_offsets := [
@@ -775,7 +802,19 @@ func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
 				if fv == 0:
 					img.blend_rect(_fog_shroud_img, Rect2i(0, 0, 67, 35), Vector2i(cx_px - 33, cy_px - 17))
 				else:
-					img.blend_rect(_fog_explored_img, Rect2i(0, 0, 65, 33), Vector2i(cx_px - 32, cy_px - 16))
+					# Direct set_pixel write (never alpha-stacking exp_col on shared 1px diamond edges -> ZERO grid seams!)
+					var fw := img.get_width()
+					var fh := img.get_height()
+					for dy_f in range(-16, 17):
+						var py_f := cy_px + dy_f
+						if py_f < 0 or py_f >= fh:
+							continue
+						var half_span := int(round((1.0 - absf(float(dy_f)) / 16.4) * 32.4))
+						var x_start := maxi(0, cx_px - half_span)
+						var x_end := mini(fw - 1, cx_px + half_span)
+						for px_f in range(x_start, x_end + 1):
+							if img.get_pixel(px_f, py_f).a < 0.5:
+								img.set_pixel(px_f, py_f, exp_col)
 
 	var tex: ImageTexture = existing.get("tex", null)
 	if tex == null or tex.get_width() != img.get_width() or tex.get_height() != img.get_height():

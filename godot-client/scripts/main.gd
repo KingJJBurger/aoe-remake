@@ -211,7 +211,7 @@ var _menu_theme_btn: Button
 var _menu_intro_btn: Button
 var _menu_badge_lbl: Label
 var _menu_cta_tweens: Array[Tween] = []
-var _top_bar_tex: TextureRect
+var _top_bar_tex: Panel
 var _pause_overlay_panel: PanelContainer
 var _pause_overlay_lbl: Label
 var _window_focused: bool = true
@@ -5941,10 +5941,8 @@ func _building_kind_to_icon(bkind: String) -> String:
 func _apply_hud_theme_styling() -> void:
 	var orig := theme_loader.is_sandstone_hud()
 	if _top_bar_tex == null and top_bar_bg != null:
-		_top_bar_tex = TextureRect.new()
+		_top_bar_tex = Panel.new()
 		_top_bar_tex.set_anchors_preset(Control.PRESET_FULL_RECT)
-		_top_bar_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		_top_bar_tex.stretch_mode = TextureRect.STRETCH_TILE
 		_top_bar_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		top_bar_bg.add_child(_top_bar_tex)
 	if orig:
@@ -5954,8 +5952,16 @@ func _apply_hud_theme_styling() -> void:
 		var btn_tex := theme_loader.get_hud_texture("hud_btn_1997")
 		var btn_p_tex := theme_loader.get_hud_texture("hud_btn_1997_pressed")
 		if _top_bar_tex != null:
-			_top_bar_tex.texture = top_tex
-			_top_bar_tex.modulate = Color(1.10, 1.07, 1.02, 1.0)
+			if top_tex != null:
+				# Tile horizontally, stretch vertically with 4px top/bottom bevel margins -> ZERO horizontal stripe lines at any zoom!
+				var top_sb := StyleBoxTexture.new()
+				top_sb.texture = top_tex
+				top_sb.texture_margin_top = 4.0
+				top_sb.texture_margin_bottom = 4.0
+				top_sb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_TILE
+				top_sb.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
+				top_sb.modulate_color = Color(1.10, 1.07, 1.02, 1.0)
+				_top_bar_tex.add_theme_stylebox_override("panel", top_sb)
 			_top_bar_tex.visible = (top_tex != null)
 		top_bar_bg.color = Color(0.88, 0.79, 0.62, 0.99)
 		if bot_tex != null:
