@@ -1041,7 +1041,7 @@ impl SimWorld {
             spd = Fixed::from_milli((spd.raw() * 130) / 100);
         }
         if kind == UnitKind::Priest && p.hoyohoyo_active {
-            spd = Fixed::from_milli((spd.raw() * 240) / 100);
+            spd = Fixed::from_milli((spd.raw() * 300) / 100);
         }
         if kind == UnitKind::ChariotArcher && p.upsidflintmobile_active {
             spd = Fixed::from_milli((spd.raw() * 250) / 100);
@@ -2551,7 +2551,7 @@ impl SimWorld {
                 }
                 Some((
                     "Original 1997",
-                    "Turbo-Priester (600 HP + 2.4x Tempo)".to_string(),
+                    "Turbo-Priester (600 HP + 3x Tempo)".to_string(),
                 ))
             }
             "BIG BERTHA" => {
@@ -3673,7 +3673,7 @@ impl SimWorld {
                                 ));
                                 next_unit.action_timer = 22;
                                 sound_events.push((
-                                    SoundId::BowShoot,
+                                    SoundId::GatherHunt,
                                     next_unit.pos.to_tile(),
                                     Some(next_unit.owner),
                                 ));
@@ -3748,10 +3748,16 @@ impl SimWorld {
                                     next_unit.carry_amount += 1;
                                     next_unit.action_timer = gt;
                                     if next_unit.carry_amount % 3 == 1 {
-                                        let sfx = if res_sprite == SpriteId::ResourceFish {
-                                            SoundId::FishSplash
-                                        } else {
-                                            SoundId::GatherChop
+                                        let sfx = match res_sprite {
+                                            SpriteId::ResourceFish => SoundId::FishSplash,
+                                            SpriteId::ResourceGoldMine
+                                            | SpriteId::ResourceStoneMine => SoundId::GatherMine,
+                                            SpriteId::ResourceBerryBush
+                                            | SpriteId::ResourceFarmPlot => SoundId::GatherForage,
+                                            SpriteId::ResourceGazelle
+                                            | SpriteId::ResourceElephant
+                                            | SpriteId::ResourceLion => SoundId::GatherHunt,
+                                            _ => SoundId::GatherChop,
                                         };
                                         sound_events.push((sfx, res_tile, Some(next_unit.owner)));
                                     }
@@ -4149,8 +4155,13 @@ impl SimWorld {
                                     atk,
                                     splash_raw,
                                 ));
+                                let shoot_sfx = match pkind {
+                                    ProjectileKind::Bolt => SoundId::BallistaShoot,
+                                    ProjectileKind::Boulder => SoundId::CatapultFire,
+                                    _ => SoundId::BowShoot,
+                                };
                                 sound_events.push((
-                                    SoundId::BowShoot,
+                                    shoot_sfx,
                                     next_unit.pos.to_tile(),
                                     Some(next_unit.owner),
                                 ));
@@ -4523,7 +4534,7 @@ impl SimWorld {
                         && self.victory == VictoryCondition::Standard
                     {
                         self.wonder_timers.insert(bid, WONDER_VICTORY_TICKS);
-                        sound_events.push((SoundId::AgeAdvance, btile, Some(owner)));
+                        sound_events.push((SoundId::WonderDone, btile, Some(owner)));
                     }
                 }
             }
@@ -4580,14 +4591,14 @@ impl SimWorld {
                 if let Some(p) = self.players.get_mut(&new_owner) {
                     p.units_converted = p.units_converted.saturating_add(1);
                 }
-                sound_events.push((SoundId::AgeAdvance, tile, Some(new_owner)));
+                sound_events.push((SoundId::ConvertDone, tile, Some(new_owner)));
             } else if let Some(b) = self.buildings.get_mut(&tid) {
                 b.owner = new_owner;
                 b.train_queue.clear();
                 if let Some(p) = self.players.get_mut(&new_owner) {
                     p.units_converted = p.units_converted.saturating_add(1);
                 }
-                sound_events.push((SoundId::AgeAdvance, tile, Some(new_owner)));
+                sound_events.push((SoundId::ConvertDone, tile, Some(new_owner)));
             }
         }
 
@@ -4646,7 +4657,12 @@ impl SimWorld {
                     let dead_stage = dead_u.medusa_stage;
                     let dead_tile = dead_u.pos.to_tile();
                     self.spawn_corpse(&dead_u);
-                    sound_events.push((SoundId::UnitDeath, hit_tile, Some(victim_owner)));
+                    let die_sfx = if dead_kind.is_naval() {
+                        SoundId::ShipSink
+                    } else {
+                        SoundId::UnitDeath
+                    };
+                    sound_events.push((die_sfx, hit_tile, Some(victim_owner)));
                     if let Some(a) = self.players.get_mut(&attacker_owner) {
                         a.units_killed += 1;
                     }
@@ -4685,7 +4701,12 @@ impl SimWorld {
                 if razed {
                     self.wonder_timers.remove(&target_id);
                     if let Some(b) = self.buildings.remove(&target_id) {
-                        sound_events.push((SoundId::UnitDeath, hit_tile, Some(b.owner)));
+                        let raze_sfx = if b.kind == BuildingKind::Wonder {
+                            SoundId::WonderKilled
+                        } else {
+                            SoundId::BuildingDestroyed
+                        };
+                        sound_events.push((raze_sfx, hit_tile, Some(b.owner)));
                         self.unblock_building(&b);
                         if let Some(a) = self.players.get_mut(&attacker_owner) {
                             a.buildings_razed = a.buildings_razed.saturating_add(1);
@@ -4786,7 +4807,12 @@ impl SimWorld {
                     };
                     b.train_queue.remove(0);
                     spawns.push((owner, kind, spawn_tile, rally));
-                    sound_events.push((SoundId::UnitTrained, spawn_tile, Some(owner)));
+                    let trained_sfx = if kind == UnitKind::Villager {
+                        SoundId::UnitTrained
+                    } else {
+                        SoundId::MilitaryTrained
+                    };
+                    sound_events.push((trained_sfx, spawn_tile, Some(owner)));
                 } else {
                     front.remaining_ticks -= 1;
                 }
@@ -4808,7 +4834,7 @@ impl SimWorld {
 
         // 10b. Tick Controllable Ancient Artifacts (Capture, Rolling Movement, Transport Embarkation!)
         let art_ids: Vec<EntityId> = self.artifacts.keys().copied().collect();
-        const ARTIFACT_SPEED: Fixed = Fixed::from_milli(95);
+        const ARTIFACT_SPEED: Fixed = Fixed::from_milli(50); // EMPIRES.DAT Artifact1: 1.00 tiles/s at 20 Hz
         for aid in art_ids {
             let Some(mut art) = self.artifacts.remove(&aid) else {
                 continue;
@@ -4935,7 +4961,7 @@ impl SimWorld {
                     art.target_tile = None;
                     art.board_transport_id = None;
                     art.moving = false;
-                    sound_events.push((SoundId::PriestConvert, art.tile, Some(cap_pid)));
+                    sound_events.push((SoundId::ArtifactHeld, art.tile, Some(cap_pid)));
                 }
             } else if nearby_teams.len() > 1 {
                 art.controller_team = None;
@@ -5785,7 +5811,17 @@ impl SimWorld {
                     .and_then(|o| self.players.get(&o))
                     .is_some_and(|p| p.team == vt)
                     || self.fog.visibility_at(vt, ev.tile) == FOG_VISIBLE
-                    || matches!(ev.sound, SoundId::Victory | SoundId::AgeAdvance)
+                    || matches!(
+                        ev.sound,
+                        SoundId::Victory
+                            | SoundId::Defeat
+                            | SoundId::AgeAdvance
+                            | SoundId::WonderStart
+                            | SoundId::WonderDone
+                            | SoundId::WonderKilled
+                            | SoundId::ArtifactHeld
+                            | SoundId::ArtifactLost
+                    )
             })
             .cloned()
             .collect();

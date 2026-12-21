@@ -2,7 +2,7 @@ class_name AudioManager
 extends Node
 
 ## Polyphonic RTS Sound, Music & Classic Taunt Manager supporting:
-## - Original AoE (1997) BYOA extracted SFX (Wololo!, Homus, Swords), 25 Taunts & 13 CD Audio tracks
+## - Original AoE (1997) BYOA extracted SFX (ALL 161 SOUNDS.DRS + INTERFAC.DRS WAVs with authentic multi-variation EMPIRES.DAT pools!), 25 Taunts & 13 CD Audio tracks
 ## - 0 A.D. CC-BY-SA OGG audio
 ## - Bundled MP3 fallback studio SFX
 
@@ -23,54 +23,140 @@ var sfx_volume_linear: float = 0.80
 
 var _music_player: AudioStreamPlayer
 var _sfx_players: Array[AudioStreamPlayer] = []
-var _streams: Dictionary = {}
+var _stream_pools: Dictionary = {} # String -> Array[AudioStream]
 var _taunt_cache: Dictionary = {}
 var _last_play_ms: Dictionary = {}
 var _music_tracks: Array[AudioStream] = []
 var _music_track_names: Array[String] = []
 var _music_idx: int = 0
 
-const SFX_ORIG_REL_PATHS := {
-	"UiClick": "audio/sfx_ui_click.ogg",
-	"UnitSelect": "audio/sfx_select.ogg",
-	"UnitMove": "audio/sfx_move.ogg",
-	"GatherChop": "audio/sfx_chop.ogg",
-	"BuildHammer": "audio/sfx_build.ogg",
-	"AttackHit": "audio/sfx_sword.ogg",
-	"BowShoot": "audio/sfx_bow.ogg",
-	"BuildingComplete": "audio/sfx_complete.ogg",
-	"UnitTrained": "audio/sfx_complete.ogg",
-	"AgeAdvance": "audio/sfx_age_up.ogg",
-	"TechResearched": "audio/sfx_age_up.ogg",
-	"Tribute": "audio/sfx_trade.ogg",
-	"UnitDeath": "audio/sfx_death.ogg",
-	"Victory": "audio/sfx_age_up.ogg",
-	"CatapultHit": "audio/sfx_catapult.ogg",
-	"PriestHeal": "audio/sfx_heal.ogg",
-	"PriestConvert": "audio/sfx_convert.ogg",
-	"FishSplash": "audio/sfx_fish.ogg",
-	"MarketTrade": "audio/sfx_trade.ogg",
-	"CheatActivated": "audio/sfx_cheat.ogg",
-	"LionAttack": "audio/sfx_lion_roar.ogg",
-	"LionDeath": "audio/sfx_lion_death.ogg",
+## Authentic EMPIRES.DAT + INTERFAC.DRS sound pools (exact 1997 resource IDs!).
+const SFX_ORIG_POOLS := {
+	# --- UI Navigation & Notifications (INTERFAC.DRS 50300..50321) ---
+	"UiClick": ["audio/orig_50300.ogg", "audio/sfx_ui_click.ogg"],          # button1.wav
+	"UiClick2": ["audio/orig_50301.ogg", "audio/sfx_ui_click2.ogg"],        # button2.wav
+	"ChatReceived": ["audio/orig_50302.ogg", "audio/sfx_chat.ogg"],         # chatrcvd.wav
+	"UiError": ["audio/orig_50303.ogg", "audio/sfx_cantdo.ogg"],            # cantdo.wav
+	"Tribute": ["audio/orig_50304.ogg", "audio/sfx_tribute.ogg"],           # tribute.wav
+	"AgeAdvance": ["audio/orig_50305.ogg", "audio/sfx_age_up.ogg"],         # resdone.wav (authentic Age Advance fanfare!)
+	"PlayerDefeated": ["audio/orig_50306.ogg"],                             # pkilled.wav
+	"WonderStart": ["audio/orig_50308.ogg"],                                # mstart.wav
+	"WonderDone": ["audio/orig_50309.ogg"],                                 # mdone.wav
+	"WonderKilled": ["audio/orig_50310.ogg"],                               # mkilled.wav
+	"ArtifactHeld": ["audio/orig_50311.ogg"],                               # artheld.wav
+	"ArtifactLost": ["audio/orig_50312.ogg"],                               # artlost.wav
+	"ConvertWarn": ["audio/orig_50313.ogg"],                                # convwarn.wav
+	"ConvertDone": ["audio/orig_50314.ogg"],                                # convdone.wav
+	"Victory": ["audio/orig_50320.ogg", "audio/sfx_victory.ogg"],           # won.wav
+	"Defeat": ["audio/orig_50321.ogg", "audio/sfx_defeat.ogg"],             # lost.wav
+
+	# --- Contextual Unit Selection Voices (EMPIRES.DAT Sound 47, 126, 151, etc.) ---
+	"UnitSelect": ["audio/orig_5171.ogg", "audio/orig_5037.ogg", "audio/orig_5053.ogg", "audio/orig_5158.ogg", "audio/orig_5206.ogg"], # Villager: Rogan?, Calara, Danay, Oklama, Uri
+	"SelectVillager": ["audio/orig_5171.ogg", "audio/orig_5037.ogg", "audio/orig_5053.ogg", "audio/orig_5158.ogg", "audio/orig_5206.ogg"],
+	"SelectMilitary": ["audio/orig_5162.ogg", "audio/orig_5173.ogg"],       # Sound 126: papa.wav, rudkin.wav
+	"SelectCavalry": ["audio/orig_5122.ogg", "audio/orig_5123.ogg"],        # Sound 151: horwin.wav, hrsnort.wav
+	"SelectElephant": ["audio/orig_5071.ogg"],                              # elephant.wav
+	"SelectPriest": ["audio/orig_5165.ogg", "audio/orig_5171.ogg"],         # priest.wav, roggan.wav
+	"SelectCatapult": ["audio/orig_5041.ogg"],                              # catapick.wav
+	"SelectBallista": ["audio/orig_5017.ogg"],                              # balipick.wav
+	"SelectShip": ["audio/orig_5208.ogg", "audio/orig_5027.ogg"],           # warboat.wav, boat.wav
+	"SelectArtifact": ["audio/orig_5013.ogg"],                              # artmove.wav
+	"SelectBigDaddy": ["audio/orig_5240.ogg", "audio/orig_5074.ogg"],       # zbirth.wav, engine.wav
+
+	# --- Contextual Unit Move / Command Voices (EMPIRES.DAT Sound 48, 127, 156, etc.) ---
+	"UnitMove": ["audio/orig_5118.ogg", "audio/orig_5217.ogg", "audio/orig_5005.ogg", "audio/orig_5006.ogg", "audio/orig_5054.ogg", "audio/orig_5075.ogg", "audio/orig_5143.ogg", "audio/orig_5167.ogg", "audio/orig_5180.ogg"], # Villager: Homus!, Zokanta!, Aissa, Alamas, Darwini, Epartada, Mayte, Redimat, Somas
+	"MoveVillager": ["audio/orig_5118.ogg", "audio/orig_5217.ogg", "audio/orig_5005.ogg", "audio/orig_5006.ogg", "audio/orig_5054.ogg", "audio/orig_5075.ogg", "audio/orig_5143.ogg", "audio/orig_5167.ogg", "audio/orig_5180.ogg"],
+	"MoveMilitary": ["audio/orig_5076.ogg", "audio/orig_5164.ogg", "audio/orig_5128.ogg", "audio/orig_5075.ogg", "audio/orig_5143.ogg", "audio/orig_5180.ogg"], # Sound 127: eretus, plurbis, jonez, epartada, mayte, somas
+	"MoveCavalry": ["audio/orig_5092.ogg"],                                 # Sound 156: gallop.wav
+	"MoveElephant": ["audio/orig_5071.ogg"],                                # elephant.wav
+	"MoveSiege": ["audio/orig_5043.ogg"],                                   # catmove.wav
+	"MoveShip": ["audio/orig_5182.ogg", "audio/orig_5183.ogg", "audio/orig_5184.ogg"], # splash1..3.wav
+	"MoveArtifact": ["audio/orig_5013.ogg"],                                # artmove.wav
+	"MoveBigDaddy": ["audio/orig_5241.ogg", "audio/orig_5074.ogg"],         # zgo.wav, engine.wav
+
+	# --- Contextual Building Selection Sounds (all 17 authentic 1997 buildings!) ---
+	"SelectBuilding_TownCenter": ["audio/orig_5044.ogg"],                   # center.wav
+	"SelectBuilding_House": ["audio/orig_5126.ogg"],                        # hut.wav
+	"SelectBuilding_Granary": ["audio/orig_5096.ogg"],                      # gran.wav
+	"SelectBuilding_StoragePit": ["audio/orig_5186.ogg"],                   # storage.wav
+	"SelectBuilding_Barracks": ["audio/orig_5022.ogg"],                     # barrack.wav
+	"SelectBuilding_ArcheryRange": ["audio/orig_5008.ogg"],                 # archery.wav
+	"SelectBuilding_Stable": ["audio/orig_5119.ogg"],                       # horse8.wav
+	"SelectBuilding_Market": ["audio/orig_5142.ogg"],                       # market.wav
+	"SelectBuilding_Dock": ["audio/orig_5030.ogg"],                         # boatport.wav
+	"SelectBuilding_Academy": ["audio/orig_5002.ogg"],                      # academy.wav
+	"SelectBuilding_Temple": ["audio/orig_5196.ogg"],                       # temple.wav
+	"SelectBuilding_SiegeWorkshop": ["audio/orig_5041.ogg"],                # catapick.wav
+	"SelectBuilding_GovernmentCenter": ["audio/orig_5129.ogg"],             # know.wav
+	"SelectBuilding_WatchTower": ["audio/orig_5201.ogg"],                   # tower.wav
+	"SelectBuilding_StoneWall": ["audio/orig_5207.ogg"],                    # wall.wav
+	"SelectBuilding_Farm": ["audio/orig_5080.ogg"],                         # farm0.wav
+	"SelectBuilding_Wonder": ["audio/orig_5148.ogg"],                       # monument.wav
+
+	# --- Economy, Gathering, Building & Training ---
+	"GatherChop": ["audio/orig_5048.ogg"],                                  # chops2.wav
+	"GatherMine": ["audio/orig_5146.ogg", "audio/orig_5145.ogg"],           # mining.wav, mine.wav
+	"GatherForage": ["audio/orig_5085.ogg"],                                # forage1.wav
+	"GatherHunt": ["audio/orig_5125.ogg", "audio/orig_5197.ogg"],           # hunt.wav, throw.wav
+	"BuildHammer": ["audio/orig_5107.ogg"],                                 # hammer.wav
+	"FishSplash": ["audio/orig_5182.ogg", "audio/orig_5183.ogg", "audio/orig_5184.ogg"], # splash1..3.wav
+	"BuildingComplete": ["audio/orig_5032.ogg"],                            # build.wav
+	"BuildingDestroyed": ["audio/orig_5172.ogg"],                           # rubble.wav
+	"UnitTrained": ["audio/orig_5026.ogg"],                                 # birth.wav (Villager)
+	"MilitaryTrained": ["audio/orig_5166.ogg"],                             # ready.wav (Military)
+	"TechResearched": ["audio/orig_5169.ogg"],                              # research.wav
+	"MarketTrade": ["audio/orig_5202.ogg"],                                 # trade.wav
+
+	# --- Combat, Siege, Priests, Wildlife & Cheats ---
+	"AttackHit": ["audio/orig_5191.ogg", "audio/orig_5192.ogg", "audio/orig_5193.ogg", "audio/orig_5194.ogg", "audio/orig_5190.ogg", "audio/orig_5049.ogg"],
+	"BowShoot": ["audio/orig_5009.ogg", "audio/orig_5010.ogg", "audio/orig_5011.ogg", "audio/orig_5012.ogg"],
+	"BallistaShoot": ["audio/orig_5018.ogg", "audio/orig_5019.ogg", "audio/orig_5020.ogg", "audio/orig_5021.ogg"],
+	"CatapultFire": ["audio/orig_5038.ogg", "audio/orig_5039.ogg", "audio/orig_5040.ogg"],
+	"CatapultHit": ["audio/orig_5042.ogg", "audio/orig_5077.ogg", "audio/orig_5078.ogg", "audio/orig_5079.ogg"],
+	"UnitDeath": ["audio/orig_5055.ogg", "audio/orig_5056.ogg", "audio/orig_5057.ogg", "audio/orig_5058.ogg", "audio/orig_5059.ogg", "audio/orig_5060.ogg", "audio/orig_5061.ogg", "audio/orig_5062.ogg", "audio/orig_5063.ogg", "audio/orig_5064.ogg"],
+	"ShipSink": ["audio/orig_5177.ogg", "audio/orig_5029.ogg"],             # sink.wav, boathit1.wav
+	"PriestHeal": ["audio/orig_5109.ogg"],                                  # heal.wav
+	"PriestConvert": ["audio/orig_5050.ogg", "audio/orig_5051.ogg"],        # convert1.wav, convert2.wav (Wololo!)
+	"CheatActivated": ["audio/orig_5240.ogg"],                              # zbirth.wav
+	"LionAttack": ["audio/orig_5132.ogg", "audio/orig_5133.ogg"],           # lion.wav, lion2.wav
+	"LionDeath": ["audio/orig_5134.ogg", "audio/orig_5135.ogg"],            # lionw1.wav, lionw2.wav
+	"UnderAttack": ["audio/orig_5014.ogg"],                                 # attack.wav
 }
 
 const SFX_0AD_PATHS := {
 	"UiClick": "res://assets/themes/0ad/audio/sfx_select.ogg",
+	"UiClick2": "res://assets/themes/0ad/audio/sfx_select.ogg",
+	"UiError": "res://assets/themes/0ad/audio/sfx_select.ogg",
+	"ChatReceived": "res://assets/themes/0ad/audio/sfx_select.ogg",
 	"UnitSelect": "res://assets/themes/0ad/audio/sfx_select.ogg",
 	"UnitMove": "res://assets/themes/0ad/audio/sfx_move.ogg",
 	"GatherChop": "res://assets/themes/0ad/audio/sfx_chop.ogg",
+	"GatherMine": "res://assets/themes/0ad/audio/sfx_chop.ogg",
+	"GatherForage": "res://assets/themes/0ad/audio/sfx_chop.ogg",
+	"GatherHunt": "res://assets/themes/0ad/audio/sfx_bow.ogg",
 	"BuildHammer": "res://assets/themes/0ad/audio/sfx_build.ogg",
 	"AttackHit": "res://assets/themes/0ad/audio/sfx_sword.ogg",
 	"BowShoot": "res://assets/themes/0ad/audio/sfx_bow.ogg",
+	"BallistaShoot": "res://assets/themes/0ad/audio/sfx_bow.ogg",
+	"CatapultFire": "res://assets/themes/0ad/audio/sfx_catapult.ogg",
+	"CatapultHit": "res://assets/themes/0ad/audio/sfx_catapult.ogg",
 	"BuildingComplete": "res://assets/themes/0ad/audio/sfx_complete.ogg",
+	"BuildingDestroyed": "res://assets/themes/0ad/audio/sfx_catapult.ogg",
 	"UnitTrained": "res://assets/themes/0ad/audio/sfx_complete.ogg",
+	"MilitaryTrained": "res://assets/themes/0ad/audio/sfx_complete.ogg",
 	"AgeAdvance": "res://assets/themes/0ad/audio/sfx_age_up.ogg",
 	"TechResearched": "res://assets/themes/0ad/audio/sfx_complete.ogg",
 	"Tribute": "res://assets/themes/0ad/audio/sfx_complete.ogg",
 	"UnitDeath": "res://assets/themes/0ad/audio/sfx_sword.ogg",
+	"ShipSink": "res://assets/themes/0ad/audio/sfx_catapult.ogg",
 	"Victory": "res://assets/themes/0ad/audio/sfx_age_up.ogg",
-	"CatapultHit": "res://assets/themes/0ad/audio/sfx_catapult.ogg",
+	"Defeat": "res://assets/themes/0ad/audio/sfx_catapult.ogg",
+	"ConvertDone": "res://assets/themes/0ad/audio/sfx_age_up.ogg",
+	"ArtifactHeld": "res://assets/themes/0ad/audio/sfx_age_up.ogg",
+	"ArtifactLost": "res://assets/themes/0ad/audio/sfx_catapult.ogg",
+	"WonderStart": "res://assets/themes/0ad/audio/sfx_age_up.ogg",
+	"WonderDone": "res://assets/themes/0ad/audio/sfx_age_up.ogg",
+	"WonderKilled": "res://assets/themes/0ad/audio/sfx_catapult.ogg",
 	"CheatActivated": "res://assets/themes/0ad/audio/sfx_age_up.ogg",
 	"LionAttack": "res://assets/themes/0ad/audio/sfx_lion_roar.ogg",
 	"LionDeath": "res://assets/themes/0ad/audio/sfx_lion_death.ogg",
@@ -78,41 +164,83 @@ const SFX_0AD_PATHS := {
 
 const SFX_FALLBACK_PATHS := {
 	"UiClick": "res://assets/audio/sfx_select.mp3",
+	"UiClick2": "res://assets/audio/sfx_select.mp3",
+	"UiError": "res://assets/audio/sfx_select.mp3",
+	"ChatReceived": "res://assets/audio/sfx_select.mp3",
 	"UnitSelect": "res://assets/audio/sfx_select.mp3",
 	"UnitMove": "res://assets/audio/sfx_move.mp3",
 	"GatherChop": "res://assets/audio/sfx_chop.mp3",
+	"GatherMine": "res://assets/audio/sfx_chop.mp3",
+	"GatherForage": "res://assets/audio/sfx_chop.mp3",
+	"GatherHunt": "res://assets/audio/sfx_bow.mp3",
 	"BuildHammer": "res://assets/audio/sfx_build.mp3",
 	"AttackHit": "res://assets/audio/sfx_sword.mp3",
 	"BowShoot": "res://assets/audio/sfx_bow.mp3",
+	"BallistaShoot": "res://assets/audio/sfx_bow.mp3",
+	"CatapultFire": "res://assets/audio/sfx_catapult.mp3",
+	"CatapultHit": "res://assets/audio/sfx_catapult.mp3",
 	"BuildingComplete": "res://assets/audio/sfx_complete.mp3",
+	"BuildingDestroyed": "res://assets/audio/sfx_catapult.mp3",
 	"UnitTrained": "res://assets/audio/sfx_complete.mp3",
+	"MilitaryTrained": "res://assets/audio/sfx_complete.mp3",
 	"AgeAdvance": "res://assets/audio/sfx_age_up.mp3",
 	"TechResearched": "res://assets/audio/sfx_complete.mp3",
 	"Tribute": "res://assets/audio/sfx_trade.mp3",
 	"UnitDeath": "res://assets/audio/sfx_sword.mp3",
+	"ShipSink": "res://assets/audio/sfx_catapult.mp3",
 	"Victory": "res://assets/audio/sfx_age_up.mp3",
-	"CatapultHit": "res://assets/audio/sfx_catapult.mp3",
+	"Defeat": "res://assets/audio/sfx_catapult.mp3",
 	"PriestHeal": "res://assets/audio/sfx_heal.mp3",
 	"PriestConvert": "res://assets/audio/sfx_convert.mp3",
+	"ConvertDone": "res://assets/audio/sfx_convert.mp3",
 	"FishSplash": "res://assets/audio/sfx_fish.mp3",
 	"MarketTrade": "res://assets/audio/sfx_trade.mp3",
+	"ArtifactHeld": "res://assets/audio/sfx_age_up.mp3",
+	"ArtifactLost": "res://assets/audio/sfx_catapult.mp3",
+	"WonderStart": "res://assets/audio/sfx_age_up.mp3",
+	"WonderDone": "res://assets/audio/sfx_age_up.mp3",
+	"WonderKilled": "res://assets/audio/sfx_catapult.mp3",
 	"CheatActivated": "res://assets/audio/sfx_age_up.mp3",
 }
 
 const SFX_COOLDOWN_MS := {
 	"UiClick": 65,
+	"UiClick2": 65,
+	"UiError": 180,
+	"ChatReceived": 220,
 	"GatherChop": 360,
+	"GatherMine": 380,
+	"GatherForage": 420,
+	"GatherHunt": 380,
 	"BuildHammer": 420,
 	"FishSplash": 420,
 	"AttackHit": 180,
 	"BowShoot": 160,
+	"BallistaShoot": 220,
+	"CatapultFire": 320,
 	"CatapultHit": 280,
 	"PriestHeal": 500,
 	"PriestConvert": 800,
 	"UnitMove": 220,
-	"UnitSelect": 120,
+	"UnitSelect": 140,
 	"LionAttack": 900,
 	"LionDeath": 400,
+}
+
+## Sounds that only receive subtle pitch randomization (repetitive combat/gathering impacts).
+## Voices, UI clicks, building clicks, and fanfares always play at exact authentic 1.0x pitch!
+const PITCH_VARY_KEYS := {
+	"GatherChop": true,
+	"GatherMine": true,
+	"GatherForage": true,
+	"GatherHunt": true,
+	"BuildHammer": true,
+	"FishSplash": true,
+	"AttackHit": true,
+	"BowShoot": true,
+	"BallistaShoot": true,
+	"CatapultFire": true,
+	"CatapultHit": true,
 }
 
 
@@ -121,7 +249,7 @@ func _ready() -> void:
 	_music_player.finished.connect(_on_music_finished)
 	add_child(_music_player)
 
-	for _i in range(12):
+	for _i in range(16):
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_sfx_players.append(p)
@@ -138,7 +266,7 @@ func set_original_assets_root(root: String) -> void:
 	original_assets_root = norm
 	_taunt_cache.clear()
 	if sfx_theme == "original_1997":
-		_streams.clear()
+		_stream_pools.clear()
 		_load_audio_assets()
 	if music_theme in ["original_1997", "playlist", "all_mix", "1997_plus_pixel"]:
 		_music_tracks.clear()
@@ -156,7 +284,7 @@ func set_sfx_theme(theme_key: String) -> void:
 	if sfx_theme == theme_key:
 		return
 	sfx_theme = theme_key
-	_streams.clear()
+	_stream_pools.clear()
 	_load_audio_assets()
 
 
@@ -270,21 +398,51 @@ func _load_audio_assets() -> void:
 		all_keys[k] = true
 	for k in SFX_0AD_PATHS:
 		all_keys[k] = true
-	for k in SFX_ORIG_REL_PATHS:
+	for k in SFX_ORIG_POOLS:
 		all_keys[k] = true
+
+	var file_cache: Dictionary = {} # path -> AudioStream
+	var _cached_load := func(path: String) -> AudioStream:
+		if file_cache.has(path):
+			return file_cache[path]
+		var s := _load_audio_file(path)
+		file_cache[path] = s
+		return s
+
 	for key in all_keys:
-		var stream: AudioStream = null
-		if sfx_theme == "pixel_classic":
-			if SFX_FALLBACK_PATHS.has(key):
-				stream = _load_audio_file(SFX_FALLBACK_PATHS[key])
-		elif sfx_theme == "original_1997" and not original_assets_root.is_empty() and SFX_ORIG_REL_PATHS.has(key):
-			stream = _load_audio_file(original_assets_root + SFX_ORIG_REL_PATHS[key])
-		if stream == null and (sfx_theme == "0ad_ancient" or sfx_theme == "original_1997") and SFX_0AD_PATHS.has(key):
-			stream = _load_audio_file(SFX_0AD_PATHS[key])
-		if stream == null and SFX_FALLBACK_PATHS.has(key):
-			stream = _load_audio_file(SFX_FALLBACK_PATHS[key])
-		if stream != null:
-			_streams[key] = stream
+		var pool: Array[AudioStream] = []
+		if sfx_theme == "original_1997" and not original_assets_root.is_empty() and SFX_ORIG_POOLS.has(key):
+			for rel in SFX_ORIG_POOLS[key]:
+				var s: AudioStream = _cached_load.call(original_assets_root + str(rel))
+				if s != null and not pool.has(s):
+					pool.append(s)
+		elif sfx_theme == "pixel_classic":
+			var fb_key: String = _fallback_key_for(str(key))
+			if SFX_FALLBACK_PATHS.has(fb_key):
+				var s: AudioStream = _cached_load.call(SFX_FALLBACK_PATHS[fb_key])
+				if s != null:
+					pool.append(s)
+
+		if pool.is_empty():
+			var fb_key: String = _fallback_key_for(str(key))
+			if (sfx_theme == "0ad_ancient" or sfx_theme == "original_1997") and SFX_0AD_PATHS.has(fb_key):
+				var s: AudioStream = _cached_load.call(SFX_0AD_PATHS[fb_key])
+				if s != null:
+					pool.append(s)
+			if pool.is_empty() and SFX_FALLBACK_PATHS.has(fb_key):
+				var s: AudioStream = _cached_load.call(SFX_FALLBACK_PATHS[fb_key])
+				if s != null:
+					pool.append(s)
+		if not pool.is_empty():
+			_stream_pools[key] = pool
+
+
+func _fallback_key_for(key: String) -> String:
+	if key.begins_with("SelectBuilding_") or key.begins_with("Select"):
+		return "UnitSelect"
+	if key.begins_with("Move"):
+		return "UnitMove"
+	return key
 
 
 func _append_1997_music_tracks() -> void:
@@ -388,21 +546,69 @@ func toggle_music() -> bool:
 	return music_enabled
 
 
+## Plays contextual authentic 1997 selection voice/SFX for a given UnitKind (or "Artifact").
+func play_unit_select(unit_kind: String) -> void:
+	match unit_kind:
+		"Villager": play_sfx("SelectVillager")
+		"Scout", "Cavalry", "Chariot", "ChariotArcher", "HorseArcher": play_sfx("SelectCavalry")
+		"WarElephant": play_sfx("SelectElephant")
+		"Priest", "SaintFrancis": play_sfx("SelectPriest")
+		"Catapult": play_sfx("SelectCatapult")
+		"Ballista": play_sfx("SelectBallista")
+		"FishingBoat", "TradeBoat", "WarGalley", "Trireme", "TransportShip": play_sfx("SelectShip")
+		"Artifact": play_sfx("SelectArtifact")
+		"BigDaddy", "BigMomma": play_sfx("SelectBigDaddy")
+		_: play_sfx("SelectMilitary")
+
+
+## Plays contextual authentic 1997 move/command acknowledgement for a given UnitKind (or "Artifact").
+func play_unit_move(unit_kind: String) -> void:
+	match unit_kind:
+		"Villager": play_sfx("MoveVillager")
+		"Scout", "Cavalry", "Chariot", "ChariotArcher", "HorseArcher": play_sfx("MoveCavalry")
+		"WarElephant": play_sfx("MoveElephant")
+		"Catapult", "Ballista": play_sfx("MoveSiege")
+		"FishingBoat", "TradeBoat", "WarGalley", "Trireme", "TransportShip": play_sfx("MoveShip")
+		"Artifact": play_sfx("MoveArtifact")
+		"BigDaddy", "BigMomma": play_sfx("MoveBigDaddy")
+		"Priest", "SaintFrancis": play_sfx("MoveVillager")
+		_: play_sfx("MoveMilitary")
+
+
+## Plays authentic 1997 selection sound for each of the 17 buildings!
+func play_building_select(building_kind: String) -> void:
+	var key := "SelectBuilding_" + building_kind
+	if _stream_pools.has(key):
+		play_sfx(key)
+	else:
+		play_sfx("UiClick")
+
+
 func play_sfx(sound_name: String) -> void:
-	if not sfx_enabled or not _streams.has(sound_name):
+	if not sfx_enabled or not _stream_pools.has(sound_name):
 		return
 
+	var cd_key := sound_name
+	if sound_name.begins_with("Select"):
+		cd_key = "UnitSelect"
+	elif sound_name.begins_with("Move"):
+		cd_key = "UnitMove"
 	var now := Time.get_ticks_msec()
-	var cooldown: int = int(SFX_COOLDOWN_MS.get(sound_name, 100))
-	var prev: int = int(_last_play_ms.get(sound_name, 0))
+	var cooldown: int = int(SFX_COOLDOWN_MS.get(cd_key, 100))
+	var prev: int = int(_last_play_ms.get(cd_key, 0))
 	if now - prev < cooldown:
 		return
-	_last_play_ms[sound_name] = now
+	_last_play_ms[cd_key] = now
+
+	var pool: Array = _stream_pools[sound_name]
+	if pool.is_empty():
+		return
+	var chosen: AudioStream = pool[randi() % pool.size()] if pool.size() > 1 else pool[0]
 
 	for p in _sfx_players:
 		if not p.playing:
-			p.stream = _streams[sound_name]
-			p.pitch_scale = randf_range(0.95, 1.05)
+			p.stream = chosen
+			p.pitch_scale = randf_range(0.96, 1.04) if PITCH_VARY_KEYS.has(sound_name) else 1.0
 			p.play()
 			return
 
@@ -410,50 +616,45 @@ func play_sfx(sound_name: String) -> void:
 func play_taunt(taunt_id: int) -> void:
 	if not sfx_enabled or taunt_id < 1 or taunt_id > 25:
 		return
-	if not _taunt_cache.has(taunt_id) and not original_assets_root.is_empty():
-		var path := original_assets_root + ("audio/taunt_%02d.ogg" % taunt_id)
-		var st := _load_audio_file(path)
-		if st != null:
-			_taunt_cache[taunt_id] = st
 	var stream: AudioStream = _taunt_cache.get(taunt_id, null)
+	if stream == null and not original_assets_root.is_empty():
+		var p := original_assets_root + ("audio/taunt_%02d.ogg" % taunt_id)
+		stream = _load_audio_file(p)
+		if stream != null:
+			_taunt_cache[taunt_id] = stream
 	if stream == null:
-		play_sfx("UnitSelect")
+		play_sfx("ChatReceived")
 		return
-	for p in _sfx_players:
-		if not p.playing:
-			p.stream = stream
-			p.pitch_scale = 1.0
-			p.play()
+	for player in _sfx_players:
+		if not player.playing:
+			player.stream = stream
+			player.pitch_scale = 1.0
+			player.play()
 			return
 
 
 func _load_audio_file(path: String) -> AudioStream:
-	if path.is_empty():
-		return null
-	var is_res := path.begins_with("res://")
-	if is_res:
+	if path.begins_with("res://"):
 		if ResourceLoader.exists(path):
-			var res := ResourceLoader.load(path)
-			if res is AudioStream:
-				return res
-	else:
-		if not FileAccess.file_exists(path):
-			return null
-		if path.to_lower().ends_with(".ogg"):
-			var ogg := AudioStreamOggVorbis.load_from_file(path)
-			if ogg != null:
-				return ogg
-	var data := PackedByteArray()
-	if FileAccess.file_exists(path):
-		data = FileAccess.get_file_as_bytes(path)
-	elif is_res and OS.has_feature("editor"):
+			return load(path) as AudioStream
 		var abs_path := ProjectSettings.globalize_path(path)
 		if FileAccess.file_exists(abs_path):
-			data = FileAccess.get_file_as_bytes(abs_path)
-	if data.is_empty():
+			return _load_external_audio(abs_path)
 		return null
-	if path.to_lower().ends_with(".ogg"):
-		return AudioStreamOggVorbis.load_from_buffer(data)
-	var mp3 := AudioStreamMP3.new()
-	mp3.data = data
-	return mp3
+	if FileAccess.file_exists(path):
+		return _load_external_audio(path)
+	return null
+
+
+func _load_external_audio(abs_path: String) -> AudioStream:
+	var lower := abs_path.to_lower()
+	if lower.ends_with(".ogg"):
+		return AudioStreamOggVorbis.load_from_file(abs_path)
+	if lower.ends_with(".mp3"):
+		var f := FileAccess.open(abs_path, FileAccess.READ)
+		if f == null:
+			return null
+		var mp3 := AudioStreamMP3.new()
+		mp3.data = f.get_buffer(f.get_length())
+		return mp3
+	return null

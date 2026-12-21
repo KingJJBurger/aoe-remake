@@ -944,7 +944,67 @@ def extract_hud_icons(interfac: DrsArchive, pal: list[tuple[int, int, int]]) -> 
     return out
 
 
+def extract_all_original_sfx(interfac: DrsArchive, sounds: DrsArchive) -> int:
+    """Extracts ALL 161 authentic 1997 SFX WAVs (144 SOUNDS.DRS + 17 INTERFAC.DRS) as orig_<id>.ogg
+    plus updates all canonical sfx_*.ogg aliases with verified EMPIRES.DAT / EMPIRES.EXE mappings."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    OUT_AUDIO.mkdir(parents=True, exist_ok=True)
+    jobs: list[tuple[bytes, Path]] = []
+
+    # 1. Extract EVERY SINGLE WAV from SOUNDS.DRS (144 files) & INTERFAC.DRS (17 files)
+    for arc in (sounds, interfac):
+        for (ext, fid), blob in sorted(arc.entries.items(), key=lambda kv: kv[0][1]):
+            if ext.lower() == "wav" and blob[:4] == b"RIFF":
+                out_f = OUT_AUDIO / f"orig_{fid}.ogg"
+                if not out_f.exists():
+                    jobs.append((blob, out_f))
+
+    # 2. Canonical sfx_*.ogg aliases (always refreshed so corrected EMPIRES.DAT/EXE mappings apply!)
+    sfx_map: dict[str, tuple[DrsArchive, int]] = {
+        "sfx_ui_click.ogg": (interfac, 50300),     # button1.wav
+        "sfx_ui_click2.ogg": (interfac, 50301),    # button2.wav
+        "sfx_chat.ogg": (interfac, 50302),         # chatrcvd.wav
+        "sfx_cantdo.ogg": (interfac, 50303),       # cantdo.wav
+        "sfx_tribute.ogg": (interfac, 50304),      # tribute.wav
+        "sfx_age_up.ogg": (interfac, 50305),       # resdone.wav (authentic Age Advance fanfare!)
+        "sfx_victory.ogg": (interfac, 50320),      # won.wav
+        "sfx_defeat.ogg": (interfac, 50321),       # lost.wav
+        "sfx_select.ogg": (sounds, 5171),          # roggan.wav (Villager "Rogan?")
+        "sfx_move.ogg": (sounds, 5118),            # homus.wav (Villager "Homus!")
+        "sfx_chop.ogg": (sounds, 5048),            # chops2.wav
+        "sfx_build.ogg": (sounds, 5107),           # hammer.wav
+        "sfx_sword.ogg": (sounds, 5191),           # sword1.wav
+        "sfx_bow.ogg": (sounds, 5009),             # arrow1.wav
+        "sfx_catapult.ogg": (sounds, 5038),        # cata.wav
+        "sfx_complete.ogg": (sounds, 5032),        # build.wav
+        "sfx_unit_trained.ogg": (sounds, 5026),    # birth.wav
+        "sfx_research.ogg": (sounds, 5169),        # research.wav
+        "sfx_heal.ogg": (sounds, 5109),            # heal.wav
+        "sfx_convert.ogg": (sounds, 5050),         # convert1.wav ("Wololo!")
+        "sfx_fish.ogg": (sounds, 5182),            # splash1.wav
+        "sfx_trade.ogg": (sounds, 5202),           # trade.wav
+        "sfx_death.ogg": (sounds, 5055),           # dead.wav
+        "sfx_cheat.ogg": (sounds, 5240),           # zbirth.wav
+        "sfx_lion_roar.ogg": (sounds, 5132),       # lion.wav
+        "sfx_lion_death.ogg": (sounds, 5134),      # lionw1.wav
+    }
+    for fname, (arc, rid) in sfx_map.items():
+        wav = arc.get(rid)
+        if wav and wav[:4] == b"RIFF":
+            jobs.append((wav, OUT_AUDIO / fname))
+
+    if jobs:
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            list(ex.map(lambda pair: convert_wav_bytes_to_ogg(pair[0], pair[1]), jobs))
+
+    total_orig = sum(1 for _ in OUT_AUDIO.glob("orig_*.ogg"))
+    print(f"    Extracted/verified {total_orig} original 1997 SFX tracks + {len(sfx_map)} canonical aliases!")
+    return total_orig
+
+
 def main() -> None:
+    audio_only = "--audio-only" in sys.argv
     data_dir = EXTRACT_DIR / "GAME" / "DATA"
     sound_dir = EXTRACT_DIR / "GAME" / "SOUND"
     if not data_dir.exists():
@@ -956,10 +1016,16 @@ def main() -> None:
 
     print("==> Loading DRS archives...")
     interfac = DrsArchive(data_dir / "INTERFAC.DRS")
+    sounds = DrsArchive(data_dir / "SOUNDS.DRS")
+
+    if audio_only:
+        print("==> Audio-only mode: extracting ALL original 1997 SFX (SOUNDS.DRS + INTERFAC.DRS)...")
+        extract_all_original_sfx(interfac, sounds)
+        return
+
     terrain = DrsArchive(data_dir / "TERRAIN.DRS")
     border = DrsArchive(data_dir / "BORDER.DRS")
     graphics = DrsArchive(data_dir / "GRAPHICS.DRS")
-    sounds = DrsArchive(data_dir / "SOUNDS.DRS")
 
     pal_game = parse_jasc_pal(interfac.get(50500))  # Master in-game palette
     pal_menu = parse_jasc_pal(interfac.get(50501))  # Main menu screen palette
@@ -1268,34 +1334,9 @@ def main() -> None:
         )
         manifest["sheets"][stem] = meta
 
-    # 7. Extract Original Sound Effects (SOUNDS.DRS + INTERFAC.DRS WAVs -> OGG)
-    print("==> Extracting original 1997 SFX (SOUNDS.DRS & INTERFAC.DRS -> OGG)...")
-    sfx_map: dict[str, tuple[DrsArchive, int]] = {
-        "sfx_select.ogg": (sounds, 5118),
-        "sfx_move.ogg": (sounds, 5143),
-        "sfx_chop.ogg": (sounds, 5048),
-        "sfx_build.ogg": (sounds, 5107),
-        "sfx_sword.ogg": (sounds, 5193),
-        "sfx_bow.ogg": (sounds, 5009),
-        "sfx_catapult.ogg": (sounds, 5041),
-        "sfx_complete.ogg": (sounds, 5032),
-        "sfx_ui_click.ogg": (interfac, 50300),
-        "sfx_age_up.ogg": (interfac, 50300),
-        "sfx_heal.ogg": (sounds, 5109),
-        "sfx_convert.ogg": (sounds, 5050),
-        "sfx_fish.ogg": (sounds, 5182),
-        "sfx_trade.ogg": (sounds, 5142),
-        "sfx_death.ogg": (sounds, 5003),
-        "sfx_cheat.ogg": (sounds, 5071),
-        "sfx_lion_roar.ogg": (sounds, 5132),
-        "sfx_lion_death.ogg": (sounds, 5134),
-    }
-    for fname, (arc, rid) in sfx_map.items():
-        wav = arc.get(rid)
-        if wav and wav[:4] == b"RIFF":
-            out_f = OUT_AUDIO / fname
-            if not out_f.exists():
-                convert_wav_bytes_to_ogg(wav, out_f)
+    # 7. Extract ALL Original 1997 Sound Effects (144 SOUNDS.DRS + 17 INTERFAC.DRS WAVs -> OGG)
+    print("==> Extracting ALL original 1997 SFX (SOUNDS.DRS & INTERFAC.DRS -> OGG)...")
+    manifest["sfx_count"] = extract_all_original_sfx(interfac, sounds)
 
     # 8. Extract all 25 Iconic Original Taunts (TAUNT001..025.WAV -> OGG)
     print("==> Verifying all 25 original Taunts (TAUNT001..025.WAV -> OGG)...")

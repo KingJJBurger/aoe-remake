@@ -119,7 +119,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(1_200),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(74),
+            speed_per_tick: Fixed::from_milli(55), // EMPIRES.DAT: 1.10 tiles/s
             attack_cooldown_ticks: 28,
             train_ticks: 90,
             required_age: Age::Stone,
@@ -136,7 +136,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(1_200),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(78),
+            speed_per_tick: Fixed::from_milli(60), // EMPIRES.DAT Soldier-Inf1: 1.20 tiles/s
             attack_cooldown_ticks: 26,
             train_ticks: 100,
             required_age: Age::Stone,
@@ -153,7 +153,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(1_200),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(78),
+            speed_per_tick: Fixed::from_milli(60), // EMPIRES.DAT Soldier-Inf2: 1.20 tiles/s
             attack_cooldown_ticks: 26,
             train_ticks: 110,
             required_age: Age::Tool,
@@ -170,7 +170,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(4_500),
             splash_radius: Fixed::ZERO,
             projectile: Some(ProjectileKind::Stone),
-            speed_per_tick: Fixed::from_milli(78),
+            speed_per_tick: Fixed::from_milli(60), // RoR Slinger: 1.20 tiles/s
             attack_cooldown_ticks: 28,
             train_ticks: 110,
             required_age: Age::Tool,
@@ -187,7 +187,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(5_500),
             splash_radius: Fixed::ZERO,
             projectile: Some(ProjectileKind::Arrow),
-            speed_per_tick: Fixed::from_milli(76),
+            speed_per_tick: Fixed::from_milli(60), // EMPIRES.DAT Soldier-Archer1: 1.20 tiles/s
             attack_cooldown_ticks: 30,
             train_ticks: 120,
             required_age: Age::Tool,
@@ -204,7 +204,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(7_000),
             splash_radius: Fixed::ZERO,
             projectile: Some(ProjectileKind::Arrow),
-            speed_per_tick: Fixed::from_milli(78),
+            speed_per_tick: Fixed::from_milli(60), // EMPIRES.DAT Soldier-Archer3: 1.20 tiles/s
             attack_cooldown_ticks: 27,
             train_ticks: 130,
             required_age: Age::Bronze,
@@ -221,7 +221,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(1_250),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(125),
+            speed_per_tick: Fixed::from_milli(100), // EMPIRES.DAT Soldier-Scout: 2.00 tiles/s
             attack_cooldown_ticks: 26,
             train_ticks: 120,
             required_age: Age::Tool,
@@ -238,7 +238,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(1_200),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(78),
+            speed_per_tick: Fixed::from_milli(60), // EMPIRES.DAT Soldier-Inf3..6: 1.20 tiles/s
             attack_cooldown_ticks: 24,
             train_ticks: 130,
             required_age: Age::Bronze,
@@ -255,7 +255,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(1_300),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(118),
+            speed_per_tick: Fixed::from_milli(100), // EMPIRES.DAT Soldier-Cavalry1..3: 2.00 tiles/s
             attack_cooldown_ticks: 25,
             train_ticks: 150,
             required_age: Age::Bronze,
@@ -272,7 +272,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(1_350),
             splash_radius: Fixed::from_milli(900),
             projectile: None,
-            speed_per_tick: Fixed::from_milli(122),
+            speed_per_tick: Fixed::from_milli(100), // EMPIRES.DAT Soldier-Chariot1: 2.00 tiles/s
             attack_cooldown_ticks: 25,
             train_ticks: 145,
             required_age: Age::Bronze,
@@ -289,7 +289,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(6_800),
             splash_radius: Fixed::ZERO,
             projectile: Some(ProjectileKind::Arrow),
-            speed_per_tick: Fixed::from_milli(116),
+            speed_per_tick: Fixed::from_milli(100), // EMPIRES.DAT Soldier-Chariot2: 2.00 tiles/s
             attack_cooldown_ticks: 27,
             train_ticks: 145,
             required_age: Age::Bronze,
@@ -306,7 +306,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(6_500),
             splash_radius: Fixed::ZERO,
             projectile: Some(ProjectileKind::Arrow),
-            speed_per_tick: Fixed::from_milli(126),
+            speed_per_tick: Fixed::from_milli(110), // EMPIRES.DAT Soldier-Cavalry3_Arch: 2.20 tiles/s
             attack_cooldown_ticks: 26,
             train_ticks: 150,
             required_age: Age::Iron,
@@ -323,7 +323,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(1_450),
             splash_radius: Fixed::from_milli(1_250),
             projectile: None,
-            speed_per_tick: Fixed::from_milli(58),
+            speed_per_tick: Fixed::from_milli(45), // EMPIRES.DAT Soldier-Elephant: 0.90 tiles/s
             attack_cooldown_ticks: 30,
             train_ticks: 195,
             required_age: Age::Iron,
@@ -340,7 +340,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(1_250),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(64),
+            speed_per_tick: Fixed::from_milli(45), // EMPIRES.DAT Soldier-Phal1..3: 0.90 tiles/s
             attack_cooldown_ticks: 28,
             train_ticks: 140,
             required_age: Age::Bronze,
@@ -357,7 +357,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(6_500),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(62),
+            speed_per_tick: Fixed::from_milli(40), // EMPIRES.DAT Priest: 0.80 tiles/s
             attack_cooldown_ticks: 22,
             train_ticks: 160,
             required_age: Age::Bronze,
@@ -374,7 +374,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(9_000),
             splash_radius: Fixed::from_milli(1_800),
             projectile: Some(ProjectileKind::Boulder),
-            speed_per_tick: Fixed::from_milli(44),
+            speed_per_tick: Fixed::from_milli(40), // EMPIRES.DAT Soldier-Catapult1..3: 0.80 tiles/s
             attack_cooldown_ticks: 70,
             train_ticks: 200,
             required_age: Age::Bronze,
@@ -391,7 +391,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(8_000),
             splash_radius: Fixed::ZERO,
             projectile: Some(ProjectileKind::Bolt),
-            speed_per_tick: Fixed::from_milli(48),
+            speed_per_tick: Fixed::from_milli(40), // EMPIRES.DAT Soldier-Balista1..2: 0.80 tiles/s
             attack_cooldown_ticks: 44,
             train_ticks: 180,
             required_age: Age::Bronze,
@@ -408,7 +408,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(1_200),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(92),
+            speed_per_tick: Fixed::from_milli(70), // EMPIRES.DAT Boat-Fishing1: 1.40 tiles/s
             attack_cooldown_ticks: 30,
             train_ticks: 110,
             required_age: Age::Stone,
@@ -425,7 +425,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(1_200),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(100),
+            speed_per_tick: Fixed::from_milli(100), // EMPIRES.DAT Boat-Trade1: 2.00 tiles/s
             attack_cooldown_ticks: 30,
             train_ticks: 130,
             required_age: Age::Tool,
@@ -442,7 +442,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(6_000),
             splash_radius: Fixed::ZERO,
             projectile: Some(ProjectileKind::Arrow),
-            speed_per_tick: Fixed::from_milli(106),
+            speed_per_tick: Fixed::from_milli(88), // EMPIRES.DAT Boat-War2: 1.75 tiles/s
             attack_cooldown_ticks: 30,
             train_ticks: 150,
             required_age: Age::Tool,
@@ -459,7 +459,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(7_200),
             splash_radius: Fixed::ZERO,
             projectile: Some(ProjectileKind::Bolt),
-            speed_per_tick: Fixed::from_milli(114),
+            speed_per_tick: Fixed::from_milli(88), // EMPIRES.DAT Boat-War3: 1.75 tiles/s
             attack_cooldown_ticks: 26,
             train_ticks: 170,
             required_age: Age::Bronze,
@@ -476,7 +476,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(1_200),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(102),
+            speed_per_tick: Fixed::from_milli(70), // EMPIRES.DAT Boat-Transport1: 1.40 tiles/s
             attack_cooldown_ticks: 30,
             train_ticks: 150,
             required_age: Age::Tool,
@@ -493,7 +493,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(12_000),
             splash_radius: Fixed::from_milli(3_200),
             projectile: Some(ProjectileKind::Rocket),
-            speed_per_tick: Fixed::from_milli(280),
+            speed_per_tick: Fixed::from_milli(400), // EMPIRES.DAT Winsett's_Z: 8.00 tiles/s
             attack_cooldown_ticks: 18,
             train_ticks: 1,
             required_age: Age::Stone,
@@ -510,7 +510,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(12_000),
             splash_radius: Fixed::ZERO,
             projectile: Some(ProjectileKind::Laser),
-            speed_per_tick: Fixed::from_milli(130),
+            speed_per_tick: Fixed::from_milli(100), // EMPIRES.DAT Soldier_Laser: 2.00 tiles/s
             attack_cooldown_ticks: 8,
             train_ticks: 1,
             required_age: Age::Stone,
@@ -527,7 +527,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(13_000),
             splash_radius: Fixed::from_milli(4_000),
             projectile: Some(ProjectileKind::Nuke),
-            speed_per_tick: Fixed::from_milli(125),
+            speed_per_tick: Fixed::from_milli(100), // EMPIRES.DAT Soldier_Nuker: 2.00 tiles/s
             attack_cooldown_ticks: 26,
             train_ticks: 1,
             required_age: Age::Stone,
@@ -544,7 +544,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(11_000),
             splash_radius: Fixed::from_milli(3_000),
             projectile: Some(ProjectileKind::Boulder),
-            speed_per_tick: Fixed::from_milli(210),
+            speed_per_tick: Fixed::from_milli(200), // RoR Big Momma: 4.00 tiles/s
             attack_cooldown_ticks: 14,
             train_ticks: 1,
             required_age: Age::Stone,
@@ -561,7 +561,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(12_000),
             splash_radius: Fixed::from_milli(1_500),
             projectile: Some(ProjectileKind::Laser),
-            speed_per_tick: Fixed::from_milli(125),
+            speed_per_tick: Fixed::from_milli(100), // RoR Stormbilly: 2.00 tiles/s
             attack_cooldown_ticks: 10,
             train_ticks: 1,
             required_age: Age::Stone,
@@ -578,7 +578,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(8_000),
             splash_radius: Fixed::ZERO,
             projectile: Some(ProjectileKind::Arrow),
-            speed_per_tick: Fixed::from_milli(190),
+            speed_per_tick: Fixed::from_milli(175), // RoR POW: 3.50 tiles/s
             attack_cooldown_ticks: 8,
             train_ticks: 1,
             required_age: Age::Stone,
@@ -595,7 +595,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(10_000),
             splash_radius: Fixed::from_milli(2_000),
             projectile: Some(ProjectileKind::Laser),
-            speed_per_tick: Fixed::from_milli(135),
+            speed_per_tick: Fixed::from_milli(100), // RoR Saint Francis: 2.00 tiles/s
             attack_cooldown_ticks: 16,
             train_ticks: 1,
             required_age: Age::Stone,
@@ -612,7 +612,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(9_000),
             splash_radius: Fixed::from_milli(2_500),
             projectile: Some(ProjectileKind::Nuke),
-            speed_per_tick: Fixed::from_milli(200),
+            speed_per_tick: Fixed::from_milli(200), // RoR Dragon Bird: 4.00 tiles/s
             attack_cooldown_ticks: 14,
             train_ticks: 1,
             required_age: Age::Stone,
@@ -629,7 +629,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(1_500),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(165),
+            speed_per_tick: Fixed::from_milli(125), // RoR Animal King: 2.50 tiles/s
             attack_cooldown_ticks: 12,
             train_ticks: 1,
             required_age: Age::Stone,
@@ -693,9 +693,8 @@ pub const fn civ_unit_max_hp(civ: CivilizationId, kind: UnitKind, base_hp: i32) 
 pub const fn civ_unit_speed(civ: CivilizationId, kind: UnitKind, base_speed: Fixed) -> Fixed {
     let pct: i64 = match (civ, kind) {
         (CivilizationId::Greek, UnitKind::Hoplite | UnitKind::WarGalley | UnitKind::Trireme)
-        | (CivilizationId::Yamato, UnitKind::Villager)
+        | (CivilizationId::Yamato | CivilizationId::Assyrian, UnitKind::Villager)
         | (CivilizationId::Carthaginian, UnitKind::TransportShip) => 130,
-        (CivilizationId::Assyrian, UnitKind::Villager) => 140,
         (CivilizationId::Persian, UnitKind::WarElephant) => 150,
         _ => 100,
     };

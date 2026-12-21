@@ -125,6 +125,7 @@ var _cli_cheats_fired: bool = false
 var _cli_show_debug: bool = false
 var _cli_show_settings: bool = false
 var _cli_show_tech: bool = false
+var _cli_show_quick_hud: bool = false
 
 # Touch / Mobile UI & Gesture State
 var _is_touch_ui: bool = false
@@ -386,7 +387,7 @@ const MUSIC_MODES := [
 	{"key": "pixel_classic", "label": "Pixel-Klassik (Ambient)"},
 	{"key": "0ad_ancient", "label": "Modern / 0 A.D. Antike"},
 	{"key": "1997_plus_pixel", "label": "1997 + Pixel-Klassik"},
-	{"key": "all_mix", "label": "Alle gemischt (1997 + Pixel + 0 A.D.)"},
+	{"key": "all_mix", "label": "Alle gemischt"},
 	{"key": "playlist", "label": "Eigene Playlist"},
 ]
 const SFX_MODES := [
@@ -472,11 +473,12 @@ const TAUNT_TEXTS := {
 const KNOWN_CHEATS := [
 	"PEPPERONI PIZZA", "COINAGE", "WOODSTOCK", "QUARRY", "NO FOG", "REVEAL MAP",
 	"STEROIDS", "GAIA", "PHOTON MAN", "BIGDADDY", "E=MC2 TROOPER", "HOYOHOYO",
-	"RESIGN", "HOMERUN", "KILL", "DIEDIEDIE", "HARI KARI", "ICBM", "MEDUSA",
+	"RESIGN", "HOMERUN", "HOME RUN", "DIEDIEDIE", "HARI KARI", "ICBM", "MEDUSA",
 	"FLYING DUTCHMAN", "BIG MOMMA", "BIGMOMMA", "POW", "STORM BILLY", "STORMBILLY", "KING ARTHUR",
 	"GRANTLINKSPENCE", "DARK RAIN", "JACK BE NIMBLE", "CONVERT THIS!", "CONVERT THIS",
-	"BLACK RIDER", "UPSIDFLINTMOBILE", "AGEUP", "GODMODE", "SPEEDX2", "SPEEDX4",
-	"FREEZE", "RICH", "GIFTALL", "MAXPOP", "SPAWNARMY", "PEACE", "BIG BERTHA",
+	"BLACK RIDER", "UPSIDFLINTMOBILE", "AGEUP", "FASTAGE", "GODMODE", "SPEEDX4",
+	"GIFTALL", "MAXPOP", "SPAWNARMY", "PEACE", "BIG BERTHA",
+	"KILL1", "KILL2", "KILL3", "KILL4", "KILL5", "KILL6", "KILL7", "KILL8",
 ]
 
 const LOADING_TIPS := [
@@ -556,6 +558,8 @@ func _ready() -> void:
 			_cli_show_settings = true
 		elif arg == "--show-tech":
 			_cli_show_tech = true
+		elif arg == "--show-quick-hud":
+			_cli_show_quick_hud = true
 		elif arg.begins_with("--map-gen="):
 			var mg := arg.substr("--map-gen=".length()).to_lower()
 			_current_setup["map_generator"] = 0 if (mg == "original" or mg == "0") else 1
@@ -658,12 +662,16 @@ func _ready() -> void:
 			mp_panel.visible = true
 			_refresh_mp_view_visibility()
 			_sync_modal_backdrop()
-	elif _cli_skip_intro or _cli_show_summary or _cli_show_settings or _cli_show_tech:
+	elif _cli_skip_intro or _cli_show_summary or _cli_show_settings or _cli_show_tech or _cli_show_quick_hud:
 		_start_skirmish_from_setup()
 		if _cli_show_settings:
 			_on_settings_pressed()
 		elif _cli_show_tech:
 			_on_tech_tree_pressed()
+		elif _cli_show_quick_hud and _theme_quick_panel != null:
+			_theme_quick_panel.visible = true
+			_refresh_track_labels()
+			_apply_hud_zoom()
 	else:
 		if _has_intro_video():
 			_enter_intro_video(false)
@@ -673,7 +681,16 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	for shape in [Input.CURSOR_ARROW, Input.CURSOR_POINTING_HAND, Input.CURSOR_CROSS, Input.CURSOR_FORBIDDEN, Input.CURSOR_WAIT, Input.CURSOR_MOVE]:
+	for shape in [
+		Input.CURSOR_ARROW,
+		Input.CURSOR_POINTING_HAND,
+		Input.CURSOR_CROSS,
+		Input.CURSOR_FORBIDDEN,
+		Input.CURSOR_WAIT,
+		Input.CURSOR_BUSY,
+		Input.CURSOR_MOVE,
+		Input.CURSOR_HELP,
+	]:
 		Input.set_custom_mouse_cursor(null, shape)
 	if _intro_video != null and _intro_video.is_playing():
 		_intro_video.stop()
@@ -690,14 +707,17 @@ func _notification(what: int) -> void:
 		_update_mouse_confinement()
 	elif what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
 		_window_focused = true
-		_update_mouse_confinement()
+		call_deferred("_update_mouse_confinement")
 
 
 func _update_mouse_confinement() -> void:
 	if _is_touch_ui or not _screenshot_path.is_empty():
 		return
+	var win := get_window()
+	var os_focused := DisplayServer.window_is_focused() and (win != null and win.has_focus())
 	var should_confine := (
 		_window_focused
+		and os_focused
 		and _app_screen == AppScreen.IN_GAME
 		and not _paused
 		and not _any_modal_open()
@@ -921,10 +941,11 @@ func _center_camera_on_player_base() -> void:
 
 
 func _step_interval_secs() -> float:
+	# 1 Turn = 2 Simulation-Ticks; 20 Ticks = 1.0 Spielsekunde (authentische AoE-1-EMPIRES.DAT-Uhr)
 	match _speed_idx:
-		0: return 0.14  # Slow (1.0x)
-		2: return 0.06  # Fast (2.0x)
-		_: return 0.095 # Normal (1.5x)
+		0: return 0.100  # Langsam (1.0x = 20 Ticks/s)
+		2: return 0.050  # Schnell (2.0x = 40 Ticks/s)
+		_: return 0.067  # Normal  (1.5x = 30 Ticks/s)
 
 
 func _update_speed_button_label() -> void:
@@ -1089,7 +1110,16 @@ func _play_sim_events(snap: Dictionary) -> void:
 		return
 	_last_seen_turn = cur_turn
 	for ev in snap.get("events", []):
-		audio_mgr.play_sfx(str(ev.get("sound", "")))
+		var sname := str(ev.get("sound", ""))
+		# Contextual unit move voices are played immediately on local command; avoid generic duplicate.
+		if sname == "UnitMove":
+			continue
+		if sname == "Victory":
+			var lp := _local_player_dict()
+			var won := not lp.is_empty() and (int(snap.get("winner_team", -1)) == int(lp.get("team", -2))) and not bool(lp.get("defeated", false))
+			audio_mgr.play_sfx("Victory" if won else "Defeat")
+			continue
+		audio_mgr.play_sfx(sname)
 	if cur_turn != _last_seen_taunt_turn:
 		_last_seen_taunt_turn = cur_turn
 		for pair in snap.get("recent_taunts", []):
@@ -1392,7 +1422,7 @@ func _input(event: InputEvent) -> void:
 				_rebinding_action = ""
 				_refresh_keybind_buttons()
 				_save_encrypted_settings()
-				audio_mgr.play_sfx("UnitSelect")
+				audio_mgr.play_sfx("UiClick")
 			get_viewport().set_input_as_handled()
 		return
 
@@ -1614,7 +1644,7 @@ func _execute_command_mode_at(world_pos: Vector2) -> void:
 	if _command_mode == "rally" and renderer.selected_building_id >= 0:
 		bridge.issue_set_rally_point(renderer.selected_building_id, tile.x, tile.y)
 		renderer.add_command_marker(marker_pos, Color(0.25, 0.90, 1.0))
-		audio_mgr.play_sfx("UnitMove")
+		audio_mgr.play_sfx("UiClick2")
 		_command_mode = ""
 		return
 	if _command_mode == "attack_move" and not packed.is_empty():
@@ -1626,7 +1656,7 @@ func _execute_command_mode_at(world_pos: Vector2) -> void:
 	elif _command_mode == "unload" and not packed.is_empty():
 		bridge.issue_unload_transport(packed[0], tile.x, tile.y)
 		renderer.add_command_marker(marker_pos, Color(0.25, 0.95, 0.85))
-	audio_mgr.play_sfx("UnitMove")
+	_play_selected_unit_move()
 	_command_mode = ""
 
 
@@ -1636,6 +1666,7 @@ func _confirm_build_placement(keep_walls: bool = false) -> bool:
 	var tile := renderer.build_ghost_tile
 	if not bridge.can_place_building(renderer.build_ghost_kind, tile.x, tile.y):
 		renderer.build_ghost_valid = false
+		audio_mgr.play_sfx("UiError")
 		if renderer.build_ghost_kind == 16:
 			_show_toast("Hafen muss an der Küste (flaches Wasser / Strand) platziert werden.")
 		elif _is_touch_ui:
@@ -1793,7 +1824,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 		else:
 			renderer.build_ghost_tile = tile
 			renderer.build_ghost_valid = bridge.can_place_building(renderer.build_ghost_kind, tile.x, tile.y)
-			audio_mgr.play_sfx("UnitSelect")
+			audio_mgr.play_sfx("UiClick" if renderer.build_ghost_valid else "UiError")
 		return
 
 	var local_pid := bridge.get_local_player_id()
@@ -1846,7 +1877,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 					audio_mgr.play_sfx("PriestConvert")
 				else:
 					bridge.issue_attack_target(packed, u_id)
-					audio_mgr.play_sfx("AttackHit")
+					_play_selected_unit_move()
 				renderer.add_command_marker(upos, Color(1.0, 0.28, 0.24))
 				return
 			elif u_owner == local_pid:
@@ -1854,7 +1885,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 				if u_kind == "TransportShip" and not renderer.selected_unit_ids.has(u_id):
 					bridge.issue_load_transport(packed, u_id)
 					renderer.add_command_marker(upos, Color(0.25, 0.95, 0.85))
-					audio_mgr.play_sfx("UnitMove")
+					_play_selected_unit_move()
 					return
 				# Heal friendly wounded unit if Priest is selected
 				if not priests.is_empty() and int(hit_unit["hp"]) < int(hit_unit["max_hp"]) and not renderer.selected_unit_ids.has(u_id):
@@ -1883,7 +1914,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 					audio_mgr.play_sfx("PriestConvert")
 				else:
 					bridge.issue_attack_target(packed, b_id)
-					audio_mgr.play_sfx("AttackHit")
+					_play_selected_unit_move()
 				renderer.add_command_marker(bpos, Color(1.0, 0.28, 0.24))
 				return
 			if b_kind == "Dock" and not traders.is_empty():
@@ -1900,7 +1931,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 				renderer.selected_unit_ids = []
 				renderer.selected_building_id = b_id
 				_delete_confirm_until_ms = 0
-				audio_mgr.play_sfx("UnitSelect")
+				audio_mgr.play_building_select(b_kind)
 				_rebuild_action_panel(true)
 				return
 
@@ -1921,7 +1952,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 			if best_rid >= 0:
 				bridge.issue_gather_resource(PackedInt32Array(gatherers), best_rid)
 				renderer.add_command_marker(best_rpos, Color(1.0, 0.84, 0.25))
-				audio_mgr.play_sfx("UnitMove")
+				_play_selected_unit_move()
 				return
 
 		# Tap empty ground/water (or beyond map border -> clamp to edge!)
@@ -1930,7 +1961,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 		var marker_pos := world_pos if tile == raw_tile else renderer.tile_to_iso_elevated(float(tile.x) + 0.5, float(tile.y) + 0.5)
 		bridge.issue_move_units(packed, tile.x, tile.y)
 		renderer.add_command_marker(marker_pos, Color(0.30, 1.0, 0.45))
-		audio_mgr.play_sfx("UnitMove")
+		_play_selected_unit_move()
 		return
 
 	# 4. Nothing or a building selected -> Select own unit / own Artifact / own building / Deselect or inspect
@@ -1952,7 +1983,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 				renderer.selected_unit_ids = [int(a["id"])]
 				renderer.selected_building_id = -1
 				_delete_confirm_until_ms = 0
-				audio_mgr.play_sfx("UnitSelect")
+				audio_mgr.play_unit_select("Artifact")
 				_rebuild_action_panel(true)
 				return
 
@@ -1960,7 +1991,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 		renderer.selected_unit_ids = []
 		renderer.selected_building_id = int(hit_building["id"])
 		_delete_confirm_until_ms = 0
-		audio_mgr.play_sfx("UnitSelect")
+		audio_mgr.play_building_select(str(hit_building["kind"]))
 		_rebuild_action_panel(true)
 		return
 
@@ -1994,7 +2025,7 @@ func _select_single_own_unit(u_id: int, kind_name: String, now_ms: int, screen_p
 	_last_tap_ms = now_ms
 	_last_tap_screen = screen_pos
 	_last_tap_unit_kind = kind_name
-	audio_mgr.play_sfx("UnitSelect")
+	audio_mgr.play_unit_select(kind_name)
 	_rebuild_action_panel(true)
 
 
@@ -2013,7 +2044,7 @@ func _select_all_visible_units_of_kind(kind_name: String) -> void:
 		renderer.selected_building_id = -1
 		_delete_confirm_until_ms = 0
 		_last_tap_ms = 0
-		audio_mgr.play_sfx("UnitSelect")
+		audio_mgr.play_unit_select(kind_name)
 		_rebuild_action_panel(true)
 		_show_touch_toast("%d× %s ausgewählt" % [picked.size(), kind_name])
 
@@ -2040,7 +2071,7 @@ func _select_next_idle_villager() -> void:
 	renderer.selected_unit_ids = [int(pick["id"])]
 	renderer.selected_building_id = -1
 	camera.position = renderer.tile_to_iso_elevated(float(pick["pos_x_milli"]) / 1000.0, float(pick["pos_y_milli"]) / 1000.0)
-	audio_mgr.play_sfx("UnitSelect")
+	audio_mgr.play_unit_select("Villager")
 	_rebuild_action_panel(true)
 
 
@@ -2080,7 +2111,7 @@ func _select_in_rect(rect: Rect2, touch_mode: bool = false) -> void:
 		renderer.selected_unit_ids = picked
 		renderer.selected_building_id = -1
 		_delete_confirm_until_ms = 0
-		audio_mgr.play_sfx("UnitSelect")
+		_play_selected_unit_select()
 		return
 
 	if click_mode:
@@ -2094,7 +2125,7 @@ func _select_in_rect(rect: Rect2, touch_mode: bool = false) -> void:
 				renderer.selected_unit_ids = []
 				renderer.selected_building_id = int(b["id"])
 				_delete_confirm_until_ms = 0
-				audio_mgr.play_sfx("UnitSelect")
+				audio_mgr.play_building_select(str(b["kind"]))
 				return
 
 	renderer.selected_unit_ids = []
@@ -2112,7 +2143,7 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 	if renderer.selected_unit_ids.is_empty() and renderer.selected_building_id >= 0:
 		bridge.issue_set_rally_point(renderer.selected_building_id, tile.x, tile.y)
 		renderer.add_command_marker(marker_pos, Color(0.25, 0.90, 1.0))
-		audio_mgr.play_sfx("UnitMove")
+		audio_mgr.play_sfx("UiClick2")
 		return
 
 	if renderer.selected_unit_ids.is_empty():
@@ -2134,7 +2165,7 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 			if not is_enemy and int(u["owner"]) == local_pid and str(u["kind"]) == "TransportShip":
 				bridge.issue_load_transport(packed, int(u["id"]))
 				renderer.add_command_marker(upos, Color(0.25, 0.95, 0.85))
-				audio_mgr.play_sfx("UnitMove")
+				_play_selected_unit_move()
 				return
 			if not priests.is_empty():
 				bridge.issue_heal_or_convert(PackedInt32Array(priests), int(u["id"]))
@@ -2144,7 +2175,7 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 			if is_enemy:
 				bridge.issue_attack_target(packed, int(u["id"]))
 				renderer.add_command_marker(upos, Color(1.0, 0.28, 0.24))
-				audio_mgr.play_sfx("AttackHit")
+				_play_selected_unit_move()
 				return
 
 	# 2. Right-click a building (TradeBoat -> Dock trade! Enemy -> Attack/Convert! Damaged friendly -> Repair!)
@@ -2167,7 +2198,7 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 					audio_mgr.play_sfx("PriestConvert")
 				else:
 					bridge.issue_attack_target(packed, int(b["id"]))
-					audio_mgr.play_sfx("AttackHit")
+					_play_selected_unit_move()
 				renderer.add_command_marker(bpos, Color(1.0, 0.28, 0.24))
 				return
 			elif not vils.is_empty() and (int(b["hp"]) < int(b["max_hp"]) or int(b.get("build_percent", 100)) < 100):
@@ -2196,7 +2227,7 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 		if best_rid >= 0:
 			bridge.issue_gather_resource(PackedInt32Array(gatherers), best_rid)
 			renderer.add_command_marker(best_rpos, Color(1.0, 0.84, 0.25))
-			audio_mgr.play_sfx("UnitMove")
+			_play_selected_unit_move()
 			return
 
 	# 3b. Right-click an Ancient Artifact with own unit(s) -> walk right to it to capture/take over!
@@ -2208,12 +2239,34 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 			var at: Dictionary = a["tile"]
 			bridge.issue_move_units(packed, int(at["x"]), int(at["y"]))
 			renderer.add_command_marker(apos, Color(1.0, 0.88, 0.25))
-			audio_mgr.play_sfx("UnitMove")
+			_play_selected_unit_move()
 			return
 
 	# 4. Otherwise Move / Sail (clamped to map border if clicked outside unexplored edge!)
 	bridge.issue_move_units(packed, tile.x, tile.y)
 	renderer.add_command_marker(marker_pos, Color(0.30, 1.0, 0.45))
+	_play_selected_unit_move()
+
+
+func _primary_selected_unit_kind() -> String:
+	if renderer.selected_unit_ids.is_empty():
+		return "Villager"
+	var first_id: int = renderer.selected_unit_ids[0]
+	for u in _latest_snapshot.get("units", []):
+		if int(u["id"]) == first_id:
+			return str(u["kind"])
+	for a in _latest_snapshot.get("artifacts", []):
+		if int(a["id"]) == first_id:
+			return "Artifact"
+	return "Villager"
+
+
+func _play_selected_unit_select() -> void:
+	audio_mgr.play_unit_select(_primary_selected_unit_kind())
+
+
+func _play_selected_unit_move() -> void:
+	audio_mgr.play_unit_move(_primary_selected_unit_kind())
 
 
 func _selected_unit_ids_of(kind_name: String) -> Array[int]:
@@ -2305,13 +2358,13 @@ func _trigger_delete_selected_with_confirm() -> void:
 func _train_at_selected_or_tc(unit_kind_idx: int) -> void:
 	if renderer.selected_building_id >= 0:
 		bridge.issue_train_unit(renderer.selected_building_id, unit_kind_idx)
-		audio_mgr.play_sfx("UnitSelect")
+		audio_mgr.play_sfx("UiClick")
 		return
 	var local_pid := bridge.get_local_player_id()
 	for b in _latest_snapshot.get("buildings", []):
 		if int(b["owner"]) == local_pid and str(b["kind"]) == "TownCenter":
 			bridge.issue_train_unit(int(b["id"]), unit_kind_idx)
-			audio_mgr.play_sfx("UnitSelect")
+			audio_mgr.play_sfx("UiClick")
 			return
 
 
@@ -2438,9 +2491,10 @@ func _rebuild_action_panel(force: bool) -> void:
 			var click_can := can_build
 			btn.pressed.connect(func() -> void:
 				if click_can:
-					audio_mgr.play_sfx("UnitSelect")
+					audio_mgr.play_sfx("UiClick")
 					_begin_build_ghost(idx, fp)
 				else:
+					audio_mgr.play_sfx("UiError")
 					var prefix := "Voraussetzung fehlt: " if click_locked else "Zu wenig Rohstoffe: "
 					_show_toast(prefix + (click_reason if not click_reason.is_empty() else disp_tip))
 			)
@@ -3566,7 +3620,7 @@ func _on_theme_pressed() -> void:
 	theme_loader.toggle_theme()
 	_sync_theme_everywhere()
 	_save_encrypted_settings()
-	audio_mgr.play_sfx("UnitSelect")
+	audio_mgr.play_sfx("UiClick")
 
 
 func _sync_theme_everywhere() -> void:
@@ -4670,7 +4724,7 @@ func _build_mobile_ui() -> void:
 	_mobile_base_btn.text = "Basis"
 	_mobile_base_btn.custom_minimum_size = Vector2(88, 50)
 	_mobile_base_btn.pressed.connect(func() -> void:
-		audio_mgr.play_sfx("UnitSelect")
+		audio_mgr.play_sfx("UiClick")
 		_center_camera_on_player_base()
 	)
 	top_bar.add_child(_mobile_base_btn)
@@ -4718,7 +4772,7 @@ func _build_mobile_ui() -> void:
 		btn.custom_minimum_size = Vector2(0, 56)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.pressed.connect(func() -> void:
-			audio_mgr.play_sfx("UnitSelect")
+			audio_mgr.play_sfx("UiClick")
 			cb.call()
 		)
 		m_grid.add_child(btn)
@@ -4803,7 +4857,7 @@ func _build_mobile_ui() -> void:
 	_box_select_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_box_select_btn.pressed.connect(func() -> void:
 		_touch_box_mode = not _touch_box_mode
-		audio_mgr.play_sfx("UnitSelect")
+		audio_mgr.play_sfx("UiClick")
 		if _touch_box_mode:
 			_show_touch_toast("Rahmen-Auswahl aktiv: Ziehe über Einheiten")
 		_update_touch_controls_ui()
@@ -4841,7 +4895,7 @@ func _build_mobile_ui() -> void:
 		_delete_confirm_until_ms = 0
 		renderer.selected_unit_ids = []
 		renderer.selected_building_id = -1
-		audio_mgr.play_sfx("UnitSelect")
+		audio_mgr.play_sfx("UiClick")
 		_rebuild_action_panel(true)
 		_update_touch_controls_ui()
 	)
@@ -4878,7 +4932,7 @@ func _build_mobile_ui() -> void:
 	c_cancel_btn.pressed.connect(func() -> void:
 		_cancel_build_ghost()
 		_command_mode = ""
-		audio_mgr.play_sfx("UnitSelect")
+		audio_mgr.play_sfx("UiClick")
 		_update_touch_controls_ui()
 	)
 	c_hbox.add_child(c_cancel_btn)
@@ -5197,6 +5251,7 @@ func _build_modern_topbar_controls() -> void:
 			_theme_quick_panel.visible = not _theme_quick_panel.visible
 			if _theme_quick_panel.visible:
 				_refresh_track_labels()
+				_apply_hud_zoom()
 	)
 	top_bar.add_child(_theme_drop_btn)
 	top_bar.move_child(_theme_drop_btn, theme_btn.get_index() + 1)
@@ -5720,10 +5775,16 @@ func _apply_unified_ui_theme() -> void:
 		UiThemeManagerScript.clear_stale_control_overrides(_menu_corner_top_right)
 		_menu_corner_top_right.theme = th
 		UiThemeManagerScript.wire_button_click_sfx(_menu_corner_top_right, click_cb)
-	if _menu_card != null:
-		UiThemeManagerScript.wire_button_click_sfx(_menu_card, click_cb)
+	if _menu_layer != null:
+		UiThemeManagerScript.wire_button_click_sfx(_menu_layer, click_cb)
 	if top_bar != null:
 		UiThemeManagerScript.wire_button_click_sfx(top_bar, click_cb)
+	if bottom_bar != null:
+		UiThemeManagerScript.wire_button_click_sfx(bottom_bar, click_cb)
+	if _touch_rail != null:
+		UiThemeManagerScript.wire_button_click_sfx(_touch_rail, click_cb)
+	if _touch_confirm_bar != null:
+		UiThemeManagerScript.wire_button_click_sfx(_touch_confirm_bar, click_cb)
 	for sl in [_settings_music_slider, _settings_sfx_slider, _settings_hud_zoom_slider]:
 		if sl != null:
 			sl.set_theme_style(orig)
@@ -6251,7 +6312,7 @@ func _build_main_menu_screen() -> void:
 	_menu_sp_btn.custom_minimum_size = Vector2(280, 68 if _is_touch_ui else 62)
 	_menu_sp_btn.add_theme_font_size_override("font_size", 22)
 	_menu_sp_btn.pressed.connect(func() -> void:
-		audio_mgr.play_sfx("UnitSelect")
+		audio_mgr.play_sfx("UiClick")
 		_close_all_modals()
 		_setup_panel.visible = true
 		_sync_modal_backdrop()
@@ -6264,7 +6325,7 @@ func _build_main_menu_screen() -> void:
 	_menu_mp_btn.custom_minimum_size = Vector2(280, 68 if _is_touch_ui else 62)
 	_menu_mp_btn.add_theme_font_size_override("font_size", 22)
 	_menu_mp_btn.pressed.connect(func() -> void:
-		audio_mgr.play_sfx("UnitSelect")
+		audio_mgr.play_sfx("UiClick")
 		_close_all_modals()
 		mp_panel.visible = true
 		_refresh_mp_view_visibility()
@@ -6280,7 +6341,7 @@ func _build_main_menu_screen() -> void:
 	_menu_load_btn.custom_minimum_size = Vector2(230, 44 if _is_touch_ui else 38)
 	_menu_load_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_menu_load_btn.pressed.connect(func() -> void:
-		audio_mgr.play_sfx("UnitSelect")
+		audio_mgr.play_sfx("UiClick")
 		_open_save_load_panel(false)
 	)
 	hero.add_child(_menu_load_btn)
@@ -6305,7 +6366,7 @@ func _build_main_menu_screen() -> void:
 	_menu_theme_btn.text = _compact_theme_btn_label()
 	_menu_theme_btn.tooltip_text = "Grafik-Theme wechseln"
 	_menu_theme_btn.pressed.connect(func() -> void:
-		audio_mgr.play_sfx("UnitSelect")
+		audio_mgr.play_sfx("UiClick")
 		_on_theme_pressed()
 	)
 	corner.add_child(_menu_theme_btn)
@@ -6314,7 +6375,7 @@ func _build_main_menu_screen() -> void:
 	hist_btn.text = "Verlauf"
 	hist_btn.tooltip_text = "Statistiken & Spielverlauf"
 	hist_btn.pressed.connect(func() -> void:
-		audio_mgr.play_sfx("UnitSelect")
+		audio_mgr.play_sfx("UiClick")
 		_open_history_panel()
 	)
 	corner.add_child(hist_btn)
@@ -6324,7 +6385,7 @@ func _build_main_menu_screen() -> void:
 	_menu_intro_btn.tooltip_text = "Intro-Video abspielen"
 	_menu_intro_btn.visible = _has_intro_video()
 	_menu_intro_btn.pressed.connect(func() -> void:
-		audio_mgr.play_sfx("UnitSelect")
+		audio_mgr.play_sfx("UiClick")
 		_enter_intro_video(true)
 	)
 	corner.add_child(_menu_intro_btn)
@@ -6333,7 +6394,7 @@ func _build_main_menu_screen() -> void:
 	opt_btn.text = "⚙ Optionen"
 	opt_btn.tooltip_text = "Audio, Theme, 1997-Assets & QoL"
 	opt_btn.pressed.connect(func() -> void:
-		audio_mgr.play_sfx("UnitSelect")
+		audio_mgr.play_sfx("UiClick")
 		_close_all_modals()
 		_on_settings_pressed()
 	)
@@ -6375,7 +6436,7 @@ func _build_main_menu_screen() -> void:
 	_menu_assets_import_btn.text = "1997-Assets importieren"
 	_menu_assets_import_btn.visible = not theme_loader.has_original_assets
 	_menu_assets_import_btn.pressed.connect(func() -> void:
-		audio_mgr.play_sfx("UnitSelect")
+		audio_mgr.play_sfx("UiClick")
 		_open_assets_import_panel()
 	)
 	bot_left.add_child(_menu_assets_import_btn)
@@ -6384,7 +6445,7 @@ func _build_main_menu_screen() -> void:
 	_menu_update_btn.text = "⬇ Update verfügbar!"
 	_menu_update_btn.visible = false
 	_menu_update_btn.pressed.connect(func() -> void:
-		audio_mgr.play_sfx("UnitSelect")
+		audio_mgr.play_sfx("UiClick")
 		_close_all_modals()
 		_on_settings_pressed()
 		if _settings_tabs != null and _settings_tabs.get_tab_count() >= 3:
@@ -6796,7 +6857,7 @@ func _build_settings_panel() -> void:
 			theme_loader.set_theme(list[idx])
 			_sync_theme_everywhere()
 			_save_encrypted_settings()
-			audio_mgr.play_sfx("UnitSelect")
+			audio_mgr.play_sfx("UiClick")
 	)
 	grid.add_child(_settings_theme_opt)
 
@@ -7028,7 +7089,7 @@ func _build_settings_panel() -> void:
 		_reset_keybindings_to_defaults()
 		_refresh_keybind_buttons()
 		_save_encrypted_settings()
-		audio_mgr.play_sfx("UnitSelect")
+		audio_mgr.play_sfx("UiClick")
 	)
 	kb_v.add_child(kb_reset)
 
@@ -7304,7 +7365,7 @@ func _on_autofarm_toggled() -> void:
 	var me := _local_player_dict()
 	var cur := bool(me.get("auto_reseed_farms", true))
 	bridge.issue_set_auto_reseed_farms(not cur)
-	audio_mgr.play_sfx("UnitSelect")
+	audio_mgr.play_sfx("UiClick")
 
 
 # ---------------------------------------------------------------------------
@@ -7717,14 +7778,18 @@ func _build_theme_quick_panel() -> void:
 	_theme_quick_panel.anchor_right = 1.0
 	_theme_quick_panel.anchor_top = 0.0
 	_theme_quick_panel.anchor_bottom = 0.0
-	_theme_quick_panel.offset_left = -330.0
+	_theme_quick_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_theme_quick_panel.grow_vertical = Control.GROW_DIRECTION_END
+	_theme_quick_panel.clip_contents = true
+	_theme_quick_panel.offset_left = -352.0
 	_theme_quick_panel.offset_right = -12.0
-	_theme_quick_panel.offset_top = 42.0
-	_theme_quick_panel.offset_bottom = 264.0
+	_theme_quick_panel.offset_top = 46.0
+	_theme_quick_panel.offset_bottom = 46.0
 	_theme_quick_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.08, 0.07, 0.055, 0.96), Color(0.84, 0.68, 0.34, 0.98), 2, 8))
 	canvas_layer.add_child(_theme_quick_panel)
 
 	var m := MarginContainer.new()
+	m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	m.add_theme_constant_override("margin_left", 12)
 	m.add_theme_constant_override("margin_right", 12)
 	m.add_theme_constant_override("margin_top", 10)
@@ -7732,18 +7797,27 @@ func _build_theme_quick_panel() -> void:
 	_theme_quick_panel.add_child(m)
 
 	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_theme_constant_override("separation", 6)
 	m.add_child(v)
 
 	var g := GridContainer.new()
 	g.columns = 2
+	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	g.add_theme_constant_override("h_separation", 8)
 	g.add_theme_constant_override("v_separation", 5)
 	v.add_child(g)
 
+	var _prep_opt := func(opt: OptionButton) -> void:
+		opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		opt.fit_to_longest_item = false
+		opt.clip_text = true
+		opt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		opt.custom_minimum_size = Vector2(0, 28)
+
 	var lg := Label.new(); lg.text = "Grafik:"; g.add_child(lg)
 	_theme_quick_gfx_opt = OptionButton.new()
-	_theme_quick_gfx_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_prep_opt.call(_theme_quick_gfx_opt)
 	for tkey in theme_loader.available_themes():
 		match tkey:
 			ThemeLoader.THEME_ORIGINAL: _theme_quick_gfx_opt.add_item("Original 1997")
@@ -7761,6 +7835,7 @@ func _build_theme_quick_panel() -> void:
 
 	var ls := Label.new(); ls.text = "SFX:"; g.add_child(ls)
 	_theme_quick_sfx_opt = OptionButton.new()
+	_prep_opt.call(_theme_quick_sfx_opt)
 	for sm in SFX_MODES:
 		_theme_quick_sfx_opt.add_item(str(sm["label"]))
 	_theme_quick_sfx_opt.item_selected.connect(func(idx: int) -> void:
@@ -7773,6 +7848,7 @@ func _build_theme_quick_panel() -> void:
 
 	var lm := Label.new(); lm.text = "Musik:"; g.add_child(lm)
 	_theme_quick_music_opt = OptionButton.new()
+	_prep_opt.call(_theme_quick_music_opt)
 	for mm in MUSIC_MODES:
 		_theme_quick_music_opt.add_item(str(mm["label"]))
 	_theme_quick_music_opt.item_selected.connect(func(idx: int) -> void:
@@ -7785,6 +7861,7 @@ func _build_theme_quick_panel() -> void:
 
 	var lh := Label.new(); lh.text = "HUD:"; g.add_child(lh)
 	_theme_quick_hud_opt = OptionButton.new()
+	_prep_opt.call(_theme_quick_hud_opt)
 	_theme_quick_hud_opt.add_item("Auto")
 	_theme_quick_hud_opt.add_item("Sandstein (1997)")
 	_theme_quick_hud_opt.add_item("Modern Dunkel")
@@ -7797,21 +7874,25 @@ func _build_theme_quick_panel() -> void:
 
 	_theme_quick_track_lbl = Label.new()
 	_theme_quick_track_lbl.text = "♪ -"
+	_theme_quick_track_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_theme_quick_track_lbl.clip_text = true
+	_theme_quick_track_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_theme_quick_track_lbl.add_theme_font_size_override("font_size", 11)
 	_theme_quick_track_lbl.add_theme_color_override("font_color", Color(0.88, 0.84, 0.70))
 	v.add_child(_theme_quick_track_lbl)
 
 	var tr := HBoxContainer.new()
+	tr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tr.add_theme_constant_override("separation", 6)
 	v.add_child(tr)
-	var b_prev := Button.new(); b_prev.text = "⏮"; b_prev.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_prev := Button.new(); b_prev.text = "⏮"; b_prev.tooltip_text = "Vorheriger Titel"; b_prev.clip_text = true; b_prev.custom_minimum_size = Vector2(0, 28); b_prev.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b_prev.pressed.connect(func() -> void: audio_mgr.prev_music_track(); _refresh_track_labels())
 	tr.add_child(b_prev)
-	var b_play := Button.new(); b_play.text = "⏸" if audio_mgr.music_enabled else "▶"; b_play.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_play := Button.new(); b_play.text = "⏸" if audio_mgr.music_enabled else "▶"; b_play.tooltip_text = "Musik pausieren / fortsetzen"; b_play.clip_text = true; b_play.custom_minimum_size = Vector2(0, 28); b_play.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b_play.pressed.connect(_on_music_pressed)
 	_theme_quick_play_btn = b_play
 	tr.add_child(b_play)
-	var b_next := Button.new(); b_next.text = "⏭ Titel"; b_next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_next := Button.new(); b_next.text = "⏭ Titel"; b_next.tooltip_text = "Nächster Titel"; b_next.clip_text = true; b_next.custom_minimum_size = Vector2(0, 28); b_next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b_next.pressed.connect(func() -> void: audio_mgr.next_music_track(); _refresh_track_labels())
 	tr.add_child(b_next)
 
@@ -8502,8 +8583,14 @@ func _apply_hud_zoom() -> void:
 		_postgame_bar.offset_top = top_h + 8.0
 		_postgame_bar.offset_bottom = top_h + 8.0 + roundf(44.0 * z)
 	if _theme_quick_panel != null:
-		_theme_quick_panel.offset_top = top_h + 2.0
-		_theme_quick_panel.offset_bottom = top_h + 242.0
+		var vp_w := get_viewport().get_visible_rect().size.x if get_viewport() != null else 1280.0
+		var qw := clampf(roundf(300.0 * z), 280.0, minf(420.0, maxf(250.0, vp_w - 24.0)))
+		_theme_quick_panel.custom_minimum_size = Vector2(qw, 0.0)
+		_theme_quick_panel.offset_right = -12.0
+		_theme_quick_panel.offset_left = -(qw + 12.0)
+		_theme_quick_panel.offset_top = top_h + 4.0
+		_theme_quick_panel.offset_bottom = top_h + 4.0
+		_theme_quick_panel.reset_size()
 	if bottom_bar != null:
 		bottom_bar.offset_top = -bot_h
 	if left_info != null:

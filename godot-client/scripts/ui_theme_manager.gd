@@ -313,11 +313,25 @@ static func clear_stale_control_overrides(node: Node) -> void:
 		clear_stale_control_overrides(ch)
 
 
-## Wires the authentic UI click SFX once to every BaseButton under `root`.
+## Wires the authentic UI click SFX once to every interactive UI control under `root`
+## (Buttons, OptionButtons, Tabs, ItemLists). Skips any node carrying `_no_auto_ui_sfx`.
 static func wire_button_click_sfx(node: Node, play_cb: Callable) -> void:
+	if node.has_meta("_no_auto_ui_sfx"):
+		return
 	if node is BaseButton and not node.has_meta("_ui_sfx_wired"):
 		node.set_meta("_ui_sfx_wired", true)
 		(node as BaseButton).pressed.connect(play_cb)
+		if node is OptionButton:
+			(node as OptionButton).item_selected.connect(func(_idx: int) -> void: play_cb.call())
+	elif node is TabContainer and not node.has_meta("_ui_sfx_wired"):
+		node.set_meta("_ui_sfx_wired", true)
+		(node as TabContainer).tab_clicked.connect(func(_tab: int) -> void: play_cb.call())
+	elif node is TabBar and not node.has_meta("_ui_sfx_wired"):
+		node.set_meta("_ui_sfx_wired", true)
+		(node as TabBar).tab_clicked.connect(func(_tab: int) -> void: play_cb.call())
+	elif node is ItemList and not node.has_meta("_ui_sfx_wired"):
+		node.set_meta("_ui_sfx_wired", true)
+		(node as ItemList).item_selected.connect(func(_idx: int) -> void: play_cb.call())
 	for ch in node.get_children():
 		wire_button_click_sfx(ch, play_cb)
 
