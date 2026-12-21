@@ -60,6 +60,11 @@ var _last_seen_taunt_turn: int = -1
 
 var _sandbox_accum: float = 0.0
 var _latest_snapshot: Dictionary = {}
+var _cached_static_res_sig: int = -1
+var _cached_static_resources: Array = []
+var _cached_cliffs: Array = []
+var _cli_cam_zoom: float = -1.0
+var _cli_hud_zoom: float = -1.0
 var _last_fetched_tick: int = -1
 var _force_snapshot_refresh: bool = true
 var _perf_parse_ms: float = 0.0
@@ -327,6 +332,15 @@ var _sel_card_panel: PanelContainer
 var _sel_hp_lbl: Label
 var _sel_icons_row: HBoxContainer
 var _sel_title_lbl: Label
+var _bot_left_orig_wrap: PanelContainer
+var _bot_mid_margin: MarginContainer
+var _minimap_orig_frame: Control
+var _minimap_orig_bg: TextureRect
+var _orig_top_clean_tex: ImageTexture
+var _orig_bot_left_tex: ImageTexture
+var _orig_bot_mid_tex: ImageTexture
+var _orig_bot_right_tex: ImageTexture
+var _orig_hud_slices_built: bool = false
 var _last_release_markdown: String = ""
 var _keybindings: Dictionary = {}
 var _keybind_buttons: Dictionary = {}
@@ -592,11 +606,25 @@ func _ready() -> void:
 			var mt := arg.substr("--map-type=".length())
 			if mt.is_valid_int():
 				_current_setup["map_type"] = clampi(int(mt), 0, 8)
+		elif arg.begins_with("--map-size="):
+			var ms := arg.substr("--map-size=".length())
+			if ms.is_valid_int():
+				_current_setup["map_size"] = clampi(int(ms), 0, 6)
+		elif arg.begins_with("--hud-zoom="):
+			var hz := arg.substr("--hud-zoom=".length())
+			if hz.is_valid_float():
+				_cli_hud_zoom = clampf(float(hz), 0.80, 1.50)
+		elif arg.begins_with("--cam-zoom="):
+			var cz := arg.substr("--cam-zoom=".length())
+			if cz.is_valid_float():
+				_cli_cam_zoom = clampf(float(cz), 0.25, 2.20)
 		elif arg.begins_with("--theme="):
 			cli_theme_override = arg.substr("--theme=".length()).to_lower()
 
 	_reset_keybindings_to_defaults()
 	_load_encrypted_settings()
+	if _cli_hud_zoom > 0.0:
+		_hud_zoom = _cli_hud_zoom
 	if not cli_theme_override.is_empty():
 		theme_loader.hud_style = "auto"
 		match cli_theme_override:
@@ -947,7 +975,12 @@ func _sync_map_from_bridge() -> void:
 	var elev := bridge.get_map_elevation()
 	renderer.set_map_data(w, h, tiles, elev)
 	minimap.set_map(w, h, tiles, elev)
-	minimap.is_original_theme = theme_loader.is_original()
+	minimap.is_original_theme = theme_loader.is_sandstone_hud()
+	_cached_static_res_sig = -1
+	_cached_static_resources = []
+	_cached_cliffs = []
+	if _cli_cam_zoom > 0.0 and camera != null:
+		camera.set_zoom_immediate(_cli_cam_zoom)
 	_last_fetched_tick = -1
 	_force_snapshot_refresh = true
 	var snap := _fetch_snapshot()
@@ -1139,15 +1172,27 @@ func _process(delta: float) -> void:
 
 func _fetch_snapshot() -> Dictionary:
 	var t0 := Time.get_ticks_usec()
-	var raw := bridge.get_render_snapshot_json()
+	var raw := bridge.get_dynamic_snapshot_json()
 	if raw.is_empty():
 		_perf_parse_ms = 0.0
 		return {}
 	var parsed = JSON.parse_string(raw)
-	_perf_parse_ms = float(Time.get_ticks_usec() - t0) / 1000.0
 	if parsed is Dictionary:
+		var ssig: int = bridge.get_static_world_signature()
+		if ssig != _cached_static_res_sig:
+			_cached_static_res_sig = ssig
+			var sraw := bridge.get_static_world_json()
+			var sparsed = JSON.parse_string(sraw) if not sraw.is_empty() else {}
+			if sparsed is Dictionary:
+				_cached_static_resources = sparsed.get("resources", [])
+				_cached_cliffs = sparsed.get("cliffs", [])
+		parsed["static_resources"] = _cached_static_resources
+		parsed["static_res_sig"] = _cached_static_res_sig
+		parsed["cliffs"] = _cached_cliffs
+		_perf_parse_ms = float(Time.get_ticks_usec() - t0) / 1000.0
 		_latest_snapshot = parsed
 		return parsed
+	_perf_parse_ms = float(Time.get_ticks_usec() - t0) / 1000.0
 	return {}
 
 
@@ -1444,35 +1489,37 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 	# Never leak terrain, hills, or entities inside unexplored black shroud!
 	if not renderer.fog_grid.is_empty() and renderer.fog_at(tile.x, tile.y) == 0:
 		return ""
-	for r in _latest_snapshot.get("resources", []):
-		var rt: Dictionary = r["tile"]
-		var rx := float(r.get("pos_x_milli", int(rt["x"]) * 1000 + 500)) / 1000.0
-		var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
-		var rpos := renderer.tile_to_iso_elevated(rx, ry)
-		if rpos.distance_to(world_pos) <= res_r or (int(rt["x"]) == tile.x and int(rt["y"]) == tile.y):
-			var sp := str(r.get("sprite", ""))
-			var rem := int(r.get("remaining", 0))
-			var r_alive := bool(r.get("alive", false))
-			var r_hp := int(r.get("hp", 0))
-			var r_mhp := int(r.get("max_hp", 0))
-			match sp:
-				"ResourceBerryBush": return "Beerenstrauch (%d Nahrung)" % rem
-				"ResourceGazelle":
-					return ("Wilde Gazelle (HP %d/%d | %d Nahrung — Speerjagd, flieht!)" % [r_hp, r_mhp, rem]) if r_alive else ("Gazellen-Kadaver (%d Nahrung — Schlachten!)" % rem)
-				"ResourceElephant":
-					return ("Wilder Elefant (HP %d/%d | %d Nahrung — Großwild, wehrt sich!)" % [r_hp, r_mhp, rem]) if r_alive else ("Elefanten-Kadaver (%d Nahrung — Schlachten!)" % rem)
-				"ResourceLion":
-					return ("Wilder Löwe (HP %d/%d — Raubtier!)" % [r_hp, r_mhp]) if r_alive else "Erlegter Löwe"
-				"ResourceCrocodile":
-					return ("Wildes Krokodil (HP %d/%d — Küsten-Raubtier!)" % [r_hp, r_mhp]) if r_alive else "Erlegtes Krokodil"
-				"ResourceFish": return "Fischschwarm (%d Nahrung — Arbeiter oder Fischerboot!)" % rem
-				"ResourceWhale": return "Wal (%d Nahrung — Tiefsee, Fischerboot!)" % rem
-				"ResourceFarmPlot": return "Weizenfeld (%d Nahrung)" % rem
-				"ResourceTree": return "Wald / Baum (%d Holz)" % rem
-				"ResourceTreeStump": return "Baumstumpf — Begehbar & bebaubar"
-				"ResourceGoldMine": return "Goldmine (%d Gold)" % rem
-				"ResourceStoneMine": return "Steinbruch (%d Stein)" % rem
-				_: return "%s (%d)" % [str(r["kind"]), rem]
+	for rlist in [_latest_snapshot.get("resources", []), _latest_snapshot.get("static_resources", [])]:
+		for r in rlist:
+			var rt: Dictionary = r["tile"]
+			var rx := float(r.get("pos_x_milli", int(rt["x"]) * 1000 + 500)) / 1000.0
+			var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
+			var rpos := renderer.tile_to_iso_elevated(rx, ry)
+			if rpos.distance_to(world_pos) <= res_r or (int(rt["x"]) == tile.x and int(rt["y"]) == tile.y):
+				var sp := str(r.get("sprite", ""))
+				var live_rem := bridge.get_resource_remaining(int(r["id"]))
+				var rem := live_rem if live_rem >= 0 else int(r.get("remaining", 0))
+				var r_alive := bool(r.get("alive", false))
+				var r_hp := int(r.get("hp", 0))
+				var r_mhp := int(r.get("max_hp", 0))
+				match sp:
+					"ResourceBerryBush": return "Beerenstrauch (%d Nahrung)" % rem
+					"ResourceGazelle":
+						return ("Wilde Gazelle (HP %d/%d | %d Nahrung — Speerjagd, flieht!)" % [r_hp, r_mhp, rem]) if r_alive else ("Gazellen-Kadaver (%d Nahrung — Schlachten!)" % rem)
+					"ResourceElephant":
+						return ("Wilder Elefant (HP %d/%d | %d Nahrung — Großwild, wehrt sich!)" % [r_hp, r_mhp, rem]) if r_alive else ("Elefanten-Kadaver (%d Nahrung — Schlachten!)" % rem)
+					"ResourceLion":
+						return ("Wilder Löwe (HP %d/%d — Raubtier!)" % [r_hp, r_mhp]) if r_alive else "Erlegter Löwe"
+					"ResourceCrocodile":
+						return ("Wildes Krokodil (HP %d/%d — Küsten-Raubtier!)" % [r_hp, r_mhp]) if r_alive else "Erlegtes Krokodil"
+					"ResourceFish": return "Fischschwarm (%d Nahrung — Arbeiter oder Fischerboot!)" % rem
+					"ResourceWhale": return "Wal (%d Nahrung — Tiefsee, Fischerboot!)" % rem
+					"ResourceFarmPlot": return "Weizenfeld (%d Nahrung)" % rem
+					"ResourceTree": return "Wald / Baum (%d Holz)" % rem
+					"ResourceTreeStump": return "Baumstumpf — Begehbar & bebaubar"
+					"ResourceGoldMine": return "Goldmine (%d Gold)" % rem
+					"ResourceStoneMine": return "Steinbruch (%d Stein)" % rem
+					_: return "%s (%d)" % [str(r["kind"]), rem]
 
 	for a in _latest_snapshot.get("artifacts", []):
 		var ax := float(a.get("pos_x_milli", int(a["tile"]["x"]) * 1000 + 500)) / 1000.0
@@ -2143,14 +2190,15 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 			var best_rid := -1
 			var best_rpos := world_pos
 			var best_dist := res_r
-			for r in _latest_snapshot.get("resources", []):
-				var rt: Dictionary = r["tile"]
-				var rpos := renderer.tile_to_iso_elevated(float(rt["x"]) + 0.5, float(rt["y"]) + 0.5)
-				var d := rpos.distance_to(world_pos)
-				if d < best_dist:
-					best_dist = d
-					best_rid = int(r["id"])
-					best_rpos = rpos
+			for rlist in [_latest_snapshot.get("resources", []), _latest_snapshot.get("static_resources", [])]:
+				for r in rlist:
+					var rt: Dictionary = r["tile"]
+					var rpos := renderer.tile_to_iso_elevated(float(rt["x"]) + 0.5, float(rt["y"]) + 0.5)
+					var d := rpos.distance_to(world_pos)
+					if d < best_dist:
+						best_dist = d
+						best_rid = int(r["id"])
+						best_rpos = rpos
 			if best_rid >= 0:
 				bridge.issue_gather_resource(PackedInt32Array(gatherers), best_rid)
 				renderer.add_command_marker(best_rpos, Color(1.0, 0.84, 0.25))
@@ -2416,16 +2464,17 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 		var best_rid := -1
 		var best_rpos := world_pos
 		var best_dist := res_r
-		for r in _latest_snapshot.get("resources", []):
-			var rt: Dictionary = r["tile"]
-			var rx := float(r.get("pos_x_milli", int(rt["x"]) * 1000 + 500)) / 1000.0
-			var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
-			var rpos := renderer.tile_to_iso_elevated(rx, ry)
-			var d := rpos.distance_to(world_pos)
-			if d < best_dist:
-				best_dist = d
-				best_rid = int(r["id"])
-				best_rpos = rpos
+		for rlist in [_latest_snapshot.get("resources", []), _latest_snapshot.get("static_resources", [])]:
+			for r in rlist:
+				var rt: Dictionary = r["tile"]
+				var rx := float(r.get("pos_x_milli", int(rt["x"]) * 1000 + 500)) / 1000.0
+				var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
+				var rpos := renderer.tile_to_iso_elevated(rx, ry)
+				var d := rpos.distance_to(world_pos)
+				if d < best_dist:
+					best_dist = d
+					best_rid = int(r["id"])
+					best_rpos = rpos
 		if best_rid >= 0:
 			bridge.issue_gather_resource(PackedInt32Array(gatherers), best_rid)
 			renderer.add_command_marker(best_rpos, Color(1.0, 0.84, 0.25))
@@ -3155,7 +3204,7 @@ func _build_setup_panel() -> void:
 	_add_setup_dropdown(grid, "Start-Zeitalter:", "starting_age", ["Steinzeit", "Werkzeugzeit", "Bronzezeit", "Eisenzeit", "Post-Eisenzeit (Alle Techs)"], 0)
 	_add_setup_dropdown(grid, "Start-Rohstoffe:", "starting_resources", ["Standard (200N/200H)", "Mittel (500N/500H)", "Hoch (1000N/1000H)", "Deathmatch (20k!)"], 0)
 	_add_setup_dropdown(grid, "Kartentyp:", "map_type", ["Hochland", "Binnenland", "Küste", "Kontinental", "Mittelmeer", "Inseln (See)", "Flüsse (Furten)", "Hügelland", "Engpass"], 1)
-	_add_setup_dropdown(grid, "Kartengröße:", "map_size", ["Winzig (72x72)", "Klein (96x96)", "Mittel (120x120)", "Groß (144x144)", "Riesig (200x200)", "Gigantisch (240x240)", "XL Arena (256x256)"], 1)
+	_add_setup_dropdown(grid, "Kartengröße:", "map_size", ["Winzig (72x72)", "Klein (96x96)", "Mittel (120x120)", "Groß (144x144)", "Riesig (200x200)", "Gigantisch (240x240)", "XL Arena (256x256)"], int(_current_setup.get("map_size", 1)))
 	_add_setup_dropdown(grid, "Siegbedingung:", "victory", ["Standard (Alle)", "Nur Eroberung", "Punkte (4000)", "Zeitlimit (30 Min)"], 0)
 	_add_setup_dropdown(grid, "Karte aufdecken:", "reveal_map", ["Normal (Nebel)", "Erkundet", "Alles sichtbar"], 0)
 	_add_setup_dropdown(grid, "Geschwindigkeit:", "game_speed", ["Langsam (1.0x)", "Normal (1.5x)", "Schnell (2.0x)"], 1)
@@ -4008,7 +4057,7 @@ func _sync_theme_everywhere() -> void:
 		renderer.colorblind_mode = _colorblind_mode
 		renderer.invalidate_chunks()
 	if minimap != null:
-		minimap.is_original_theme = theme_loader.is_original()
+		minimap.is_original_theme = theme_loader.is_sandstone_hud()
 		minimap.queue_redraw()
 	_apply_hud_theme_styling()
 	_apply_unified_ui_theme()
@@ -5362,9 +5411,18 @@ func _apply_responsive_layout() -> void:
 	bottom_bar.offset_top = -(ins_b + bottom_h)
 	bottom_bar.offset_bottom = -ins_b
 
-	left_info.custom_minimum_size = Vector2(clampf(safe_w * 0.18, 210.0, 260.0), 0.0)
+	var left_w := clampf(safe_w * 0.18, 210.0, 260.0)
+	if _bot_left_orig_wrap != null:
+		_bot_left_orig_wrap.custom_minimum_size = Vector2(left_w, 0.0)
+		left_info.custom_minimum_size = Vector2.ZERO
+	else:
+		left_info.custom_minimum_size = Vector2(left_w, 0.0)
 	var map_h := clampf(bottom_h - 24.0, 148.0, 176.0)
-	minimap.custom_minimum_size = Vector2(clampf(map_h * 1.65, 220.0, 290.0), map_h)
+	if _minimap_orig_frame != null:
+		_minimap_orig_frame.custom_minimum_size = Vector2(clampf(map_h * 1.65, 220.0, 290.0), map_h)
+		minimap.custom_minimum_size = Vector2.ZERO
+	else:
+		minimap.custom_minimum_size = Vector2(clampf(map_h * 1.65, 220.0, 290.0), map_h)
 	action_grid.columns = 3 if safe_w < 1180.0 else 4
 
 	# Right-side Touch Rail (above BottomBar, growing inward to the left, clear of rounded corners)
@@ -5947,44 +6005,185 @@ func _building_kind_to_icon(bkind: String) -> String:
 		_: return "bldg_town_center"
 
 
+func _ensure_orig_hud_slices() -> void:
+	if _orig_hud_slices_built:
+		return
+	var top_tex := theme_loader.get_hud_texture("hud_top_1997")
+	var bot_tex := theme_loader.get_hud_texture("hud_bottom_1997")
+	if top_tex == null and bot_tex == null:
+		return
+	_orig_hud_slices_built = true
+	if top_tex != null:
+		var timg := top_tex.get_image()
+		if timg != null and timg.get_width() >= 512:
+			# Right 768px (x=256..1024) of hud_top_1997.png is 100% pure sandstone with ZERO baked-in icons!
+			var sx := mini(256, timg.get_width() - 256)
+			var sw := timg.get_width() - sx
+			var clean_top := timg.get_region(Rect2i(sx, 0, sw, timg.get_height()))
+			_orig_top_clean_tex = ImageTexture.create_from_image(clean_top)
+	if bot_tex != null:
+		var bimg := bot_tex.get_image()
+		if bimg != null and bimg.get_width() >= 1024 and bimg.get_height() >= 126:
+			var bh := bimg.get_height()
+			# Segment 1: Left embossed selection frame (x=0..136)
+			var left_img := bimg.get_region(Rect2i(0, 0, 136, bh))
+			_orig_bot_left_tex = ImageTexture.create_from_image(left_img)
+			# Segment 2: Middle tileable 3-Pharaoh relief (x=136..784)
+			var mid_img := bimg.get_region(Rect2i(136, 0, 648, bh))
+			_orig_bot_mid_tex = ImageTexture.create_from_image(mid_img)
+			# Segment 3: Right Minimap housing (x=784..1024, 240x126) with magenta chroma-key cleaned to dark backing!
+			var right_img := bimg.get_region(Rect2i(784, 0, 240, bh))
+			if right_img.get_format() != Image.FORMAT_RGBA8:
+				right_img.convert(Image.FORMAT_RGBA8)
+			var dark_backing := Color(0.02, 0.02, 0.03, 1.0)
+			for py in range(right_img.get_height()):
+				for px in range(right_img.get_width()):
+					var c := right_img.get_pixel(px, py)
+					if c.r > 0.55 and c.b > 0.55 and c.g < 0.35:
+						right_img.set_pixel(px, py, dark_backing)
+			_orig_bot_right_tex = ImageTexture.create_from_image(right_img)
+
+
+func _ensure_bottom_hud_segments() -> void:
+	if bottom_bar == null or left_info == null or action_scroll == null or minimap == null:
+		return
+	var hbox := bottom_bar.get_node_or_null("HBox") as HBoxContainer
+	if hbox == null:
+		return
+	if _bot_left_orig_wrap == null:
+		_bot_left_orig_wrap = PanelContainer.new()
+		_bot_left_orig_wrap.name = "LeftOrigWrap"
+		_bot_left_orig_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var l_idx := left_info.get_index()
+		hbox.remove_child(left_info)
+		left_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		left_info.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_bot_left_orig_wrap.add_child(left_info)
+		hbox.add_child(_bot_left_orig_wrap)
+		hbox.move_child(_bot_left_orig_wrap, l_idx)
+	if _bot_mid_margin == null:
+		_bot_mid_margin = MarginContainer.new()
+		_bot_mid_margin.name = "MidActionMargin"
+		_bot_mid_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_bot_mid_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var a_idx := action_scroll.get_index()
+		hbox.remove_child(action_scroll)
+		action_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		action_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		action_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+		action_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+		action_scroll.custom_minimum_size = Vector2(120.0, 0.0)
+		_bot_mid_margin.add_child(action_scroll)
+		hbox.add_child(_bot_mid_margin)
+		hbox.move_child(_bot_mid_margin, a_idx)
+	if _minimap_orig_frame == null:
+		_minimap_orig_frame = Control.new()
+		_minimap_orig_frame.name = "MinimapOrigFrame"
+		_minimap_orig_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_minimap_orig_frame.clip_contents = true
+		var m_idx := minimap.get_index()
+		hbox.remove_child(minimap)
+		_minimap_orig_bg = TextureRect.new()
+		_minimap_orig_bg.name = "MinimapOrigBg"
+		_minimap_orig_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_minimap_orig_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_minimap_orig_bg.stretch_mode = TextureRect.STRETCH_SCALE
+		_minimap_orig_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_minimap_orig_bg.visible = false
+		_minimap_orig_frame.add_child(_minimap_orig_bg)
+		_minimap_orig_frame.add_child(minimap)
+		hbox.add_child(_minimap_orig_frame)
+		hbox.move_child(_minimap_orig_frame, m_idx)
+
+
 func _apply_hud_theme_styling() -> void:
 	var orig := theme_loader.is_sandstone_hud()
+	_ensure_bottom_hud_segments()
+	if minimap != null:
+		minimap.is_original_theme = orig
 	if _top_bar_tex == null and top_bar_bg != null:
 		_top_bar_tex = Panel.new()
 		_top_bar_tex.set_anchors_preset(Control.PRESET_FULL_RECT)
 		_top_bar_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		top_bar_bg.add_child(_top_bar_tex)
+	var hbox := bottom_bar.get_node_or_null("HBox") as HBoxContainer if bottom_bar != null else null
 	if orig:
-		var top_tex := theme_loader.get_hud_texture("hud_top_1997")
-		var bot_tex := theme_loader.get_hud_texture("hud_bottom_1997")
-		# IMPORTANT: Use bright sandstone `hud_btn_1997` (lum=170), NEVER dark navy `hud_btn_stone_1997` (lum=21)!
+		_ensure_orig_hud_slices()
+		var top_tex: Texture2D = _orig_top_clean_tex if _orig_top_clean_tex != null else theme_loader.get_hud_texture("hud_top_1997")
 		var btn_tex := theme_loader.get_hud_texture("hud_btn_1997")
 		var btn_p_tex := theme_loader.get_hud_texture("hud_btn_1997_pressed")
 		if _top_bar_tex != null:
 			if top_tex != null:
-				# Tile horizontally, stretch vertically with 4px top/bottom bevel margins -> ZERO horizontal stripe lines at any zoom!
+				# Pure cropped sandstone strip: tile horizontally, stretch vertically -> ZERO stripe lines & ZERO ghost icons!
 				var top_sb := StyleBoxTexture.new()
 				top_sb.texture = top_tex
-				top_sb.texture_margin_top = 4.0
-				top_sb.texture_margin_bottom = 4.0
+				top_sb.texture_margin_top = 3.0
+				top_sb.texture_margin_bottom = 3.0
 				top_sb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_TILE
 				top_sb.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
 				top_sb.modulate_color = Color(1.10, 1.07, 1.02, 1.0)
 				_top_bar_tex.add_theme_stylebox_override("panel", top_sb)
 			_top_bar_tex.visible = (top_tex != null)
 		top_bar_bg.color = Color(0.88, 0.79, 0.62, 0.99)
-		if bot_tex != null:
+		if hbox != null:
+			hbox.add_theme_constant_override("separation", 0)
+		if _orig_bot_mid_tex != null:
 			var bot_sb := StyleBoxTexture.new()
-			bot_sb.texture = bot_tex
+			bot_sb.texture = _orig_bot_mid_tex
 			bot_sb.modulate_color = Color(1.10, 1.07, 1.02, 1.0)
-			bot_sb.set_texture_margin_all(4)
-			bot_sb.content_margin_left = 10
-			bot_sb.content_margin_right = 10
-			bot_sb.content_margin_top = 8
-			bot_sb.content_margin_bottom = 8
+			bot_sb.texture_margin_top = 4.0
+			bot_sb.texture_margin_bottom = 4.0
+			bot_sb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_TILE
+			bot_sb.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
+			bot_sb.content_margin_left = 0.0
+			bot_sb.content_margin_right = 0.0
+			bot_sb.content_margin_top = 0.0
+			bot_sb.content_margin_bottom = 0.0
 			bottom_bar.add_theme_stylebox_override("panel", bot_sb)
 		else:
 			bottom_bar.add_theme_stylebox_override("panel", _make_card_style(Color(0.88, 0.79, 0.62, 0.99), Color(0.42, 0.30, 0.14, 1.0), 3, 2))
+		# Segment 1: Authentic 1997 carved left selection frame wrapping _sel_card_panel pixel-exact inside the recess!
+		if _bot_left_orig_wrap != null:
+			if _orig_bot_left_tex != null:
+				var lsb := StyleBoxTexture.new()
+				lsb.texture = _orig_bot_left_tex
+				lsb.modulate_color = Color(1.10, 1.07, 1.02, 1.0)
+				lsb.texture_margin_left = 8.0
+				lsb.texture_margin_right = 8.0
+				lsb.texture_margin_top = 9.0
+				lsb.texture_margin_bottom = 9.0
+				lsb.content_margin_left = 7.0
+				lsb.content_margin_right = 6.0
+				lsb.content_margin_top = 8.0
+				lsb.content_margin_bottom = 7.0
+				_bot_left_orig_wrap.add_theme_stylebox_override("panel", lsb)
+			else:
+				_bot_left_orig_wrap.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		if _sel_card_panel != null:
+			# Recessed dark obsidian card sitting flush inside the carved 1997 stone bevels (zero double border!)
+			var inset_sb := StyleBoxFlat.new()
+			inset_sb.bg_color = Color(0.045, 0.04, 0.035, 0.97)
+			inset_sb.set_border_width_all(0)
+			inset_sb.set_corner_radius_all(0)
+			_sel_card_panel.add_theme_stylebox_override("panel", inset_sb)
+		# Segment 3: Authentic 1997 right minimap housing (240x126 aspect locked, cutout anchored at exact 12..231, 7..116!)
+		if _minimap_orig_bg != null:
+			_minimap_orig_bg.texture = _orig_bot_right_tex
+			_minimap_orig_bg.modulate = Color(1.10, 1.07, 1.02, 1.0)
+			_minimap_orig_bg.visible = (_orig_bot_right_tex != null) and not _is_touch_ui
+		if minimap != null:
+			if _orig_bot_right_tex != null and not _is_touch_ui:
+				minimap.anchor_left = 12.0 / 240.0
+				minimap.anchor_right = 231.0 / 240.0
+				minimap.anchor_top = 7.0 / 126.0
+				minimap.anchor_bottom = 116.0 / 126.0
+				minimap.offset_left = 0.0
+				minimap.offset_right = 0.0
+				minimap.offset_top = 0.0
+				minimap.offset_bottom = 0.0
+			else:
+				minimap.set_anchors_preset(Control.PRESET_FULL_RECT)
+			minimap.queue_redraw()
 		for k in _res_val_labels:
 			var rlbl := _res_val_labels[k] as Label
 			rlbl.add_theme_color_override("font_color", Color(0.05, 0.02, 0.0))
@@ -6032,7 +6231,18 @@ func _apply_hud_theme_styling() -> void:
 		if _top_bar_tex != null:
 			_top_bar_tex.visible = false
 		top_bar_bg.color = Color(0.09, 0.075, 0.06, 0.96)
+		if hbox != null:
+			hbox.add_theme_constant_override("separation", 10)
 		bottom_bar.add_theme_stylebox_override("panel", _make_button_style(Color(0.09, 0.075, 0.06, 0.96), Color(0.76, 0.60, 0.30, 1.0), 2, 10, 8))
+		if _bot_left_orig_wrap != null:
+			_bot_left_orig_wrap.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		if _sel_card_panel != null:
+			_sel_card_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.08, 0.065, 0.05, 0.95), Color(0.62, 0.46, 0.24, 1.0), 2, 5))
+		if _minimap_orig_bg != null:
+			_minimap_orig_bg.visible = false
+		if minimap != null:
+			minimap.set_anchors_preset(Control.PRESET_FULL_RECT)
+			minimap.queue_redraw()
 		for k in _res_val_labels:
 			var rlbl := _res_val_labels[k] as Label
 			rlbl.add_theme_color_override("font_color", Color(0.96, 0.91, 0.78))
@@ -6299,7 +6509,7 @@ func _update_debug_insights(delta: float) -> void:
 	var mem_mb := float(OS.get_static_memory_usage()) / (1024.0 * 1024.0)
 	var u_cnt: int = _latest_snapshot.get("units", []).size()
 	var b_cnt: int = _latest_snapshot.get("buildings", []).size()
-	var r_cnt: int = _latest_snapshot.get("resources", []).size()
+	var r_cnt: int = _latest_snapshot.get("resources", []).size() + _latest_snapshot.get("static_resources", []).size()
 	var mgen := str(_latest_snapshot.get("map_generator", "ModernNoise"))
 	var insights_hdr := "PERFORMANCE INSIGHTS"
 	_debug_lbl.text = "%s\nFPS: %d  (%.1f ms/Frame)\nDraw: %.2f ms | Snap: %.2f ms\nChunks: %d sichtbar / %d Cache (%d neu)\nEntities: %d gez. (U:%d B:%d R:%d)\nSim-Tick: %d | Zoom: %.2fx\nMap: %dx%d (%s)\nTheme: %s | RAM: %.1f MB" % [
@@ -9107,20 +9317,44 @@ func _apply_hud_zoom() -> void:
 		_theme_quick_panel.offset_top = top_h + 4.0
 		_theme_quick_panel.offset_bottom = top_h + 4.0
 		_theme_quick_panel.reset_size()
+	_ensure_bottom_hud_segments()
+	var orig_hud := theme_loader.is_sandstone_hud()
 	if bottom_bar != null:
 		bottom_bar.offset_top = -bot_h
-	if left_info != null:
+	if _bot_left_orig_wrap != null:
+		# Keep original 1997 left box generous & readable while cleanly zoomable with HUD zoom!
+		var left_w := roundf(256.0 * z) if orig_hud else roundf(265.0 * z)
+		_bot_left_orig_wrap.custom_minimum_size = Vector2(left_w, 0.0)
+		if left_info != null:
+			left_info.custom_minimum_size = Vector2.ZERO
+	elif left_info != null:
 		left_info.custom_minimum_size = Vector2(roundf(265.0 * z), 0.0)
-	if minimap != null:
+	if _bot_mid_margin != null:
+		var m_pad := int(round(10.0 * z)) if orig_hud else 0
+		_bot_mid_margin.add_theme_constant_override("margin_left", m_pad)
+		_bot_mid_margin.add_theme_constant_override("margin_right", m_pad)
+		_bot_mid_margin.add_theme_constant_override("margin_top", m_pad)
+		_bot_mid_margin.add_theme_constant_override("margin_bottom", m_pad)
+	if _minimap_orig_frame != null:
+		if orig_hud and _orig_bot_right_tex != null:
+			# Exact 240:126 aspect ratio lock so the 2:1 diamond minimap fits the original 1997 cutout pixel-accurately at ANY zoom!
+			_minimap_orig_frame.custom_minimum_size = Vector2(roundf(240.0 * bot_h / 126.0), bot_h)
+		else:
+			_minimap_orig_frame.custom_minimum_size = Vector2(roundf(320.0 * z), roundf(168.0 * z))
+		if minimap != null:
+			minimap.custom_minimum_size = Vector2.ZERO
+	elif minimap != null:
 		minimap.custom_minimum_size = Vector2(roundf(320.0 * z), roundf(168.0 * z))
 	if objective_label != null:
 		objective_label.offset_top = top_h + 6.0
 		objective_label.offset_bottom = top_h + 34.0 * z
 		objective_label.add_theme_font_size_override("font_size", int(round(14.0 * z)))
 
+	var vp_w_now := get_viewport().get_visible_rect().size.x if get_viewport() != null else 1280.0
+	var top_fit := minf(z, maxf(0.85, vp_w_now / 1060.0))
 	# Resource icons significantly larger relative to top bar height (~68% of bar height!)
-	var res_fs := int(round(15.5 * z))
-	var ico_sz := roundf(30.0 * z)
+	var res_fs := int(round(15.5 * top_fit))
+	var ico_sz := roundf(30.0 * top_fit)
 	for k in _res_val_labels:
 		var lbl: Label = _res_val_labels[k]
 		if lbl != null:
@@ -9131,7 +9365,7 @@ func _apply_hud_zoom() -> void:
 			tr.custom_minimum_size = Vector2(ico_sz, ico_sz)
 	for b in [idle_btn, speed_btn, pause_btn, _autofarm_btn, tech_btn, diplo_btn, theme_btn, _theme_drop_btn, music_btn, new_game_btn, mp_toggle_btn, _settings_btn]:
 		if b != null:
-			b.add_theme_font_size_override("font_size", int(round(13.0 * z)))
+			b.add_theme_font_size_override("font_size", int(round(13.0 * top_fit)))
 
 	# Scale framed Left Selection Card portrait, HP bar & typography
 	if _sel_portrait != null and _sel_portrait.get_parent() is Control:

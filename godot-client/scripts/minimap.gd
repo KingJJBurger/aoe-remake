@@ -22,9 +22,18 @@ var camera: Camera2D
 var is_original_theme: bool = true
 
 var _img: Image
+var _terrain_base_img: Image
 var _tex: ImageTexture
 var _dragging: bool = false
 var _refresh_accum: float = 1.0
+var _base_check_accum: float = 1.0
+var _last_fog_hash: int = -1
+var _last_res_count: int = -1
+var _base_dirty: bool = true
+var _dia_px_x: PackedInt32Array = PackedInt32Array()
+var _dia_px_y: PackedInt32Array = PackedInt32Array()
+var _dia_tile_idx: PackedInt32Array = PackedInt32Array()
+var _tile_base_colors: PackedColorArray = PackedColorArray()
 var _pings: Array[Dictionary] = []
 var _ping_time: float = 0.0
 
@@ -32,6 +41,8 @@ var _ping_time: float = 0.0
 func _ready() -> void:
 	_img = Image.create(DIA_W, DIA_H, false, Image.FORMAT_RGBA8)
 	_img.fill(Color(0, 0, 0, 0))
+	_terrain_base_img = Image.create(DIA_W, DIA_H, false, Image.FORMAT_RGBA8)
+	_terrain_base_img.fill(Color(0, 0, 0, 0))
 	_tex = ImageTexture.create_from_image(_img)
 
 
@@ -69,19 +80,65 @@ func set_map(w: int, h: int, tiles: PackedByteArray, elevation: PackedByteArray 
 	map_elevation = elevation
 	fog_grid = PackedByteArray()
 	_refresh_accum = 1.0
+	_base_check_accum = 1.0
+	_last_fog_hash = -1
+	_last_res_count = -1
+	_base_dirty = true
 	if _img == null:
 		_img = Image.create(DIA_W, DIA_H, false, Image.FORMAT_RGBA8)
 		_tex = ImageTexture.create_from_image(_img)
+	if _terrain_base_img == null:
+		_terrain_base_img = Image.create(DIA_W, DIA_H, false, Image.FORMAT_RGBA8)
 	_img.fill(Color(0, 0, 0, 0))
+	_terrain_base_img.fill(Color(0, 0, 0, 0))
+	_precompute_diamond_lut()
 	_tex.update(_img)
 	queue_redraw()
+
+
+func _precompute_diamond_lut() -> void:
+	_dia_px_x = PackedInt32Array()
+	_dia_px_y = PackedInt32Array()
+	_dia_tile_idx = PackedInt32Array()
+	_tile_base_colors = PackedColorArray()
+	if map_width <= 0 or map_height <= 0 or map_tiles.size() < map_width * map_height:
+		return
+	var total := map_width * map_height
+	var elev_ok := map_elevation.size() == total
+	_tile_base_colors.resize(total)
+	for i in range(total):
+		var col := _tile_color(map_tiles[i])
+		if elev_ok:
+			var elev := map_elevation[i]
+			if elev > 0:
+				col = col.lightened(float(elev) * 0.08)
+		_tile_base_colors[i] = col
+	var half_w := float(DIA_W) * 0.5
+	var half_h := float(DIA_H) * 0.5
+	var mw_f := float(map_width)
+	var mh_f := float(map_height)
+	for py in range(DIA_H):
+		var v := (float(py) + 0.5 - half_h) / half_h
+		var abs_v := absf(v)
+		for px in range(DIA_W):
+			var u := (float(px) + 0.5 - half_w) / half_w
+			if absf(u) + abs_v > 1.0:
+				continue
+			var nx := (v + 1.0 + u) * 0.5
+			var ny := (v + 1.0 - u) * 0.5
+			var tx := clampi(int(nx * mw_f), 0, map_width - 1)
+			var ty := clampi(int(ny * mh_f), 0, map_height - 1)
+			_dia_px_x.append(px)
+			_dia_px_y.append(py)
+			_dia_tile_idx.append(ty * map_width + tx)
 
 
 func update_minimap(new_snap: Dictionary, new_fog: PackedByteArray, delta: float) -> void:
 	snapshot = new_snap
 	fog_grid = new_fog
 	_refresh_accum += delta
-	if _refresh_accum < 0.25 or _img == null or map_width <= 0 or map_height <= 0:
+	_base_check_accum += delta
+	if _refresh_accum < 0.28 or _img == null or map_width <= 0 or map_height <= 0:
 		return
 	_refresh_accum = 0.0
 	_rebuild_texture()
@@ -98,55 +155,74 @@ func _tile_to_dia_px(tx: float, ty: float) -> Vector2i:
 	return Vector2i(px, py)
 
 
+func _compute_fog_hash() -> int:
+	var n := fog_grid.size()
+	if n <= 0:
+		return 0
+	var h := 2166136261
+	var step := 1 if n <= 16384 else (2 if n <= 65536 else 4)
+	var i := 0
+	while i < n:
+		h = ((h ^ fog_grid[i]) * 16777619) & 0x7FFFFFFF
+		i += step
+	return h
+
+
+func _rebuild_terrain_base(fog_ok: bool, res_arr: Array) -> void:
+	if _terrain_base_img == null:
+		_terrain_base_img = Image.create(DIA_W, DIA_H, false, Image.FORMAT_RGBA8)
+	_terrain_base_img.fill(Color(0, 0, 0, 0))
+	var shroud_col := Color(0.03, 0.03, 0.04, 1.0)
+	var lut_n := _dia_tile_idx.size()
+	var colors_ok := _tile_base_colors.size() == map_width * map_height
+	for k in range(lut_n):
+		var px := _dia_px_x[k]
+		var py := _dia_px_y[k]
+		var idx := _dia_tile_idx[k]
+		var fog := fog_grid[idx] if fog_ok else 2
+		if fog == 0:
+			_terrain_base_img.set_pixel(px, py, shroud_col)
+			continue
+		var col := _tile_base_colors[idx] if colors_ok else _tile_color(map_tiles[idx])
+		if fog == 1:
+			col = Color(col.r * 0.48, col.g * 0.48, col.b * 0.48, 1.0)
+		_terrain_base_img.set_pixel(px, py, col)
+
+	for r in res_arr:
+		var t: Dictionary = r["tile"]
+		var tx := int(t["x"])
+		var ty := int(t["y"])
+		if fog_ok and tx >= 0 and ty >= 0 and tx < map_width and ty < map_height:
+			if fog_grid[ty * map_width + tx] == 0:
+				continue
+		var pt := _tile_to_dia_px(float(tx) + 0.5, float(ty) + 0.5)
+		var rk := str(r["kind"])
+		var rcol := Color(0.98, 0.84, 0.16) if rk == "Gold" else (Color(0.75, 0.75, 0.78) if rk == "Stone" else Color(0.14, 0.44, 0.14))
+		_terrain_base_img.set_pixel(pt.x, pt.y, rcol)
+
+
 func _rebuild_texture() -> void:
 	if map_tiles.size() < map_width * map_height:
 		return
 	var fog_ok := fog_grid.size() == map_width * map_height
-	var elev_ok := map_elevation.size() == map_width * map_height
-	var half_w := float(DIA_W) * 0.5
-	var half_h := float(DIA_H) * 0.5
-	var mw_f := float(map_width)
-	var mh_f := float(map_height)
-	var clear_col := Color(0, 0, 0, 0)
-	var shroud_col := Color(0.03, 0.03, 0.04, 1.0)
+	var res_arr: Array = snapshot.get("static_resources", snapshot.get("resources", []))
+	var res_cnt: int = int(snapshot.get("static_res_sig", res_arr.size()))
+	if _base_dirty or _base_check_accum >= 0.48:
+		_base_check_accum = 0.0
+		var fhash := _compute_fog_hash() if fog_ok else -2
+		if _base_dirty or fhash != _last_fog_hash or res_cnt != _last_res_count:
+			_last_fog_hash = fhash
+			_last_res_count = res_cnt
+			_base_dirty = false
+			_rebuild_terrain_base(fog_ok, res_arr)
 
-	for py in range(DIA_H):
-		var v := (float(py) + 0.5 - half_h) / half_h
-		var abs_v := absf(v)
-		for px in range(DIA_W):
-			var u := (float(px) + 0.5 - half_w) / half_w
-			if absf(u) + abs_v > 1.0:
-				_img.set_pixel(px, py, clear_col)
-				continue
-			var nx := (v + 1.0 + u) * 0.5
-			var ny := (v + 1.0 - u) * 0.5
-			var tx := clampi(int(nx * mw_f), 0, map_width - 1)
-			var ty := clampi(int(ny * mh_f), 0, map_height - 1)
-			var idx := ty * map_width + tx
-			var fog := fog_grid[idx] if fog_ok else 2
-			if fog == 0:
-				_img.set_pixel(px, py, shroud_col)
-				continue
-			var col := _tile_color(map_tiles[idx])
-			if elev_ok:
-				var elev := map_elevation[idx]
-				if elev > 0:
-					col = col.lightened(float(elev) * 0.08)
-			if fog == 1:
-				col = col * 0.48
-				col.a = 1.0
-			_img.set_pixel(px, py, col)
+	# Ultra-fast C++ blit of cached terrain+fog+resources base, then overlay dynamic buildings/units!
+	_img.copy_from(_terrain_base_img)
 
 	var pcols: Dictionary = {}
 	for p in snapshot.get("players", []):
 		var rgb: Array = p.get("color_rgb", [220, 220, 220])
 		pcols[int(p["player_id"])] = Color(float(rgb[0]) / 255.0, float(rgb[1]) / 255.0, float(rgb[2]) / 255.0)
-
-	for r in snapshot.get("resources", []):
-		var t: Dictionary = r["tile"]
-		var pt := _tile_to_dia_px(float(t["x"]) + 0.5, float(t["y"]) + 0.5)
-		var rcol := Color(0.98, 0.84, 0.16) if str(r["kind"]) == "Gold" else (Color(0.75, 0.75, 0.78) if str(r["kind"]) == "Stone" else Color(0.14, 0.44, 0.14))
-		_img.set_pixel(pt.x, pt.y, rcol)
 
 	for b in snapshot.get("buildings", []):
 		var t: Dictionary = b["tile"]
@@ -198,7 +274,8 @@ func _tile_color(tid: int) -> Color:
 
 
 func _diamond_rect() -> Rect2:
-	var pad := 6.0
+	# In Original 1997 mode, Minimap is anchored pixel-accurately to the carved 219x109 diamond cutout -> zero extra inset!
+	var pad := 0.0 if is_original_theme else 6.0
 	var avail_w := maxf(size.x - pad * 2.0, 20.0)
 	var avail_h := maxf(size.y - pad * 2.0, 10.0)
 	var dia_w := minf(avail_w, avail_h * 2.0)

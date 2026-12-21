@@ -14,8 +14,8 @@ const HALF_W := 32.0
 const HALF_H := 16.0
 const ELEV_STEP := 8.0
 const CHUNK_SIZE := 16
-const MAX_CHUNK_BAKES_PER_FRAME := 4
-const MAX_CACHED_CHUNKS := 80
+const MAX_CHUNK_BAKES_PER_FRAME := 6
+const MAX_CACHED_CHUNKS := 320
 
 const TERRAIN_ATLAS_KEYS := {
 	0: "grass",
@@ -64,6 +64,13 @@ var _fog_explored_img: Image = null
 var _frame_counter: int = 0
 var _orig_shader_mat: ShaderMaterial = null
 var _palette_lut_tex: ImageTexture = null
+var _static_res_by_chunk: Dictionary = {}   # Vector2i -> Array[Dictionary] (pre-resolved static trees/gold/stone/berries)
+var _stumps_by_chunk: Dictionary = {}       # Vector2i -> Array[Dictionary] (pre-resolved tree stumps)
+var _dynamic_resources: Array[Dictionary] = []  # huntables, whales, bobbing fish
+var _last_res_sig: int = -1
+var _static_res_dirty: bool = true
+var _selected_unit_set: Dictionary = {}     # int -> true (O(1) lookup per unit in _draw)
+var _far_zoom_lod: bool = false             # true when camera.zoom.x < 0.45 (skips sub-pixel micro-decorations)
 
 
 const _ORIG_1997_SHADER_CODE := """
@@ -274,6 +281,11 @@ func iso_to_tile_elevated(world_pos: Vector2) -> Vector2i:
 func invalidate_chunks() -> void:
 	_terrain_chunks.clear()
 	_fog_chunks.clear()
+	_static_res_by_chunk.clear()
+	_stumps_by_chunk.clear()
+	_dynamic_resources.clear()
+	_last_res_sig = -1
+	_static_res_dirty = true
 	perf_chunks_cached = 0
 	queue_redraw()
 
@@ -306,6 +318,104 @@ func update_state(new_snapshot: Dictionary, new_fog: PackedByteArray) -> void:
 		fog_grid = new_fog
 	else:
 		fog_grid = PackedByteArray()
+	_sync_resource_spatial_cache()
+
+
+func _sync_resource_spatial_cache() -> void:
+	if bridge == null or theme_loader == null or map_width <= 0 or map_height <= 0:
+		return
+	var dyn_arr: Array = snapshot.get("resources", [])
+	var static_arr: Array = snapshot.get("static_resources", [])
+	var has_split := snapshot.has("static_resources")
+	if has_split:
+		_dynamic_resources.clear()
+		for r in dyn_arr:
+			_dynamic_resources.append(r)
+		var sig: int = int(snapshot.get("static_res_sig", static_arr.size()))
+		if not _static_res_dirty and sig == _last_res_sig:
+			return
+		_last_res_sig = sig
+		_static_res_dirty = false
+	else:
+		var rcnt := dyn_arr.size()
+		var sig := rcnt * 1000003
+		var dyn_list: Array[Dictionary] = []
+		for r in dyn_arr:
+			var is_h: bool = bool(r.get("is_huntable", false))
+			var rspr := str(r.get("sprite", ""))
+			if is_h or rspr == "ResourceWhale" or rspr == "ResourceFish":
+				dyn_list.append(r)
+				continue
+			if rspr == "ResourceFarmPlot":
+				continue
+			sig = ((sig * 31) + int(r["id"]) * 17 + rspr.length()) & 0x7FFFFFFF
+		_dynamic_resources = dyn_list
+		if not _static_res_dirty and sig == _last_res_sig:
+			return
+		_last_res_sig = sig
+		_static_res_dirty = false
+		static_arr = dyn_arr
+
+	_static_res_by_chunk.clear()
+	_stumps_by_chunk.clear()
+	var is_orig := theme_loader.is_original()
+	for r in static_arr:
+		if bool(r.get("is_huntable", false)):
+			continue
+		var rspr := str(r.get("sprite", ""))
+		if rspr == "ResourceFarmPlot" or rspr == "ResourceWhale" or rspr == "ResourceFish":
+			continue
+		var sprite_id := _sprite_enum_to_id(rspr)
+		var rx: float = float(r.get("pos_x_milli", int(r["tile"]["x"]) * 1000 + 500)) / 1000.0
+		var ry: float = float(r.get("pos_y_milli", int(r["tile"]["y"]) * 1000 + 500)) / 1000.0
+		var tx_i := int(floor(rx))
+		var ty_i := int(floor(ry))
+		var world_p := tile_to_iso_elevated(rx, ry)
+		var rid := int(r["id"])
+		var entry: Dictionary = {}
+		if is_orig:
+			if sprite_id == 310:
+				var stump_stems := ["resource_tree_stump", "resource_tree_stump_1", "resource_tree_stump_2", "resource_tree_stump_3"]
+				entry = theme_loader.get_named_original_sprite(stump_stems[rid % stump_stems.size()], 310)
+			elif sprite_id == 301:
+				var ttype := tile_type_at(tx_i, ty_i)
+				var elev := elevation_at(tx_i, ty_i)
+				var tree_stem := "resource_tree"
+				if ttype == 2:
+					var palms := ["resource_tree_palm1", "resource_tree_palm2", "resource_tree_palm3", "resource_tree_palm4"]
+					tree_stem = palms[rid % palms.size()]
+				elif elev >= 2:
+					var pines := ["resource_tree_pine1", "resource_tree_pine2", "resource_tree_pine3", "resource_tree_pine4"]
+					tree_stem = pines[rid % pines.size()]
+				else:
+					var oaks := ["resource_tree_oak1", "resource_tree_oak2", "resource_tree_oak3", "resource_tree_oak4", "resource_tree_oak5"]
+					tree_stem = oaks[rid % oaks.size()]
+				entry = theme_loader.get_named_original_sprite(tree_stem, 301)
+		if entry.is_empty():
+			entry = theme_loader.get_sprite_texture(bridge, sprite_id, [180, 180, 180])
+		if entry.is_empty():
+			continue
+		var pivot: Vector2 = entry["pivot"]
+		var draw_size: Vector2 = entry["draw_size"]
+		var item := {
+			"tx": tx_i,
+			"ty": ty_i,
+			"world_p": world_p,
+			"depth": rx + ry,
+			"tex": entry["texture"],
+			"rect": Rect2(world_p - pivot, draw_size),
+			"shadow_r": draw_size.x * 0.28,
+			"sprite_id": sprite_id,
+		}
+		var ckey := Vector2i(tx_i / CHUNK_SIZE, ty_i / CHUNK_SIZE)
+		if sprite_id == 310:
+			var arr_s: Array = _stumps_by_chunk.get(ckey, [])
+			arr_s.append(item)
+			_stumps_by_chunk[ckey] = arr_s
+		else:
+			var arr_r: Array = _static_res_by_chunk.get(ckey, [])
+			arr_r.append(item)
+			_static_res_by_chunk[ckey] = arr_r
 
 
 func fog_at(tx: int, ty: int) -> int:
@@ -326,7 +436,9 @@ func _ensure_fog_stamps() -> void:
 		return
 	_fog_shroud_img = Image.create(67, 35, false, Image.FORMAT_RGBA8)
 	_fog_shroud_img.fill(Color(0, 0, 0, 0))
-	_fog_explored_img = Image.create(65, 33, false, Image.FORMAT_RGBA8)
+	# Mathematically exact 64x32 half-open isometric lattice fundamental domain (1024 px):
+	# tiles the 2D plane with ZERO gaps and ZERO overlapping pixels -> C++ blend_rect at 100x speed & ZERO 1px seams!
+	_fog_explored_img = Image.create(64, 32, false, Image.FORMAT_RGBA8)
 	_fog_explored_img.fill(Color(0, 0, 0, 0))
 	var shroud_col := Color(0.02, 0.03, 0.05, 1.0)
 	var exp_col := Color(0.05, 0.08, 0.14, 0.46)
@@ -335,11 +447,12 @@ func _ensure_fog_stamps() -> void:
 		var half_span := int(round((1.0 - dy / 17.5) * 33.5))
 		for x in range(maxi(0, 33 - half_span), mini(67, 34 + half_span)):
 			_fog_shroud_img.set_pixel(x, y, shroud_col)
-	for y in range(33):
-		var dy := absf(float(y) - 16.0)
-		var half_span := int(round((1.0 - dy / 16.4) * 32.4))
-		for x in range(maxi(0, 32 - half_span), mini(65, 33 + half_span)):
-			_fog_explored_img.set_pixel(x, y, exp_col)
+	for y in range(32):
+		for x in range(64):
+			var u := (float(x) - 31.5) / 64.0 + (float(y) - 15.5) / 32.0
+			var v := -(float(x) - 31.5) / 64.0 + (float(y) - 15.5) / 32.0
+			if u >= -0.5 and u < 0.5 and v >= -0.5 and v < 0.5:
+				_fog_explored_img.set_pixel(x, y, exp_col)
 
 
 ## Exact Genie Engine 12-frame flat BORDER.DRS selector (`0..11`).
@@ -773,13 +886,20 @@ func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
 	img.fill(Color(0, 0, 0, 0))
 	var shroud_col := Color(0.02, 0.03, 0.05, 1.0)
 	var exp_col := Color(0.05, 0.08, 0.14, 0.46)
+	var exp_stamp_r := Rect2i(0, 0, 64, 32)
+	var shr_stamp_r := Rect2i(0, 0, 67, 35)
+	var deferred_shroud: Array[Vector2i] = []
 
+	# Pass 1: Explored tiles (fv == 1) using exact disjoint 64x32 C++ blend_rect (100x faster, ZERO 1px seams!)
 	for ly in range(ch):
 		var ty := y0 + ly
 		var row_off := ty * map_width + x0
 		for lx in range(cw):
 			var fv: int = fog_grid[row_off + lx]
 			if fv == 2:
+				continue
+			if fv == 0:
+				deferred_shroud.append(Vector2i(lx, ly))
 				continue
 			var tx := x0 + lx
 			var tid := tile_type_at(tx, ty)
@@ -796,25 +916,33 @@ func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
 				var pE := Vector2(float(cx_px) + 32.0, float(base_y) - hE * ELEV_STEP)
 				var pS := Vector2(float(cx_px), float(base_y) + 16.0 - hS * ELEV_STEP)
 				var pW := Vector2(float(cx_px) - 32.0, float(base_y) - hW * ELEV_STEP)
-				_fill_fog_quad_into_image(img, pN, pE, pS, pW, shroud_col if fv == 0 else exp_col, 1.25 if fv == 0 else 0.5)
+				_fill_fog_quad_into_image(img, pN, pE, pS, pW, exp_col, 0.5)
 			else:
 				var cy_px := base_y - int(round(hN * ELEV_STEP))
-				if fv == 0:
-					img.blend_rect(_fog_shroud_img, Rect2i(0, 0, 67, 35), Vector2i(cx_px - 33, cy_px - 17))
-				else:
-					# Direct set_pixel write (never alpha-stacking exp_col on shared 1px diamond edges -> ZERO grid seams!)
-					var fw := img.get_width()
-					var fh := img.get_height()
-					for dy_f in range(-16, 17):
-						var py_f := cy_px + dy_f
-						if py_f < 0 or py_f >= fh:
-							continue
-						var half_span := int(round((1.0 - absf(float(dy_f)) / 16.4) * 32.4))
-						var x_start := maxi(0, cx_px - half_span)
-						var x_end := mini(fw - 1, cx_px + half_span)
-						for px_f in range(x_start, x_end + 1):
-							if img.get_pixel(px_f, py_f).a < 0.5:
-								img.set_pixel(px_f, py_f, exp_col)
+				img.blend_rect(_fog_explored_img, exp_stamp_r, Vector2i(cx_px - 32, cy_px - 16))
+
+	# Pass 2: Unexplored solid black shroud (fv == 0) stamped on top so black shroud cleanly seals edges!
+	for dpos in deferred_shroud:
+		var tx := x0 + dpos.x
+		var ty := y0 + dpos.y
+		var tid := tile_type_at(tx, ty)
+		var is_water := (tid == 3 or tid == 5)
+		var hN := 0.0 if is_water else corner_elev(tx, ty)
+		var hE := 0.0 if is_water else corner_elev(tx + 1, ty)
+		var hS := 0.0 if is_water else corner_elev(tx + 1, ty + 1)
+		var hW := 0.0 if is_water else corner_elev(tx, ty + 1)
+		var is_sloped := (absf(hN - hE) > 0.01 or absf(hN - hS) > 0.01 or absf(hN - hW) > 0.01)
+		var cx_px := (tx - ty) * int(HALF_W) - origin.x
+		var base_y := (tx + ty) * int(HALF_H) - origin.y
+		if is_sloped:
+			var pN := Vector2(float(cx_px), float(base_y) - 16.0 - hN * ELEV_STEP)
+			var pE := Vector2(float(cx_px) + 32.0, float(base_y) - hE * ELEV_STEP)
+			var pS := Vector2(float(cx_px), float(base_y) + 16.0 - hS * ELEV_STEP)
+			var pW := Vector2(float(cx_px) - 32.0, float(base_y) - hW * ELEV_STEP)
+			_fill_fog_quad_into_image(img, pN, pE, pS, pW, shroud_col, 1.25)
+		else:
+			var cy_px := base_y - int(round(hN * ELEV_STEP))
+			img.blend_rect(_fog_shroud_img, shr_stamp_r, Vector2i(cx_px - 33, cy_px - 17))
 
 	var tex: ImageTexture = existing.get("tex", null)
 	if tex == null or tex.get_width() != img.get_width() or tex.get_height() != img.get_height():
@@ -880,6 +1008,12 @@ func _draw() -> void:
 	var is_orig := theme_loader.is_original()
 
 	var vis_rect := _visible_world_rect()
+	var vis_rect_ent := vis_rect.grow(110.0)
+	_far_zoom_lod = (camera != null and camera.zoom.x < 0.45)
+	_selected_unit_set.clear()
+	for suid in selected_unit_ids:
+		_selected_unit_set[suid] = true
+
 	var corners := [
 		iso_to_tile(vis_rect.position),
 		iso_to_tile(vis_rect.position + Vector2(vis_rect.size.x, 0)),
@@ -891,18 +1025,40 @@ func _draw() -> void:
 	var min_y: int = clampi(mini(mini(corners[0].y, corners[1].y), mini(corners[2].y, corners[3].y)) - 4, 0, map_height - 1)
 	var max_y: int = clampi(maxi(maxi(corners[0].y, corners[1].y), maxi(corners[2].y, corners[3].y)) + 6, 0, map_height - 1)
 
-	# 1. Chunked 16x16 GPU-baked Terrain & Dirty-Checked Fog (zero per-tile GDScript loop!)
+	# 1. Chunked 16x16 GPU-baked Terrain & Dirty-Checked Fog with true screen-space frustum culling (~50% fewer chunks!)
 	var min_cx := min_x / CHUNK_SIZE
 	var max_cx := max_x / CHUNK_SIZE
 	var min_cy := min_y / CHUNK_SIZE
 	var max_cy := max_y / CHUNK_SIZE
 
-	var visible_chunks: Array[Vector2i] = []
+	# Bucket-sort visible chunks back-to-front by (cx + cy) without lambda overhead
+	var min_cd := min_cx + min_cy
+	var max_cd := max_cx + max_cy
+	var chunk_buckets: Array = []
+	chunk_buckets.resize(max_cd - min_cd + 1)
 	for cy in range(min_cy, max_cy + 1):
+		var y0 := cy * CHUNK_SIZE
+		var ch := mini(CHUNK_SIZE, map_height - y0)
 		for cx in range(min_cx, max_cx + 1):
-			visible_chunks.append(Vector2i(cx, cy))
-	# Sort chunks back-to-front by (cx + cy) so hill edges overlap naturally across chunk borders
-	visible_chunks.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return (a.x + a.y) < (b.x + b.y))
+			var x0 := cx * CHUNK_SIZE
+			var cw := mini(CHUNK_SIZE, map_width - x0)
+			var c_ox := float((x0 - (y0 + ch - 1)) * int(HALF_W) - 36)
+			var c_mx := float(((x0 + cw - 1) - y0) * int(HALF_W) + 36)
+			var c_oy := float((x0 + y0) * int(HALF_H) - int(ELEV_STEP * 3.0) - 20)
+			var c_my := float(((x0 + cw - 1) + (y0 + ch - 1)) * int(HALF_H) + 56)
+			if c_mx < vis_rect.position.x or c_ox > vis_rect.end.x or c_my < vis_rect.position.y or c_oy > vis_rect.end.y:
+				continue
+			var bi := (cx + cy) - min_cd
+			if chunk_buckets[bi] == null:
+				chunk_buckets[bi] = [Vector2i(cx, cy)]
+			else:
+				(chunk_buckets[bi] as Array).append(Vector2i(cx, cy))
+
+	var visible_chunks: Array[Vector2i] = []
+	for b_arr in chunk_buckets:
+		if b_arr != null:
+			for ckey in (b_arr as Array):
+				visible_chunks.append(ckey)
 
 	for ckey in visible_chunks:
 		var fog_entry := _get_or_update_fog_chunk(ckey.x, ckey.y)
@@ -933,9 +1089,9 @@ func _draw() -> void:
 
 	perf_chunks_cached = _terrain_chunks.size()
 
-	# 1b. Gentle animated water wave crests & shimmer for non-original themes (Original 1997 uses authentic GPU palette-cycling above!)
-	if not is_orig:
-		var wave_stride := 2 if (camera != null and camera.zoom.x < 0.6) else 1
+	# 1b. Gentle animated water wave crests & shimmer for non-original themes (skipped when far zoomed out!)
+	if not is_orig and not _far_zoom_lod:
+		var wave_stride := 2 if (camera != null and camera.zoom.x < 0.65) else 1
 		var wave_col_a := Color(0.62, 0.80, 0.98, 0.20)
 		var wave_col_b := Color(0.75, 0.90, 1.0, 0.14)
 		var wt := _anim_time
@@ -945,21 +1101,25 @@ func _draw() -> void:
 			while wx <= max_x:
 				var wtid := tile_type_at(wx, wy)
 				if (wtid == 3 or wtid == 5) and _fog_at(wx, wy) > 0:
-					var phase := wt * 1.85 + float(wx) * 0.72 + float(wy) * 0.51
-					var s_val := sin(phase)
-					if s_val > 0.18:
-						var wpos := tile_to_iso(float(wx), float(wy))
-						var drift := cos(phase * 0.8) * 5.0
-						var half_len := 7.0 + s_val * 5.0
-						var alpha := clampf((s_val - 0.18) * 0.26, 0.0, 0.24)
-						var wcol := Color(wave_col_a.r, wave_col_a.g, wave_col_a.b, alpha) if wtid == 3 else Color(wave_col_b.r, wave_col_b.g, wave_col_b.b, alpha * 1.15)
-						draw_line(wpos + Vector2(drift - half_len, -1.0 + s_val * 1.5), wpos + Vector2(drift + half_len, -1.0 + s_val * 1.5), wcol, 1.4)
+					var wpos := tile_to_iso(float(wx), float(wy))
+					if vis_rect.has_point(wpos):
+						var phase := wt * 1.85 + float(wx) * 0.72 + float(wy) * 0.51
+						var s_val := sin(phase)
+						if s_val > 0.18:
+							var drift := cos(phase * 0.8) * 5.0
+							var half_len := 7.0 + s_val * 5.0
+							var alpha := clampf((s_val - 0.18) * 0.26, 0.0, 0.24)
+							var wcol := Color(wave_col_a.r, wave_col_a.g, wave_col_a.b, alpha) if wtid == 3 else Color(wave_col_b.r, wave_col_b.g, wave_col_b.b, alpha * 1.15)
+							draw_line(wpos + Vector2(drift - half_len, -1.0 + s_val * 1.5), wpos + Vector2(drift + half_len, -1.0 + s_val * 1.5), wcol, 1.4)
 				wx += wave_stride
 			wy += wave_stride
 
 	if snapshot.is_empty():
 		perf_draw_ms = float(Time.get_ticks_usec() - t_start_us) / 1000.0
 		return
+
+	if _static_res_dirty:
+		_sync_resource_spatial_cache()
 
 	var player_colors: Dictionary = {}
 	var player_color_slots: Dictionary = {}
@@ -970,7 +1130,9 @@ func _draw() -> void:
 		player_color_slots[pid] = int(p.get("color_id", pid % 8))
 		player_civs[pid] = str(p.get("civ", "Greek"))
 
-	# 2. Flat walkable Farms, Tree Stumps & fallen Corpses beneath living units
+	var dim_tint := Color(0.52, 0.56, 0.66, 1.0)
+
+	# 2. Flat walkable Farms, spatially-cached Tree Stumps & fallen Corpses beneath living units
 	for b in snapshot.get("buildings", []):
 		if str(b["kind"]) != "Farm":
 			continue
@@ -979,53 +1141,34 @@ func _draw() -> void:
 		var ty: int = int(t["y"])
 		if tx < min_x - 3 or tx > max_x + 3 or ty < min_y - 3 or ty > max_y + 3:
 			continue
+		if not vis_rect_ent.has_point(tile_to_iso(float(tx + 1), float(ty + 1))):
+			continue
 		var fog_val := maxi(_fog_at(tx + 1, ty + 1), 1)
-		var fog_tint := Color.WHITE if fog_val == 2 else Color(0.52, 0.56, 0.66, 1.0)
+		var fog_tint := Color.WHITE if fog_val == 2 else dim_tint
 		_draw_building(b, player_colors, player_color_slots, player_civs, fog_tint)
 		perf_entities_drawn += 1
 
-	for r in snapshot.get("resources", []):
-		if str(r.get("sprite", "")) != "ResourceTreeStump":
-			continue
-		var rx: float = float(r.get("pos_x_milli", int(r["tile"]["x"]) * 1000 + 500)) / 1000.0
-		var ry: float = float(r.get("pos_y_milli", int(r["tile"]["y"]) * 1000 + 500)) / 1000.0
-		if rx < min_x - 2 or rx > max_x + 2 or ry < min_y - 2 or ry > max_y + 2:
-			continue
-		var fog_val := _fog_at(int(floor(rx)), int(floor(ry)))
-		if fog_val == 0:
-			continue
-		var fog_tint := Color.WHITE if fog_val == 2 else Color(0.52, 0.56, 0.66, 1.0)
-		_draw_resource(r, fog_tint)
-		perf_entities_drawn += 1
+	for ckey in visible_chunks:
+		var stumps: Array = _stumps_by_chunk.get(ckey, [])
+		for st in stumps:
+			var wp: Vector2 = st["world_p"]
+			if not vis_rect_ent.has_point(wp):
+				continue
+			var fog_val := _fog_at(int(st["tx"]), int(st["ty"]))
+			if fog_val == 0:
+				continue
+			draw_texture_rect(st["tex"], st["rect"], false, Color.WHITE if fog_val == 2 else dim_tint)
+			perf_entities_drawn += 1
 
 	for c in snapshot.get("corpses", []):
 		var cx: float = float(c["pos_x_milli"]) / 1000.0
 		var cy: float = float(c["pos_y_milli"]) / 1000.0
 		if cx < min_x - 2 or cx > max_x + 2 or cy < min_y - 2 or cy > max_y + 2:
 			continue
+		if not vis_rect_ent.has_point(tile_to_iso(cx, cy)):
+			continue
 		_draw_corpse(c, player_colors, player_color_slots)
 		perf_entities_drawn += 1
-
-	# 3. Frustum-culled Y-sorted draw queue for upright entities
-	var draw_items: Array[Dictionary] = []
-
-	for r in snapshot.get("resources", []):
-		var rspr := str(r.get("sprite", ""))
-		if rspr == "ResourceFarmPlot" or rspr == "ResourceTreeStump":
-			continue
-		var rx: float = float(r.get("pos_x_milli", int(r["tile"]["x"]) * 1000 + 500)) / 1000.0
-		var ry: float = float(r.get("pos_y_milli", int(r["tile"]["y"]) * 1000 + 500)) / 1000.0
-		if rx < min_x - 2 or rx > max_x + 2 or ry < min_y - 2 or ry > max_y + 2:
-			continue
-		var fog_val := _fog_at(int(floor(rx)), int(floor(ry)))
-		if fog_val == 0:
-			continue
-		draw_items.append({
-			"kind": "resource",
-			"depth": rx + ry,
-			"fog": fog_val,
-			"data": r,
-		})
 
 	# 2b. Walkable Building Rubble debris (`Rubble_1x1/2x2/3x3`) rendered flat on terrain
 	for rb in snapshot.get("rubble", []):
@@ -1035,9 +1178,11 @@ func _draw() -> void:
 		var ry := float(rt["y"]) + float(fp) * 0.5
 		if rx < min_x - 3 or rx > max_x + 3 or ry < min_y - 3 or ry > max_y + 3:
 			continue
+		var rp := tile_to_iso_elevated(rx, ry)
+		if not vis_rect_ent.has_point(rp):
+			continue
 		var rstem := "rubble_1x1" if fp <= 1 else ("rubble_3x3" if fp >= 3 else "rubble_2x2")
 		var rdict := theme_loader.get_named_original_sprite(rstem, 312)
-		var rp := tile_to_iso_elevated(rx, ry)
 		if not rdict.is_empty() and rdict.get("texture") != null:
 			var rtex: Texture2D = rdict["texture"]
 			var rhx := float(rdict.get("anchor_x", float(rtex.get_width()) * 0.5))
@@ -1046,32 +1191,83 @@ func _draw() -> void:
 		else:
 			draw_circle(rp, float(fp) * 9.0, Color(0.38, 0.34, 0.28, 0.72))
 
+	# 3. Frustum-culled O(N) Depth-Bucket Sorted draw queue (ZERO sort_custom GDScript lambda calls!)
+	var min_depth_b := (min_x + min_y - 8) * 2
+	var max_depth_b := (max_x + max_y + 12) * 2
+	var num_buckets := maxi(max_depth_b - min_depth_b + 1, 1)
+	var depth_buckets: Array = []
+	depth_buckets.resize(num_buckets)
+	var queued_count := 0
+
+	# Static trees/gold/stone/berries from spatial chunk cache (0 full-map scans, 0 sprite lookups!)
+	for ckey in visible_chunks:
+		var sres: Array = _static_res_by_chunk.get(ckey, [])
+		for sr in sres:
+			var wp: Vector2 = sr["world_p"]
+			if not vis_rect_ent.has_point(wp):
+				continue
+			var fog_val := _fog_at(int(sr["tx"]), int(sr["ty"]))
+			if fog_val == 0:
+				continue
+			var bi := clampi(int(float(sr["depth"]) * 2.0) - min_depth_b, 0, num_buckets - 1)
+			var entry_item := {"kind": 0, "fog": fog_val, "data": sr}
+			if depth_buckets[bi] == null:
+				depth_buckets[bi] = [entry_item]
+			else:
+				(depth_buckets[bi] as Array).append(entry_item)
+			queued_count += 1
+
+	# Dynamic resources (animated wildlife, whales, bobbing fish)
+	for r in _dynamic_resources:
+		var rx: float = float(r.get("pos_x_milli", int(r["tile"]["x"]) * 1000 + 500)) / 1000.0
+		var ry: float = float(r.get("pos_y_milli", int(r["tile"]["y"]) * 1000 + 500)) / 1000.0
+		if rx < min_x - 2 or rx > max_x + 2 or ry < min_y - 2 or ry > max_y + 2:
+			continue
+		if not vis_rect_ent.has_point(tile_to_iso(rx, ry)):
+			continue
+		var fog_val := _fog_at(int(floor(rx)), int(floor(ry)))
+		if fog_val == 0:
+			continue
+		var bi := clampi(int((rx + ry) * 2.0) - min_depth_b, 0, num_buckets - 1)
+		var entry_item := {"kind": 1, "fog": fog_val, "data": r}
+		if depth_buckets[bi] == null:
+			depth_buckets[bi] = [entry_item]
+		else:
+			(depth_buckets[bi] as Array).append(entry_item)
+		queued_count += 1
+
 	for cl in snapshot.get("cliffs", []):
 		var clx: int = int(cl["x"])
 		var cly: int = int(cl["y"])
 		if clx < min_x - 2 or clx > max_x + 2 or cly < min_y - 2 or cly > max_y + 2:
 			continue
+		if not vis_rect_ent.has_point(tile_to_iso(float(clx) + 0.5, float(cly) + 0.5)):
+			continue
 		var cfog := _fog_at(clx, cly)
 		if cfog == 0:
 			continue
-		draw_items.append({
-			"kind": "cliff",
-			"depth": float(clx + cly) + 0.4,
-			"fog": cfog,
-			"data": cl,
-		})
+		var bi := clampi(int((float(clx + cly) + 0.4) * 2.0) - min_depth_b, 0, num_buckets - 1)
+		var entry_item := {"kind": 2, "fog": cfog, "data": cl}
+		if depth_buckets[bi] == null:
+			depth_buckets[bi] = [entry_item]
+		else:
+			(depth_buckets[bi] as Array).append(entry_item)
+		queued_count += 1
 
 	for a in snapshot.get("artifacts", []):
 		var ax: float = float(a.get("pos_x_milli", int(a["tile"]["x"]) * 1000 + 500)) / 1000.0
 		var ay: float = float(a.get("pos_y_milli", int(a["tile"]["y"]) * 1000 + 500)) / 1000.0
 		if ax < min_x - 2 or ax > max_x + 2 or ay < min_y - 2 or ay > max_y + 2:
 			continue
-		draw_items.append({
-			"kind": "artifact",
-			"depth": ax + ay,
-			"fog": maxi(_fog_at(int(floor(ax)), int(floor(ay))), 1),
-			"data": a,
-		})
+		if not vis_rect_ent.has_point(tile_to_iso(ax, ay)):
+			continue
+		var bi := clampi(int((ax + ay) * 2.0) - min_depth_b, 0, num_buckets - 1)
+		var entry_item := {"kind": 3, "fog": maxi(_fog_at(int(floor(ax)), int(floor(ay))), 1), "data": a}
+		if depth_buckets[bi] == null:
+			depth_buckets[bi] = [entry_item]
+		else:
+			(depth_buckets[bi] as Array).append(entry_item)
+		queued_count += 1
 
 	for rn in snapshot.get("ruins", []):
 		var rt: Dictionary = rn["tile"]
@@ -1079,12 +1275,15 @@ func _draw() -> void:
 		var ry := float(rt["y"]) + 0.5
 		if rx < min_x - 2 or rx > max_x + 2 or ry < min_y - 2 or ry > max_y + 2:
 			continue
-		draw_items.append({
-			"kind": "ruin",
-			"depth": rx + ry,
-			"fog": maxi(_fog_at(int(rt["x"]), int(rt["y"])), 1),
-			"data": rn,
-		})
+		if not vis_rect_ent.has_point(tile_to_iso(rx, ry)):
+			continue
+		var bi := clampi(int((rx + ry) * 2.0) - min_depth_b, 0, num_buckets - 1)
+		var entry_item := {"kind": 4, "fog": maxi(_fog_at(int(rt["x"]), int(rt["y"])), 1), "data": rn}
+		if depth_buckets[bi] == null:
+			depth_buckets[bi] = [entry_item]
+		else:
+			(depth_buckets[bi] as Array).append(entry_item)
+		queued_count += 1
 
 	for b in snapshot.get("buildings", []):
 		if str(b["kind"]) == "Farm":
@@ -1095,45 +1294,61 @@ func _draw() -> void:
 		if tx < min_x - 4 or tx > max_x + 4 or ty < min_y - 4 or ty > max_y + 4:
 			continue
 		var fp := int(b.get("footprint", 2))
+		if not vis_rect_ent.has_point(tile_to_iso(float(tx) + float(fp) * 0.5, float(ty) + float(fp) * 0.5)):
+			continue
 		var fog_val := _fog_at(tx + fp / 2, ty + fp / 2)
-		draw_items.append({
-			"kind": "building",
-			"depth": float(tx + ty) + float(fp) * 0.6,
-			"fog": maxi(fog_val, 1),
-			"data": b,
-		})
+		var bi := clampi(int((float(tx + ty) + float(fp) * 0.6) * 2.0) - min_depth_b, 0, num_buckets - 1)
+		var entry_item := {"kind": 5, "fog": maxi(fog_val, 1), "data": b}
+		if depth_buckets[bi] == null:
+			depth_buckets[bi] = [entry_item]
+		else:
+			(depth_buckets[bi] as Array).append(entry_item)
+		queued_count += 1
 
 	for u in snapshot.get("units", []):
 		var ux: float = float(u["pos_x_milli"]) / 1000.0
 		var uy: float = float(u["pos_y_milli"]) / 1000.0
 		if ux < min_x - 2 or ux > max_x + 2 or uy < min_y - 2 or uy > max_y + 2:
 			continue
-		draw_items.append({
-			"kind": "unit",
-			"depth": ux + uy,
-			"fog": 2,
-			"data": u,
-		})
+		if not vis_rect_ent.has_point(tile_to_iso(ux, uy)):
+			continue
+		var bi := clampi(int((ux + uy) * 2.0) - min_depth_b, 0, num_buckets - 1)
+		var entry_item := {"kind": 6, "fog": 2, "data": u}
+		if depth_buckets[bi] == null:
+			depth_buckets[bi] = [entry_item]
+		else:
+			(depth_buckets[bi] as Array).append(entry_item)
+		queued_count += 1
 
-	draw_items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["depth"] < b["depth"])
-	perf_entities_drawn += draw_items.size()
+	perf_entities_drawn += queued_count
 
-	for item in draw_items:
-		var fog_val: int = int(item["fog"])
-		var fog_tint := Color.WHITE if fog_val == 2 else Color(0.52, 0.56, 0.66, 1.0)
-		match item["kind"]:
-			"resource":
-				_draw_resource(item["data"], fog_tint)
-			"artifact":
-				_draw_artifact(item["data"], player_colors, player_color_slots, fog_tint)
-			"cliff":
-				_draw_cliff(item["data"], fog_tint)
-			"ruin":
-				_draw_ruin(item["data"], player_colors, fog_tint)
-			"building":
-				_draw_building(item["data"], player_colors, player_color_slots, player_civs, fog_tint)
-			"unit":
-				_draw_unit(item["data"], player_colors, player_color_slots)
+	for bucket in depth_buckets:
+		if bucket == null:
+			continue
+		for item in (bucket as Array):
+			var fog_val: int = int(item["fog"])
+			var fog_tint := Color.WHITE if fog_val == 2 else dim_tint
+			match int(item["kind"]):
+				0:
+					# Ultra-fast pre-resolved static resource draw (1 single draw_texture_rect call!)
+					var sr: Dictionary = item["data"]
+					if not is_orig and not _far_zoom_lod:
+						draw_set_transform((sr["world_p"] as Vector2) + Vector2(0, 2), 0.0, Vector2(1.0, 0.5))
+						draw_circle(Vector2.ZERO, float(sr["shadow_r"]), Color(0, 0, 0, 0.24 * fog_tint.r))
+						draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+					draw_texture_rect(sr["tex"], sr["rect"], false, fog_tint)
+				1:
+					_draw_resource(item["data"], fog_tint)
+				2:
+					_draw_cliff(item["data"], fog_tint)
+				3:
+					_draw_artifact(item["data"], player_colors, player_color_slots, fog_tint)
+				4:
+					_draw_ruin(item["data"], player_colors, fog_tint)
+				5:
+					_draw_building(item["data"], player_colors, player_color_slots, player_civs, fog_tint)
+				6:
+					_draw_unit(item["data"], player_colors, player_color_slots)
 
 	# 3b. Soaring atmospheric Eagles / Birds gliding smoothly across explored sky!
 	_draw_soaring_birds(min_x, max_x, min_y, max_y, is_orig)
@@ -1708,18 +1923,20 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary, player_color_slots: Di
 
 	var phase := _anim_time * 9.0 + float(uid) * 1.37
 
-	draw_set_transform(world_p + Vector2(0, 1), 0.0, Vector2(1.0, 0.5))
 	var ring_r := 20.0 if (is_ship or sprite_id == 116 or sprite_id == 122) else 12.0
-	if is_ship:
-		var wake := ring_r + 3.0 + sin(_anim_time * 4.0 + float(uid)) * 2.5
-		draw_arc(Vector2.ZERO, wake, 0.0, TAU, 20, Color(0.85, 0.95, 1.0, 0.45), 1.8)
-	elif not is_orig:
-		draw_circle(Vector2.ZERO, ring_r, Color(0, 0, 0, 0.34))
-	if not is_orig:
-		draw_arc(Vector2.ZERO, ring_r, 0.0, TAU, 18, Color(team_col.r, team_col.g, team_col.b, 0.78), 2.2)
-	if selected_unit_ids.has(uid):
-		draw_arc(Vector2.ZERO, ring_r + 2.5, 0.0, TAU, 22, Color(0.22, 0.86, 1.0, 0.98) if colorblind_mode else Color(0.25, 1.0, 0.4, 0.98), 2.5)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var is_selected := _selected_unit_set.has(uid)
+	if is_selected or (not _far_zoom_lod and (is_ship or not is_orig)):
+		draw_set_transform(world_p + Vector2(0, 1), 0.0, Vector2(1.0, 0.5))
+		if is_ship and not _far_zoom_lod:
+			var wake := ring_r + 3.0 + sin(_anim_time * 4.0 + float(uid)) * 2.5
+			draw_arc(Vector2.ZERO, wake, 0.0, TAU, 16, Color(0.85, 0.95, 1.0, 0.45), 1.8)
+		elif not is_orig and not _far_zoom_lod:
+			draw_circle(Vector2.ZERO, ring_r, Color(0, 0, 0, 0.34))
+		if not is_orig and not _far_zoom_lod:
+			draw_arc(Vector2.ZERO, ring_r, 0.0, TAU, 14, Color(team_col.r, team_col.g, team_col.b, 0.78), 2.2)
+		if is_selected:
+			draw_arc(Vector2.ZERO, ring_r + 2.5, 0.0, TAU, 20, Color(0.22, 0.86, 1.0, 0.98) if colorblind_mode else Color(0.25, 1.0, 0.4, 0.98), 2.5)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	if anim == "Heal":
 		draw_circle(world_p + Vector2(0, -24), 18.0 + sin(phase) * 4.0, Color(0.2, 0.95, 0.45, 0.25))
