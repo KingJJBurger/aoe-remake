@@ -1987,4 +1987,116 @@ mod tests {
         assert_eq!(snap.players[0].civ, CivilizationId::Egyptian);
         assert_eq!(snap.players[1].civ, CivilizationId::Greek);
     }
+
+    #[test]
+    fn phase_p4_writing_shared_vision_under_attack_and_flares() {
+        let mut init = sample_8_player_init(88_004, MapSize::Small);
+        init.players.truncate(3);
+        init.players[0].team = 1;
+        init.players[1].team = 2;
+        init.players[2].team = 3;
+        init.reveal_map = RevealMap::Normal;
+        let mut world = SimWorld::new(&init);
+
+        // 1. Writing shared allied vision across different team numbers
+        let p1_tc_tile = world
+            .buildings
+            .values()
+            .find(|b| b.owner == 1 && b.kind == BuildingKind::TownCenter)
+            .unwrap()
+            .center()
+            .to_tile();
+        assert_eq!(
+            world.fog.visibility_at(1, p1_tc_tile),
+            0,
+            "Player 0 should not see Player 1's TC before allying & Writing"
+        );
+        world.apply_turn(&[
+            TurnCommand {
+                player_id: 0,
+                command: PlayerCommand::SetDiplomacy {
+                    target_player: 1,
+                    stance: DiplomaticStance::Ally,
+                },
+            },
+            TurnCommand {
+                player_id: 1,
+                command: PlayerCommand::SetDiplomacy {
+                    target_player: 0,
+                    stance: DiplomaticStance::Ally,
+                },
+            },
+        ]);
+        world.players.get_mut(&0).unwrap().techs.insert(TechId::Writing);
+        world.apply_turn(&[]);
+        assert_eq!(
+            world.fog.visibility_at(1, p1_tc_tile),
+            2,
+            "Researching Writing must share allied vision live into Player 0's Fog of War!"
+        );
+
+        // 2. Signal Flare: visible to self & ally, hidden from enemy!
+        let flare_tile = TileCoord::new(20, 20);
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::SendFlare { tile: flare_tile },
+        }]);
+        let snap_p0 = world.render_snapshot_for(Some(0));
+        let snap_p1 = world.render_snapshot_for(Some(1));
+        let snap_p2 = world.render_snapshot_for(Some(2));
+        assert_eq!(snap_p0.flares.len(), 1);
+        assert_eq!(snap_p1.flares.len(), 1, "Allied Player 1 must see Player 0's flare");
+        assert!(snap_p2.flares.is_empty(), "Enemy Player 2 must NOT see Player 0's flare");
+        assert!(
+            snap_p0
+                .events
+                .iter()
+                .any(|e| e.sound == crate::ids::SoundId::Flare),
+            "Flare command must emit SoundId::Flare"
+        );
+
+        // 3. UnderAttack alarm emitted when enemy damages unit
+        let v0_id = world
+            .units
+            .values()
+            .find(|u| u.owner == 0)
+            .unwrap()
+            .id;
+        let v0_tile = world.units[&v0_id].pos.to_tile();
+        let enemy_tile = world
+            .map
+            .nearest_walkable(TileCoord::new(v0_tile.x + 1, v0_tile.y), 4)
+            .unwrap();
+        let enemy_id = world.spawn_unit(2, UnitKind::Clubman, enemy_tile);
+        world.apply_turn(&[TurnCommand {
+            player_id: 2,
+            command: PlayerCommand::AttackTarget {
+                unit_ids: vec![enemy_id],
+                target_id: v0_id,
+            },
+        }]);
+        let mut saw_alarm = world
+            .render_snapshot_for(Some(0))
+            .events
+            .iter()
+            .any(|e| e.sound == crate::ids::SoundId::UnderAttack);
+        for _ in 0..30 {
+            if saw_alarm {
+                break;
+            }
+            world.apply_turn(&[]);
+            let s = world.render_snapshot_for(Some(0));
+            if s.events
+                .iter()
+                .any(|e| e.sound == crate::ids::SoundId::UnderAttack)
+            {
+                saw_alarm = true;
+                break;
+            }
+        }
+        assert!(
+            saw_alarm,
+            "Enemy attack on player unit must emit SoundId::UnderAttack!"
+        );
+    }
 }

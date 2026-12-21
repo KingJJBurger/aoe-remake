@@ -1195,6 +1195,34 @@ func _draw() -> void:
 			])
 			draw_polyline(diamond, Color(col.r, col.g, col.b, alpha), 2.5, true)
 
+	# 5c. Active Team Signal Flares (pulsing golden/team isometric beacons!)
+	for fl in snapshot.get("flares", []):
+		var ft: Dictionary = fl["tile"]
+		var fx: float = float(ft["x"]) + 0.5
+		var fy: float = float(ft["y"]) + 0.5
+		if fx < min_x - 3 or fx > max_x + 3 or fy < min_y - 3 or fy > max_y + 3:
+			continue
+		var fpos := tile_to_iso_elevated(fx, fy)
+		var fl_owner := int(fl.get("player_id", 0))
+		var rgb: Array = player_colors.get(fl_owner, [255, 220, 60])
+		var fcol := Color(float(rgb[0]) / 255.0, float(rgb[1]) / 255.0, float(rgb[2]) / 255.0)
+		var pulse := fmod(_anim_time * 2.2, 1.0)
+		for ring_i in range(2):
+			var rp := fmod(pulse + float(ring_i) * 0.5, 1.0)
+			var rx := lerpf(10.0, 44.0, rp)
+			var ry := rx * 0.5
+			var alpha := (1.0 - rp) * 0.92
+			var fpoly := PackedVector2Array([
+				fpos + Vector2(0.0, -ry),
+				fpos + Vector2(rx, 0.0),
+				fpos + Vector2(0.0, ry),
+				fpos + Vector2(-rx, 0.0),
+				fpos + Vector2(0.0, -ry),
+			])
+			draw_polyline(fpoly, Color(fcol.r, fcol.g, fcol.b, alpha), 3.0, true)
+		draw_line(fpos, fpos + Vector2(0.0, -48.0), Color(1.0, 0.95, 0.45, 0.85), 2.5)
+		draw_circle(fpos + Vector2(0.0, -48.0), 5.0 + sin(_anim_time * 9.0) * 1.6, Color(1.0, 0.92, 0.30, 0.95))
+
 	# 6. Build Ghost & Selection Box
 	if build_ghost_kind >= 0:
 		_draw_build_ghost()
@@ -1561,14 +1589,18 @@ func _draw_building(b: Dictionary, player_colors: Dictionary, player_color_slots
 	if build_pct >= 100 and max_hp > 0 and hp < int(max_hp * 0.75):
 		var hp_ratio := float(hp) / float(max_hp)
 		if is_orig:
-			var fire_key := "fire_large" if hp_ratio < 0.30 else ("fire_med" if hp_ratio < 0.55 else "fire_small")
+			var fire_key := "fire_xl" if hp_ratio < 0.20 else ("fire_large" if hp_ratio < 0.35 else ("fire_med" if hp_ratio < 0.55 else "fire_small"))
 			var fire_fx := theme_loader.get_fx_strip(fire_key)
+			if fire_fx.is_empty():
+				fire_fx = theme_loader.get_fx_strip("fire_large")
 			var smoke_fx := theme_loader.get_fx_strip("smoke")
 			var flame_offsets: Array[Vector2] = [Vector2(0.0, -pivot.y * 0.35)]
-			if hp_ratio < 0.50:
+			if hp_ratio < 0.52:
 				flame_offsets.append(Vector2(-fp * 9.0, -pivot.y * 0.18))
-			if hp_ratio < 0.28:
+			if hp_ratio < 0.32:
 				flame_offsets.append(Vector2(fp * 9.0, -pivot.y * 0.22))
+			if hp_ratio < 0.18:
+				flame_offsets.append(Vector2(0.0, -pivot.y * 0.58))
 			for fi in range(flame_offsets.size()):
 				var fpos := world_p + flame_offsets[fi]
 				if not smoke_fx.is_empty():
@@ -1586,13 +1618,14 @@ func _draw_building(b: Dictionary, player_colors: Dictionary, player_color_slots
 					var fpiv: Vector2 = fire_fx["pivot"]
 					draw_texture_rect_region(fire_fx["texture"], Rect2(fpos - fpiv, Vector2(fw, fh)), Rect2(fidx * fw, 0, fw, fh), fog_tint)
 		else:
-			var flames := 2 if hp_ratio < 0.35 else 1
+			var flames := 3 if hp_ratio < 0.25 else (2 if hp_ratio < 0.48 else 1)
 			for fi in range(flames):
-				var fph := _anim_time * 7.0 + float(bid + fi * 3)
-				var fpos := world_p + Vector2(-14.0 + float(fi) * 26.0, -pivot.y * 0.45 + sin(fph) * 3.0)
-				draw_circle(fpos + Vector2(sin(fph * 0.6) * 4.0, -14.0 - abs(sin(fph * 0.5)) * 8.0), 8.0, Color(0.18, 0.16, 0.15, 0.42))
-				draw_circle(fpos, 6.0 + sin(fph * 1.4) * 1.5, Color(1.0, 0.42, 0.08, 0.85))
-				draw_circle(fpos + Vector2(0, -3), 3.4, Color(1.0, 0.88, 0.25, 0.92))
+				var fph := _anim_time * 7.5 + float(bid + fi * 3)
+				var fx_off := (-16.0 + float(fi) * 16.0) if flames >= 3 else (-12.0 + float(fi) * 24.0)
+				var fpos := world_p + Vector2(fx_off, -pivot.y * 0.42 + sin(fph) * 3.0)
+				draw_circle(fpos + Vector2(sin(fph * 0.6) * 4.5, -16.0 - abs(sin(fph * 0.5)) * 10.0), 9.0, Color(0.16, 0.14, 0.13, 0.46))
+				draw_circle(fpos, 6.8 + sin(fph * 1.4) * 1.8, Color(1.0, 0.40, 0.06, 0.88))
+				draw_circle(fpos + Vector2(0, -3), 3.8, Color(1.0, 0.90, 0.26, 0.94))
 
 	if not is_orig and str(b["kind"]) != "Farm" and str(b["kind"]) != "StoneWall":
 		var crest := world_p + Vector2(0, fp * 9.0)

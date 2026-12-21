@@ -10,7 +10,7 @@ use aoe_protocol::lobby::{
 use aoe_protocol::messages::{ClientMessage, ServerMessage};
 use aoe_protocol::sim_types::{
     BuildingKind, DiplomaticStance, MatchInit, MatchPlayerConfig, PlayerCommand, PlayerId,
-    ResourceKind, TechId, TileCoord, TurnCommand, UnitKind, UnitStance,
+    ResourceKind, TechId, TileCoord, TurnBundle, TurnCommand, UnitKind, UnitStance,
 };
 use aoe_sim::SimWorld;
 use aoe_sim::ids::{SpriteId, TileTypeId};
@@ -92,6 +92,12 @@ const fn default_seed() -> u64 {
     1997
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+struct LocalReplayFile {
+    init: MatchInit,
+    turns: Vec<TurnBundle>,
+}
+
 #[derive(GodotClass)]
 #[class(base=Node)]
 pub struct AoeGameBridge {
@@ -104,6 +110,11 @@ pub struct AoeGameBridge {
     net: Option<ThreadedNetClient>,
     lockstep: LockstepBuffer,
     assets: DummyPixelProvider,
+    replay_init: Option<MatchInit>,
+    replay_recorded: Vec<TurnBundle>,
+    replay_mode: bool,
+    replay_playback: Vec<TurnBundle>,
+    replay_cursor: usize,
 }
 
 #[godot_api]
@@ -119,6 +130,11 @@ impl INode for AoeGameBridge {
             net: None,
             lockstep: LockstepBuffer::new(),
             assets: DummyPixelProvider::new(),
+            replay_init: None,
+            replay_recorded: Vec::new(),
+            replay_mode: false,
+            replay_playback: Vec::new(),
+            replay_cursor: 0,
         }
     }
 }
@@ -249,6 +265,66 @@ impl AoeGameBridge {
         self.local_player_id = 0;
         self.is_multiplayer = false;
         self.lockstep = LockstepBuffer::new();
+        self.replay_init = Some(init);
+        self.replay_recorded.clear();
+        self.replay_mode = false;
+        self.replay_playback.clear();
+        self.replay_cursor = 0;
+    }
+
+    #[func]
+    fn get_civ_restrictions_json(&self, civ_name: GString, full_tech_tree: bool) -> GString {
+        let name_s = civ_name.to_string();
+        let civ = CivilizationId::ALL
+            .iter()
+            .copied()
+            .find(|c| format!("{c:?}").eq_ignore_ascii_case(&name_s) || c.label().eq_ignore_ascii_case(&name_s))
+            .unwrap_or(CivilizationId::Greek);
+        let mut locked_units: Vec<String> = Vec::new();
+        let mut locked_techs: Vec<String> = Vec::new();
+        if !full_tech_tree {
+            for u in [
+                UnitKind::Clubman,
+                UnitKind::Axeman,
+                UnitKind::Slinger,
+                UnitKind::Swordsman,
+                UnitKind::Bowman,
+                UnitKind::CompositeBowman,
+                UnitKind::ChariotArcher,
+                UnitKind::HorseArcher,
+                UnitKind::ElephantArcher,
+                UnitKind::Scout,
+                UnitKind::Cavalry,
+                UnitKind::Chariot,
+                UnitKind::CamelRider,
+                UnitKind::WarElephant,
+                UnitKind::Hoplite,
+                UnitKind::Priest,
+                UnitKind::Catapult,
+                UnitKind::Ballista,
+                UnitKind::WarGalley,
+                UnitKind::Trireme,
+                UnitKind::CatapultTrireme,
+            ] {
+                if !aoe_sim::data::civ_allows_unit(civ, u) {
+                    locked_units.push(format!("{u:?}"));
+                }
+            }
+            for t in TechId::ALL {
+                if !aoe_sim::data::civ_allows_tech(civ, t) {
+                    locked_techs.push(format!("{t:?}"));
+                }
+            }
+        }
+        GString::from(
+            &serde_json::json!({
+                "civ": format!("{civ:?}"),
+                "full_tech_tree": full_tech_tree,
+                "locked_units": locked_units,
+                "locked_techs": locked_techs,
+            })
+            .to_string(),
+        )
     }
 
     #[func]
@@ -269,10 +345,21 @@ impl AoeGameBridge {
 
     #[func]
     fn step_local_sandbox(&mut self) {
+        if self.replay_mode {
+            return;
+        }
         if !self.is_multiplayer
             && let Some(world) = &mut self.world
         {
+            let turn = world.turn;
             world.apply_turn(&[]);
+            if self.replay_init.is_some() && self.replay_recorded.len() < 40_000 {
+                self.replay_recorded.push(TurnBundle {
+                    turn,
+                    commands: Vec::new(),
+                    server_state_hash: [0u8; 32],
+                });
+            }
         }
     }
 
@@ -552,6 +639,11 @@ impl AoeGameBridge {
                             self.lockstep = LockstepBuffer::new();
                             self.is_multiplayer = true;
                             self.turn_delay = u64::from(init.turn_delay);
+                            self.replay_init = Some(init.clone());
+                            self.replay_recorded.clear();
+                            self.replay_mode = false;
+                            self.replay_playback.clear();
+                            self.replay_cursor = 0;
                             if let Some(uid) = self.local_user_id
                                 && let Some(p) = init.players.iter().find(|p| p.user_id == uid)
                             {
@@ -559,6 +651,9 @@ impl AoeGameBridge {
                             }
                         }
                         ServerMessage::Turn(bundle) => {
+                            if self.replay_init.is_some() && self.replay_recorded.len() < 40_000 {
+                                self.replay_recorded.push(bundle.clone());
+                            }
                             self.lockstep.push_bundle(bundle.clone());
                             if let Some(world) = &mut self.world {
                                 let (_, desync) = self.lockstep.drain_into(world);
@@ -1015,6 +1110,104 @@ impl AoeGameBridge {
     }
 
     #[func]
+    fn issue_send_flare(&mut self, tile_x: i32, tile_y: i32) {
+        self.dispatch_command(PlayerCommand::SendFlare {
+            tile: TileCoord::new(tile_x, tile_y),
+        });
+    }
+
+    #[func]
+    fn save_replay_file(&self, abs_path: GString) -> bool {
+        let Some(init) = &self.replay_init else {
+            return false;
+        };
+        if self.replay_recorded.is_empty() {
+            return false;
+        }
+        let file = LocalReplayFile {
+            init: init.clone(),
+            turns: self.replay_recorded.clone(),
+        };
+        let Ok(bytes) = serde_json::to_vec(&file) else {
+            return false;
+        };
+        let p = std::path::PathBuf::from(abs_path.to_string());
+        if let Some(parent) = p.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        std::fs::write(p, bytes).is_ok()
+    }
+
+    #[func]
+    fn start_replay_file(&mut self, abs_path: GString) -> bool {
+        let Ok(bytes) = std::fs::read(abs_path.to_string()) else {
+            return false;
+        };
+        let Ok(rep) = serde_json::from_slice::<LocalReplayFile>(&bytes) else {
+            return false;
+        };
+        let mut world = SimWorld::new(&rep.init);
+        world.reveal_map = RevealMap::AllVisible;
+        self.world = Some(world);
+        self.local_player_id = 0;
+        self.is_multiplayer = false;
+        self.replay_mode = true;
+        self.replay_playback = rep.turns;
+        self.replay_cursor = 0;
+        true
+    }
+
+    #[func]
+    fn step_replay_turn(&mut self, steps: i32) -> bool {
+        if !self.replay_mode {
+            return false;
+        }
+        let Some(world) = &mut self.world else {
+            return false;
+        };
+        let n = steps.clamp(1, 16) as usize;
+        for _ in 0..n {
+            if self.replay_cursor >= self.replay_playback.len() {
+                return false;
+            }
+            let bundle = &self.replay_playback[self.replay_cursor];
+            world.apply_turn(&bundle.commands);
+            self.replay_cursor += 1;
+        }
+        self.replay_cursor < self.replay_playback.len()
+    }
+
+    #[func]
+    fn stop_replay_mode(&mut self) {
+        self.replay_mode = false;
+        self.replay_playback.clear();
+        self.replay_cursor = 0;
+    }
+
+    #[func]
+    fn is_replay_active(&self) -> bool {
+        self.replay_mode
+    }
+
+    #[func]
+    fn get_replay_progress_json(&self) -> GString {
+        GString::from(
+            &serde_json::json!({
+                "active": self.replay_mode,
+                "turn": self.replay_cursor,
+                "total": self.replay_playback.len(),
+                "done": self.replay_mode && self.replay_cursor >= self.replay_playback.len(),
+            })
+            .to_string(),
+        )
+    }
+
+    #[func]
+    fn has_recorded_replay(&self) -> bool {
+        self.replay_init.is_some() && !self.replay_recorded.is_empty()
+    }
+
+    #[func]
     fn get_match_summary_json(&self) -> GString {
         match &self.world {
             Some(w) => {
@@ -1028,6 +1221,10 @@ impl AoeGameBridge {
     #[func]
     fn get_fog_of_war(&self) -> PackedByteArray {
         match &self.world {
+            Some(w) if self.replay_mode => {
+                let len = usize::from(w.map.width) * usize::from(w.map.height);
+                PackedByteArray::from(vec![2u8; len].as_slice())
+            }
             Some(w) => PackedByteArray::from(w.fog_for_player(self.local_player_id)),
             None => PackedByteArray::new(),
         }
@@ -1042,7 +1239,12 @@ impl AoeGameBridge {
     fn get_render_snapshot_json(&self) -> GString {
         match &self.world {
             Some(w) => {
-                let snap = w.render_snapshot_for(Some(self.local_player_id));
+                let viewer = if self.replay_mode {
+                    None
+                } else {
+                    Some(self.local_player_id)
+                };
+                let snap = w.render_snapshot_for(viewer);
                 let json = serde_json::to_string(&snap).unwrap_or_default();
                 GString::from(&json)
             }
@@ -1156,6 +1358,9 @@ impl AoeGameBridge {
     }
 
     fn dispatch_command(&mut self, command: PlayerCommand) {
+        if self.replay_mode {
+            return;
+        }
         if self.is_multiplayer {
             let current_turn = self.world.as_ref().map_or(0, |w| w.turn);
             let _ = self.send_net(ClientMessage::SubmitCommand {
@@ -1163,10 +1368,19 @@ impl AoeGameBridge {
                 command,
             });
         } else if let Some(world) = &mut self.world {
-            world.apply_turn(&[TurnCommand {
+            let turn = world.turn;
+            let tc = TurnCommand {
                 player_id: self.local_player_id,
                 command,
-            }]);
+            };
+            world.apply_turn(std::slice::from_ref(&tc));
+            if self.replay_init.is_some() && self.replay_recorded.len() < 40_000 {
+                self.replay_recorded.push(TurnBundle {
+                    turn,
+                    commands: vec![tc],
+                    server_state_hash: [0u8; 32],
+                });
+            }
         }
     }
 }

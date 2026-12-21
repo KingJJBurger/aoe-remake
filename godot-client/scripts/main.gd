@@ -110,8 +110,21 @@ var _idle_cycle_idx: int = 0
 var _build_page: int = 0
 var _paused: bool = false
 var _speed_idx: int = 1  # 0=Slow(1.0x), 1=Normal(1.5x), 2=Fast(2.0x)
-var _command_mode: String = ""  # "", "attack_move", "patrol", "unload", "rally"
-var _control_groups: Dictionary = {}  # key 1..9 -> Array[int]
+var _command_mode: String = ""  # "", "attack_move", "patrol", "unload", "rally", "flare"
+var _control_groups: Dictionary = {}  # key 1..9 -> {"units": Array[int], "building": int}
+var _last_group_key: int = -1
+var _last_group_tap_ms: int = 0
+var _last_alert_tile: Vector2i = Vector2i(-1, -1)
+var _replay_bar_panel: PanelContainer
+var _replay_status_lbl: Label
+var _replay_play_btn: Button
+var _replay_speed_btn: Button
+var _replay_speed_mult: int = 1  # 1, 2, 4, 8
+var _replay_paused: bool = false
+var _replay_accum: float = 0.0
+var _menu_replay_btn: Button
+var _summary_replay_btn: Button
+var _summary_save_replay_btn: Button
 var _civ_catalog: Array = []
 var _screenshot_path: String = ""
 var _screenshot_frames: int = 0
@@ -532,6 +545,12 @@ func _ready() -> void:
 	renderer.theme_loader = theme_loader
 	renderer.camera = camera
 	minimap.camera = camera
+	minimap.flare_requested.connect(func(ftile: Vector2i) -> void:
+		if _app_screen == AppScreen.IN_GAME and bridge.has_active_world() and not bridge.is_replay_active():
+			bridge.issue_send_flare(ftile.x, ftile.y)
+			minimap.add_ping(ftile, Color(1.0, 0.88, 0.22), 5.0)
+			audio_mgr.play_sfx("Flare")
+	)
 	hover_panel.visible = false
 	objective_label.visible = false
 
@@ -1020,7 +1039,17 @@ func _process(delta: float) -> void:
 				bridge.step_local_sandbox()
 			_force_snapshot_refresh = true
 
-		if not _paused:
+		if bridge.is_replay_active():
+			if not _replay_paused:
+				_replay_accum += delta
+				var r_dt := _step_interval_secs()
+				if _replay_accum >= r_dt:
+					_replay_accum = 0.0
+					if not bridge.step_replay_turn(_replay_speed_mult):
+						_replay_paused = true
+						_show_toast("Replay beendet.")
+			_update_replay_bar()
+		elif not _paused:
 			_sandbox_accum += delta
 			var step_dt := _step_interval_secs()
 			if _sandbox_accum >= step_dt:
@@ -1124,8 +1153,24 @@ func _play_sim_events(snap: Dictionary) -> void:
 	if cur_turn == _last_seen_turn:
 		return
 	_last_seen_turn = cur_turn
+	var local_pid := bridge.get_local_player_id()
 	for ev in snap.get("events", []):
 		var sname := str(ev.get("sound", ""))
+		var ev_owner = ev.get("owner", null)
+		var ev_tile_raw = ev.get("tile", null)
+		var ev_tile := Vector2i(int(ev_tile_raw["x"]), int(ev_tile_raw["y"])) if (ev_tile_raw is Dictionary) else Vector2i(-1, -1)
+		# Record alert coordinates & Minimap pings for Spacebar camera jump!
+		if ev_tile.x >= 0:
+			if sname == "UnderAttack" and (ev_owner == null or int(ev_owner) == local_pid):
+				_last_alert_tile = ev_tile
+				var alarm_col := Color(0.98, 0.54, 0.08) if _colorblind_mode else Color(1.0, 0.22, 0.18)
+				minimap.add_ping(ev_tile, alarm_col, 6.0)
+				_show_toast("⚔ Du wirst angegriffen! [Leertaste = Kamera springen]")
+			elif sname == "Flare":
+				_last_alert_tile = ev_tile
+				minimap.add_ping(ev_tile, Color(1.0, 0.88, 0.20), 6.0)
+			elif sname in ["BuildingComplete", "UnitTrained", "MilitaryTrained", "AgeAdvance", "WonderStart", "ArtifactHeld"] and (ev_owner == null or int(ev_owner) == local_pid):
+				_last_alert_tile = ev_tile
 		# Contextual unit move voices are played immediately on local command; avoid generic duplicate.
 		if sname == "UnitMove":
 			continue
@@ -1538,18 +1583,71 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _any_modal_open() or _is_chat_bar_open():
 			return
 
-		# Control Groups (Ctrl+1..9 assign, 1..9 select)
+		# Spacebar: Jump camera to last alert/attack/event (authentic AoE 1 shortcut!)
+		if k.keycode == KEY_SPACE:
+			if _last_alert_tile.x >= 0:
+				camera.position = renderer.tile_to_iso_elevated(float(_last_alert_tile.x) + 0.5, float(_last_alert_tile.y) + 0.5)
+				audio_mgr.play_sfx("UiClick")
+			else:
+				_center_camera_on_player_base()
+			return
+
+		# Alt+F: Signal Flare placement mode (left-click map or Alt+Click minimap!)
+		if k.keycode == KEY_F and k.alt_pressed:
+			_command_mode = "flare"
+			_show_toast("Signal-Flare: Linksklick auf Karte oder Alt+Klick auf Minimap!")
+			audio_mgr.play_sfx("UiClick")
+			return
+
+		# Control Groups (Ctrl+1..9 assign units or building, 1..9 recall, double-tap 1..9 centers camera!)
 		if k.keycode >= KEY_1 and k.keycode <= KEY_9:
 			var grp := int(k.keycode - KEY_0)
 			if k.ctrl_pressed:
-				_control_groups[grp] = renderer.selected_unit_ids.duplicate()
+				_control_groups[grp] = {
+					"units": renderer.selected_unit_ids.duplicate(),
+					"building": renderer.selected_building_id,
+				}
+				_show_toast("Gruppe %d gespeichert" % grp)
+				audio_mgr.play_sfx("UiClick2")
 			elif _control_groups.has(grp):
-				var ids: Array[int] = []
-				for id_v in _control_groups[grp]:
-					ids.append(int(id_v))
-				renderer.selected_unit_ids = ids
-				renderer.selected_building_id = -1
-				_rebuild_action_panel(true)
+				var entry = _control_groups[grp]
+				var live_ids: Array[int] = []
+				var sum_pos := Vector2.ZERO
+				var live_count := 0
+				var saved_units: Array = entry.get("units", []) if (entry is Dictionary) else (entry as Array)
+				var saved_bldg: int = int(entry.get("building", -1)) if (entry is Dictionary) else -1
+				if not saved_units.is_empty():
+					for u in _latest_snapshot.get("units", []):
+						var uid := int(u["id"])
+						if saved_units.has(uid):
+							live_ids.append(uid)
+							sum_pos += renderer.tile_to_iso_elevated(float(u["pos_x_milli"]) / 1000.0, float(u["pos_y_milli"]) / 1000.0)
+							live_count += 1
+				if not live_ids.is_empty():
+					renderer.selected_unit_ids = live_ids
+					renderer.selected_building_id = -1
+					_rebuild_action_panel(true)
+					var now_ms := Time.get_ticks_msec()
+					if _last_group_key == grp and (now_ms - _last_group_tap_ms) <= 450 and live_count > 0:
+						camera.position = sum_pos / float(live_count)
+					_last_group_key = grp
+					_last_group_tap_ms = now_ms
+					_play_selected_unit_select()
+				elif saved_bldg >= 0:
+					for b in _latest_snapshot.get("buildings", []):
+						if int(b["id"]) == saved_bldg:
+							renderer.selected_unit_ids = []
+							renderer.selected_building_id = saved_bldg
+							_rebuild_action_panel(true)
+							var now_ms := Time.get_ticks_msec()
+							if _last_group_key == grp and (now_ms - _last_group_tap_ms) <= 450:
+								var bt: Dictionary = b["tile"]
+								var fp := float(b.get("footprint", 2))
+								camera.position = renderer.tile_to_iso_elevated(float(bt["x"]) + fp * 0.5, float(bt["y"]) + fp * 0.5)
+							_last_group_key = grp
+							_last_group_tap_ms = now_ms
+							audio_mgr.play_building_select(str(b["kind"]))
+							break
 			return
 
 		if k.keycode == KEY_TAB:
@@ -1676,6 +1774,12 @@ func _execute_command_mode_at(world_pos: Vector2) -> void:
 	var tile := _clamp_map_tile(raw_tile)
 	var marker_pos := world_pos if tile == raw_tile else renderer.tile_to_iso_elevated(float(tile.x) + 0.5, float(tile.y) + 0.5)
 	var packed := PackedInt32Array(renderer.selected_unit_ids)
+	if _command_mode == "flare":
+		bridge.issue_send_flare(tile.x, tile.y)
+		minimap.add_ping(tile, Color(1.0, 0.88, 0.22), 5.0)
+		audio_mgr.play_sfx("Flare")
+		_command_mode = ""
+		return
 	if _command_mode == "rally" and renderer.selected_building_id >= 0:
 		bridge.issue_set_rally_point(renderer.selected_building_id, tile.x, tile.y)
 		renderer.add_command_marker(marker_pos, Color(0.25, 0.90, 1.0))
@@ -3351,7 +3455,15 @@ func _refresh_tech_tree_panel() -> void:
 	var c_bd_norm := Color(0.48, 0.34, 0.16, 0.95) if orig else Color(0.56, 0.45, 0.24, 0.90)
 
 	var civ_name := str(me.get("civ", "Greek"))
-	_tech_hdr_lbl.text = "Volk: %s   ·   Zeitalter: %s   ·   Erforschte Technologien: %d" % [civ_name, _age_label(cur_age), done.size()]
+	var full_tt := bool(_latest_snapshot.get("full_tech_tree", false))
+	var rest_raw := bridge.get_civ_restrictions_json(civ_name, full_tt)
+	var rest_parsed = JSON.parse_string(rest_raw) if not rest_raw.is_empty() else {}
+	var locked_techs: Array = rest_parsed.get("locked_techs", []) if (rest_parsed is Dictionary) else []
+	var locked_units: Array = rest_parsed.get("locked_units", []) if (rest_parsed is Dictionary) else []
+	var c_civ_lock := Color(0.82, 0.42, 0.05) if _colorblind_mode else Color(0.76, 0.14, 0.14)
+	var c_civ_lock_bg := (Color(0.95, 0.84, 0.72, 0.94) if _colorblind_mode else Color(0.94, 0.80, 0.78, 0.94)) if orig else (Color(0.24, 0.15, 0.06, 0.92) if _colorblind_mode else Color(0.24, 0.09, 0.09, 0.92))
+	var tt_mode_note := " · Alle Techs aktiv" if full_tt else (" · %d Ziv-Sperren" % (locked_techs.size() + locked_units.size()))
+	_tech_hdr_lbl.text = "Volk: %s   ·   Zeitalter: %s   ·   Erforscht: %d%s" % [civ_name, _age_label(cur_age), done.size(), tt_mode_note]
 	_tech_hdr_lbl.add_theme_color_override("font_color", c_sub)
 
 	for i in range(4):
@@ -3448,6 +3560,7 @@ func _refresh_tech_tree_panel() -> void:
 				["ChainMail", "Kettenhemd", "stat_armor", "220N 140G · Rüstung +2"],
 				["BronzeShield", "Bronzeschild", "stat_shield", "150N 80G · Fern-Rüstung +1"],
 				["IronShield", "Eisenschild", "stat_shield", "220N 160G · Fern-Rüstung +2"],
+				["TowerShield", "Turmschild", "stat_shield", "250N 180G · Fern-Rüstung +2"],
 			],
 		},
 		{
@@ -3455,8 +3568,10 @@ func _refresh_tech_tree_panel() -> void:
 			"items": [
 				["Woodworking", "Holzfällerei", "res_wood", "120N 75H · Holz +20% / Reichw. +1"],
 				["Artisanship", "Handwerk", "res_wood", "170N 150H · Holz +20% / Reichw. +1"],
-				["Domestication", "Domestikation", "bldg_farm", "200N 50H · Felder +75 Nahrung"],
-				["Plow", "Pflug", "bldg_farm", "250N 75H · Felder +75 Nahrung"],
+				["Craftsmanship", "Handwerkskunst", "res_wood", "240N 200H · Holz +20% / Reichw. +1"],
+				["Domestication", "Domestikation", "bldg_farm", "200N 50H · Felder +125 Nahrung"],
+				["Plow", "Pflug", "bldg_farm", "250N 75H · Felder +150 Nahrung"],
+				["Irrigation", "Bewässerung", "bldg_farm", "300N 100H · Felder +125 Nahrung"],
 				["GoldMining", "Goldabbau", "res_gold", "120N 100H · Gold-Sammeln +30%"],
 				["StoneMining", "Steinabbau", "res_stone", "120N 100H · Stein-Sammeln +30%"],
 				["Wheel", "Rad", "unit_chariot", "175N 75H · Bewohner +30% & Streitwagen"],
@@ -3464,21 +3579,60 @@ func _refresh_tech_tree_panel() -> void:
 			],
 		},
 		{
-			"name": "Kornspeicher, Tempel & Regierungszentrum",
+			"name": "Tempel, Regierungszentrum & Einheiten-Upgrades",
 			"items": [
+				["BroadSwordsman", "Breitschwertkämpfer", "unit_swordsman", "140N 50G · Schwert-Stufe 2"],
+				["LongSwordsman", "Langschwertkämpfer", "unit_swordsman", "160N 50G · Schwert-Stufe 3"],
+				["Legion", "Legionär", "unit_swordsman", "1400N 600G · Elite-Infanterie"],
+				["HeavyCavalry", "Schwere Kavallerie", "unit_cavalry", "350N 125G · Kavallerie-Stufe 2"],
+				["Cataphract", "Kataphrakt", "unit_cavalry", "1600N 750G · Elite-Kavallerie"],
+				["ScytheChariot", "Sichelstreitwagen", "unit_chariot", "1200H 800G · Flächenschaden"],
+				["ArmoredElephant", "Gepanzerter Elefant", "unit_war_elephant", "1000N 1200G · Schwerer Elefant"],
+				["Phalanx", "Phalanx", "unit_hoplite", "300N 100G · Akademie-Stufe 2"],
+				["Centurion", "Zenturio", "unit_hoplite", "1800N 700G · Elite-Phalanx"],
+				["HeavyCatapult", "Schweres Katapult", "unit_catapult", "1800N 900H · Max. Belagerung"],
+				["Helepolis", "Helepolis", "unit_ballista", "1500N 1000H · Elite-Balliste"],
+				["Juggernaut", "Juggernaut", "unit_trireme", "2000N 900H · Elite-Kriegsschiff"],
 				["GuardTower", "Wachturm-Upgrade", "bldg_watch_tower", "200N 100S · Turm +HP & Angriff"],
 				["BallistaTower", "Ballistaturm", "bldg_watch_tower", "300N 200S · Schwerer Turm"],
 				["MediumWall", "Mittlere Mauer", "bldg_stone_wall", "180N 100S · Mauer +HP"],
 				["FortifiedWall", "Festungsmauer", "bldg_stone_wall", "300N 175S · Maximale Mauer-HP"],
 				["Medicine", "Medizin", "cmd_heal", "150G · Priester heilen schneller"],
 				["Mysticism", "Mystik", "unit_priest", "120G · Priester +HP"],
+				["Astrology", "Astrologie", "bldg_temple", "150G · Bekehrung +30% schneller"],
+				["Polytheism", "Polytheismus", "bldg_temple", "120G · Priester +40% Tempo"],
+				["Afterlife", "Jenseits", "bldg_temple", "200G · Priester +3 Reichweite"],
 				["Monotheism", "Monotheismus", "bldg_temple", "350G · Gebäude & Priester bekehren"],
+				["Fanaticism", "Fanatismus", "bldg_temple", "150G · Bekehrung +50% schneller"],
+				["Martyrdom", "Märtyrertum", "bldg_temple", "600G · Sofort-Bekehrung bei Tod"],
+				["Nobility", "Adel", "bldg_government_center", "175N 120G · Kavallerie +15% HP"],
+				["Alchemy", "Alchemie", "bldg_government_center", "250N 200G · Fernkampf +1 Angriff"],
+				["Ballistics", "Ballistik", "bldg_government_center", "200N 50G · Vorhalte-Zielen"],
+				["Aristocracy", "Aristokratie", "bldg_government_center", "150N 150G · Akademie +25% Tempo"],
+				["Siegecraft", "Belagerungskunst", "bldg_government_center", "200N 150S · +25% Gebäudeschaden"],
+				["Logistics", "Logistik", "bldg_government_center", "180N 120G · Kaserne = 0.5 Bev."],
 				["Architecture", "Architektur", "bldg_government_center", "150N 175H · Gebäude +20% HP"],
 				["Writing", "Schrift", "bldg_government_center", "200N · Gemeinsame Kartensicht"],
 				["Engineering", "Ingenieurwesen", "unit_catapult", "200N 120H · Belagerung +2 Reichw."],
 			],
 		},
 	]
+	if not locked_units.is_empty():
+		var uh := Label.new()
+		uh.text = "Gesperrte Einheiten für %s" % civ_name
+		uh.add_theme_font_size_override("font_size", 15)
+		uh.add_theme_color_override("font_color", c_civ_lock)
+		_tech_bldg_vbox.add_child(uh)
+		var ulbl := Label.new()
+		var u_names: PackedStringArray = PackedStringArray()
+		for lu in locked_units:
+			u_names.append("✕ " + str(lu))
+		ulbl.text = "   ".join(u_names)
+		ulbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ulbl.add_theme_font_size_override("font_size", 13)
+		ulbl.add_theme_color_override("font_color", c_civ_lock)
+		_tech_bldg_vbox.add_child(ulbl)
+
 	for tgrp in tech_groups:
 		var th := Label.new()
 		th.text = str(tgrp["name"])
@@ -3492,17 +3646,24 @@ func _refresh_tech_tree_panel() -> void:
 		tgrid.add_theme_constant_override("v_separation", 8)
 		_tech_list_vbox.add_child(tgrid)
 		for tit in tgrp["items"]:
-			var is_done := done.has(str(tit[0]))
+			var tid_str := str(tit[0])
+			var is_done := done.has(tid_str)
+			var is_civ_blocked := locked_techs.has(tid_str)
+			var status_txt := "✓ Erforscht" if is_done else ("✕ Gesperrt (%s)" % civ_name if is_civ_blocked else "Verfügbar")
+			var bg_c := c_card_done_bg if is_done else (c_civ_lock_bg if is_civ_blocked else c_card_ok_bg)
+			var bd_c := c_ok if is_done else (c_civ_lock if is_civ_blocked else c_bd_norm)
+			var ti_c := c_ok if is_done else (c_civ_lock if is_civ_blocked else c_title)
+			var st_c := c_ok if is_done else (c_civ_lock if is_civ_blocked else c_sub)
 			var tcard := _make_tech_visual_card(
 				str(tit[2]),
 				str(tit[1]),
 				str(tit[3]),
-				"✓ Erforscht" if is_done else "Verfügbar",
-				c_card_done_bg if is_done else c_card_ok_bg,
-				c_ok if is_done else c_bd_norm,
-				c_ok if is_done else c_title,
+				status_txt,
+				bg_c,
+				bd_c,
+				ti_c,
 				c_sub,
-				c_ok if is_done else c_sub,
+				st_c,
 			)
 			tgrid.add_child(tcard)
 
@@ -6410,15 +6571,28 @@ func _build_main_menu_screen() -> void:
 	_attach_cta_hover_anim(_menu_mp_btn)
 	cta_row.add_child(_menu_mp_btn)
 
+	var util_row := HBoxContainer.new()
+	util_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	util_row.add_theme_constant_override("separation", 12)
+	hero.add_child(util_row)
+
 	_menu_load_btn = Button.new()
 	_menu_load_btn.text = "Spielstand laden"
-	_menu_load_btn.custom_minimum_size = Vector2(230, 44 if _is_touch_ui else 38)
-	_menu_load_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_menu_load_btn.custom_minimum_size = Vector2(210, 44 if _is_touch_ui else 38)
 	_menu_load_btn.pressed.connect(func() -> void:
 		audio_mgr.play_sfx("UiClick")
 		_open_save_load_panel(false)
 	)
-	hero.add_child(_menu_load_btn)
+	util_row.add_child(_menu_load_btn)
+
+	_menu_replay_btn = Button.new()
+	_menu_replay_btn.text = "▶ Letztes Replay"
+	_menu_replay_btn.custom_minimum_size = Vector2(210, 44 if _is_touch_ui else 38)
+	_menu_replay_btn.pressed.connect(func() -> void:
+		audio_mgr.play_sfx("UiClick")
+		_start_latest_replay()
+	)
+	util_row.add_child(_menu_replay_btn)
 
 	# 4. Unobtrusive Top-Right Corner Utility Icons (Theme, History, Intro, Settings, Quit)
 	var corner := HBoxContainer.new()
@@ -6564,7 +6738,7 @@ func _refresh_menu_backdrops() -> void:
 	if _menu_assets_import_btn != null:
 		_menu_assets_import_btn.visible = not theme_loader.has_original_assets
 	if _menu_sp_btn != null and _menu_mp_btn != null:
-		for b in [_menu_sp_btn, _menu_mp_btn, _menu_load_btn]:
+		for b in [_menu_sp_btn, _menu_mp_btn, _menu_load_btn, _menu_replay_btn]:
 			if b != null:
 				UiThemeManagerScript.clear_stale_control_overrides(b)
 		if is_orig:
@@ -6575,7 +6749,7 @@ func _refresh_menu_backdrops() -> void:
 				var st_n := UiThemeManagerScript.make_tex(stone_tex, Color(1.12, 1.07, 0.98, 1.0), 6, 18, 10, 0.0)
 				var st_h := UiThemeManagerScript.make_tex(stone_tex, Color(1.12, 1.07, 0.98, 1.0), 6, 18, 10, UiThemeManagerScript.HOVER_EXPAND_PX)
 				var st_p := UiThemeManagerScript.make_tex(press_tex if press_tex != null else stone_tex, Color(0.92, 0.86, 0.76, 1.0), 6, 18, 10, 0.0)
-				for b in [_menu_sp_btn, _menu_mp_btn, _menu_load_btn]:
+				for b in [_menu_sp_btn, _menu_mp_btn, _menu_load_btn, _menu_replay_btn]:
 					if b != null:
 						b.add_theme_stylebox_override("normal", st_n)
 						b.add_theme_stylebox_override("hover", st_h)
@@ -6612,17 +6786,18 @@ func _refresh_menu_backdrops() -> void:
 		_menu_mp_btn.add_theme_color_override("font_color", Color(0.92, 0.97, 1.0))
 		_menu_mp_btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
 		_menu_mp_btn.add_theme_color_override("font_pressed_color", Color(0.88, 0.95, 1.0))
-		if _menu_load_btn != null:
-			var ld_n := UiThemeManagerScript.make_flat(Color(0.14, 0.12, 0.09, 0.90), Color(0.76, 0.62, 0.34, 0.90), 2, 14, 6, 4)
-			var ld_h := UiThemeManagerScript.make_flat(Color(0.22, 0.18, 0.13, 0.96), Color(0.94, 0.78, 0.42, 1.0), 2, 14, 6, 4)
-			var ld_p := UiThemeManagerScript.make_flat(Color(0.30, 0.24, 0.16, 1.0), Color(1.0, 0.86, 0.48, 1.0), 2, 14, 6, 4)
-			_menu_load_btn.add_theme_stylebox_override("normal", ld_n)
-			_menu_load_btn.add_theme_stylebox_override("hover", ld_h)
-			_menu_load_btn.add_theme_stylebox_override("focus", ld_h)
-			_menu_load_btn.add_theme_stylebox_override("pressed", ld_p)
-			_menu_load_btn.add_theme_color_override("font_color", Color(0.96, 0.92, 0.82))
-			_menu_load_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.88))
-			_menu_load_btn.add_theme_color_override("font_pressed_color", Color(1.0, 0.94, 0.78))
+		var ld_n := UiThemeManagerScript.make_flat(Color(0.14, 0.12, 0.09, 0.90), Color(0.76, 0.62, 0.34, 0.90), 2, 14, 6, 4)
+		var ld_h := UiThemeManagerScript.make_flat(Color(0.22, 0.18, 0.13, 0.96), Color(0.94, 0.78, 0.42, 1.0), 2, 14, 6, 4)
+		var ld_p := UiThemeManagerScript.make_flat(Color(0.30, 0.24, 0.16, 1.0), Color(1.0, 0.86, 0.48, 1.0), 2, 14, 6, 4)
+		for ub in [_menu_load_btn, _menu_replay_btn]:
+			if ub != null:
+				ub.add_theme_stylebox_override("normal", ld_n)
+				ub.add_theme_stylebox_override("hover", ld_h)
+				ub.add_theme_stylebox_override("focus", ld_h)
+				ub.add_theme_stylebox_override("pressed", ld_p)
+				ub.add_theme_color_override("font_color", Color(0.96, 0.92, 0.82))
+				ub.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.88))
+				ub.add_theme_color_override("font_pressed_color", Color(1.0, 0.94, 0.78))
 	if _loading_bg != null:
 		_loading_bg.texture = theme_loader.get_menu_backdrop("loading")
 	if _summary_bg != null:
@@ -7604,10 +7779,136 @@ func _build_summary_panel() -> void:
 	)
 	btn_row.add_child(_summary_view_map_btn)
 
+	_summary_replay_btn = Button.new()
+	_summary_replay_btn.text = "▶ Replay ansehen"
+	_summary_replay_btn.custom_minimum_size = Vector2(0, 40)
+	_summary_replay_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_summary_replay_btn.pressed.connect(func() -> void:
+		audio_mgr.play_sfx("UiClick")
+		if bridge.has_recorded_replay():
+			_save_latest_replay()
+		_start_latest_replay()
+	)
+	btn_row.add_child(_summary_replay_btn)
+
+
+func _latest_replay_abs_path() -> String:
+	return ProjectSettings.globalize_path("user://replays/latest_replay.aoerep")
+
+
+func _save_latest_replay() -> bool:
+	if not bridge.has_recorded_replay():
+		return false
+	return bridge.save_replay_file(_latest_replay_abs_path())
+
+
+func _ensure_replay_bar() -> void:
+	if _replay_bar_panel != null:
+		return
+	_replay_bar_panel = PanelContainer.new()
+	_replay_bar_panel.anchor_left = 0.5
+	_replay_bar_panel.anchor_right = 0.5
+	_replay_bar_panel.anchor_top = 0.0
+	_replay_bar_panel.anchor_bottom = 0.0
+	_replay_bar_panel.offset_left = -290.0
+	_replay_bar_panel.offset_right = 290.0
+	_replay_bar_panel.offset_top = 48.0
+	_replay_bar_panel.offset_bottom = 90.0
+	_replay_bar_panel.visible = false
+	_replay_bar_panel.add_theme_stylebox_override("panel", UiThemeManagerScript.make_flat(Color(0.10, 0.08, 0.05, 0.94), Color(0.86, 0.72, 0.34, 0.95), 2, 10, 4, 6))
+	canvas_layer.add_child(_replay_bar_panel)
+
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 10)
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	_replay_bar_panel.add_child(hb)
+
+	_replay_status_lbl = Label.new()
+	_replay_status_lbl.text = "REPLAY (Beobachter) · 0 / 0"
+	_replay_status_lbl.add_theme_font_size_override("font_size", 14)
+	_replay_status_lbl.add_theme_color_override("font_color", Color(0.98, 0.92, 0.72))
+	hb.add_child(_replay_status_lbl)
+
+	_replay_play_btn = Button.new()
+	_replay_play_btn.text = "⏸ Pause"
+	_replay_play_btn.pressed.connect(func() -> void:
+		audio_mgr.play_sfx("UiClick")
+		_replay_paused = not _replay_paused
+		_update_replay_bar()
+	)
+	hb.add_child(_replay_play_btn)
+
+	_replay_speed_btn = Button.new()
+	_replay_speed_btn.text = "1x"
+	_replay_speed_btn.pressed.connect(func() -> void:
+		audio_mgr.play_sfx("UiClick")
+		match _replay_speed_mult:
+			1: _replay_speed_mult = 2
+			2: _replay_speed_mult = 4
+			4: _replay_speed_mult = 8
+			_: _replay_speed_mult = 1
+		_update_replay_bar()
+	)
+	hb.add_child(_replay_speed_btn)
+
+	var stop_btn := Button.new()
+	stop_btn.text = "⏹ Beenden"
+	stop_btn.pressed.connect(func() -> void:
+		audio_mgr.play_sfx("UiClick")
+		bridge.stop_replay_mode()
+		_replay_bar_panel.visible = false
+		_set_app_screen(AppScreen.MAIN_MENU)
+	)
+	hb.add_child(stop_btn)
+
+
+func _update_replay_bar() -> void:
+	if _replay_bar_panel == null:
+		return
+	var active := bridge.is_replay_active()
+	_replay_bar_panel.visible = active and _app_screen == AppScreen.IN_GAME
+	if not active:
+		return
+	var raw := bridge.get_replay_progress_json()
+	var d = JSON.parse_string(raw) if not raw.is_empty() else {}
+	var cur := int(d.get("turn", 0)) if (d is Dictionary) else 0
+	var tot := int(d.get("total", 0)) if (d is Dictionary) else 0
+	if _replay_status_lbl != null:
+		_replay_status_lbl.text = "REPLAY (Beobachter) · Runde %d / %d" % [cur, tot]
+	if _replay_play_btn != null:
+		_replay_play_btn.text = "▶ Weiter" if _replay_paused else "⏸ Pause"
+	if _replay_speed_btn != null:
+		_replay_speed_btn.text = "%dx" % _replay_speed_mult
+
+
+func _start_latest_replay() -> void:
+	var p := _latest_replay_abs_path()
+	if not FileAccess.file_exists(p):
+		_show_toast("Noch kein gespeichertes Replay vorhanden — spiele zuerst ein Gefecht!")
+		return
+	if not bridge.start_replay_file(p):
+		_show_toast("Replay konnte nicht geladen werden.")
+		return
+	_close_all_modals()
+	_ensure_replay_bar()
+	_replay_paused = false
+	_replay_speed_mult = 1
+	_replay_accum = 0.0
+	_paused = false
+	_last_fetched_tick = -1
+	_force_snapshot_refresh = true
+	_sync_map_from_bridge()
+	_set_app_screen(AppScreen.IN_GAME)
+	_center_camera_on_player_base()
+	_update_replay_bar()
+	_show_toast("Replay gestartet — Freie Beobachter-Sicht (1x–8x Vorspulen)!")
+
 
 func _open_summary_panel() -> void:
 	if _summary_panel == null:
 		return
+	if not bridge.is_replay_active() and bridge.has_recorded_replay():
+		_save_latest_replay()
 	_close_all_modals()
 	# Fit generously to viewport width so graphs & 13-column stats table shine!
 	var vp := get_viewport_rect().size

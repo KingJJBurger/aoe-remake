@@ -435,6 +435,8 @@ pub enum PlayerCommand {
     ChatMessage { text: String },
     /// Broadcast a classic AoE 1 voice taunt (`1..=25`).
     SendTaunt { taunt_id: u8 },
+    /// Broadcast a Minimap/World signal flare to teammates and diplomatic allies.
+    SendFlare { tile: TileCoord },
     /// Voluntarily resign from the match.
     Resign,
 }

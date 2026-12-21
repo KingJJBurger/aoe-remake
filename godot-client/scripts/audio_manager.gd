@@ -123,6 +123,7 @@ const SFX_ORIG_POOLS := {
 	"LionAttack": ["audio/orig_5132.ogg", "audio/orig_5133.ogg"],           # lion.wav, lion2.wav
 	"LionDeath": ["audio/orig_5134.ogg", "audio/orig_5135.ogg"],            # lionw1.wav, lionw2.wav
 	"UnderAttack": ["audio/orig_5014.ogg"],                                 # attack.wav
+	"Flare": ["audio/orig_50302.ogg", "audio/sfx_chat.ogg"],                # chatrcvd.wav (Signal Flare!)
 }
 
 const SFX_0AD_PATHS := {
@@ -162,6 +163,8 @@ const SFX_0AD_PATHS := {
 	"CheatActivated": "res://assets/themes/0ad/audio/sfx_age_up.ogg",
 	"LionAttack": "res://assets/themes/0ad/audio/sfx_lion_roar.ogg",
 	"LionDeath": "res://assets/themes/0ad/audio/sfx_lion_death.ogg",
+	"UnderAttack": "res://assets/themes/0ad/audio/sfx_catapult.ogg",
+	"Flare": "res://assets/themes/0ad/audio/sfx_select.ogg",
 }
 
 const SFX_FALLBACK_PATHS := {
@@ -203,6 +206,8 @@ const SFX_FALLBACK_PATHS := {
 	"WonderDone": "res://assets/audio/sfx_age_up.mp3",
 	"WonderKilled": "res://assets/audio/sfx_catapult.mp3",
 	"CheatActivated": "res://assets/audio/sfx_age_up.mp3",
+	"UnderAttack": "res://assets/audio/sfx_sword.mp3",
+	"Flare": "res://assets/audio/sfx_select.mp3",
 }
 
 const SFX_COOLDOWN_MS := {
@@ -227,6 +232,8 @@ const SFX_COOLDOWN_MS := {
 	"UnitSelect": 140,
 	"LionAttack": 900,
 	"LionDeath": 400,
+	"UnderAttack": 4000,
+	"Flare": 600,
 }
 
 ## Sounds that only receive subtle pitch randomization (repetitive combat/gathering impacts).

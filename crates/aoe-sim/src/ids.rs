@@ -273,4 +273,6 @@ pub enum SoundId {
     WonderKilled = 34,
     ShipSink = 35,
     Defeat = 36,
+    UnderAttack = 37,
+    Flare = 38,
 }

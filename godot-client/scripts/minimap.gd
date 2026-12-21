@@ -1,6 +1,8 @@
 class_name Minimap
 extends Control
 
+signal flare_requested(tile: Vector2i)
+
 ## Authentic 45-degree Isometric Diamond Minimap (Raute) matching Age of Empires (1997):
 ## - Exact 2:1 diamond projection (`u = nx - ny`, `v = nx + ny - 1`) matching IsoRenderer world axes
 ## - Constant-time 220x110 diamond texture rebuild (fast even on 256x256 XL maps)
@@ -23,12 +25,41 @@ var _img: Image
 var _tex: ImageTexture
 var _dragging: bool = false
 var _refresh_accum: float = 1.0
+var _pings: Array[Dictionary] = []
+var _ping_time: float = 0.0
 
 
 func _ready() -> void:
 	_img = Image.create(DIA_W, DIA_H, false, Image.FORMAT_RGBA8)
 	_img.fill(Color(0, 0, 0, 0))
 	_tex = ImageTexture.create_from_image(_img)
+
+
+func _process(delta: float) -> void:
+	_ping_time += delta
+	var had_pings := not _pings.is_empty()
+	var i := _pings.size() - 1
+	while i >= 0:
+		_pings[i]["age"] = float(_pings[i]["age"]) + delta
+		if float(_pings[i]["age"]) >= float(_pings[i]["duration"]):
+			_pings.remove_at(i)
+		i -= 1
+	var flares_arr: Array = snapshot.get("flares", [])
+	var has_flares: bool = not flares_arr.is_empty()
+	if had_pings or has_flares:
+		queue_redraw()
+
+
+func add_ping(tile: Vector2i, col: Color, duration: float = 5.0) -> void:
+	_pings.append({
+		"tile": tile,
+		"color": col,
+		"age": 0.0,
+		"duration": duration,
+	})
+	if _pings.size() > 16:
+		_pings.pop_front()
+	queue_redraw()
 
 
 func set_map(w: int, h: int, tiles: PackedByteArray, elevation: PackedByteArray = PackedByteArray()) -> void:
@@ -218,6 +249,40 @@ func _draw() -> void:
 	var outline := PackedVector2Array([dia_poly[0], dia_poly[1], dia_poly[2], dia_poly[3], dia_poly[0]])
 	draw_polyline(outline, Color(0.86, 0.72, 0.42, 0.95), 2.0, true)
 
+	# Active alert pings ("Under Attack!", completions) & team Signal Flares!
+	if map_width > 0 and map_height > 0:
+		for ping in _pings:
+			var ptile: Vector2i = ping["tile"]
+			var pcol: Color = ping["color"]
+			var page: float = float(ping["age"])
+			var pdur: float = maxf(float(ping["duration"]), 0.1)
+			var alpha := clampf(1.0 - page / pdur, 0.0, 1.0)
+			var pulse := fmod(page * 2.2, 1.0)
+			var ppos := _tile_to_screen_pos(float(ptile.x) + 0.5, float(ptile.y) + 0.5, drect)
+			var rad := lerpf(4.0, 22.0, pulse)
+			draw_arc(ppos, rad, 0.0, TAU, 20, Color(pcol.r, pcol.g, pcol.b, alpha * (1.0 - pulse * 0.5)), 2.2)
+			draw_circle(ppos, 3.0, Color(pcol.r, pcol.g, pcol.b, alpha))
+		for fl in snapshot.get("flares", []):
+			var ft: Dictionary = fl["tile"]
+			var fpos := _tile_to_screen_pos(float(ft["x"]) + 0.5, float(ft["y"]) + 0.5, drect)
+			var fpulse := fmod(_ping_time * 2.4, 1.0)
+			var frad := lerpf(5.0, 20.0, fpulse)
+			var fcol := Color(1.0, 0.88, 0.20)
+			draw_arc(fpos, frad, 0.0, TAU, 18, Color(fcol.r, fcol.g, fcol.b, 1.0 - fpulse * 0.65), 2.2)
+			draw_circle(fpos, 3.2, Color(1.0, 0.96, 0.45, 0.96))
+
+
+func _tile_to_screen_pos(tx: float, ty: float, drect: Rect2) -> Vector2:
+	var cx := drect.position.x + drect.size.x * 0.5
+	var cy := drect.position.y + drect.size.y * 0.5
+	var hw := drect.size.x * 0.5
+	var hh := drect.size.y * 0.5
+	var nx := clampf(tx / maxf(float(map_width), 1.0), 0.0, 1.0)
+	var ny := clampf(ty / maxf(float(map_height), 1.0), 0.0, 1.0)
+	var u := nx - ny
+	var v := nx + ny - 1.0
+	return Vector2(cx + u * hw, cy + v * hh)
+
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
@@ -237,6 +302,12 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 			return
 		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed and mb.alt_pressed:
+				var ftile := _local_to_tile(mb.position)
+				if ftile.x >= 0:
+					flare_requested.emit(ftile)
+				accept_event()
+				return
 			_dragging = mb.pressed
 			if mb.pressed:
 				_pan_camera_to_local(mb.position)
@@ -248,6 +319,19 @@ func _gui_input(event: InputEvent) -> void:
 			return
 		_pan_camera_to_local(mm.position)
 		accept_event()
+
+
+func _local_to_tile(local_pos: Vector2) -> Vector2i:
+	if map_width <= 0 or map_height <= 0:
+		return Vector2i(-1, -1)
+	var drect := _diamond_rect()
+	var cx := drect.position.x + drect.size.x * 0.5
+	var cy := drect.position.y + drect.size.y * 0.5
+	var u := (local_pos.x - cx) / maxf(drect.size.x * 0.5, 1.0)
+	var v := (local_pos.y - cy) / maxf(drect.size.y * 0.5, 1.0)
+	var nx := clampf((v + 1.0 + u) * 0.5, 0.0, 0.999)
+	var ny := clampf((v + 1.0 - u) * 0.5, 0.0, 0.999)
+	return Vector2i(int(nx * float(map_width)), int(ny * float(map_height)))
 
 
 func _pan_camera_to_local(local_pos: Vector2) -> void:

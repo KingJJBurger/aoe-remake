@@ -268,6 +268,13 @@ pub struct RenderPlayerHud {
     pub steroids_mode: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenderFlare {
+    pub player_id: PlayerId,
+    pub tile: TileCoord,
+    pub remaining_ticks: u16,
+}
+
 /// Complete read-only render snapshot exported across the FFI/GDExtension boundary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RenderSnapshot {
@@ -320,6 +327,8 @@ pub struct RenderSnapshot {
     pub rubble: Vec<RenderRubble>,
     #[serde(default)]
     pub cliffs: Vec<TileCoord>,
+    #[serde(default)]
+    pub flares: Vec<RenderFlare>,
     pub events: Vec<SimEvent>,
     pub cheat_log: Vec<CheatAuditEntry>,
     pub chat_feed: Vec<String>,
@@ -362,6 +371,10 @@ pub struct SimWorld {
     pub ruins: BTreeMap<EntityId, Ruin>,
     #[serde(default)]
     pub rubble: Vec<RubbleMarker>,
+    #[serde(default)]
+    pub flares: Vec<RenderFlare>,
+    #[serde(default)]
+    last_under_attack_tick: BTreeMap<PlayerId, u64>,
     pub wonder_timers: BTreeMap<EntityId, u64>,
     #[serde(default)]
     pub artifact_victory_team: Option<u8>,
@@ -427,6 +440,8 @@ impl SimWorld {
             artifacts: BTreeMap::new(),
             ruins: BTreeMap::new(),
             rubble: Vec::new(),
+            flares: Vec::new(),
+            last_under_attack_tick: BTreeMap::new(),
             wonder_timers: BTreeMap::new(),
             artifact_victory_team: None,
             artifact_victory_ticks: 0,
@@ -1276,7 +1291,7 @@ impl SimWorld {
         }
     }
 
-    fn spawn_unit(&mut self, owner: PlayerId, kind: UnitKind, tile: TileCoord) -> EntityId {
+    pub(crate) fn spawn_unit(&mut self, owner: PlayerId, kind: UnitKind, tile: TileCoord) -> EntityId {
         let id = self.alloc_id();
         let max_hp = self.effective_unit_max_hp(owner, kind);
         let spawn_tile = self
@@ -1687,18 +1702,18 @@ impl SimWorld {
 
         self.fog.begin_frame();
 
-        // Collect teams that share vision via Writing tech with allied players
+        // Collect teams that share vision via Writing tech with allied players (bidirectional!)
         let mut team_shares: BTreeMap<PlayerId, Vec<u8>> = BTreeMap::new();
         for p in self.players.values() {
             let mut dst_teams = vec![p.team];
-            if p.has_tech(TechId::Writing) {
-                for other in self.players.values() {
-                    if other.player_id != p.player_id
-                        && p.stance_toward(other.player_id) == DiplomaticStance::Ally
-                        && !dst_teams.contains(&other.team)
-                    {
-                        dst_teams.push(other.team);
-                    }
+            for other in self.players.values() {
+                if other.player_id == p.player_id || dst_teams.contains(&other.team) {
+                    continue;
+                }
+                let allied = p.stance_toward(other.player_id) == DiplomaticStance::Ally
+                    || other.stance_toward(p.player_id) == DiplomaticStance::Ally;
+                if allied && (p.has_tech(TechId::Writing) || other.has_tech(TechId::Writing)) {
+                    dst_teams.push(other.team);
                 }
             }
             team_shares.insert(p.player_id, dst_teams);
@@ -2548,6 +2563,26 @@ impl SimWorld {
                     self.recent_taunts.push((player_id, *taunt_id));
                     self.push_chat(format!("{pname}: ({taunt_id}) {phrase}"));
                 }
+            }
+            PlayerCommand::SendFlare { tile } => {
+                let clamped = self.map.clamp_tile(*tile);
+                self.flares.push(RenderFlare {
+                    player_id,
+                    tile: clamped,
+                    remaining_ticks: 160,
+                });
+                if self.flares.len() > 16 {
+                    self.flares.remove(0);
+                }
+                let pname = self
+                    .players
+                    .get(&player_id)
+                    .map_or_else(|| format!("Spieler {player_id}"), |p| p.username.clone());
+                self.push_chat(format!(
+                    "[Signal] {pname} markiert Position ({}, {})",
+                    clamped.x, clamped.y
+                ));
+                self.emit_event(SoundId::Flare, clamped, Some(player_id));
             }
             PlayerCommand::Resign => {
                 if let Some(p) = self.players.get_mut(&player_id) {
@@ -5060,6 +5095,16 @@ impl SimWorld {
                 let armor = self.effective_unit_armor(victim_owner, victim_kind);
                 let bonus = bonus_damage_vs_unit(attacker_kind, victim_kind);
                 let dmg = (raw_damage + bonus - armor).max(1);
+                if attacker_owner != victim_owner {
+                    let should_alarm = self
+                        .last_under_attack_tick
+                        .get(&victim_owner)
+                        .is_none_or(|&prev| self.tick.saturating_sub(prev) >= 160);
+                    if should_alarm {
+                        self.last_under_attack_tick.insert(victim_owner, self.tick);
+                        sound_events.push((SoundId::UnderAttack, hit_tile, Some(victim_owner)));
+                    }
+                }
                 let mut vil_retaliate_pos: Option<FixedVec2> = None;
                 let killed = if let Some(target_u) = self.units.get_mut(&target_id) {
                     target_u.hp -= dmg;
@@ -5161,6 +5206,16 @@ impl SimWorld {
                 } else {
                     false
                 };
+                if attacker_owner != b_owner {
+                    let should_alarm = self
+                        .last_under_attack_tick
+                        .get(&b_owner)
+                        .is_none_or(|&prev| self.tick.saturating_sub(prev) >= 160);
+                    if should_alarm {
+                        self.last_under_attack_tick.insert(b_owner, self.tick);
+                        sound_events.push((SoundId::UnderAttack, hit_tile, Some(b_owner)));
+                    }
+                }
                 if razed {
                     self.wonder_timers.remove(&target_id);
                     if let Some(b) = self.buildings.remove(&target_id) {
@@ -5486,6 +5541,10 @@ impl SimWorld {
             rb.remaining_ticks = rb.remaining_ticks.saturating_sub(1);
         }
         self.rubble.retain(|rb| rb.remaining_ticks > 0);
+        for fl in &mut self.flares {
+            fl.remaining_ticks = fl.remaining_ticks.saturating_sub(1);
+        }
+        self.flares.retain(|fl| fl.remaining_ticks > 0);
 
         // 11. Tick Wonder, Artifact & Ruins Victory timers (Standard victory mode)
         let mut special_winner: Option<u8> = None;
@@ -6450,6 +6509,27 @@ impl SimWorld {
             .filter(|t| viewer_team.is_none_or(|vt| self.fog.visibility_at(vt, *t) >= FOG_EXPLORED))
             .collect();
 
+        let flares = self
+            .flares
+            .iter()
+            .filter(|fl| {
+                let Some(vp_id) = viewer else {
+                    return true;
+                };
+                if fl.player_id == vp_id {
+                    return true;
+                }
+                let same_team = self.players.get(&fl.player_id).map(|p| p.team)
+                    == self.players.get(&vp_id).map(|p| p.team);
+                let allied = self
+                    .players
+                    .get(&vp_id)
+                    .is_some_and(|p| p.stance_toward(fl.player_id) == DiplomaticStance::Ally);
+                same_team || allied
+            })
+            .cloned()
+            .collect();
+
         RenderSnapshot {
             tick: self.tick,
             turn: self.turn,
@@ -6488,6 +6568,7 @@ impl SimWorld {
             ruins,
             rubble,
             cliffs,
+            flares,
             events,
             cheat_log: self.cheat_log.clone(),
             chat_feed: self.chat_feed.clone(),

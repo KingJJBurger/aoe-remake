@@ -36,13 +36,13 @@
 - [x] **Ziv-spezifische KI-Persönlichkeiten:** Unterschiedliche Strategie-Profile (z. B. Streitwagen-Rush, Hopliten-Push, Bogenschützen, Kavallerie-Raid, Infanterie-Legion, Marine/Transporter).
 
 ### Phase P4 — RTS-Komfort, Feedback & Feinschliff
-- [ ] **Dynamische Gebäude-Brände & Rauch:** Beschädigte Gebäude zeigen automatisch `fx_fire_small/med/large/xl` & `fx_smoke` je nach HP-Zustand.
-- [ ] **Verbündeten-Sicht teilen (*Schrift / Writing*):** Live-Fog-of-War-Teilung mit Verbündeten nach Erforschung von *Schrift*.
-- [ ] **„Unter Angriff!“-Alarm & `Leertaste`-Sprung:** Automatisches `attack.wav`-Alarmsignal, Minimap-Ping und Kamerasprung per `Leertaste` zum letzten Ereignis.
-- [ ] **Minimap-Signal-Flares (`Flare`):** Team-Pings auf Karte & Minimap für Verbündete.
-- [ ] **Steuerungsgruppen (`Strg+1..9` / `1..9`):** Gruppen belegen, auswählen und per Doppel-Druck zentrieren.
-- [ ] **Client-Replay-Player:** Abspielen gespeicherter Lockstep-Replays inkl. Vorspulen & freier Beobachter-Sicht.
-- [ ] **Ziv-Techbaum-Sperranzeige:** Gesperrte Einheiten/Techs der gewählten Zivilisation direkt im visuellen Technologiebaum markieren.
+- [x] **Dynamische Gebäude-Brände & Rauch:** Beschädigte Gebäude zeigen automatisch `fx_fire_small/med/large/xl` & `fx_smoke` je nach HP-Zustand.
+- [x] **Verbündeten-Sicht teilen (*Schrift / Writing*):** Live-Fog-of-War-Teilung mit Verbündeten nach Erforschung von *Schrift*.
+- [x] **„Unter Angriff!“-Alarm & `Leertaste`-Sprung:** Automatisches `attack.wav`-Alarmsignal, Minimap-Ping und Kamerasprung per `Leertaste` zum letzten Ereignis.
+- [x] **Minimap-Signal-Flares (`Flare`):** Team-Pings auf Karte & Minimap für Verbündete.
+- [x] **Steuerungsgruppen (`Strg+1..9` / `1..9`):** Gruppen belegen, auswählen und per Doppel-Druck zentrieren.
+- [x] **Client-Replay-Player:** Abspielen gespeicherter Lockstep-Replays inkl. Vorspulen & freier Beobachter-Sicht.
+- [x] **Ziv-Techbaum-Sperranzeige:** Gesperrte Einheiten/Techs der gewählten Zivilisation direkt im visuellen Technologiebaum markieren.
 
 ---
 
