@@ -964,6 +964,19 @@ func _start_skirmish_from_setup() -> void:
 	_set_app_screen(AppScreen.IN_GAME)
 	_sync_map_from_bridge()
 	_center_camera_on_player_base()
+	if OS.get_cmdline_user_args().has("--focus-shallows") and camera != null:
+		var mw := renderer.map_width
+		var mh := renderer.map_height
+		var best_s := Vector2i(-1, -1)
+		for sy in range(mh / 3, mh):
+			for sx in range(mw / 3, mw):
+				if renderer.tile_type_at(sx, sy) == 5:
+					best_s = Vector2i(sx, sy)
+					break
+			if best_s.x >= 0:
+				break
+		if best_s.x >= 0:
+			camera.position = renderer.tile_to_iso_elevated(float(best_s.x) + 0.5, float(best_s.y) + 0.5)
 	_rebuild_action_panel(true)
 	_update_touch_controls_ui()
 
@@ -1551,6 +1564,10 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 			elif enemy:
 				hint = " | Feind"
 			return "%s (HP %d/%d)%s" % [str(b["kind"]), int(b["hp"]), int(b["max_hp"]), hint]
+
+	var ttype := renderer.tile_type_at(tile.x, tile.y)
+	if ttype == 5:
+		return "Wasserfurt (Flachwasser) — Begehbar für Landtruppen & befahrbar für Schiffe"
 
 	var elev := renderer.elevation_at(tile.x, tile.y)
 	if elev > 0:
@@ -3203,7 +3220,7 @@ func _build_setup_panel() -> void:
 	_add_setup_dropdown(grid, "Spieleranzahl:", "player_count", ["2 Spieler", "3 Spieler", "4 Spieler", "5 Spieler", "6 Spieler", "7 Spieler", "8 Spieler"], 2)
 	_add_setup_dropdown(grid, "Start-Zeitalter:", "starting_age", ["Steinzeit", "Werkzeugzeit", "Bronzezeit", "Eisenzeit", "Post-Eisenzeit (Alle Techs)"], 0)
 	_add_setup_dropdown(grid, "Start-Rohstoffe:", "starting_resources", ["Standard (200N/200H)", "Mittel (500N/500H)", "Hoch (1000N/1000H)", "Deathmatch (20k!)"], 0)
-	_add_setup_dropdown(grid, "Kartentyp:", "map_type", ["Hochland", "Binnenland", "Küste", "Kontinental", "Mittelmeer", "Inseln (See)", "Flüsse (Furten)", "Hügelland", "Engpass"], 1)
+	_add_setup_dropdown(grid, "Kartentyp:", "map_type", ["Hochland", "Binnenland", "Küste", "Kontinental", "Mittelmeer", "Inseln (See)", "Flüsse (Furten)", "Hügelland", "Engpass"], int(_current_setup.get("map_type", 1)))
 	_add_setup_dropdown(grid, "Kartengröße:", "map_size", ["Winzig (72x72)", "Klein (96x96)", "Mittel (120x120)", "Groß (144x144)", "Riesig (200x200)", "Gigantisch (240x240)", "XL Arena (256x256)"], int(_current_setup.get("map_size", 1)))
 	_add_setup_dropdown(grid, "Siegbedingung:", "victory", ["Standard (Alle)", "Nur Eroberung", "Punkte (4000)", "Zeitlimit (30 Min)"], 0)
 	_add_setup_dropdown(grid, "Karte aufdecken:", "reveal_map", ["Normal (Nebel)", "Erkundet", "Alles sichtbar"], 0)

@@ -528,6 +528,35 @@ func get_border_anim_atlas(atlas_name: String) -> Dictionary:
 	return entry
 
 
+## Returns raw Image + per-frame hotspot metadata for Original 1997 Shallows / Wasserfurt overlay (GRAPHICS.DRS SLP 596).
+func get_shallows_overlay() -> Dictionary:
+	var key := "shallows_overlay"
+	if _atlas_cache.has(key):
+		return _atlas_cache[key]
+	if active_theme != THEME_ORIGINAL or original_assets_root.is_empty():
+		return {}
+	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
+	var meta: Dictionary = manifest.get("shallows_overlay", {})
+	if meta.is_empty():
+		_atlas_cache[key] = {}
+		return {}
+	var img := _load_png_image(original_assets_root + str(meta.get("file", "")))
+	if img == null:
+		_atlas_cache[key] = {}
+		return {}
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	var entry := {
+		"image": img,
+		"cell_w": int(meta.get("cell_w", 69)),
+		"cell_h": int(meta.get("cell_h", 44)),
+		"count": int(meta.get("count", 7)),
+		"frames": meta.get("frames", []),
+	}
+	_atlas_cache[key] = entry
+	return entry
+
+
 ## Returns an animated horizontal FX strip (`fire_small`, `fire_med`, `fire_large`, `smoke`, `rally_flag`, `move_click`, etc.).
 func get_fx_strip(fx_key: String) -> Dictionary:
 	if _fx_cache.has(fx_key):

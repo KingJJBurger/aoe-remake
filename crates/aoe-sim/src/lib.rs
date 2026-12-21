@@ -2185,4 +2185,64 @@ mod tests {
             moved.raw()
         );
     }
+
+    #[test]
+    fn shallows_ford_traversable_by_land_and_naval_units() {
+        use crate::ids::TileTypeId;
+        use aoe_protocol::lobby::MapGeneratorStyle;
+
+        // 1. Both Original1997 and ModernNoise generators must produce Shallows fords on Rivers & Narrows
+        for style in [MapGeneratorStyle::Original1997, MapGeneratorStyle::ModernNoise] {
+            for mtype in [MapType::Rivers, MapType::Narrows] {
+                let mut init = sample_8_player_init(1997, MapSize::Small);
+                init.map_generator = style;
+                init.map_type = mtype;
+                init.players.truncate(2);
+                let world = SimWorld::new(&init);
+                assert!(
+                    world.map.tiles.contains(&TileTypeId::Shallows),
+                    "{style:?} {mtype:?} must contain Shallows fords!"
+                );
+            }
+        }
+
+        // 2. Both land units (Villager) and naval vessels (WarGalley) can walk/sail onto Shallows!
+        assert!(TileTypeId::Shallows.is_walkable());
+        assert!(TileTypeId::Shallows.is_navigable());
+
+        let mut init = sample_8_player_init(1997, MapSize::Small);
+        init.map_generator = MapGeneratorStyle::Original1997;
+        init.map_type = MapType::Rivers;
+        init.players.truncate(2);
+        let mut world = SimWorld::new(&init);
+        let ford_tile = (0..world.map.height)
+            .flat_map(|y| (0..world.map.width).map(move |x| TileCoord::new(x as i32, y as i32)))
+            .find(|&t| {
+                world.map.tile_at(t) == Some(TileTypeId::Shallows)
+                    && world.map.tile_at(TileCoord::new(t.x + 1, t.y)) == Some(TileTypeId::Shallows)
+            })
+            .expect("Rivers map must have adjacent Shallows tiles");
+
+        let vil_id = world.spawn_unit(0, UnitKind::Villager, ford_tile);
+        let ship_id = world.spawn_unit(0, UnitKind::WarGalley, TileCoord::new(ford_tile.x + 1, ford_tile.y));
+        let target_v = TileCoord::new(ford_tile.x + 1, ford_tile.y);
+        let target_s = ford_tile;
+        let v_before = world.units[&vil_id].pos;
+        let s_before = world.units[&ship_id].pos;
+        world.apply_turn(&[
+            TurnCommand { player_id: 0, command: PlayerCommand::MoveUnits { unit_ids: vec![vil_id], target: target_v } },
+            TurnCommand { player_id: 0, command: PlayerCommand::MoveUnits { unit_ids: vec![ship_id], target: target_s } },
+        ]);
+        for _ in 0..8 {
+            world.apply_turn(&[]);
+        }
+        assert!(
+            world.units[&vil_id].pos != v_before,
+            "Land unit (Villager) must move across Shallows ford!"
+        );
+        assert!(
+            world.units[&ship_id].pos != s_before,
+            "Naval unit (WarGalley) must sail across Shallows ford!"
+        );
+    }
 }

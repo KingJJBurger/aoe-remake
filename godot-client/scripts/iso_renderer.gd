@@ -652,6 +652,8 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 
 	var water_anim_img: Image = null
 	var has_water_anim := false
+	var shallows_ov: Dictionary = theme_loader.get_shallows_overlay() if is_orig else {}
+	var shallows_tiles: Array[Vector4i] = []  # (tx, ty, center_x, center_y)
 	var land_tids: Array[int] = [0, 1, 2, 4]
 	var grass_tids: Array[int] = [0, 4]
 	var shallows_tids: Array[int] = [5]
@@ -798,6 +800,8 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 									img.set_pixel(dpx, dpy, Color(sc.r * 0.78, sc.g * 0.84, sc.b * 0.96, 1.0))
 					else:
 						img.blend_rect(src_img, src_r, dst_pos)
+					if tid == 5:
+						shallows_tiles.append(Vector4i(tx, ty, center_x, center_y))
 
 				if not is_orig and not is_sloped:
 					var nb_offsets := [
@@ -814,6 +818,81 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 									36, 18
 								)
 								img.blend_rect(nimg, strip_r, dst_pos + strip_r.position)
+
+	# Pass 2: Authentic Shallows / Wasserfurt visual markers (Original 1997 GRAPHICS.DRS SLP 596 sandbars & reeds,
+	# or sculpted sandy shoals & stepping stones for 0 A.D. / HQ / Pixel themes) so fords are unmistakable!
+	if not shallows_tiles.is_empty():
+		var iw := img.get_width()
+		var ih := img.get_height()
+		if is_orig and not shallows_ov.is_empty():
+			var ov_img: Image = shallows_ov["image"]
+			var ov_cw: int = int(shallows_ov["cell_w"])
+			var ov_frames: Array = shallows_ov["frames"]
+			var ov_cnt: int = mini(int(shallows_ov["count"]), ov_frames.size())
+			if ov_cnt > 0:
+				var edge_pool := [0, 5, 3, 6, 1]
+				var mid_pool := [3, 6, 4, 1, 2, 3, 6]
+				for st in shallows_tiles:
+					var stx := st.x
+					var sty := st.y
+					var near_land := (
+						land_tids.has(tile_type_at(stx - 1, sty))
+						or land_tids.has(tile_type_at(stx + 1, sty))
+						or land_tids.has(tile_type_at(stx, sty - 1))
+						or land_tids.has(tile_type_at(stx, sty + 1))
+					)
+					var hval: int = absi((stx * 73856093) ^ (sty * 19349663))
+					var fi: int = int(edge_pool[hval % edge_pool.size()]) if near_land else int(mid_pool[hval % mid_pool.size()])
+					fi = clampi(fi, 0, ov_cnt - 1)
+					var fm: Dictionary = ov_frames[fi]
+					var fw := int(fm["w"])
+					var fh := int(fm["h"])
+					var hx := int(fm["hx"])
+					var hy := int(fm["hy"])
+					var dst := Vector2i(st.z - hx, st.w - hy)
+					img.blend_rect(ov_img, Rect2i(fi * ov_cw, 0, fw, fh), dst)
+					# Clear water-wave shimmer pixels directly over golden sandbar/reed pixels so sandbars stay crisp!
+					if water_anim_img != null:
+						var x_a := maxi(0, dst.x)
+						var y_a := maxi(0, dst.y)
+						var x_b := mini(iw, dst.x + fw)
+						var y_b := mini(ih, dst.y + fh)
+						for py in range(y_a, y_b):
+							var sy := py - dst.y
+							for px in range(x_a, x_b):
+								var sx := fi * ov_cw + (px - dst.x)
+								var oc := ov_img.get_pixel(sx, sy)
+								if oc.a > 0.5 and (oc.r > oc.b * 0.95 or oc.g > oc.b * 1.05):
+									water_anim_img.set_pixel(px, py, Color(0, 0, 0, 0))
+		else:
+			# Non-1997 themes (0 A.D. / HQ / Pixel): paint warm sandy stepping-stone shoals & light-cyan foam ripples!
+			var sand_hi := Color(0.84, 0.75, 0.54, 0.88)
+			var sand_lo := Color(0.68, 0.60, 0.42, 0.78)
+			var foam_col := Color(0.82, 0.94, 0.98, 0.70)
+			for st in shallows_tiles:
+				var hval: int = absi((st.x * 73856093) ^ (st.y * 19349663))
+				for p_i in range(3):
+					var ox := ((hval >> (p_i * 4)) % 25) - 12
+					var oy := ((hval >> (p_i * 4 + 2)) % 11) - 5
+					var rx := 7 + ((hval + p_i) % 5)
+					var ry := maxi(3, rx / 2)
+					var pcx := st.z + ox
+					var pcy := st.w + oy
+					for dy in range(-ry, ry + 1):
+						var py := pcy + dy
+						if py < 0 or py >= ih:
+							continue
+						for dx in range(-rx, rx + 1):
+							var px := pcx + dx
+							if px < 0 or px >= iw:
+								continue
+							var d2 := (float(dx) / float(rx)) * (float(dx) / float(rx)) + (float(dy) / float(ry)) * (float(dy) / float(ry))
+							if d2 <= 0.65:
+								img.set_pixel(px, py, sand_hi)
+							elif d2 <= 0.95:
+								img.set_pixel(px, py, sand_lo)
+							elif d2 <= 1.25 and dy < 0:
+								img.set_pixel(px, py, foam_col)
 
 	var tex := ImageTexture.create_from_image(img)
 	var chunk_dict := {

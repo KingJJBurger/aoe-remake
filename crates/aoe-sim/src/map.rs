@@ -350,6 +350,19 @@ impl IsoMap {
                     }
                 }
             }
+        } else if map_type == MapType::Narrows {
+            // Original AoE 1 Narrows: carve a Shallows ford through the center strait so BOTH armies AND ships can pass!
+            for y in 0..h {
+                if (y - cy).abs() <= (h / 12).clamp(4, 9) {
+                    let cn = coast_n.fbm(cx, y, (w / 3).max(16), 2);
+                    let strait_x = cx + ((cn * i64::from(w / 6)) / 1000) as i32;
+                    for dx in -2..=2 {
+                        let x = (strait_x + dx).clamp(0, w - 1);
+                        let idx = (y as usize) * usize::from(width) + (x as usize);
+                        tiles[idx] = TileTypeId::Shallows;
+                    }
+                }
+            }
         }
 
         // Smooth shorelines & paint classic 2-tile sandy beach rim along every water coastline
@@ -379,7 +392,7 @@ impl IsoMap {
                         let nx = (x + dx).clamp(0, w - 1);
                         let ny = (y + dy).clamp(0, h - 1);
                         let nt = map.tiles[(ny as usize) * usize::from(width) + (nx as usize)];
-                        if nt == TileTypeId::Water {
+                        if nt == TileTypeId::Water || nt == TileTypeId::Shallows {
                             near_water = true;
                         }
                     }
