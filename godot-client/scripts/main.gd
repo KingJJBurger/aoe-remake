@@ -126,6 +126,7 @@ var _cli_show_debug: bool = false
 var _cli_show_settings: bool = false
 var _cli_show_tech: bool = false
 var _cli_show_quick_hud: bool = false
+var _cli_show_pause: bool = false
 
 # Touch / Mobile UI & Gesture State
 var _is_touch_ui: bool = false
@@ -560,6 +561,8 @@ func _ready() -> void:
 			_cli_show_tech = true
 		elif arg == "--show-quick-hud":
 			_cli_show_quick_hud = true
+		elif arg == "--show-pause":
+			_cli_show_pause = true
 		elif arg.begins_with("--map-gen="):
 			var mg := arg.substr("--map-gen=".length()).to_lower()
 			_current_setup["map_generator"] = 0 if (mg == "original" or mg == "0") else 1
@@ -662,7 +665,7 @@ func _ready() -> void:
 			mp_panel.visible = true
 			_refresh_mp_view_visibility()
 			_sync_modal_backdrop()
-	elif _cli_skip_intro or _cli_show_summary or _cli_show_settings or _cli_show_tech or _cli_show_quick_hud:
+	elif _cli_skip_intro or _cli_show_summary or _cli_show_settings or _cli_show_tech or _cli_show_quick_hud or _cli_show_pause:
 		_start_skirmish_from_setup()
 		if _cli_show_settings:
 			_on_settings_pressed()
@@ -672,6 +675,9 @@ func _ready() -> void:
 			_theme_quick_panel.visible = true
 			_refresh_track_labels()
 			_apply_hud_zoom()
+		elif _cli_show_pause:
+			_paused = true
+			_sync_pause_ui()
 	else:
 		if _has_intro_video():
 			_enter_intro_video(false)
@@ -1291,8 +1297,13 @@ func _update_hover_tooltip() -> void:
 		hover_panel.visible = false
 	else:
 		hover_label.text = tip
-		hover_panel.position = mouse_vp + Vector2(18, 16)
 		hover_panel.visible = true
+		hover_panel.reset_size()
+		var vp_sz := get_viewport_rect().size
+		var ps := hover_panel.size
+		var hx := clampf(mouse_vp.x + 18.0, 8.0, maxf(8.0, vp_sz.x - ps.x - 10.0))
+		var hy := clampf(mouse_vp.y + 16.0, top_h + 4.0, maxf(top_h + 4.0, vp_sz.y - bot_h - ps.y - 6.0))
+		hover_panel.position = Vector2(hx, hy)
 
 
 func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String:
@@ -1312,6 +1323,9 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 			return "%s (HP %d/%d | %s)%s%s" % [str(u["kind"]), int(u["hp"]), int(u["max_hp"]), str(u.get("stance", "Aggressive")), extra, suffix]
 
 	var tile := renderer.iso_to_tile_elevated(world_pos)
+	# Never leak terrain, hills, or entities inside unexplored black shroud!
+	if not renderer.fog_grid.is_empty() and renderer.fog_at(tile.x, tile.y) == 0:
+		return ""
 	for r in _latest_snapshot.get("resources", []):
 		var rt: Dictionary = r["tile"]
 		var rx := float(r.get("pos_x_milli", int(rt["x"]) * 1000 + 500)) / 1000.0
@@ -3564,31 +3578,34 @@ func _build_pause_overlay() -> void:
 	_pause_overlay_panel.anchor_right = 0.5
 	_pause_overlay_panel.anchor_top = 0.5
 	_pause_overlay_panel.anchor_bottom = 0.5
-	_pause_overlay_panel.offset_left = -210.0
-	_pause_overlay_panel.offset_right = 210.0
-	_pause_overlay_panel.offset_top = -74.0
-	_pause_overlay_panel.offset_bottom = 74.0
-	_pause_overlay_panel.add_theme_stylebox_override("panel", _make_button_style(Color(0.08, 0.06, 0.04, 0.94), Color(1.0, 0.82, 0.32, 1.0), 3, 20, 16))
+	_pause_overlay_panel.offset_left = -220.0
+	_pause_overlay_panel.offset_right = 220.0
+	_pause_overlay_panel.offset_top = -82.0
+	_pause_overlay_panel.offset_bottom = 82.0
 	canvas_layer.add_child(_pause_overlay_panel)
+
+	var m := MarginContainer.new()
+	m.add_theme_constant_override("margin_left", 22)
+	m.add_theme_constant_override("margin_right", 22)
+	m.add_theme_constant_override("margin_top", 16)
+	m.add_theme_constant_override("margin_bottom", 16)
+	_pause_overlay_panel.add_child(m)
 
 	var v := VBoxContainer.new()
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", 12)
-	_pause_overlay_panel.add_child(v)
+	v.add_theme_constant_override("separation", 14)
+	m.add_child(v)
 
 	_pause_overlay_lbl = Label.new()
 	_pause_overlay_lbl.text = "⏸  SPIEL PAUSIERT"
 	_pause_overlay_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pause_overlay_lbl.add_theme_font_size_override("font_size", 24)
-	_pause_overlay_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.44))
 	v.add_child(_pause_overlay_lbl)
 
 	var resume_btn := Button.new()
 	resume_btn.text = "▶  Fortsetzen"
-	resume_btn.custom_minimum_size = Vector2(200, 44 if _is_touch_ui else 38)
+	resume_btn.custom_minimum_size = Vector2(210, 44 if _is_touch_ui else 40)
 	resume_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	resume_btn.add_theme_stylebox_override("normal", _make_button_style(Color(0.18, 0.44, 0.20, 0.98), Color(0.50, 0.96, 0.56, 1.0), 2, 18, 8))
-	resume_btn.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
 	resume_btn.pressed.connect(func() -> void:
 		_paused = false
 		_sync_pause_ui()
@@ -5764,7 +5781,7 @@ func _apply_unified_ui_theme() -> void:
 			modal.add_theme_stylebox_override("panel", panel_sb)
 			_apply_sandstone_label_contrast(modal, orig)
 			UiThemeManagerScript.wire_button_click_sfx(modal, click_cb)
-	for extra_panel in [_resign_confirm_panel, _theme_quick_panel, _postgame_bar]:
+	for extra_panel in [_resign_confirm_panel, _theme_quick_panel, _postgame_bar, _pause_overlay_panel]:
 		if extra_panel != null:
 			UiThemeManagerScript.clear_stale_control_overrides(extra_panel)
 			extra_panel.theme = th

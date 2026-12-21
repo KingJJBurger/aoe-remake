@@ -200,19 +200,54 @@ func tile_type_at(tx: int, ty: int) -> int:
 	return map_tiles[idx]
 
 
+func _land_elev_at(tx: int, ty: int) -> float:
+	if tx < 0 or ty < 0 or tx >= map_width or ty >= map_height:
+		return 0.0
+	var tid := tile_type_at(tx, ty)
+	if tid == 3 or tid == 5:
+		return 0.0
+	return float(elevation_at(tx, ty))
+
+
+## Continuous grid-corner heightfield (authentic smooth AoE 1 hill slopes!).
+## Vertex (vx, vy) is the North corner of tile (vx, vy) and shared seamlessly by its 4 adjacent tiles.
+func corner_elev(vx: int, vy: int) -> float:
+	if map_elevation.is_empty() or map_width <= 0 or map_height <= 0:
+		return 0.0
+	# Keep coastlines flat whenever any touching tile is Water (3) or Shallows (5)
+	for dy: int in [-1, 0]:
+		for dx: int in [-1, 0]:
+			var tx: int = vx + dx
+			var ty: int = vy + dy
+			if tx >= 0 and ty >= 0 and tx < map_width and ty < map_height:
+				var tid := tile_type_at(tx, ty)
+				if tid == 3 or tid == 5:
+					return 0.0
+	var s := (
+		_land_elev_at(vx - 1, vy - 1)
+		+ _land_elev_at(vx, vy - 1)
+		+ _land_elev_at(vx - 1, vy)
+		+ _land_elev_at(vx, vy)
+	)
+	return s * 0.25
+
+
 func elevation_at_f(tx: float, ty: float) -> float:
 	if map_elevation.is_empty() or map_width <= 0 or map_height <= 0:
 		return 0.0
-	var x0 := clampi(int(floor(tx)), 0, map_width - 1)
-	var y0 := clampi(int(floor(ty)), 0, map_height - 1)
-	var x1 := clampi(x0 + 1, 0, map_width - 1)
-	var y1 := clampi(y0 + 1, 0, map_height - 1)
-	var fx := clampf(tx - float(x0), 0.0, 1.0)
-	var fy := clampf(ty - float(y0), 0.0, 1.0)
-	var e00 := float(elevation_at(x0, y0))
-	var e10 := float(elevation_at(x1, y0))
-	var e01 := float(elevation_at(x0, y1))
-	var e11 := float(elevation_at(x1, y1))
+	# Tile (ix, iy) spans [ix - 0.5, ix + 0.5] x [iy - 0.5, iy + 0.5] with corners (ix, iy)..(ix+1, iy+1)
+	var gx := clampf(tx + 0.5, 0.0, float(map_width))
+	var gy := clampf(ty + 0.5, 0.0, float(map_height))
+	var x0 := clampi(int(floor(gx)), 0, map_width)
+	var y0 := clampi(int(floor(gy)), 0, map_height)
+	var x1 := mini(x0 + 1, map_width)
+	var y1 := mini(y0 + 1, map_height)
+	var fx := clampf(gx - float(x0), 0.0, 1.0)
+	var fy := clampf(gy - float(y0), 0.0, 1.0)
+	var e00 := corner_elev(x0, y0)
+	var e10 := corner_elev(x1, y0)
+	var e01 := corner_elev(x0, y1)
+	var e11 := corner_elev(x1, y1)
 	return lerpf(lerpf(e00, e10, fx), lerpf(e01, e11, fx), fy)
 
 
@@ -225,11 +260,13 @@ func tile_to_iso_elevated(tx: float, ty: float) -> Vector2:
 ## Elevation-aware isometric picking: tests from highest hill level (3) down to valley (0)
 ## so clicking on a hilltop selects the exact elevated tile!
 func iso_to_tile_elevated(world_pos: Vector2) -> Vector2i:
-	for elev in range(3, -1, -1):
-		var adj := Vector2(world_pos.x, world_pos.y + float(elev) * ELEV_STEP)
+	for step_i in range(6, -1, -1):
+		var h := float(step_i) * 0.5
+		var adj := Vector2(world_pos.x, world_pos.y + h * ELEV_STEP)
 		var cand := iso_to_tile(adj)
 		if cand.x >= 0 and cand.y >= 0 and cand.x < map_width and cand.y < map_height:
-			if elevation_at(cand.x, cand.y) == elev:
+			var tile_h := elevation_at_f(float(cand.x), float(cand.y))
+			if absf(tile_h - h) <= 0.45:
 				return cand
 	return iso_to_tile(world_pos)
 
@@ -269,6 +306,10 @@ func update_state(new_snapshot: Dictionary, new_fog: PackedByteArray) -> void:
 		fog_grid = new_fog
 	else:
 		fog_grid = PackedByteArray()
+
+
+func fog_at(tx: int, ty: int) -> int:
+	return _fog_at(tx, ty)
 
 
 func _fog_at(tx: int, ty: int) -> int:
@@ -344,47 +385,105 @@ func _chunk_bounds(cx: int, cy: int) -> Dictionary:
 	}
 
 
-func _draw_textured_slope_into_image(
+## Rasterizes a single textured triangle with UV coordinates inside a 65x33 isometric tile diamond.
+func _raster_textured_tri(
 	img: Image,
-	ox: int,
-	oy: int,
-	drop_px: int,
-	is_se: bool,
+	p0: Vector2, uv0: Vector2,
+	p1: Vector2, uv1: Vector2,
+	p2: Vector2, uv2: Vector2,
 	src_img: Image,
-	src_rect: Rect2i,
+	src_r: Rect2i,
 	shade: float,
 ) -> void:
-	var img_w := img.get_width()
-	var img_h := img.get_height()
-	for s in range(33):
-		var px: int
-		var py_top: int
-		var sx: int
-		var sy: int
-		if is_se:
-			# Bottom (0, +16) -> Right (+32, 0)
-			px = ox + s
-			py_top = oy + 16 - (s >> 1)
-			sx = src_rect.position.x + clampi(32 + s, 0, src_rect.size.x - 1)
-			sy = src_rect.position.y + clampi(30 - (s >> 1), 0, src_rect.size.y - 1)
-		else:
-			# Left (-32, 0) -> Bottom (0, +16)
-			px = ox - 32 + s
-			py_top = oy + (s >> 1)
-			sx = src_rect.position.x + clampi(s, 0, src_rect.size.x - 1)
-			sy = src_rect.position.y + clampi(16 + (s >> 1), 0, src_rect.size.y - 1)
-		if px < 0 or px >= img_w:
-			continue
-		var y_end := mini(py_top + drop_px, img_h - 1)
-		for py in range(maxi(0, py_top), y_end + 1):
-			var dy := py - py_top
-			var sample_y := clampi(sy - (dy % 5), src_rect.position.y + 4, src_rect.position.y + src_rect.size.y - 2)
-			var c := src_img.get_pixel(sx, sample_y)
+	var iw := img.get_width()
+	var ih := img.get_height()
+	var min_x := maxi(0, int(floor(minf(p0.x, minf(p1.x, p2.x)))))
+	var max_x := mini(iw - 1, int(ceil(maxf(p0.x, maxf(p1.x, p2.x)))))
+	var min_y := maxi(0, int(floor(minf(p0.y, minf(p1.y, p2.y)))))
+	var max_y := mini(ih - 1, int(ceil(maxf(p0.y, maxf(p1.y, p2.y)))))
+	var denom := (p1.y - p2.y) * (p0.x - p2.x) + (p2.x - p1.x) * (p0.y - p2.y)
+	if absf(denom) < 0.001:
+		return
+	var inv_d := 1.0 / denom
+	var sw := src_r.size.x - 1
+	var sh := src_r.size.y - 1
+	var fb_col := src_img.get_pixel(src_r.position.x + (sw >> 1), src_r.position.y + (sh >> 1))
+	for py in range(min_y, max_y + 1):
+		var fy := float(py) + 0.5
+		for px in range(min_x, max_x + 1):
+			var fx := float(px) + 0.5
+			var w0 := ((p1.y - p2.y) * (fx - p2.x) + (p2.x - p1.x) * (fy - p2.y)) * inv_d
+			if w0 < -0.02:
+				continue
+			var w1 := ((p2.y - p0.y) * (fx - p2.x) + (p0.x - p2.x) * (fy - p2.y)) * inv_d
+			if w1 < -0.02:
+				continue
+			var w2 := 1.0 - w0 - w1
+			if w2 < -0.02:
+				continue
+			var u := clampf(w0 * uv0.x + w1 * uv1.x + w2 * uv2.x, 0.0, 1.0)
+			var v := clampf(w0 * uv0.y + w1 * uv1.y + w2 * uv2.y, 0.0, 1.0)
+			var sx := src_r.position.x + clampi(int(round(32.0 + (u - v) * 31.0)), 0, sw)
+			var sy := src_r.position.y + clampi(int(round((u + v) * 15.5)), 0, sh)
+			var c := src_img.get_pixel(sx, sy)
 			if c.a < 0.5:
-				c = src_img.get_pixel(src_rect.position.x + 32, src_rect.position.y + 16)
-			# Smooth vertical gradient fading naturally into the lower terrain
-			var grad := shade * (0.94 + 0.08 * (float(dy) / maxf(float(drop_px), 1.0)))
-			img.set_pixel(px, py, Color(clampf(c.r * grad, 0.0, 1.0), clampf(c.g * grad, 0.0, 1.0), clampf(c.b * grad, 0.0, 1.0), 1.0))
+				c = fb_col
+			img.set_pixel(px, py, Color(
+				clampf(c.r * shade, 0.0, 1.0),
+				clampf(c.g * shade, 0.0, 1.0),
+				clampf(c.b * shade, 0.0, 1.0),
+				1.0
+			))
+
+
+## Rasterizes a smooth 4-corner sloped tile quad (N, E, S, W) into `img` with directional sunlight shading.
+func _blit_sloped_quad_into_image(
+	img: Image,
+	pN: Vector2, pE: Vector2, pS: Vector2, pW: Vector2,
+	src_img: Image,
+	src_r: Rect2i,
+	shade: float,
+) -> void:
+	_raster_textured_tri(img, pN, Vector2(0.0, 0.0), pE, Vector2(1.0, 0.0), pS, Vector2(1.0, 1.0), src_img, src_r, shade)
+	_raster_textured_tri(img, pN, Vector2(0.0, 0.0), pS, Vector2(1.0, 1.0), pW, Vector2(0.0, 1.0), src_img, src_r, shade)
+
+
+## Rasterizes a solid/semi-transparent fog quad matching the exact 4 sloped corners (zero shroud leaks!).
+func _fill_fog_quad_into_image(
+	img: Image,
+	pN: Vector2, pE: Vector2, pS: Vector2, pW: Vector2,
+	col: Color,
+	pad: float = 1.0,
+) -> void:
+	var qN := Vector2(pN.x, pN.y - pad)
+	var qE := Vector2(pE.x + pad, pE.y)
+	var qS := Vector2(pS.x, pS.y + pad)
+	var qW := Vector2(pW.x - pad, pW.y)
+	var iw := img.get_width()
+	var ih := img.get_height()
+	for tri in [[qN, qE, qS], [qN, qS, qW]]:
+		var a: Vector2 = tri[0]
+		var b: Vector2 = tri[1]
+		var c: Vector2 = tri[2]
+		var min_x := maxi(0, int(floor(minf(a.x, minf(b.x, c.x)))))
+		var max_x := mini(iw - 1, int(ceil(maxf(a.x, maxf(b.x, c.x)))))
+		var min_y := maxi(0, int(floor(minf(a.y, minf(b.y, c.y)))))
+		var max_y := mini(ih - 1, int(ceil(maxf(a.y, maxf(b.y, c.y)))))
+		var denom := (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y)
+		if absf(denom) < 0.001:
+			continue
+		var inv_d := 1.0 / denom
+		for py in range(min_y, max_y + 1):
+			var fy := float(py) + 0.5
+			for px in range(min_x, max_x + 1):
+				var fx := float(px) + 0.5
+				var w0 := ((b.y - c.y) * (fx - c.x) + (c.x - b.x) * (fy - c.y)) * inv_d
+				if w0 < -0.01:
+					continue
+				var w1 := ((c.y - a.y) * (fx - c.x) + (a.x - c.x) * (fy - c.y)) * inv_d
+				if w1 < -0.01 or (w0 + w1) > 1.01:
+					continue
+				img.set_pixel(px, py, col)
 
 
 func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
@@ -432,12 +531,16 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 			var tx := x0 + lx
 			var ty := y0 + ly
 			var tid := tile_type_at(tx, ty)
-			var elev := 0 if (tid == 3 or tid == 5) else elevation_at(tx, ty)
-			var e_s := elevation_at(tx, ty + 1)
-			var e_e := elevation_at(tx + 1, ty)
+			var is_water := (tid == 3 or tid == 5)
+			var hN := 0.0 if is_water else corner_elev(tx, ty)
+			var hE := 0.0 if is_water else corner_elev(tx + 1, ty)
+			var hS := 0.0 if is_water else corner_elev(tx + 1, ty + 1)
+			var hW := 0.0 if is_water else corner_elev(tx, ty + 1)
+			var is_sloped := (absf(hN - hE) > 0.01 or absf(hN - hS) > 0.01 or absf(hN - hW) > 0.01)
 
 			var center_x := (tx - ty) * int(HALF_W) - origin.x
-			var center_y := (tx + ty) * int(HALF_H) - int(float(elev) * ELEV_STEP) - origin.y
+			var base_y := (tx + ty) * int(HALF_H) - origin.y
+			var center_y := base_y - int(round(hN * ELEV_STEP))
 			var dst_pos := Vector2i(center_x - 32, center_y - 16)
 
 			# Resolve tile source image & rect first so 3D hill slopes inherit real sand/grass texture!
@@ -523,17 +626,18 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 					src_r = Rect2i(0, 0, timg.get_width(), timg.get_height())
 
 			if src_img != null:
-				# Textured directional hill slopes (SW slightly shadowed 0.78, SE softly sunlit 0.90)
-				if elev > e_s:
-					var drop_s := int(float(elev - e_s) * ELEV_STEP) + 2
-					_draw_textured_slope_into_image(img, center_x, center_y, drop_s, false, src_img, src_r, 0.78)
-				if elev > e_e:
-					var drop_e := int(float(elev - e_e) * ELEV_STEP) + 2
-					_draw_textured_slope_into_image(img, center_x, center_y, drop_e, true, src_img, src_r, 0.90)
+				if is_sloped:
+					var pN := Vector2(float(center_x), float(base_y) - 16.0 - hN * ELEV_STEP)
+					var pE := Vector2(float(center_x) + 32.0, float(base_y) - hE * ELEV_STEP)
+					var pS := Vector2(float(center_x), float(base_y) + 16.0 - hS * ELEV_STEP)
+					var pW := Vector2(float(center_x) - 32.0, float(base_y) - hW * ELEV_STEP)
+					# Smooth AoE 1 sunlight shading: west/north slopes gently lit, east/south gently shaded
+					var shade := clampf(1.0 + (hE - hW) * 0.13 + (hS - hN) * 0.10, 0.76, 1.18)
+					_blit_sloped_quad_into_image(img, pN, pE, pS, pW, src_img, src_r, shade)
+				else:
+					img.blend_rect(src_img, src_r, dst_pos)
 
-				img.blend_rect(src_img, src_r, dst_pos)
-
-				if not is_orig:
+				if not is_orig and not is_sloped:
 					var nb_offsets := [
 						Vector2i(-1, 0), Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1)
 					]
@@ -597,15 +701,18 @@ func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
 
 	var origin: Vector2i = b["origin"]
 	if unexp_cnt == total:
-		# Single black diamond polygon covering the entire unexplored chunk (1 draw call!)
-		var p_top := tile_to_iso(float(x0), float(y0)) + Vector2(0.0, -HALF_H - ELEV_STEP * 3.0)
-		var p_right := tile_to_iso(float(x0 + cw - 1), float(y0)) + Vector2(HALF_W + 2.0, 0.0)
-		var p_bot := tile_to_iso(float(x0 + cw - 1), float(y0 + ch - 1)) + Vector2(0.0, HALF_H + 34.0)
-		var p_left := tile_to_iso(float(x0), float(y0 + ch - 1)) + Vector2(-HALF_W - 2.0, 0.0)
+		# 6-point extruded bounding hull covering EVERY possible hill height (0..3) with ZERO sliver leaks!
+		var top_lift := ELEV_STEP * 3.5 + 4.0
+		var p_top := tile_to_iso(float(x0), float(y0)) + Vector2(0.0, -HALF_H - top_lift)
+		var p_right_top := tile_to_iso(float(x0 + cw - 1), float(y0)) + Vector2(HALF_W + 4.0, -top_lift)
+		var p_right_bot := tile_to_iso(float(x0 + cw - 1), float(y0)) + Vector2(HALF_W + 4.0, 4.0)
+		var p_bot := tile_to_iso(float(x0 + cw - 1), float(y0 + ch - 1)) + Vector2(0.0, HALF_H + 8.0)
+		var p_left_bot := tile_to_iso(float(x0), float(y0 + ch - 1)) + Vector2(-HALF_W - 4.0, 4.0)
+		var p_left_top := tile_to_iso(float(x0), float(y0 + ch - 1)) + Vector2(-HALF_W - 4.0, -top_lift)
 		var solid_entry := {
 			"hash": h,
 			"mode": "solid",
-			"poly": PackedVector2Array([p_top, p_right, p_bot, p_left]),
+			"poly": PackedVector2Array([p_top, p_right_top, p_right_bot, p_bot, p_left_bot, p_left_top]),
 		}
 		_fog_chunks[key] = solid_entry
 		return solid_entry
@@ -615,6 +722,8 @@ func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
 	if img == null or img.get_width() != b["w"] or img.get_height() != b["h"]:
 		img = Image.create(b["w"], b["h"], false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
+	var shroud_col := Color(0.02, 0.03, 0.05, 1.0)
+	var exp_col := Color(0.05, 0.08, 0.14, 0.46)
 
 	for ly in range(ch):
 		var ty := y0 + ly
@@ -624,16 +733,27 @@ func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
 			if fv == 2:
 				continue
 			var tx := x0 + lx
-			var elev := elevation_at(tx, ty)
+			var tid := tile_type_at(tx, ty)
+			var is_water := (tid == 3 or tid == 5)
+			var hN := 0.0 if is_water else corner_elev(tx, ty)
+			var hE := 0.0 if is_water else corner_elev(tx + 1, ty)
+			var hS := 0.0 if is_water else corner_elev(tx + 1, ty + 1)
+			var hW := 0.0 if is_water else corner_elev(tx, ty + 1)
+			var is_sloped := (absf(hN - hE) > 0.01 or absf(hN - hS) > 0.01 or absf(hN - hW) > 0.01)
 			var cx_px := (tx - ty) * int(HALF_W) - origin.x
-			var cy_px := (tx + ty) * int(HALF_H) - int(float(elev) * ELEV_STEP) - origin.y
-			if fv == 0:
-				img.blend_rect(_fog_shroud_img, Rect2i(0, 0, 67, 35), Vector2i(cx_px - 33, cy_px - 17))
-				if elev > 0:
-					var flat_cy := (tx + ty) * int(HALF_H) - origin.y
-					img.blend_rect(_fog_shroud_img, Rect2i(0, 0, 67, 35), Vector2i(cx_px - 33, flat_cy - 17))
+			var base_y := (tx + ty) * int(HALF_H) - origin.y
+			if is_sloped:
+				var pN := Vector2(float(cx_px), float(base_y) - 16.0 - hN * ELEV_STEP)
+				var pE := Vector2(float(cx_px) + 32.0, float(base_y) - hE * ELEV_STEP)
+				var pS := Vector2(float(cx_px), float(base_y) + 16.0 - hS * ELEV_STEP)
+				var pW := Vector2(float(cx_px) - 32.0, float(base_y) - hW * ELEV_STEP)
+				_fill_fog_quad_into_image(img, pN, pE, pS, pW, shroud_col if fv == 0 else exp_col, 1.25 if fv == 0 else 0.5)
 			else:
-				img.blend_rect(_fog_explored_img, Rect2i(0, 0, 65, 33), Vector2i(cx_px - 32, cy_px - 16))
+				var cy_px := base_y - int(round(hN * ELEV_STEP))
+				if fv == 0:
+					img.blend_rect(_fog_shroud_img, Rect2i(0, 0, 67, 35), Vector2i(cx_px - 33, cy_px - 17))
+				else:
+					img.blend_rect(_fog_explored_img, Rect2i(0, 0, 65, 33), Vector2i(cx_px - 32, cy_px - 16))
 
 	var tex: ImageTexture = existing.get("tex", null)
 	if tex == null or tex.get_width() != img.get_width() or tex.get_height() != img.get_height():

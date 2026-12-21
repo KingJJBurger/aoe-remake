@@ -1,18 +1,54 @@
 # Roadmap — Age of Empires 1 Remake
 
 ## Completed Milestones
-- [x] **M1–M3**: Deterministic float-free Rust core (`aoe-sim`, `aoe-protocol`, `aoe-net`, `aoe-server`), 2–8 player Lockstep multiplayer, SQLite leaderboard, Docker multi-arch image (`amd64`/`arm64`).
-- [x] **M4 (v0.2.0)**: Full AoE 1 + Rise of Rome mechanics (22 units, 17 buildings, 27 techs, 16 civ bonuses, 5-tier AI), 0 A.D. Ancient theme, Minecraft-inspired Multi-Noise & Ridged-River generator (9 map types incl. `Binnenland`, `Hügelland`, `Engpass`), Linux/Windows/Android releases.
-- [x] **M5 (v0.3.0 — Local Full-Game Overhaul)**:
-  - BYOA Original 1997 ISO/CD extractor (`tools/extract_original_aoe.py`: DRS/SLP, 4-Age buildings, 20 animated sheets, 25 Taunts, 13 CDDA music tracks, `INTRO.AVI` → `.ogv`).
-  - 3D-rendered **Hills & Elevation** (slope movement speed, +50% high-ground combat bonus, LOS bonus, flat-ground building rule).
-  - Complete **Game Flow**: Skippable Intro Video → Skippable Loading Screen → Main Menu → Match Setup → Live Game → Modern Post-Game Statistics & **Cheat Audit Log**.
-  - **Original + Modern Cheats** (incl. `BIGDADDY`, `PHOTON MAN`, `E=MC2 TROOPER`, `HOYOHOYO`, `STEROIDS`, `AGEUP`, `GODMODE`, etc.) with exact per-player timestamped audit trail.
-  - Modern QoL HUD (worker count per resource, Auto-Reseed Farms, Settings dialog, Age-evolving buildings) + Nano Banana Enhanced Theme expansion.
+- [x] **M1–M3**: Deterministischer Fixed-Point-Rust-Kern (`aoe-sim`, `aoe-protocol`, `aoe-net`, `aoe-server`), 2–8-Spieler-Lockstep-Multiplayer, SQLite-Rangliste, Multi-Arch-Docker-Image (`amd64`/`arm64`).
+- [x] **M4 (v0.2.0)**: AoE 1 + Rise of Rome Kernmechaniken (22 Einheiten, 17 Gebäude, 27 Techs, 16 Ziv-Boni, 5-Stufen-KI), 0 A.D. Ancient Theme, Multi-Noise- & Ridged-River-Generator (9 Kartentypen inkl. *Binnenland*, *Hügelland*, *Engpass*), Linux/Windows/Android-Releases.
+- [x] **M5 (v0.3.0–v0.5.0 — Vollständiges 1997-BYOA- & UI-Overhaul)**:
+  - Vollständiger BYOA-1997-CD-Extraktor (`tools/extract_original_aoe.py`: alle 161 SFX aus `SOUNDS.DRS` & `INTERFAC.DRS`, 25 Taunts, 13 CD-Audio-Tracks, `INTRO.AVI`, 50 5-Richtungs-Spritesheets inkl. aller 6 Dorfbewohner-Trage-Animationen & Baumstümpfe, GPU-Wasseranimation & 8×10 PAL-50500-Spielerfarben-Shader, 68 HUD-Icons, 7 Mauszeiger).
+  - Authentische `EMPIRES.DAT`-Bewegungsgeschwindigkeiten für alle 31 Einheiten & das steuer-/verschiffbare Antike Artefakt.
+  - Kontinuierliche, weiche 3D-Hügelschrägen mit Höhenvorteil (+50 % Bergab-Bonus) und leckfreiem Fog of War.
+  - Vollständiger Spielfluss (Intro → Ladebildschirm → Hauptmenü → Setup/MP-Lobby → Gefecht → Statistik-Verlaufskurven & Cheat-Protokoll), Save/Load, frei belegbare Tasten, HUD-Zoom, Rot-Grün-Schwäche-Modus, Musik-Playlist, GitHub-Updater, Windows `.msi`, Linux `AppImage` + `Flatpak`.
 
-## Planned Future Milestones
-- [ ] **Enhanced Cinematic Intro Video**: Generate an AI-animated Enhanced intro video (e.g. via Gemini Veo / Omni Flash or Higgsfield once video credits / API key are available) as a modern counterpart to the extracted original 1997 `INTRO.AVI`.
-- [ ] **Campaign & Scenario Editor**: Parse original `.CPN`/`.SCN` campaigns from BYOA CDs and add a built-in isometric map & trigger editor.
-- [ ] **Unit Upgrade Tiers & Predator Wildlife**: Multi-tier unit upgrades (Short/Broad/Long Swordsman → Legion, Guard/Ballista Tower visuals) + roaming Lions & Crocodiles.
-- [ ] **Save & Load Skirmish Matches**: Full deterministic `SimWorld` snapshot save/load slots in singleplayer and multiplayer resume.
-- [ ] **Full 4-Civilization Architecture Sets in Enhanced Theme**: Separate Egyptian, Greek, Babylonian, and Asian building sets across all 4 Ages.
+---
+
+## Aktive Roadmap (Reihenfolge: P1 → P2 → P4)
+
+### Phase P1 — Kern-Gameplay, Einheiten-Upgrades & Ziv-Tiefe
+- [ ] **Echte Einheiten-Upgrade-Linien & fehlende Original-Einheiten:**
+  - Kaserne: *Kurzschwert → Breitschwert → Langschwert → Legionär*
+  - Schießanlage: *Verbesserter Bogenschütze*, *Elefantenbogenschütze*, *Schwerer Ber. Bogenschütze*
+  - Stall: *Schwere Kavallerie → Kataphrakt*, *Kamelreiter* (Anti-Kavallerie), *Sichelstreitwagen*, *Gepanzerter Elefant*
+  - Akademie: *Hoplit → Phalanx → Zenturio*
+  - Belagerung: *Steinschleuder → Katapult → Schweres Katapult*, *Balliste → Helepolis*
+  - Hafen: *Kundschafterschiff*, *Fischereischiff*, *Handelsschiff*, *Schwerer Transporter* (10 Plätze), *Katapult-Trireme → Juggernaut*
+  - Türme & Mauern: *Spähturm (Sentry Tower)* + echte Stufen-Upgrades & visuelle Stufen
+- [ ] **Fehlende Original-Technologien (~22 Techs):**
+  - Tempel (*Astrologie*, *Polytheismus*, *Jenseits/Afterlife*, *Fanatismus*, *Dschihad*, *Opferung*, *Märtyrertum*)
+  - Regierungszentrum (*Adel/Nobility*, *Alchemie*, *Ballistik*, *Aristokratie*, *Belagerungskunst/Siegecraft*, *Logistik*)
+  - Marktplatz (*Bewässerung/Irrigation*, *Handwerkskunst/Craftsmanship*) & Lagergrube (*Turmschild*)
+- [ ] **Zivilisations-Techbaum-Einschränkungen:** Authentische Ziv-Sperren aktivieren (abschaltbar via `full_tech_tree`).
+- [ ] **Original-Kampf- & Spielmechaniken:** Ballistik-Vorhalte-Zielen & Ausweichen, Katapult-Eigenbeschuss (Friendly Fire), Priester-Glaubensleiste (Faith), Ruinen-Siegbedingung (`Artifact_Ruins`), 2-Gebäude-Zeitalter-Voraussetzung, Dorfbewohner-Gegenwehr & Gebäude-Trümmerfelder (`Rubble`).
+
+### Phase P2 — Optik, 4 Architekturstile & Lebendige Atmosphäre
+- [ ] **Alle 4 Original-1997-Architekturstile (`GRAPHICS.DRS`):** Separate Gebäudesets (inkl. Weltwunder) für **Ägyptisch**, **Griechisch**, **Babylonisch** und **Asiatisch** je nach gewählter Zivilisation.
+- [ ] **Natur, Gelände & Tierwelt:** Unpassierbare **Klippen** (`Cliffs`), **Tiefwasser** vs. Küstenwasser, biom-spezifische Baumarten (Palmen, Kiefern, Eichen), **Krokodile**, **Wale** und fliegende Vögel.
+- [ ] **Original-Umgebungs-Soundscape (`GAME/SOUND/`):** Die 19 originalen Natur-Ambient-WAVs (Vögel, Wind, Wald, Wüste, Meer, Bach) kamerapositionsabhängig abspielen.
+- [ ] **Ziv-spezifische KI-Persönlichkeiten:** Unterschiedliche Strategie-Profile (z. B. Streitwagen-Rush, Hopliten-Push, Bogenschützen, Priester-Fokus, Marine/Transporter).
+
+### Phase P4 — RTS-Komfort, Feedback & Feinschliff
+- [ ] **Dynamische Gebäude-Brände & Rauch:** Beschädigte Gebäude zeigen automatisch `fx_fire_small/med/large/xl` & `fx_smoke` je nach HP-Zustand.
+- [ ] **Verbündeten-Sicht teilen (*Schrift / Writing*):** Live-Fog-of-War-Teilung mit Verbündeten nach Erforschung von *Schrift*.
+- [ ] **„Unter Angriff!“-Alarm & `Leertaste`-Sprung:** Automatisches `attack.wav`-Alarmsignal, Minimap-Ping und Kamerasprung per `Leertaste` zum letzten Ereignis.
+- [ ] **Minimap-Signal-Flares (`Flare`):** Team-Pings auf Karte & Minimap für Verbündete.
+- [ ] **Steuerungsgruppen (`Strg+1..9` / `1..9`):** Gruppen belegen, auswählen und per Doppel-Druck zentrieren.
+- [ ] **Client-Replay-Player:** Abspielen gespeicherter Lockstep-Replays inkl. Vorspulen & freier Beobachter-Sicht.
+- [ ] **Ziv-Techbaum-Sperranzeige:** Gesperrte Einheiten/Techs der gewählten Zivilisation direkt im visuellen Technologiebaum markieren.
+
+---
+
+## Vision (Spätere Ausbaustufe)
+
+### Vision P3 — Einzelspieler-Kampagnen & Szenario-Editor
+- [ ] **`.CPN`/`.SCN`-Binärparser:** Alle 4 Original-1997-Kampagnen (36 Missionen: *Der Aufstieg Ägyptens*, *Der Glanz Griechenlands*, *Stimmen aus Babylon*, *Yamato-Königreich*) + 24 Einzel-Szenarien + 8 Kampagnen-Cutscenes (`*.AVI`) + Helden-Einheiten.
+- [ ] **Eingebauter Szenario-Editor:** Isometrischer Karten-, Trigger- und Missions-Editor mit `.SCN`-Export.
+- [ ] **Enhanced Cinematic Intro Video:** KI-generiertes modernes Gegenstück zum originalen 1997-Intro.
