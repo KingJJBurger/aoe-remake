@@ -1,5 +1,7 @@
 # Roadmap — Age of Empires 1 Remake
 
+> **Verwandte Dokumente:** [README.md](../README.md) · [ORIGINAL_VS_REMAKE.md](ORIGINAL_VS_REMAKE.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [ORIGINAL_AOE_ANALYSIS.md](ORIGINAL_AOE_ANALYSIS.md) · [CHEATS.md](CHEATS.md)
+
 ## Completed Milestones
 - [x] **M1–M3**: Deterministischer Fixed-Point-Rust-Kern (`aoe-sim`, `aoe-protocol`, `aoe-net`, `aoe-server`), 2–8-Spieler-Lockstep-Multiplayer, SQLite-Rangliste, Multi-Arch-Docker-Image (`amd64`/`arm64`).
 - [x] **M4 (v0.2.0)**: AoE 1 + Rise of Rome Kernmechaniken (22 Einheiten, 17 Gebäude, 27 Techs, 16 Ziv-Boni, 5-Stufen-KI), 0 A.D. Ancient Theme, Multi-Noise- & Ridged-River-Generator (9 Kartentypen inkl. *Binnenland*, *Hügelland*, *Engpass*), Linux/Windows/Android-Releases.

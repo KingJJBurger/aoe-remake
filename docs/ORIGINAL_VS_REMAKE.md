@@ -1,53 +1,40 @@
 # Age of Empires (1997 / Rise of Rome) vs. AoE 1 Remake (v0.5.0)
 
-Kompakter Überblick darüber, **was originalgetreu nachgebildet wurde**, **was gezielt modernisiert/verbessert wurde** und **welche Original-Features noch offen sind**.
+Vollständiger Überblick darüber, **was originalgetreu nachgebildet wurde**, **was gezielt modernisiert/verbessert wurde** und **welche Vision-Bausteine (P3) bewusst für später vorgemerkt sind**.
+
+> **Verwandte Dokumente:** [README.md](../README.md) · [ROADMAP.md](ROADMAP.md) · [ORIGINAL_AOE_ANALYSIS.md](ORIGINAL_AOE_ANALYSIS.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [CHEATS.md](CHEATS.md)
 
 ---
 
-## 1. Originalgetreu (1997 Classic & Rise of Rome)
+## 1. Originalgetreu implementiert (1997 Classic & Rise of Rome)
 
 | Bereich | Status im Remake |
-| --- | --- |
-| **Völker & Boni** | Alle **16 Zivilisationen** (Griechen, Römer, Ägypter, Babylonier, Assyrer, Minoer, Hethiter, Phönizier, Sumerer, Perser, Shang, Yamato, Choson, Makedonen, Karthager, Palmyra) mit ihren Boni |
-| **Zeitalter** | Alle **4 Zeitalter** (Stein-, Werkzeug-, Bronze-, Eisenzeit) + Post-Eisenzeit; Gebäude verändern ihr Aussehen sichtbar pro Zeitalter |
-| **Einheiten** | **22 Land- & Marineeinheiten** (inkl. Streitwagen, Elefanten, Hoplit, Priester, Katapult, Ballista, 5 Schiffe) + **3 Cheat-Einheiten** (`BIGDADDY`, `PHOTON MAN`, `E=MC2 TROOPER`) |
-| **Gebäude & Tech-Tree-Ketten** | Alle **17 Gebäude** (inkl. Küsten-Hafen). **Original-Ketten:** Kornspeicher → Marktplatz → Feld; Kornspeicher → Mauer/Turm. **Abgabe:** Kornspeicher (Beeren/Feld), Lagergrube (Holz/Gold/Stein/Jagd/Fisch), Dorfzentrum (alles) |
-| **Bau- & Siegzeiten** | Originale Verhältnisse (Mauer 7s, Haus 20s, Kaserne 30s, Dorfzentrum/Turm 60s, Weltwunder 750s solo). Multi-Builder-Tempo (+50% pro weiterem Arbeiter). **2000 Jahre (10 Min)** Countdown für Weltwunder **und** nur wenn **alle 5 Artefakte** gleichzeitig gehalten werden! |
-| **Jagd & Wildtiere** | Gazellen (fliehen, 8 HP), Elefanten (wehren sich, 45 HP), **Löwen** (greifen proaktiv an, 25 HP, kein Fleisch). Dorfbewohner werfen erst Speere; geschlachtet wird erst nach dem Tod |
-| **3D-Hügel** | Langsamer bergauf, schneller bergab, **+50% Bergab-Schadensbonus**, +1 Sichtweite, flaches Bau-Grundstücksgebot |
-| **Holzfäller & Arbeiterkette** | Holzfäller roden zusammenhängende Wälder automatisch weiter; Bauarbeiter ketten Bauaufträge (`Shift`-Queue + automatisches Weiterbauen naheliegender Baustellen) |
-| **Weltgenerator (Original-Modus)** | Auswählbarer Original-1997-Generator mit Strandrändern, runden Wäldern und `BORDER.DRS`-Übergängen; organisch gemischte Start-Ressourcen ohne starres Muster |
-| **Cheats & Sprach-Taunts** | Alle klassischen 1997-Cheats + alle **25 Sprach-Taunts** inkl. Chat-Transkript & Vorschau |
-| **BYOA Original-Assets** | Externer `original_assets/`-Ordner schaltet automatisch 1997-SLPs (5 Blickwinkel = 8 Richtungen), 7 Dorfbewohner-Rollen, Terrain-/Border-Atlanten, 68 HUD-Icons, SFX, 13 CD-Tracks und Original-Intro frei |
+|---|---|
+| **Völker & Ziv-Techbäume** | Alle **16 Zivilisationen** mit ihren historischen Boni **und** authentischen Ziv-Techbaum-Einschränkungen (im visuellen Technologiebaum markiert; optional per *Alle Techs* freischaltbar) |
+| **Zeitalter & 4 Architekturstile** | Alle **4 Zeitalter** (Stein-, Werkzeug-, Bronze-, Eisenzeit) + Post-Eisenzeit; 2-Gebäude-Zeitalter-Voraussetzung; alle **4 originalen 1997-Architekturstile** (**Ägyptisch, Griechisch, Asiatisch, Babylonisch**) inkl. Weltwundern aus `GRAPHICS.DRS` |
+| **Einheiten & Upgrade-Linien** | **25 reguläre Land- & Marineeinheiten** (inkl. *Kamelreiter*, *Elefantenbogenschütze*, *Katapult-Trireme*) + **9 klassische Cheat-Einheiten** + vollständige Upgrade-Linien (*Breit-/Langschwert/Legionär*, *Verb. Bogenschütze*, *Schwere Kavallerie/Kataphrakt*, *Sichelstreitwagen*, *Gepanzerter Elefant*, *Phalanx/Zenturio*, *Schweres Katapult*, *Helepolis*, *Schwerer Ber. Bogenschütze*, *Fischerei-/Handelsschiff*, *Schwerer Transporter* [10 Plätze], *Juggernaut*) |
+| **Gebäude, Häfen & Trümmer** | Alle **17 Gebäude** inkl. Original-Ketten (Kornspeicher → Marktplatz → Feld; Kornspeicher → Mauer/Turm), korrekter Abgabe-Regeln, **Hafen-Platzierung im Wasser** mit Freiwasser-Schiffsspawn, dynamischen **Gebäude-Bränden & Rauch** (`fire_small/med/large/xl`, `smoke`) sowie begehbaren **Trümmerfeldern** (`rubble_1x1/2x2/3x3`) |
+| **60 Technologien** | Alle Lagergrube-, Marktplatz-, Kornspeicher-, Tempel- (*Astrologie, Polytheismus, Jenseits, Fanatismus, Dschihad, Märtyrertum*), Regierungszentrum- (*Adel, Alchemie, Ballistik, Aristokratie, Belagerungskunst, Logistik, Schrift, Architektur, Ingenieurwesen*) & Einheiten-Upgrade-Techs |
+| **Kampf- & Spielmechaniken** | Exakte `EMPIRES.DAT`-Bewegungsgeschwindigkeiten für alle 34 Einheiten + Wildtiere, **Ballistik-Vorhalte-Zielen**, **Katapult-Eigenbeschuss (Friendly Fire)**, **Priester-Glaubensleiste (0–100 %)** & *Wololo*-Bekehrung, **Dorfbewohner-Gegenwehr**, **Verbündeten-Sicht (*Schrift*)**, steuer- & verschiffbare **Antike Artefakte** (5-Artefakt-Sieg), **Ruinen-Siegbedingung** & **Weltwunder-Countdown (2000 Jahre)** |
+| **Gelände, Hügel & Natur** | Kontinuierliche weiche **3D-Hügelschrägen** (+50 % Bergab-Schaden, Bergauf-Verlangsamung, +1 Sichtweite), unpassierbare **Klippen**, **Tiefwasser** vs. Küstenwasser, biom-spezifische Bäume (Eichen, Palmen, Kiefern) & **Baumstümpfe**, **Gazellen**, **Elefanten**, **Löwen**, **Krokodile**, **Wale** und fliegende **Adler** |
+| **Audio, SFX & Musik (1997)** | Alle **161 Original-SFX** (`SOUNDS.DRS` + `INTERFAC.DRS`) mit authentischen Multi-Variations-Pools & **Viewport-begrenztem Fokus** (wie im Original: Welt-SFX nur im Kamerabereich, globale Alarme überall), **„Unter Angriff!“-Alarm (`attack.wav`) + `Leertaste`-Sprung**, **21 Natur-Ambient-Soundscapes (`GAME/SOUND/`)**, **25 Sprach-Taunts** & **13 Red-Book-CD-Audio-Tracks** |
+| **BYOA Original-Grafik & FX** | 54 animierte 5-Richtungs-Spritesheets (inkl. aller 6 Dorfbewohner-Trage-Animationen hin vs. zurück!), GPU-Wasser-Palettenanimation, 8×10-PAL-50500-Spielerfarben-Shader, 68 HUD-Icons, 7 Mauszeiger, Signal-Flares & Original-Intro (`INTRO.AVI` → `intro_original.ogv`) |
 
 ---
 
-## 2. Modernisiert & Verbessert (QoL / Technik / UX)
+## 2. Gezielt modernisiert & verbessert (QoL / Technik / UX)
 
-- **Deterministischer Rust-Core (20 Hz):** Bit-exakter Lockstep mit Blake3-Desync-Prüfung, plattformunabhängig für Linux, Windows & Android.
-- **Chunked GPU-Terrain-Renderer + `F11` Insights:** 16×16 gebackene Chunks, Dirty-Checked Fog-of-War, animierte Wasserwellen & Live-FPS-/Speicher-Overlay.
-- **Weiche Einheiten-Separation:** Verhindert unsichtbares Aufeinanderstehen ohne Hängenbleiben beim Marschieren.
-- **Zweiter Weltgenerator (`ModernNoise`):** Minecraft-inspirierte Multi-Noise-Biome, gewundene Flüsse und organische Inseln/Pässe.
-- **Optionale Auto-Feld-Regel (Auto-Reseed):** Im Einzel- und Mehrspieler pro Match ein- oder abschaltbar.
-- **Gruppierte Ausbildungswarteschlange & Lokales Speichern/Laden:** Stapelanzeige (`3x Bewohner`) mit Klick-Storno (100% Rückerstattung); lokale Spielstände speicherbar.
-- **Moderne Cheats & Cheat-Protokoll:** Zusätzliche Spaß-/Test-Cheats + vollständiges Audit-Log mit Zeitstempel in der Endabrechnung (oder Fair-Play-Abzeichen).
-- **Statistik-Verlaufskurven & Match-Historie:** Interaktive Mehrspieler-Kurven (Gesamt, Wirtschaft, Militär, Tech, Bevölkerung, Ressourcen), 4-Kategorien-Punkte, Zeitalter-Zeiten & dauerhafter Server-Verlauf + Offline-Spielzeit-Migration.
-- **Getrennte Theme-/Audio-/Musik-/HUD-Steuerung:** Dropdown direkt neben dem Theme-Button mit Titelwechsel (`⏮ ⏯ ⏭`).
-- **Multiplayer-Lobby & Server Admin Panel (`/admin`):** 3-Schritte-Flow, Live-Lobby-Updates, Bots pro Slot wählbar, Verbleib in der Lobby nach Spielende, **Web-Admin-Interface** (Kicken, Bannen, Passwort-Reset mit Wechselzwang, Löschen, Systemmeldungen).
-- **Verschlüsselte lokale Persistenz & Installer:** Zugangsdaten, Einstellungen und Offline-Statistiken lokal verschlüsselt gespeichert; saubere User-/Global-Installer (Linux & Windows) + Portable ZIP + Android APK.
-- **HQ-Intro-Video:** Eigenes generiertes HQ-Intro (`intro_hq.ogv`) für den Nicht-Original-Modus.
+- **Deterministischer Rust-Core (20 Hz):** Plattformunabhängiger Fixed-Point-Lockstep (Linux, Windows, Android) mit Blake3-Desync-Prüfung und 36 automatisierten Unit- & Multiplayer-E2E-Tests.
+- **Chunked GPU-Terrain-Renderer:** 16×16-Chunks, nahtloser Fog of War (null Lecks, null 1px-Gitterlinien), frei skalierbare Kamera & `F11`-Debug-Insights.
+- **Zweiter Weltgenerator (`ModernNoise`):** Multi-Noise-Biome, gewundene Flüsse und organische Inseln/Pässe zusätzlich zum Original-1997-Generator.
+- **RTS-Komfort:** Optionale Auto-Feld-Nachsaat (`Auto-Reseed`), gruppierte Ausbildungs-Warteschlange mit 100 % Erstattung, Steuerungsgruppen (`Strg+1..9` / Doppel-Druck), Signal-Flares (`Alt+F` / `Alt+Klick` auf Minimap), **Client-Replay-Player** (1x–8x, freie Beobachter-Sicht), frei belegbare Tasten, HUD-Zoom & **Rot-Grün-Schwäche-Modus**.
+- **Audio & Themes:** Getrennte Live-Auswahl für Grafik, SFX, Musik-Playlist (1997 + Pixel + 0 A.D. frei mischbar) und HUD-Stil.
+- **Multiplayer, Statistik & Admin:** 2–8-Spieler-Lobby mit KI-Bots, interaktive Statistik-Verlaufskurven & 13-Spalten-Tabelle, Cheat-Audit-Log, **Web-Admin-Panel (`/admin`)**, verschlüsselte lokale Persistenz, GitHub-Auto-Updater sowie Installer (`.msi`, `AppImage`, `Flatpak`, `.apk`, Docker).
 
 ---
 
-## 3. Noch nicht aus dem Original implementiert (Offene Roadmap)
+## 3. Bewusste Vision (Spätere Ausbaustufe — P3)
 
-1. **Kampagnen & Szenario-Editor:** Historische Kampagnen (Ägypten, Griechenland, Babylon, Yamato, Rom) sowie eigener Karten-/Trigger-Editor fehlen noch.
-2. **4 unterschiedliche Baustile pro Gebäude:** Im Original besitzen Ägypten/Griechenland/Babylon/Asien jeweils eigene Gebäude-Grafiken; aktuell nutzt jedes Volk dasselbe 4-Zeitalter-Set pro Theme.
-3. **Alle Einheiten-Upgrade-Stufen (Namen/Grafiken):** z. B. *Broad/Long/Legion Swordsman*, *Heavy Cavalry/Cataphract*, *Helepolis*, *Fire Galley*, *Catapult Trireme / Juggernaught*, *Camel Rider* und *Armored Elephant*.
-4. **Ruinen-Siegbedingung:** Im Original zählen sowohl Artefakte als auch Ruinen (separat); aktuell ist der 5-Artefakt-Sieg implementiert.
-5. **Land-Handelskarren & Mauertore:** Im Remake läuft Handel über Marktplatz-Tausch & Hafen-Handelsboote.
-6. **Vollständiger Tempel-/Akademie-/Hafen-Techbaum:** Einige Spezial-Techs (*Fanaticism*, *Afterlife*, *Astrology*, *Aristocracy*, *Ballistics*, *Alchemy*, *Martyrdom*, *Zealotry*, *Jihad*, *Logistics*, *Phalanx*, *Centurion*, *Towers/Walls*-Upgrades im vollen Umfang) sind noch vereinfacht.
-7. **KI-Diplomatie & Chat-Antworten:** KI reagiert noch nicht mit eigenen Tribut-Forderungen oder diplomatischen Nachrichten im Chat.
-8. **Räumliches Stereo-Audio & Umgebungsgeräusche:** Aktuell globale SFX mit Cooldown statt 2D-Panorama/Zoom-Abstand.
-9. **27 fehlende Enhanced-HQ-Gebäude-Sprites + Löwe:** Prompts liegen bereit in [NANO_BANANA_PROMPTS.md](NANO_BANANA_PROMPTS.md).
-10. **Android Release-Signing & Store-Build:** Lokal wird aktuell mit Debug-Keystore signiert.
+1. **Einzelspieler-Kampagnen & `.CPN`/`.SCN`-Parser:** Alle 4 Original-1997-Kampagnen (36 Missionen), 24 Einzel-Szenarien, Kampagnen-Cutscenes (`*.AVI`) & Helden-Einheiten (siehe [ROADMAP.md](ROADMAP.md)).
+2. **Eingebauter Szenario-Editor:** Isometrischer Karten-, Trigger- und Missions-Editor mit `.SCN`-Export.
+3. **Enhanced-HQ-Ergänzungen & Android Release-Signing:** Optionale zusätzliche HQ-Gebäude-Sprites ([NANO_BANANA_PROMPTS.md](NANO_BANANA_PROMPTS.md)) & produktives Android-Store-Signing.

@@ -1,5 +1,7 @@
 # Original Age of Empires (1997) Reverse-Engineering & Mechanics Analysis
 
+> **Verwandte Dokumente:** [README.md](../README.md) · [ORIGINAL_VS_REMAKE.md](ORIGINAL_VS_REMAKE.md) · [ROADMAP.md](ROADMAP.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [CHEATS.md](CHEATS.md)
+
 Extracted directly from the user's local 1997 German CD image (`AOE.iso` + `AOE.bin`/`AOE.cue` — strictly gitignored via BYOA rules) using `tools/extract_original_aoe.py`.
 
 ## 1. Archive & Media Inventory
@@ -7,11 +9,12 @@ Extracted directly from the user's local 1997 German CD image (`AOE.iso` + `AOE.
 | File | Genie Format | Contents Extracted (Local BYOA) |
 |---|---|---|
 | `EMPIRES.DAT` | Deflate (`VER 3.7`, 963 KB raw) | 11 terrain restrictions, 23 terrains, 11 player colors, 212 sound entries, 845 graphics definitions, 13 civilizations (Gaia + 12 civs), 374 unit definitions |
-| `GRAPHICS.DRS` | DRS `1.00` (17 MB) | 683 SLP v2.0N sprite packs (all units, 4-age buildings across 4 architectural styles, resources, wildlife, `ZCar` BigDaddy, `Sman` Photon/Nuke Trooper) |
-| `TERRAIN.DRS` | DRS `1.00` (103 KB) | 4 isometric 65×33 terrain SLP sets (`15000` Desert, `15001` Grass, `15002` Water, `15003` Deep Water) |
-| `INTERFAC.DRS` | DRS `1.00` (26 MB) | 11 JASC-PAL 256-color palettes (`50500` in-game master + `50501..50519` UI), 98 UI SLPs incl. 1024×768 menu/loading/summary backdrops, 17 UI WAVs |
-| `SOUNDS.DRS` | DRS `1.00` (4.4 MB) | 144 SFX WAVs (incl. `convert1.wav` *Wololo*, `homus.wav`, `chops2.wav`, `hammer.wav`, `sword4.wav`, `arrow1.wav`, `heal.wav`, `catapick.wav`) |
-| `GAME/SOUND/TAUNT*.WAV` | PCM WAV | All 25 classic 1997 voice taunts (`TAUNT001..025.WAV` → `taunt_01..25.ogg`) |
+| `GRAPHICS.DRS` | DRS `1.00` (17 MB) | 683 SLP v2.0N sprite packs (all units, all **4 architectural styles** — Egyptian `15..51`, Greek `59..95`, Asian `103..139`, Babylonian `159..195` — 6 villager carry sheets, cliffs `283..286`, fire/smoke, eagles `404`, crocodiles `433/673/217/330`, whales `689`, rubble, `ZCar` BigDaddy, `Sman` Photon/Nuke Trooper) |
+| `TERRAIN.DRS` | DRS `1.00` (103 KB) | 4 isometric 65×33 terrain SLP sets (`15000` Desert, `15001` Grass, `15002` Shallows, `15003` Water) + animated water palette indices `248..254` |
+| `BORDER.DRS` | DRS `1.00` | Authentic shoreline & biome transitions (`20000` Water/Sand, `20001` Grass/Sand, `20003` Grass/Dirt, `20004` Sand/Shallows) |
+| `INTERFAC.DRS` | DRS `1.00` (26 MB) | 11 JASC-PAL 256-color palettes (`50500` in-game master + `50501..50519` UI), 98 UI SLPs (1024×768 backdrops, HUD panels, 68 icons, 7 mouse cursors `51000`), 17 UI WAVs (`50300..50321`) |
+| `SOUNDS.DRS` | DRS `1.00` (4.4 MB) | All **144 SFX WAVs** (multi-variation unit/building voices, combat, siege, *Wololo* `5050/5051`, `attack.wav` `5014`, lions `5132..5135`) |
+| `GAME/SOUND/*.WAV` | PCM WAV | All **25 voice taunts** (`TAUNT001..025.WAV`) + all **21 nature ambient soundscapes** (`BIRD`, `BIRDS1`, `DESERT1..4`, `FOREST1..4`, `GRASS2..3`, `LAKE1`, `OCEAN1..5`, `STREAM2`, `WIND1..2`) |
 | `AOE.bin` / `AOE.cue` | Red Book CDDA | 13 original Stephen Rippy orchestral/ancient CD audio tracks (`Track 02..14` → `music_cd_02..14.ogg`) |
 | `GAME/AVI/INTRO.AVI` | Indeo 4.1 (320×240, 3m03s) | Converted via `ffmpeg` (`libtheora` + `libvorbis`) to Godot-native `intro_original.ogv` |
 | `LANGUAGE.DLL` | PE String Table (UTF-16LE) | 2,234 German localization strings (`Spieldaten werden geladen...`, `Ein neues Spiel wird gestartet...`, etc.) |
@@ -39,7 +42,9 @@ Extracted directly from the user's local 1997 German CD image (`AOE.iso` + `AOE.
 | **Fishing / Trade / Transport / Galley / Trireme** | 45–250 HP, Speed 1.40–2.50 | 45–200 HP, full naval mechanics | Aligned |
 | **`BIGDADDY`** (`Winsett's_Z`, uid 372) | 500 HP, LOS 17.0, Speed 8.00, Rocket AoE | **Implemented in v0.3!** (500 HP, high speed, rocket splash) | New! |
 | **`PHOTON MAN`** (`Soldier_Laser`, uid 274) | 100 HP, LOS 15.0, Speed 2.00, Rapid Laser | **Implemented in v0.3!** (100 HP, rapid high-dmg laser) | New! |
-| **`E=MC2 TROOPER`** (`Soldier_Nuker`, uid 248) | 100 HP, LOS 15.0, Speed 2.00, Nuclear Splash | **Implemented in v0.3!** (100 HP, huge AoE nuke blast) | New! |
+| **`E=MC2 TROOPER`** (`Soldier_Nuker`, uid 248) | 100 HP, LOS 15.0, Speed 2.00, Nuclear Splash | **Implemented!** (100 HP, huge AoE nuke blast) | Aligned |
+| **Wildlife (`Gazelle`, `Lion`, `Elephant`, `Alligator`)** | Speeds: Gazelle `1.10`, Lion `1.10`, Elephant `1.00`, Alligator/Crocodile `0.50` tiles/s | Exact 20 Hz Fixed-Point (`55 / 55 / 50 / 25` milli/tick) | Aligned |
+| **Dock & Ship Placement** | Built in water hugging shore; ships spawn in open water | `can_place_dock` (>= 3/4 water/shallows, never grass/dirt) + `find_dock_ship_spawn` | Aligned |
 
 ## 3. Authentic 1997 Elevation (Hill) Mechanics Verified
 

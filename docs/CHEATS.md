@@ -1,5 +1,7 @@
 # Age of Empires 1 Remake — Cheats & Chat-Taunts Referenz
 
+> **Verwandte Dokumente:** [README.md](../README.md) · [ORIGINAL_VS_REMAKE.md](ORIGINAL_VS_REMAKE.md) · [ROADMAP.md](ROADMAP.md) · [ORIGINAL_AOE_ANALYSIS.md](ORIGINAL_AOE_ANALYSIS.md)
+
 Im laufenden Spiel einfach **`Enter`** drücken, um den Chat zu öffnen, und den gewünschten **Cheat-Code** (Groß-/Kleinschreibung egal) oder eine **Taunt-Nummer (`1`–`25`)** eintippen und mit `Enter` bestätigen.
 
 > **Hinweis:** Im Einzelspieler sind Cheats standardmäßig aktivierbar (im Gefechts-Setup abschaltbar). Im Mehrspieler müssen Cheats vom Host in der Lobby freigegeben sein; jede Aktivierung wird im **Cheat-Protokoll** der Gefechts-Zusammenfassung protokolliert.

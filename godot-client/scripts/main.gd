@@ -5802,8 +5802,14 @@ func _refresh_selection_portrait() -> void:
 					pills.append(["stat_attack", str(int(u["attack"])), "Angriffskraft"])
 				if int(u.get("armor", 0)) > 0:
 					pills.append(["stat_armor", str(int(u["armor"])), "Rüstung"])
+				if ukind == "Priest":
+					var faith_pct := clampi(int(u.get("faith", 1000)) / 10, 0, 100)
+					pills.append(["unit_priest", "%d%%" % faith_pct, "Glaube (Bekehrungskraft)"])
 				if ukind == "TransportShip":
-					pills.append(["res_pop", "%d/5" % int(u.get("passengers", 0)), "Passagiere an Bord"])
+					var me_d := _local_player_dict()
+					var my_t: Array = me_d.get("techs", [])
+					var t_cap := 10 if my_t.has("HeavyTransport") else 5
+					pills.append(["res_pop", "%d/%d" % [int(u.get("passengers", 0)), t_cap], "Passagiere an Bord"])
 				if sel_cnt > 1:
 					pills.append(["res_pop", "×%d" % sel_cnt, "Ausgewählte Einheiten"])
 				_set_sel_stat_pills(pills)
@@ -5904,6 +5910,9 @@ func _unit_kind_to_icon(ukind: String) -> String:
 		"WarGalley": return "unit_war_galley"
 		"Trireme": return "unit_trireme"
 		"TransportShip": return "unit_transport_ship"
+		"CamelRider": return "unit_cavalry"
+		"ElephantArcher": return "unit_war_elephant"
+		"CatapultTrireme": return "unit_trireme"
 		"BigDaddy": return "unit_bigdaddy"
 		"PhotonMan": return "unit_photon_man"
 		"NukeTrooper": return "unit_nuke_trooper"
