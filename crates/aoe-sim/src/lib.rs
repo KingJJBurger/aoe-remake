@@ -2099,4 +2099,90 @@ mod tests {
             "Enemy attack on player unit must emit SoundId::UnderAttack!"
         );
     }
+
+    #[test]
+    fn dock_requires_water_footprint_and_crocodile_slower_than_villager() {
+        let mut init = sample_8_player_init(55_123, MapSize::Small);
+        init.map_type = MapType::Coastal;
+        init.players.truncate(2);
+        let mut world = SimWorld::new(&init);
+
+        // 1. Dock must NEVER be placeable on pure inland grass/dirt
+        let tc0 = world
+            .buildings
+            .values()
+            .find(|b| b.owner == 0 && b.kind == BuildingKind::TownCenter)
+            .unwrap()
+            .tile;
+        assert!(
+            !world.map.can_place_dock(TileCoord::new(tc0.x + 4, tc0.y), 2),
+            "Dock must NOT be placeable on inland grass/dirt!"
+        );
+
+        // 2. Any valid Dock placement must have >= 3 navigable tiles in its 2x2 footprint (mostly in water!)
+        let mut found_dock: Option<TileCoord> = None;
+        for y in 2..(i32::from(world.map.height) - 4) {
+            for x in 2..(i32::from(world.map.width) - 4) {
+                let cand = TileCoord::new(x, y);
+                if world.map.can_place_dock(cand, 2) {
+                    let mut nav = 0;
+                    for dy in 0..2 {
+                        for dx in 0..2 {
+                            let tt = world.map.tile_at(TileCoord::new(x + dx, y + dy)).unwrap();
+                            assert!(
+                                !matches!(
+                                    tt,
+                                    crate::ids::TileTypeId::Grass
+                                        | crate::ids::TileTypeId::Dirt
+                                        | crate::ids::TileTypeId::ForestFloor
+                                ),
+                                "Dock footprint must never sit on Grass/Dirt/ForestFloor!"
+                            );
+                            if tt.is_navigable() {
+                                nav += 1;
+                            }
+                        }
+                    }
+                    assert!(nav >= 3, "Dock must have at least 3 of 4 tiles in water/shallows!");
+                    found_dock = Some(cand);
+                    break;
+                }
+            }
+            if found_dock.is_some() {
+                break;
+            }
+        }
+        assert!(
+            found_dock.is_some(),
+            "Coastal map must still have valid shoreline Dock placements!"
+        );
+
+        // 3. Crocodile chase speed (0.50 tiles/s = 25 milli/tick) must be much slower than Villager (55 milli/tick)!
+        let vil_speed = crate::data::unit_stats(UnitKind::Villager).speed_per_tick;
+        assert_eq!(vil_speed.raw(), 55);
+        let u0_id = world.units.values().find(|u| u.owner == 0).unwrap().id;
+        let u0_tile = world.units[&u0_id].pos.to_tile();
+        let croc_tile = world
+            .map
+            .nearest_walkable(TileCoord::new(u0_tile.x + 3, u0_tile.y), 6)
+            .unwrap();
+        let croc_id = world
+            .spawn_resource(
+                ResourceKind::Food,
+                crate::ids::SpriteId::ResourceCrocodile,
+                croc_tile,
+                0,
+                true,
+                None,
+            )
+            .unwrap();
+        let start_pos = world.resources[&croc_id].pos;
+        world.apply_turn(&[]); // 2 ticks = max 50 milli movement (vs Villager 110 milli!)
+        let moved = start_pos.distance(world.resources[&croc_id].pos);
+        assert!(
+            moved.raw() <= 60,
+            "Crocodile moved {} milli in 2 ticks — must be <= 50 milli (0.50 tiles/s, slower than Villager!)",
+            moved.raw()
+        );
+    }
 }

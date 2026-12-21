@@ -1291,6 +1291,50 @@ impl SimWorld {
         }
     }
 
+    /// Picks a clean open-water tile strictly outside a Dock's footprint so trained ships always
+    /// launch visibly floating in water rather than overlapping the beach or dock structure.
+    fn find_dock_ship_spawn(&self, dock_tile: TileCoord, footprint: u8) -> TileCoord {
+        let fp = i32::from(footprint);
+        let cx = dock_tile.x + fp / 2;
+        let cy = dock_tile.y + fp / 2;
+        let is_occupied = |t: TileCoord| -> bool {
+            self.units.values().any(|u| u.pos.to_tile() == t)
+        };
+        let mut fallback_water: Option<TileCoord> = None;
+        let mut fallback_shallows: Option<TileCoord> = None;
+        for r in 1_i32..=6 {
+            for dy in -r..(fp + r) {
+                for dx in -r..(fp + r) {
+                    let inside = dx >= 0 && dx < fp && dy >= 0 && dy < fp;
+                    if inside {
+                        continue;
+                    }
+                    let t = TileCoord::new(dock_tile.x + dx, dock_tile.y + dy);
+                    if !self.map.is_navigable(t) {
+                        continue;
+                    }
+                    let tt = self.map.tile_at(t);
+                    if tt == Some(TileTypeId::Water) {
+                        if !is_occupied(t) {
+                            return t;
+                        }
+                        if fallback_water.is_none() {
+                            fallback_water = Some(t);
+                        }
+                    } else if tt == Some(TileTypeId::Shallows) && fallback_shallows.is_none() {
+                        fallback_shallows = Some(t);
+                    }
+                }
+            }
+            if let Some(w) = fallback_water {
+                return w;
+            }
+        }
+        fallback_shallows
+            .or_else(|| self.map.nearest_traversable(TileCoord::new(cx, cy), 8, true))
+            .unwrap_or(TileCoord::new(cx, cy))
+    }
+
     pub(crate) fn spawn_unit(&mut self, owner: PlayerId, kind: UnitKind, tile: TileCoord) -> EntityId {
         let id = self.alloc_id();
         let max_hp = self.effective_unit_max_hp(owner, kind);
@@ -3513,7 +3557,15 @@ impl SimWorld {
                             }
                         }
                     } else {
-                        let (next_pos, _) = cur_pos.step_toward(tpos, Fixed::from_milli(92));
+                        // Authentic EMPIRES.DAT speeds at 20 Hz:
+                        // Alligator/Crocodile = 0.50 tiles/s (25 milli/tick — much slower than Villager 55!)
+                        // Lion = 1.10 tiles/s (55 milli/tick — matches Villager speed)
+                        let chase_spd = if sprite == SpriteId::ResourceCrocodile {
+                            Fixed::from_milli(25)
+                        } else {
+                            Fixed::from_milli(55)
+                        };
+                        let (next_pos, _) = cur_pos.step_toward(tpos, chase_spd);
                         let next_tile = next_pos.to_tile();
                         if self.map.is_walkable(next_tile)
                             && let Some(r) = self.resources.get_mut(&hid)
@@ -3554,7 +3606,8 @@ impl SimWorld {
                             }
                         }
                     } else {
-                        let (next_pos, _) = cur_pos.step_toward(tpos, Fixed::from_milli(78));
+                        // Authentic EMPIRES.DAT Elephant speed: 1.00 tiles/s -> 50 milli/tick at 20 Hz
+                        let (next_pos, _) = cur_pos.step_toward(tpos, Fixed::from_milli(50));
                         let next_tile = next_pos.to_tile();
                         if self.map.is_walkable(next_tile)
                             && let Some(r) = self.resources.get_mut(&hid)
@@ -3576,9 +3629,11 @@ impl SimWorld {
             if let Some(ft) = flee_t {
                 let target_pos = FixedVec2::tile_center(ft);
                 let spd = if hp < max_hp && sprite == SpriteId::ResourceGazelle {
-                    Fixed::from_milli(118) // Fast panicked Gazelle sprint
+                    Fixed::from_milli(55) // Authentic EMPIRES.DAT Gazelle: 1.10 tiles/s -> 55 milli/tick
+                } else if sprite == SpriteId::ResourceCrocodile {
+                    Fixed::from_milli(16) // Slow shoreline crawl
                 } else {
-                    Fixed::from_milli(36) // Calm grazing stroll
+                    Fixed::from_milli(22) // Calm grazing stroll
                 };
                 let fdir = Self::iso_facing_dir(
                     target_pos.x.raw() - cur_pos.x.raw(),
@@ -5321,7 +5376,7 @@ impl SimWorld {
 
         // 10. Advance unit training queues (with Rally Point dispatch for both Land & Naval!)
         let building_ids: Vec<EntityId> = self.buildings.keys().copied().collect();
-        let mut spawns: Vec<(PlayerId, UnitKind, TileCoord, Option<TileCoord>)> = Vec::new();
+        let mut spawns: Vec<(PlayerId, UnitKind, TileCoord, Option<TileCoord>, Option<(TileCoord, u8)>)> = Vec::new();
         for bid in building_ids {
             if let Some(b) = self.buildings.get_mut(&bid)
                 && b.is_complete()
@@ -5331,13 +5386,25 @@ impl SimWorld {
                     let kind = front.kind;
                     let owner = b.owner;
                     let rally = b.rally_point;
+                    let b_tile = b.tile;
+                    let b_fp = b.footprint;
                     let spawn_tile = if kind.is_naval() {
                         b.center().to_tile()
                     } else {
                         TileCoord::new(b.tile.x, b.tile.y + i32::from(b.footprint))
                     };
                     b.train_queue.remove(0);
-                    spawns.push((owner, kind, spawn_tile, rally));
+                    spawns.push((
+                        owner,
+                        kind,
+                        spawn_tile,
+                        rally,
+                        if kind.is_naval() {
+                            Some((b_tile, b_fp))
+                        } else {
+                            None
+                        },
+                    ));
                     let trained_sfx = if kind == UnitKind::Villager {
                         SoundId::UnitTrained
                     } else {
@@ -5349,10 +5416,15 @@ impl SimWorld {
                 }
             }
         }
-        for (owner, kind, tile, rally) in spawns {
-            let uid = self.spawn_unit(owner, kind, tile);
+        for (owner, kind, tile, rally, dock_rect) in spawns {
+            let final_tile = if let Some((dt, dfp)) = dock_rect {
+                self.find_dock_ship_spawn(dt, dfp)
+            } else {
+                tile
+            };
+            let uid = self.spawn_unit(owner, kind, final_tile);
             if let Some(r_tile) = rally {
-                let actual_start = self.units.get(&uid).map_or(tile, |u| u.pos.to_tile());
+                let actual_start = self.units.get(&uid).map_or(final_tile, |u| u.pos.to_tile());
                 let path = self
                     .map
                     .find_path_mode(actual_start, r_tile, kind.is_naval());

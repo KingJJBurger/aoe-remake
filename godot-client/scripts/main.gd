@@ -125,6 +125,8 @@ var _replay_accum: float = 0.0
 var _menu_replay_btn: Button
 var _summary_replay_btn: Button
 var _summary_save_replay_btn: Button
+var _settings_replay_box: HBoxContainer
+var _last_sel_pills_sig: String = ""
 var _civ_catalog: Array = []
 var _screenshot_path: String = ""
 var _screenshot_frames: int = 0
@@ -1078,7 +1080,7 @@ func _process(delta: float) -> void:
 					_play_sim_events(snap)
 					_rebuild_action_panel(false)
 					var match_over := _is_match_ended()
-					if match_over and not _summary_shown_for_match:
+					if match_over and not _summary_shown_for_match and not bridge.is_replay_active():
 						_summary_shown_for_match = true
 						_paused = false
 						_sync_pause_ui()
@@ -1089,7 +1091,8 @@ func _process(delta: float) -> void:
 								won_sp = (int(snap.get("winner_team", -1)) == int(lp.get("team", -2))) and not bool(lp.get("defeated", false))
 							_record_offline_match(won_sp)
 						_open_summary_panel()
-					_sync_postgame_ui()
+					if not bridge.is_replay_active():
+						_sync_postgame_ui()
 			elif not _latest_snapshot.is_empty():
 				minimap.update_minimap(_latest_snapshot, renderer.fog_grid, delta)
 			_update_build_ghost_hover()
@@ -1148,19 +1151,55 @@ func _fetch_snapshot() -> Dictionary:
 	return {}
 
 
+const GLOBAL_SFX_KEYS := {
+	"UnderAttack": true,
+	"Flare": true,
+	"Victory": true,
+	"Defeat": true,
+	"AgeAdvance": true,
+	"TechResearched": true,
+	"BuildingComplete": true,
+	"UnitTrained": true,
+	"MilitaryTrained": true,
+	"WonderStart": true,
+	"WonderDone": true,
+	"WonderKilled": true,
+	"ArtifactHeld": true,
+	"ArtifactLost": true,
+	"ConvertDone": true,
+	"Tribute": true,
+	"CheatActivated": true,
+	"ChatReceived": true,
+	"PlayerDefeated": true,
+	"UiClick": true,
+	"UiClick2": true,
+	"UiError": true,
+}
+
+
+func _is_tile_in_camera_view(tile: Vector2i, pad_tiles: float = 3.0) -> bool:
+	if camera == null or renderer == null or tile.x < 0:
+		return true
+	var world_p := renderer.tile_to_iso_elevated(float(tile.x) + 0.5, float(tile.y) + 0.5)
+	var vp_size := get_viewport_rect().size / maxf(camera.zoom.x, 0.1)
+	var half := vp_size * 0.5 + Vector2(pad_tiles * 64.0, pad_tiles * 32.0)
+	return absf(world_p.x - camera.position.x) <= half.x and absf(world_p.y - camera.position.y) <= half.y
+
+
 func _play_sim_events(snap: Dictionary) -> void:
 	var cur_turn := int(snap.get("turn", 0))
 	if cur_turn == _last_seen_turn:
 		return
 	_last_seen_turn = cur_turn
 	var local_pid := bridge.get_local_player_id()
+	var in_replay := bridge.is_replay_active()
 	for ev in snap.get("events", []):
 		var sname := str(ev.get("sound", ""))
 		var ev_owner = ev.get("owner", null)
 		var ev_tile_raw = ev.get("tile", null)
 		var ev_tile := Vector2i(int(ev_tile_raw["x"]), int(ev_tile_raw["y"])) if (ev_tile_raw is Dictionary) else Vector2i(-1, -1)
 		# Record alert coordinates & Minimap pings for Spacebar camera jump!
-		if ev_tile.x >= 0:
+		if ev_tile.x >= 0 and not in_replay:
 			if sname == "UnderAttack" and (ev_owner == null or int(ev_owner) == local_pid):
 				_last_alert_tile = ev_tile
 				var alarm_col := Color(0.98, 0.54, 0.08) if _colorblind_mode else Color(1.0, 0.22, 0.18)
@@ -1178,6 +1217,13 @@ func _play_sim_events(snap: Dictionary) -> void:
 			var lp := _local_player_dict()
 			var won := not lp.is_empty() and (int(snap.get("winner_team", -1)) == int(lp.get("team", -2))) and not bool(lp.get("defeated", false))
 			audio_mgr.play_sfx("Victory" if won else "Defeat")
+			continue
+		# Authentic AoE 1 spatial audio: local world sounds (chopping, mining, combat, splashes, deaths)
+		# ONLY play when the event tile is inside the visible camera viewport! Global alerts/fanfares always play.
+		if not GLOBAL_SFX_KEYS.has(sname):
+			if ev_tile.x >= 0 and not _is_tile_in_camera_view(ev_tile, 3.0):
+				continue
+		elif in_replay and sname == "UnderAttack":
 			continue
 		audio_mgr.play_sfx(sname)
 	if cur_turn != _last_seen_taunt_turn:
@@ -1197,10 +1243,21 @@ func _update_hud(snap: Dictionary) -> void:
 	idle_btn.text = ("Frei: %d" % idle_vils) if _is_touch_ui else ("Frei: %d [.]" % idle_vils)
 
 	var is_mp_now := bridge.is_multiplayer_active()
+	var is_replay_now := bridge.is_replay_active()
+	if idle_btn != null:
+		idle_btn.visible = (_app_screen == AppScreen.IN_GAME) and not is_replay_now
+	if speed_btn != null:
+		speed_btn.visible = (_app_screen == AppScreen.IN_GAME) and not is_replay_now
+	if pause_btn != null:
+		pause_btn.visible = (_app_screen == AppScreen.IN_GAME) and not is_replay_now
+	if diplo_btn != null:
+		diplo_btn.visible = (_app_screen == AppScreen.IN_GAME) and not is_replay_now and not _is_touch_ui
+	if _autofarm_btn != null:
+		_autofarm_btn.visible = (_app_screen == AppScreen.IN_GAME) and not is_replay_now and not _is_touch_ui
 	if new_game_btn != null:
-		new_game_btn.visible = (_app_screen == AppScreen.IN_GAME) and not is_mp_now and not _is_touch_ui
+		new_game_btn.visible = (_app_screen == AppScreen.IN_GAME) and not is_mp_now and not is_replay_now and not _is_touch_ui
 	if mp_toggle_btn != null:
-		mp_toggle_btn.visible = (_app_screen == AppScreen.IN_GAME) and not is_mp_now and not _is_touch_ui
+		mp_toggle_btn.visible = (_app_screen == AppScreen.IN_GAME) and not is_mp_now and not is_replay_now and not _is_touch_ui
 
 	var obj_parts: Array[String] = []
 	if _paused:
@@ -1559,6 +1616,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				_delete_confirm_until_ms = 0
 				_rebuild_action_panel(true)
 				return
+			# Replay mode: ESC pauses/resumes replay cleanly (never triggers game pause or summary!)
+			if bridge.is_replay_active():
+				_replay_paused = not _replay_paused
+				_update_replay_bar()
+				return
 			# Post-game map view: ESC re-opens match summary instead of toggling Pause!
 			if _is_match_ended():
 				_open_summary_panel()
@@ -1738,7 +1800,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_select_in_rect(Rect2(_drag_start_world, world_pos - _drag_start_world).abs())
 				_rebuild_action_panel(true)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			_issue_right_click_command(world_pos)
+			if not bridge.is_replay_active():
+				_issue_right_click_command(world_pos)
 	elif event is InputEventMouseMotion and _dragging_select:
 		var mm := event as InputEventMouseMotion
 		if mm.device == InputEvent.DEVICE_ID_EMULATION:
@@ -2521,7 +2584,9 @@ func _rebuild_action_panel(force: bool) -> void:
 	var me := _local_player_dict()
 	var my_techs: Array = me.get("techs", [])
 
-	if not renderer.selected_unit_ids.is_empty():
+	if bridge.is_replay_active():
+		ctx = "replay_observer"
+	elif not renderer.selected_unit_ids.is_empty():
 		var sel_art := _selected_artifact_ids()
 		if not _selected_villager_ids().is_empty():
 			var b_cnt: int = _latest_snapshot.get("buildings", []).size()
@@ -2552,6 +2617,11 @@ func _rebuild_action_panel(force: bool) -> void:
 		child.queue_free()
 
 	var packed_sel := PackedInt32Array(renderer.selected_unit_ids)
+
+	if ctx == "replay_observer":
+		selection_label.text = "Replay — Beobachter-Modus"
+		hint_label.text = "Freie Kamera & Einheiten-Inspektion (1x–8x Vorspulen oben)."
+		return
 
 	if ctx.begins_with("villager:"):
 		selection_label.text = "Dorfbewohner (%d) — %s" % [renderer.selected_unit_ids.size(), "Wirtschaft & Hafen" if _build_page == 0 else "Militär & Verteidigung"]
@@ -3689,6 +3759,10 @@ func _is_match_ended() -> bool:
 
 
 func _on_pause_pressed() -> void:
+	if bridge.is_replay_active():
+		_replay_paused = not _replay_paused
+		_update_replay_bar()
+		return
 	if _is_match_ended():
 		_paused = false
 		_sync_pause_ui()
@@ -5627,7 +5701,21 @@ func _clear_sel_stat_pills() -> void:
 	if _sel_icons_row == null:
 		return
 	for ch in _sel_icons_row.get_children():
+		_sel_icons_row.remove_child(ch)
 		ch.queue_free()
+
+
+func _set_sel_stat_pills(pills: Array) -> void:
+	var sig_parts: PackedStringArray = PackedStringArray()
+	for p in pills:
+		sig_parts.append("%s=%s" % [str(p[0]), str(p[1])])
+	var sig := "|".join(sig_parts) + ("@%.2f" % _hud_zoom)
+	if sig == _last_sel_pills_sig and _sel_icons_row != null and _sel_icons_row.get_child_count() == pills.size():
+		return
+	_last_sel_pills_sig = sig
+	_clear_sel_stat_pills()
+	for p in pills:
+		_add_sel_stat_pill(str(p[0]), str(p[1]), str(p[2]) if p.size() > 2 else "")
 
 
 func _carry_kind_to_icon(ckind: String) -> String:
@@ -5663,13 +5751,15 @@ func _unit_german_name(ukind: String) -> String:
 		"WarGalley": return "Kriegsgaleere"
 		"Trireme": return "Trireme"
 		"TransportShip": return "Transportschiff"
+		"CamelRider": return "Kamelreiter"
+		"ElephantArcher": return "Elefantenbogensch."
+		"CatapultTrireme": return "Katapult-Trireme"
 		_: return ukind
 
 
 func _refresh_selection_portrait() -> void:
 	if _sel_portrait == null or _sel_portrait_row == null:
 		return
-	_clear_sel_stat_pills()
 	var sel_cnt := renderer.selected_unit_ids.size()
 	if sel_cnt > 0:
 		var uid := renderer.selected_unit_ids[0]
@@ -5693,7 +5783,9 @@ func _refresh_selection_portrait() -> void:
 				_sel_hp_bar.add_theme_stylebox_override("fill", _make_card_style(hpc, hpc.lightened(0.18), 0, 3))
 				if _sel_hp_lbl != null:
 					_sel_hp_lbl.text = "%d / %d" % [hp, mhp]
-				var title_txt := _unit_german_name(ukind)
+				var title_txt := str(u.get("display_name", ""))
+				if title_txt.is_empty():
+					title_txt = _unit_german_name(ukind)
 				if ukind == "Villager":
 					var rlbl := _villager_role_label(str(u.get("villager_role", "Default")))
 					if rlbl != "Bewohner":
@@ -5702,17 +5794,19 @@ func _refresh_selection_portrait() -> void:
 					title_txt += "  (×%d)" % sel_cnt
 				if _sel_title_lbl != null:
 					_sel_title_lbl.text = title_txt
+				var pills: Array = []
 				if u.get("carrying") != null and int(u.get("carry_amount", 0)) > 0:
 					var ck := str(u["carrying"])
-					_add_sel_stat_pill(_carry_kind_to_icon(ck), str(int(u["carry_amount"])), "Getragene Rohstoffe: %s" % ck)
+					pills.append([_carry_kind_to_icon(ck), str(int(u["carry_amount"])), "Getragene Rohstoffe: %s" % ck])
 				if int(u.get("attack", 0)) > 0:
-					_add_sel_stat_pill("stat_attack", str(int(u["attack"])), "Angriffskraft")
+					pills.append(["stat_attack", str(int(u["attack"])), "Angriffskraft"])
 				if int(u.get("armor", 0)) > 0:
-					_add_sel_stat_pill("stat_armor", str(int(u["armor"])), "Rüstung")
+					pills.append(["stat_armor", str(int(u["armor"])), "Rüstung"])
 				if ukind == "TransportShip":
-					_add_sel_stat_pill("res_pop", "%d/5" % int(u.get("passengers", 0)), "Passagiere an Bord")
-				if _sel_icons_row.get_child_count() == 0 and sel_cnt > 1:
-					_add_sel_stat_pill("res_pop", "×%d" % sel_cnt, "Ausgewählte Einheiten")
+					pills.append(["res_pop", "%d/5" % int(u.get("passengers", 0)), "Passagiere an Bord"])
+				if sel_cnt > 1:
+					pills.append(["res_pop", "×%d" % sel_cnt, "Ausgewählte Einheiten"])
+				_set_sel_stat_pills(pills)
 				return
 		for a in _latest_snapshot.get("artifacts", []):
 			if int(a["id"]) == uid:
@@ -5730,7 +5824,7 @@ func _refresh_selection_portrait() -> void:
 					_sel_hp_lbl.text = "∞"
 				if _sel_title_lbl != null:
 					_sel_title_lbl.text = "Antikes Artefakt"
-				_add_sel_stat_pill("res_artifact", "Steuerbar", "Auf Rädern — Rechtsklick zum Bewegen oder Verschiffen")
+				_set_sel_stat_pills([["res_artifact", "Steuerbar", "Auf Rädern — Rechtsklick zum Bewegen oder Verschiffen"]])
 				return
 	elif renderer.selected_building_id >= 0:
 		for b in _latest_snapshot.get("buildings", []):
@@ -5753,14 +5847,17 @@ func _refresh_selection_portrait() -> void:
 					_sel_hp_lbl.text = "%d / %d" % [hp, mhp]
 				if _sel_title_lbl != null:
 					_sel_title_lbl.text = _building_german_name(str(b["kind"]))
+				var bpills: Array = []
 				var bpct := int(b.get("build_percent", 100))
 				if bpct < 100:
-					_add_sel_stat_pill("bldg_house", "%d%%" % bpct, "Baufortschritt")
+					bpills.append(["bldg_house", "%d%%" % bpct, "Baufortschritt"])
 				var qlen := int(b.get("queue_len", 0))
 				if qlen > 0:
 					var tpct := int(b.get("train_percent", 0))
-					_add_sel_stat_pill("res_pop", "%d (%d%%)" % [qlen, tpct], "Ausbildungswarteschlange")
+					bpills.append(["res_pop", "%d (%d%%)" % [qlen, tpct], "Ausbildungswarteschlange"])
+				_set_sel_stat_pills(bpills)
 				return
+	_set_sel_stat_pills([])
 	_sel_portrait_row.visible = false
 	if _sel_title_lbl != null:
 		_sel_title_lbl.text = "Bereit"
@@ -6573,12 +6670,12 @@ func _build_main_menu_screen() -> void:
 
 	var util_row := HBoxContainer.new()
 	util_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	util_row.add_theme_constant_override("separation", 12)
+	util_row.add_theme_constant_override("separation", 20)
 	hero.add_child(util_row)
 
 	_menu_load_btn = Button.new()
 	_menu_load_btn.text = "Spielstand laden"
-	_menu_load_btn.custom_minimum_size = Vector2(210, 44 if _is_touch_ui else 38)
+	_menu_load_btn.custom_minimum_size = Vector2(280, 46 if _is_touch_ui else 42)
 	_menu_load_btn.pressed.connect(func() -> void:
 		audio_mgr.play_sfx("UiClick")
 		_open_save_load_panel(false)
@@ -6587,7 +6684,7 @@ func _build_main_menu_screen() -> void:
 
 	_menu_replay_btn = Button.new()
 	_menu_replay_btn.text = "▶ Letztes Replay"
-	_menu_replay_btn.custom_minimum_size = Vector2(210, 44 if _is_touch_ui else 38)
+	_menu_replay_btn.custom_minimum_size = Vector2(280, 46 if _is_touch_ui else 42)
 	_menu_replay_btn.pressed.connect(func() -> void:
 		audio_mgr.play_sfx("UiClick")
 		_start_latest_replay()
@@ -7474,6 +7571,24 @@ func _build_settings_panel() -> void:
 	_settings_postgame_box = HBoxContainer.new()
 	_settings_postgame_box.add_theme_constant_override("separation", 8)
 	_settings_ingame_box.add_child(_settings_postgame_box)
+
+	# Replay-only in-game actions (NO Resign, NO Setup, NO Save, NO Replay-of-Replay!)
+	_settings_replay_box = HBoxContainer.new()
+	_settings_replay_box.add_theme_constant_override("separation", 8)
+	_settings_replay_box.visible = false
+	_settings_ingame_box.add_child(_settings_replay_box)
+	var rep_exit_b := Button.new()
+	rep_exit_b.text = "⏹ Replay beenden (Hauptmenü)"
+	rep_exit_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rep_exit_b.pressed.connect(func() -> void:
+		audio_mgr.play_sfx("UiClick")
+		_close_all_modals()
+		bridge.stop_replay_mode()
+		if _replay_bar_panel != null:
+			_replay_bar_panel.visible = false
+		_set_app_screen(AppScreen.MAIN_MENU)
+	)
+	_settings_replay_box.add_child(rep_exit_b)
 	var pg_stats_b := Button.new()
 	pg_stats_b.text = "Statistik anzeigen"
 	pg_stats_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -7580,7 +7695,7 @@ func _build_resign_confirm_panel() -> void:
 
 
 func _open_resign_confirm_panel(is_mp: bool) -> void:
-	if _resign_confirm_panel == null:
+	if _resign_confirm_panel == null or bridge.is_replay_active():
 		return
 	_resign_confirm_is_mp = is_mp
 	_close_all_modals()
@@ -7597,14 +7712,17 @@ func _on_settings_pressed() -> void:
 	_close_all_modals()
 	if _settings_ingame_box != null:
 		var in_game := (_app_screen == AppScreen.IN_GAME)
-		var ended := in_game and _is_match_ended()
+		var in_replay := in_game and bridge.is_replay_active()
+		var ended := in_game and not in_replay and _is_match_ended()
 		_settings_ingame_box.visible = in_game
 		if _settings_sp_box != null:
-			_settings_sp_box.visible = in_game and not ended and not bridge.is_multiplayer_active()
+			_settings_sp_box.visible = in_game and not in_replay and not ended and not bridge.is_multiplayer_active()
 		if _settings_mp_box != null:
-			_settings_mp_box.visible = in_game and not ended and bridge.is_multiplayer_active()
+			_settings_mp_box.visible = in_game and not in_replay and not ended and bridge.is_multiplayer_active()
 		if _settings_postgame_box != null:
 			_settings_postgame_box.visible = ended
+		if _settings_replay_box != null:
+			_settings_replay_box.visible = in_replay
 	_refresh_track_labels()
 	_settings_panel.visible = opening
 	_sync_modal_backdrop()
@@ -7890,6 +8008,14 @@ func _start_latest_replay() -> void:
 		_show_toast("Replay konnte nicht geladen werden.")
 		return
 	_close_all_modals()
+	if _postgame_bar != null:
+		_postgame_bar.visible = false
+	if _pause_overlay_panel != null:
+		_pause_overlay_panel.visible = false
+	renderer.selected_unit_ids = []
+	renderer.selected_building_id = -1
+	_cancel_build_ghost()
+	_command_mode = ""
 	_ensure_replay_bar()
 	_replay_paused = false
 	_replay_speed_mult = 1
@@ -7905,9 +8031,9 @@ func _start_latest_replay() -> void:
 
 
 func _open_summary_panel() -> void:
-	if _summary_panel == null:
+	if _summary_panel == null or bridge.is_replay_active():
 		return
-	if not bridge.is_replay_active() and bridge.has_recorded_replay():
+	if bridge.has_recorded_replay():
 		_save_latest_replay()
 	_close_all_modals()
 	# Fit generously to viewport width so graphs & 13-column stats table shine!
