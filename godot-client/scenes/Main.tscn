@@ -119,7 +119,7 @@ anchors_preset = 12
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_top = -182.0
+offset_top = -188.0
 
 [node name="HBox" type="HBoxContainer" parent="CanvasLayer/BottomBar"]
 layout_mode = 2
@@ -153,8 +153,9 @@ theme_override_constants/h_separation = 5
 theme_override_constants/v_separation = 5
 
 [node name="Minimap" type="Control" parent="CanvasLayer/BottomBar/HBox"]
-custom_minimum_size = Vector2(252, 156)
+custom_minimum_size = Vector2(336, 174)
 layout_mode = 2
+size_flags_vertical = 3
 script = ExtResource("5_map")
 
 [node name="MpPanel" type="PanelContainer" parent="CanvasLayer"]

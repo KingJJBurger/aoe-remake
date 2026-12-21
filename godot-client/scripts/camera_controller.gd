@@ -63,6 +63,22 @@ func _process(delta: float) -> void:
 
 	if move != Vector2.ZERO:
 		position += move.normalized() * (pan_speed / zoom.x) * delta
+	elif not touch_mode and get_window() != null and get_window().has_focus():
+		var vp_sz := get_viewport_rect().size
+		var mp := get_viewport().get_mouse_position()
+		var edge := 14.0
+		var emove := Vector2.ZERO
+		if mp.x >= 0.0 and mp.y >= 0.0 and mp.x <= vp_sz.x and mp.y <= vp_sz.y:
+			if mp.x <= edge:
+				emove.x -= 1.0
+			elif mp.x >= vp_sz.x - edge:
+				emove.x += 1.0
+			if mp.y <= edge:
+				emove.y -= 1.0
+			elif mp.y >= vp_sz.y - edge:
+				emove.y += 1.0
+		if emove != Vector2.ZERO:
+			position += emove.normalized() * (720.0 / zoom.x) * delta
 
 	var z := lerpf(zoom.x, _target_zoom, clampf(delta * 16.0, 0.0, 1.0))
 	zoom = Vector2(z, z)

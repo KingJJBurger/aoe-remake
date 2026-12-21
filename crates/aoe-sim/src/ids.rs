@@ -110,6 +110,12 @@ pub enum SpriteId {
     UnitBigDaddy = 122,
     UnitPhotonMan = 123,
     UnitNukeTrooper = 124,
+    UnitBigMomma = 125,
+    UnitStormbilly = 126,
+    UnitPow = 127,
+    UnitSaintFrancis = 128,
+    UnitDragonBird = 129,
+    UnitLaserBear = 130,
 
     // Buildings (200..216)
     BuildingTownCenter = 200,
@@ -141,6 +147,7 @@ pub enum SpriteId {
     ResourceFarmPlot = 307,
     MapArtifact = 308,
     ResourceLion = 309,
+    ResourceTreeStump = 310,
 }
 
 impl From<UnitKind> for SpriteId {
@@ -169,8 +176,14 @@ impl From<UnitKind> for SpriteId {
             UnitKind::Trireme => Self::UnitTrireme,
             UnitKind::TransportShip => Self::UnitTransportShip,
             UnitKind::BigDaddy => Self::UnitBigDaddy,
+            UnitKind::BigMomma => Self::UnitBigMomma,
             UnitKind::PhotonMan => Self::UnitPhotonMan,
             UnitKind::NukeTrooper => Self::UnitNukeTrooper,
+            UnitKind::Stormbilly => Self::UnitStormbilly,
+            UnitKind::Pow => Self::UnitPow,
+            UnitKind::SaintFrancis => Self::UnitSaintFrancis,
+            UnitKind::DragonBird => Self::UnitDragonBird,
+            UnitKind::LaserBear => Self::UnitLaserBear,
         }
     }
 }
@@ -233,4 +246,6 @@ pub enum SoundId {
     TechResearched = 17,
     Tribute = 18,
     CheatActivated = 19,
+    LionAttack = 20,
+    LionDeath = 21,
 }

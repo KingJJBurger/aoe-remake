@@ -47,7 +47,7 @@ var build_ghost_footprint: int = 2
 var build_ghost_tile: Vector2i = Vector2i.ZERO
 var build_ghost_valid: bool = false
 
-# Live performance telemetry exposed to Debug/Insights overlay (F11)
+# Live performance telemetry exposed to Debug/Insights overlay
 var perf_draw_ms: float = 0.0
 var perf_chunks_drawn: int = 0
 var perf_chunks_cached: int = 0
@@ -61,6 +61,103 @@ var _fog_chunks: Dictionary = {}      # Vector2i -> {hash, mode, img, tex, origi
 var _fog_shroud_img: Image = null
 var _fog_explored_img: Image = null
 var _frame_counter: int = 0
+var _orig_shader_mat: ShaderMaterial = null
+var _palette_lut_tex: ImageTexture = null
+
+
+const _ORIG_1997_SHADER_CODE := """
+shader_type canvas_item;
+
+uniform sampler2D palette_lut : filter_nearest, repeat_disable;
+varying vec4 v_mod;
+
+void vertex() {
+	v_mod = COLOR;
+}
+
+void fragment() {
+	vec4 tex = texture(TEXTURE, UV);
+
+	// Mode A: Original 1997 7-step water palette-cycling animation (indices 248..254)
+	if (v_mod.g >= 1.5) {
+		if (tex.a < 0.5) {
+			discard;
+		}
+		int idx = clamp(int(round(tex.r * 8.0)) - 1, 0, 6);
+		int phase = (idx + int(floor(TIME * 5.0))) % 7;
+		bool is_shallow = tex.g > 0.5;
+		vec3 wcol = vec3(0.09, 0.19, 0.48);
+		if (is_shallow) {
+			if (phase == 0) wcol = vec3(0.16, 0.34, 0.64);
+			else if (phase == 1) wcol = vec3(0.24, 0.48, 0.76);
+			else if (phase == 2) wcol = vec3(0.42, 0.68, 0.88);
+			else if (phase == 3) wcol = vec3(0.68, 0.86, 0.96);
+			else if (phase == 4) wcol = vec3(0.42, 0.68, 0.88);
+			else if (phase == 5) wcol = vec3(0.24, 0.48, 0.76);
+			else wcol = vec3(0.16, 0.34, 0.64);
+		} else {
+			if (phase == 0) wcol = vec3(0.06, 0.14, 0.44);
+			else if (phase == 1) wcol = vec3(0.14, 0.27, 0.58);
+			else if (phase == 2) wcol = vec3(0.28, 0.48, 0.76);
+			else if (phase == 3) wcol = vec3(0.55, 0.74, 0.92);
+			else if (phase == 4) wcol = vec3(0.28, 0.48, 0.76);
+			else if (phase == 5) wcol = vec3(0.14, 0.27, 0.58);
+			else wcol = vec3(0.06, 0.14, 0.44);
+		}
+		COLOR = vec4(wcol * v_mod.r, v_mod.a);
+	} else {
+		// Decode optional player color slot packed into v_mod.r >= 1.5
+		int p_slot = 0;
+		float tint_r = v_mod.r;
+		bool has_pcol_slot = v_mod.r >= 1.5;
+		if (has_pcol_slot) {
+			p_slot = clamp(int(floor(v_mod.r * 0.5)) - 1, 0, 7);
+			tint_r = v_mod.r - float(p_slot + 1) * 2.0;
+		}
+		int a_byte = int(round(tex.a * 255.0));
+		if (a_byte >= 245 && a_byte <= 254) {
+			int shade = a_byte - 245;
+			vec2 lut_uv = vec2((float(shade) + 0.5) / 10.0, (float(p_slot) + 0.5) / 8.0);
+			vec3 pcol = texture(palette_lut, lut_uv).rgb;
+			COLOR = vec4(pcol * vec3(tint_r, v_mod.g, v_mod.b), v_mod.a);
+		} else {
+			COLOR = vec4(tex.rgb * vec3(tint_r, v_mod.g, v_mod.b), tex.a * v_mod.a);
+		}
+	}
+}
+"""
+
+
+func _ensure_orig_shader() -> void:
+	if theme_loader == null or not theme_loader.is_original():
+		if material != null:
+			material = null
+		return
+	if _orig_shader_mat == null:
+		var pals := theme_loader.get_player_palettes()
+		var lut := Image.create(10, 8, false, Image.FORMAT_RGBA8)
+		for pi in range(8):
+			for si in range(10):
+				var col := Color(0.2, 0.4, 0.8, 1.0)
+				if pi < pals.size() and si < pals[pi].size():
+					var rgb = pals[pi][si]
+					col = Color(float(rgb[0]) / 255.0, float(rgb[1]) / 255.0, float(rgb[2]) / 255.0, 1.0)
+				lut.set_pixel(si, pi, col)
+		_palette_lut_tex = ImageTexture.create_from_image(lut)
+		var sh := Shader.new()
+		sh.code = _ORIG_1997_SHADER_CODE
+		_orig_shader_mat = ShaderMaterial.new()
+		_orig_shader_mat.shader = sh
+		_orig_shader_mat.set_shader_parameter("palette_lut", _palette_lut_tex)
+	if material != _orig_shader_mat:
+		material = _orig_shader_mat
+
+
+static func _encode_pcol_modulate(p_slot: int, tint: Color, is_orig: bool) -> Color:
+	if not is_orig:
+		return tint
+	var slot := clampi(p_slot, 0, 7)
+	return Color(tint.r + float(slot + 1) * 2.0, tint.g, tint.b, tint.a)
 
 
 func add_command_marker(world_pos: Vector2, color: Color) -> void:
@@ -301,18 +398,27 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 
 	var is_orig := theme_loader.is_original()
 	var ter_atlases: Dictionary = {}
+	var ter_anim_atlases: Dictionary = {}
 	var brd_water_sand: Dictionary = {}
 	var brd_shallows_sand: Dictionary = {}
+	var brd_water_sand_anim: Dictionary = {}
+	var brd_shallows_sand_anim: Dictionary = {}
 	var brd_grass_sand: Dictionary = {}
 	var brd_grass_dirt: Dictionary = {}
 	if is_orig:
 		for tid in TERRAIN_ATLAS_KEYS:
 			ter_atlases[tid] = theme_loader.get_terrain_atlas(TERRAIN_ATLAS_KEYS[tid])
+		ter_anim_atlases[3] = theme_loader.get_terrain_anim_atlas("water")
+		ter_anim_atlases[5] = theme_loader.get_terrain_anim_atlas("shallows")
 		brd_water_sand = theme_loader.get_border_atlas("water_sand")
 		brd_shallows_sand = theme_loader.get_border_atlas("shallows_sand")
+		brd_water_sand_anim = theme_loader.get_border_anim_atlas("water_sand")
+		brd_shallows_sand_anim = theme_loader.get_border_anim_atlas("shallows_sand")
 		brd_grass_sand = theme_loader.get_border_atlas("grass_sand")
 		brd_grass_dirt = theme_loader.get_border_atlas("grass_dirt")
 
+	var water_anim_img: Image = null
+	var has_water_anim := false
 	var land_tids: Array[int] = [0, 1, 2, 4]
 	var grass_tids: Array[int] = [0, 4]
 
@@ -336,18 +442,23 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 			# Resolve tile source image & rect first so 3D hill slopes inherit real sand/grass texture!
 			var src_img: Image = null
 			var src_r := Rect2i(0, 0, 65, 33)
+			var anim_img: Image = null
+			var anim_r := Rect2i(0, 0, 65, 33)
 
 			if is_orig:
 				var brd_atlas: Dictionary = {}
+				var brd_anim: Dictionary = {}
 				var brd_frame := -1
 				if tid == 3 and not brd_water_sand.is_empty():
 					brd_frame = _pick_border_frame(tx, ty, land_tids)
 					if brd_frame >= 0:
 						brd_atlas = brd_water_sand
+						brd_anim = brd_water_sand_anim
 				elif tid == 5 and not brd_shallows_sand.is_empty():
 					brd_frame = _pick_border_frame(tx, ty, land_tids)
 					if brd_frame >= 0:
 						brd_atlas = brd_shallows_sand
+						brd_anim = brd_shallows_sand_anim
 				elif tid == 2 and not brd_grass_sand.is_empty():
 					brd_frame = _pick_border_frame(tx, ty, grass_tids)
 					if brd_frame >= 0:
@@ -363,6 +474,9 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 					var bch: int = brd_atlas["cell_h"]
 					src_img = brd_atlas["image"]
 					src_r = Rect2i((brd_frame % bcols) * bcw, (brd_frame / bcols) * bch, 65, 33)
+					if not brd_anim.is_empty() and brd_frame < int(brd_anim["count"]):
+						anim_img = brd_anim["image"]
+						anim_r = Rect2i((brd_frame % int(brd_anim["cols"])) * int(brd_anim["cell_w"]), (brd_frame / int(brd_anim["cols"])) * int(brd_anim["cell_h"]), 65, 33)
 				else:
 					var tatlas: Dictionary = ter_atlases.get(tid, {})
 					if not tatlas.is_empty():
@@ -377,6 +491,29 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 							fidx = 0
 						src_img = tatlas["image"]
 						src_r = Rect2i((fidx % tcols) * tcw, (fidx / tcols) * tch, 65, 33)
+						if tid == 3 or tid == 5:
+							var ta: Dictionary = ter_anim_atlases.get(tid, {})
+							if not ta.is_empty() and fidx < int(ta["count"]):
+								anim_img = ta["image"]
+								anim_r = Rect2i((fidx % int(ta["cols"])) * int(ta["cell_w"]), (fidx / int(ta["cols"])) * int(ta["cell_h"]), 65, 33)
+
+			if anim_img != null:
+				if water_anim_img == null:
+					water_anim_img = Image.create(b["w"], b["h"], false, Image.FORMAT_RGBA8)
+					water_anim_img.fill(Color(0, 0, 0, 0))
+				water_anim_img.blend_rect(anim_img, anim_r, dst_pos)
+				if tid == 5:
+					# Tag shallows wave pixels (G=1.0) so shader gives lighter turquoise wave shimmer
+					var ax0 := maxi(0, dst_pos.x)
+					var ay0 := maxi(0, dst_pos.y)
+					var ax1 := mini(b["w"], dst_pos.x + 65)
+					var ay1 := mini(b["h"], dst_pos.y + 33)
+					for py in range(ay0, ay1):
+						for px in range(ax0, ax1):
+							var wc := water_anim_img.get_pixel(px, py)
+							if wc.a > 0.5:
+								water_anim_img.set_pixel(px, py, Color(wc.r, 1.0, wc.b, 1.0))
+				has_water_anim = true
 
 			if src_img == null:
 				var timg := theme_loader.get_tile_image(bridge, tid)
@@ -412,11 +549,14 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 								img.blend_rect(nimg, strip_r, dst_pos + strip_r.position)
 
 	var tex := ImageTexture.create_from_image(img)
-	return {
+	var chunk_dict := {
 		"tex": tex,
 		"origin": Vector2(origin.x, origin.y),
 		"last_used": _frame_counter,
 	}
+	if has_water_anim and water_anim_img != null:
+		chunk_dict["water_anim_tex"] = ImageTexture.create_from_image(water_anim_img)
+	return chunk_dict
 
 
 func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
@@ -554,6 +694,8 @@ func _draw() -> void:
 		return
 
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if theme_loader.is_smooth_filtered() else CanvasItem.TEXTURE_FILTER_NEAREST
+	_ensure_orig_shader()
+	var is_orig := theme_loader.is_original()
 
 	var vis_rect := _visible_world_rect()
 	var corners := [
@@ -600,6 +742,8 @@ func _draw() -> void:
 			tchunk["last_used"] = _frame_counter
 
 		draw_texture(tchunk["tex"], tchunk["origin"])
+		if is_orig and tchunk.has("water_anim_tex"):
+			draw_texture(tchunk["water_anim_tex"], tchunk["origin"], Color(1.0, 2.0, 1.0, 1.0))
 		perf_chunks_drawn += 1
 
 		if fog_entry["mode"] == "tex":
@@ -607,38 +751,42 @@ func _draw() -> void:
 
 	perf_chunks_cached = _terrain_chunks.size()
 
-	# 1b. Gentle animated water wave crests & shimmer (frustum-culled, very cheap)
-	var wave_stride := 2 if (camera != null and camera.zoom.x < 0.6) else 1
-	var wave_col_a := Color(0.62, 0.80, 0.98, 0.20)
-	var wave_col_b := Color(0.75, 0.90, 1.0, 0.14)
-	var wt := _anim_time
-	var wy := min_y
-	while wy <= max_y:
-		var wx := min_x
-		while wx <= max_x:
-			var wtid := tile_type_at(wx, wy)
-			if (wtid == 3 or wtid == 5) and _fog_at(wx, wy) > 0:
-				var phase := wt * 1.85 + float(wx) * 0.72 + float(wy) * 0.51
-				var s_val := sin(phase)
-				if s_val > 0.18:
-					var wpos := tile_to_iso(float(wx), float(wy))
-					var drift := cos(phase * 0.8) * 5.0
-					var half_len := 7.0 + s_val * 5.0
-					var alpha := clampf((s_val - 0.18) * 0.26, 0.0, 0.24)
-					var wcol := Color(wave_col_a.r, wave_col_a.g, wave_col_a.b, alpha) if wtid == 3 else Color(wave_col_b.r, wave_col_b.g, wave_col_b.b, alpha * 1.15)
-					draw_line(wpos + Vector2(drift - half_len, -1.0 + s_val * 1.5), wpos + Vector2(drift + half_len, -1.0 + s_val * 1.5), wcol, 1.4)
-			wx += wave_stride
-		wy += wave_stride
+	# 1b. Gentle animated water wave crests & shimmer for non-original themes (Original 1997 uses authentic GPU palette-cycling above!)
+	if not is_orig:
+		var wave_stride := 2 if (camera != null and camera.zoom.x < 0.6) else 1
+		var wave_col_a := Color(0.62, 0.80, 0.98, 0.20)
+		var wave_col_b := Color(0.75, 0.90, 1.0, 0.14)
+		var wt := _anim_time
+		var wy := min_y
+		while wy <= max_y:
+			var wx := min_x
+			while wx <= max_x:
+				var wtid := tile_type_at(wx, wy)
+				if (wtid == 3 or wtid == 5) and _fog_at(wx, wy) > 0:
+					var phase := wt * 1.85 + float(wx) * 0.72 + float(wy) * 0.51
+					var s_val := sin(phase)
+					if s_val > 0.18:
+						var wpos := tile_to_iso(float(wx), float(wy))
+						var drift := cos(phase * 0.8) * 5.0
+						var half_len := 7.0 + s_val * 5.0
+						var alpha := clampf((s_val - 0.18) * 0.26, 0.0, 0.24)
+						var wcol := Color(wave_col_a.r, wave_col_a.g, wave_col_a.b, alpha) if wtid == 3 else Color(wave_col_b.r, wave_col_b.g, wave_col_b.b, alpha * 1.15)
+						draw_line(wpos + Vector2(drift - half_len, -1.0 + s_val * 1.5), wpos + Vector2(drift + half_len, -1.0 + s_val * 1.5), wcol, 1.4)
+				wx += wave_stride
+			wy += wave_stride
 
 	if snapshot.is_empty():
 		perf_draw_ms = float(Time.get_ticks_usec() - t_start_us) / 1000.0
 		return
 
 	var player_colors: Dictionary = {}
+	var player_color_slots: Dictionary = {}
 	for p in snapshot.get("players", []):
-		player_colors[int(p["player_id"])] = p.get("color_rgb", [200, 200, 200])
+		var pid := int(p["player_id"])
+		player_colors[pid] = p.get("color_rgb", [200, 200, 200])
+		player_color_slots[pid] = int(p.get("color_id", pid % 8))
 
-	# 2. Flat walkable Farms & fallen Corpses beneath living units
+	# 2. Flat walkable Farms, Tree Stumps & fallen Corpses beneath living units
 	for b in snapshot.get("buildings", []):
 		if str(b["kind"]) != "Farm":
 			continue
@@ -649,7 +797,21 @@ func _draw() -> void:
 			continue
 		var fog_val := maxi(_fog_at(tx + 1, ty + 1), 1)
 		var fog_tint := Color.WHITE if fog_val == 2 else Color(0.52, 0.56, 0.66, 1.0)
-		_draw_building(b, player_colors, fog_tint)
+		_draw_building(b, player_colors, player_color_slots, fog_tint)
+		perf_entities_drawn += 1
+
+	for r in snapshot.get("resources", []):
+		if str(r.get("sprite", "")) != "ResourceTreeStump":
+			continue
+		var rx: float = float(r.get("pos_x_milli", int(r["tile"]["x"]) * 1000 + 500)) / 1000.0
+		var ry: float = float(r.get("pos_y_milli", int(r["tile"]["y"]) * 1000 + 500)) / 1000.0
+		if rx < min_x - 2 or rx > max_x + 2 or ry < min_y - 2 or ry > max_y + 2:
+			continue
+		var fog_val := _fog_at(int(floor(rx)), int(floor(ry)))
+		if fog_val == 0:
+			continue
+		var fog_tint := Color.WHITE if fog_val == 2 else Color(0.52, 0.56, 0.66, 1.0)
+		_draw_resource(r, fog_tint)
 		perf_entities_drawn += 1
 
 	for c in snapshot.get("corpses", []):
@@ -657,14 +819,15 @@ func _draw() -> void:
 		var cy: float = float(c["pos_y_milli"]) / 1000.0
 		if cx < min_x - 2 or cx > max_x + 2 or cy < min_y - 2 or cy > max_y + 2:
 			continue
-		_draw_corpse(c, player_colors)
+		_draw_corpse(c, player_colors, player_color_slots)
 		perf_entities_drawn += 1
 
 	# 3. Frustum-culled Y-sorted draw queue for upright entities
 	var draw_items: Array[Dictionary] = []
 
 	for r in snapshot.get("resources", []):
-		if str(r.get("sprite", "")) == "ResourceFarmPlot":
+		var rspr := str(r.get("sprite", ""))
+		if rspr == "ResourceFarmPlot" or rspr == "ResourceTreeStump":
 			continue
 		var rx: float = float(r.get("pos_x_milli", int(r["tile"]["x"]) * 1000 + 500)) / 1000.0
 		var ry: float = float(r.get("pos_y_milli", int(r["tile"]["y"]) * 1000 + 500)) / 1000.0
@@ -681,15 +844,14 @@ func _draw() -> void:
 		})
 
 	for a in snapshot.get("artifacts", []):
-		var t: Dictionary = a["tile"]
-		var tx: int = int(t["x"])
-		var ty: int = int(t["y"])
-		if tx < min_x - 2 or tx > max_x + 2 or ty < min_y - 2 or ty > max_y + 2:
+		var ax: float = float(a.get("pos_x_milli", int(a["tile"]["x"]) * 1000 + 500)) / 1000.0
+		var ay: float = float(a.get("pos_y_milli", int(a["tile"]["y"]) * 1000 + 500)) / 1000.0
+		if ax < min_x - 2 or ax > max_x + 2 or ay < min_y - 2 or ay > max_y + 2:
 			continue
 		draw_items.append({
 			"kind": "artifact",
-			"depth": float(tx + ty),
-			"fog": maxi(_fog_at(tx, ty), 1),
+			"depth": ax + ay,
+			"fog": maxi(_fog_at(int(floor(ax)), int(floor(ay))), 1),
 			"data": a,
 		})
 
@@ -732,23 +894,32 @@ func _draw() -> void:
 			"resource":
 				_draw_resource(item["data"], fog_tint)
 			"artifact":
-				_draw_artifact(item["data"], fog_tint)
+				_draw_artifact(item["data"], player_colors, player_color_slots, fog_tint)
 			"building":
-				_draw_building(item["data"], player_colors, fog_tint)
+				_draw_building(item["data"], player_colors, player_color_slots, fog_tint)
 			"unit":
-				_draw_unit(item["data"], player_colors)
+				_draw_unit(item["data"], player_colors, player_color_slots)
 
-	# 4. Rally Point Flag
+	# 4. Rally Point Flag (authentic 1997 waving flag in Original theme!)
 	if selected_building_id >= 0:
 		for b in snapshot.get("buildings", []):
 			if int(b["id"]) == selected_building_id and b.get("rally_point") != null:
 				var rp: Dictionary = b["rally_point"]
 				var rpos := tile_to_iso_elevated(float(rp["x"]) + 0.5, float(rp["y"]) + 0.5)
-				draw_line(rpos, rpos + Vector2(0, -24), Color(0.95, 0.85, 0.3), 2.0)
-				draw_polygon(
-					PackedVector2Array([rpos + Vector2(0, -24), rpos + Vector2(14, -19), rpos + Vector2(0, -14)]),
-					PackedColorArray([Color(0.25, 0.85, 1.0)])
-				)
+				var rf_fx := theme_loader.get_fx_strip("rally_flag") if is_orig else {}
+				if not rf_fx.is_empty():
+					var f_cnt := int(rf_fx["count"])
+					var fi := int(floor(_anim_time * 8.0)) % maxi(f_cnt, 1)
+					var fw := float(rf_fx["frame_w"])
+					var fh := float(rf_fx["frame_h"])
+					var fpiv: Vector2 = rf_fx["pivot"]
+					draw_texture_rect_region(rf_fx["texture"], Rect2(rpos - fpiv, Vector2(fw, fh)), Rect2(fi * fw, 0, fw, fh), Color.WHITE)
+				else:
+					draw_line(rpos, rpos + Vector2(0, -24), Color(0.95, 0.85, 0.3), 2.0)
+					draw_polygon(
+						PackedVector2Array([rpos + Vector2(0, -24), rpos + Vector2(14, -19), rpos + Vector2(0, -14)]),
+						PackedColorArray([Color(0.25, 0.85, 1.0)])
+					)
 				break
 
 	# 5. Projectiles (Arrows, Hunting Spears, Stones, Boulders, Bolts, Laser, Rocket, Nuke!)
@@ -799,22 +970,31 @@ func _draw() -> void:
 				draw_line(tail, tip, Color(0.48, 0.30, 0.14, 1.0), 2.2)
 				draw_circle(tip, 2.2, Color(0.92, 0.94, 0.98, 1.0))
 
-	# 5b. Command target pulse markers
+	# 5b. Command target pulse markers (authentic 1997 converging red arrows in Original theme!)
+	var mc_fx := theme_loader.get_fx_strip("move_click") if is_orig else {}
 	for m in _command_markers:
 		var pos: Vector2 = m["pos"]
 		var col: Color = m["color"]
 		var t_norm := clampf(float(m["age"]) / maxf(float(m["duration"]), 0.01), 0.0, 1.0)
-		var alpha := (1.0 - t_norm) * 0.92
-		var rx := lerpf(8.0, 30.0, t_norm)
-		var ry := rx * 0.5
-		var diamond := PackedVector2Array([
-			pos + Vector2(0.0, -ry),
-			pos + Vector2(rx, 0.0),
-			pos + Vector2(0.0, ry),
-			pos + Vector2(-rx, 0.0),
-			pos + Vector2(0.0, -ry),
-		])
-		draw_polyline(diamond, Color(col.r, col.g, col.b, alpha), 2.5, true)
+		if not mc_fx.is_empty():
+			var f_cnt := int(mc_fx["count"])
+			var fi := clampi(int(floor(t_norm * float(f_cnt))), 0, maxi(f_cnt - 1, 0))
+			var fw := float(mc_fx["frame_w"])
+			var fh := float(mc_fx["frame_h"])
+			var fpiv: Vector2 = mc_fx["pivot"]
+			draw_texture_rect_region(mc_fx["texture"], Rect2(pos - fpiv, Vector2(fw, fh)), Rect2(fi * fw, 0, fw, fh), Color(1.0, 1.0, 1.0, 1.0 - t_norm * 0.25))
+		else:
+			var alpha := (1.0 - t_norm) * 0.92
+			var rx := lerpf(8.0, 30.0, t_norm)
+			var ry := rx * 0.5
+			var diamond := PackedVector2Array([
+				pos + Vector2(0.0, -ry),
+				pos + Vector2(rx, 0.0),
+				pos + Vector2(0.0, ry),
+				pos + Vector2(-rx, 0.0),
+				pos + Vector2(0.0, -ry),
+			])
+			draw_polyline(diamond, Color(col.r, col.g, col.b, alpha), 2.5, true)
 
 	# 6. Build Ghost & Selection Box
 	if build_ghost_kind >= 0:
@@ -827,7 +1007,7 @@ func _draw() -> void:
 	perf_draw_ms = float(Time.get_ticks_usec() - t_start_us) / 1000.0
 
 
-func _draw_corpse(c: Dictionary, player_colors: Dictionary) -> void:
+func _draw_corpse(c: Dictionary, player_colors: Dictionary, player_color_slots: Dictionary) -> void:
 	var ux: float = float(c["pos_x_milli"]) / 1000.0
 	var uy: float = float(c["pos_y_milli"]) / 1000.0
 	var world_p := tile_to_iso_elevated(ux, uy)
@@ -835,6 +1015,9 @@ func _draw_corpse(c: Dictionary, player_colors: Dictionary) -> void:
 	var fade := clampf(1.0 - maxf(0.0, (pct - 0.55) / 0.45), 0.0, 1.0)
 	var sprite_id := _sprite_enum_to_id(str(c["sprite"]))
 	var facing_left: bool = bool(c.get("facing_left", false))
+	var owner_id: int = int(c["owner"])
+	var p_slot: int = int(player_color_slots.get(owner_id, owner_id % 8))
+	var is_orig := theme_loader.is_original()
 
 	var sheet := theme_loader.get_unit_sheet(sprite_id)
 	if not sheet.is_empty():
@@ -847,12 +1030,13 @@ func _draw_corpse(c: Dictionary, player_colors: Dictionary) -> void:
 		var src := Rect2(col_idx * fw, row_idx * fh, fw, fh)
 		var pivot: Vector2 = sheet["pivot"]
 		var draw_size: Vector2 = sheet["draw_size"]
+		var cmod := _encode_pcol_modulate(p_slot, Color(1.0, 0.95, 0.95, fade), is_orig)
 		draw_set_transform(world_p, 0.0, Vector2(flip_x, 1.0))
-		draw_texture_rect_region(sheet["texture"], Rect2(-pivot, draw_size), src, Color(1.0, 0.95, 0.95, fade))
+		draw_texture_rect_region(sheet["texture"], Rect2(-pivot, draw_size), src, cmod)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	else:
 		var flip_x := -1.0 if facing_left else 1.0
-		var col_arr: Array = player_colors.get(int(c["owner"]), [200, 200, 200])
+		var col_arr: Array = player_colors.get(owner_id, [200, 200, 200])
 		var entry := theme_loader.get_sprite_texture(bridge, sprite_id, col_arr)
 		if not entry.is_empty():
 			var pivot: Vector2 = entry["pivot"]
@@ -902,12 +1086,33 @@ func _draw_resource(r: Dictionary, tint: Color) -> void:
 				_draw_bar(world_p + Vector2(-bar_w * 0.5, -pivot.y - 6.0), bar_w, ratio, bar_col)
 			return
 
-	var entry := theme_loader.get_sprite_texture(bridge, sprite_id, [180, 180, 180])
+	var entry: Dictionary = {}
+	var rid := int(r["id"])
+	if theme_loader.is_original():
+		if sprite_id == 310:
+			var stump_stems := ["resource_tree_stump", "resource_tree_stump_1", "resource_tree_stump_2", "resource_tree_stump_3"]
+			entry = theme_loader.get_named_original_sprite(stump_stems[rid % stump_stems.size()], 310)
+		elif sprite_id == 301:
+			var tx_i := int(floor(rx))
+			var ty_i := int(floor(ry))
+			var ttype := tile_type_at(tx_i, ty_i)
+			var elev := elevation_at(tx_i, ty_i)
+			var tree_stem := "resource_tree"
+			if ttype == 2:
+				tree_stem = "resource_tree_palm1" if (rid % 2 == 0) else "resource_tree_palm2"
+			elif elev >= 2:
+				tree_stem = "resource_tree_pine1" if (rid % 2 == 0) else "resource_tree_pine2"
+			else:
+				var oaks := ["resource_tree_oak1", "resource_tree_oak2", "resource_tree_oak3"]
+				tree_stem = oaks[rid % oaks.size()]
+			entry = theme_loader.get_named_original_sprite(tree_stem, 301)
+	if entry.is_empty():
+		entry = theme_loader.get_sprite_texture(bridge, sprite_id, [180, 180, 180])
 	if entry.is_empty():
 		return
 	var pivot: Vector2 = entry["pivot"]
 	var draw_size: Vector2 = entry["draw_size"]
-	if sprite_id != 306 and not theme_loader.is_original():
+	if sprite_id != 306 and sprite_id != 310 and not theme_loader.is_original():
 		draw_set_transform(world_p + Vector2(0, 2), 0.0, Vector2(1.0, 0.5))
 		draw_circle(Vector2.ZERO, draw_size.x * 0.28, Color(0, 0, 0, 0.24 * tint.r))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -929,27 +1134,73 @@ func _draw_resource(r: Dictionary, tint: Color) -> void:
 			_draw_bar(world_p + Vector2(-bar_w * 0.5, -pivot.y - 6.0), bar_w, ratio, bar_col)
 
 
-func _draw_artifact(a: Dictionary, tint: Color) -> void:
-	var t: Dictionary = a["tile"]
-	var world_p := tile_to_iso_elevated(float(t["x"]) + 0.5, float(t["y"]) + 0.5)
-	var pulse := 0.7 + 0.3 * sin(_anim_time * 4.0)
-	draw_circle(world_p + Vector2(0, -14), 22.0 * pulse, Color(1.0, 0.86, 0.25, 0.24))
-	var entry := theme_loader.get_sprite_texture(bridge, 308, [235, 195, 50])
+func _draw_artifact(a: Dictionary, player_colors: Dictionary, player_color_slots: Dictionary, tint: Color) -> void:
+	var aid: int = int(a["id"])
+	var ax: float = float(a.get("pos_x_milli", int(a["tile"]["x"]) * 1000 + 500)) / 1000.0
+	var ay: float = float(a.get("pos_y_milli", int(a["tile"]["y"]) * 1000 + 500)) / 1000.0
+	var world_p := tile_to_iso_elevated(ax, ay)
+	var is_orig := theme_loader.is_original()
+	var owner_val = a.get("owner", null)
+	var is_owned := owner_val != null
+	var owner_id: int = int(owner_val) if is_owned else -1
+	var p_slot: int = int(player_color_slots.get(owner_id, owner_id % 8)) if is_owned else 0
+	var team_col := Color(0.95, 0.85, 0.35)
+	if is_owned:
+		var col_arr: Array = player_colors.get(owner_id, [235, 195, 50])
+		team_col = Color(float(col_arr[0]) / 255.0, float(col_arr[1]) / 255.0, float(col_arr[2]) / 255.0)
+
+	# Ground ring (team color when captured, golden glow when neutral, green ring when selected!)
+	draw_set_transform(world_p + Vector2(0, 1), 0.0, Vector2(1.0, 0.5))
+	var ring_r := 18.0
+	if is_owned:
+		draw_arc(Vector2.ZERO, ring_r, 0.0, TAU, 20, Color(team_col.r, team_col.g, team_col.b, 0.86), 2.2)
+	else:
+		var pulse := 0.75 + 0.25 * sin(_anim_time * 4.0)
+		draw_circle(Vector2.ZERO, ring_r * pulse, Color(1.0, 0.86, 0.25, 0.22))
+	if selected_unit_ids.has(aid):
+		draw_arc(Vector2.ZERO, ring_r + 3.8, 0.0, TAU, 22, Color(0.25, 1.0, 0.4, 0.98), 2.6)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	var moving: bool = bool(a.get("moving", false))
+	var roll_bob := sin(_anim_time * 12.0 + float(aid)) * 1.4 if moving else 0.0
+	var fdir: int = int(a.get("facing_dir", 1))
+
+	if is_orig:
+		var asheet := theme_loader.get_artifact_sheet(is_owned)
+		if not asheet.is_empty():
+			var mapped := _facing_to_5angle(fdir)
+			var row_idx := mapped.x
+			var flip_x := float(mapped.y)
+			var fw: float = float(asheet["frame_w"])
+			var fh: float = float(asheet["frame_h"])
+			var src := Rect2(0.0, row_idx * fh, fw, fh)
+			var pivot: Vector2 = asheet["pivot"]
+			var draw_size: Vector2 = asheet["draw_size"]
+			var amod := _encode_pcol_modulate(p_slot, tint, is_owned)
+			draw_set_transform(world_p + Vector2(0.0, roll_bob), 0.0, Vector2(flip_x, 1.0))
+			draw_texture_rect_region(asheet["texture"], Rect2(-pivot, draw_size), src, amod)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			return
+
+	var col_rgb: Array = player_colors.get(owner_id, [235, 195, 50]) if is_owned else [235, 195, 50]
+	var entry := theme_loader.get_sprite_texture(bridge, 308, col_rgb)
 	if not entry.is_empty():
 		var pivot: Vector2 = entry["pivot"]
 		var draw_size: Vector2 = entry["draw_size"]
-		draw_texture_rect(entry["texture"], Rect2(world_p - pivot, draw_size), false, tint)
+		draw_texture_rect(entry["texture"], Rect2(world_p + Vector2(0.0, roll_bob) - pivot, draw_size), false, tint)
 
 
-func _draw_building(b: Dictionary, player_colors: Dictionary, fog_tint: Color) -> void:
+func _draw_building(b: Dictionary, player_colors: Dictionary, player_color_slots: Dictionary, fog_tint: Color) -> void:
 	var t: Dictionary = b["tile"]
 	var fp := float(b.get("footprint", 2))
 	var bid: int = int(b["id"])
 	var owner_id: int = int(b["owner"])
 	var owner_age: int = int(b.get("owner_age", 0))
 	var col_arr: Array = player_colors.get(owner_id, [200, 200, 200])
+	var p_slot: int = int(player_color_slots.get(owner_id, owner_id % 8))
 	var team_col := Color(float(col_arr[0]) / 255.0, float(col_arr[1]) / 255.0, float(col_arr[2]) / 255.0)
 	var world_p := tile_to_iso_elevated(float(t["x"]) + fp * 0.5, float(t["y"]) + fp * 0.5)
+	var is_orig := theme_loader.is_original()
 
 	if bid == selected_building_id:
 		var r := fp * 22.0
@@ -972,7 +1223,12 @@ func _draw_building(b: Dictionary, player_colors: Dictionary, fog_tint: Color) -
 	var build_pct: int = int(b.get("build_percent", 100))
 
 	if build_pct < 100 and str(b["kind"]) != "Farm":
-		var fnd := theme_loader.get_sprite_texture(bridge, 299, col_arr)
+		var fnd: Dictionary = {}
+		if is_orig:
+			var fstem := "building_foundation_1x1" if fp <= 1.0 else ("building_foundation_3x3" if fp >= 3.0 else "building_foundation_2x2")
+			fnd = theme_loader.get_named_original_sprite(fstem, 299)
+		if fnd.is_empty():
+			fnd = theme_loader.get_sprite_texture(bridge, 299, col_arr)
 		if not fnd.is_empty():
 			var fpiv: Vector2 = fnd["pivot"]
 			var fsz: Vector2 = fnd["draw_size"]
@@ -986,20 +1242,49 @@ func _draw_building(b: Dictionary, player_colors: Dictionary, fog_tint: Color) -
 		eff_size = Vector2(draw_size.x, draw_size.y * prog)
 
 	var top_left := Vector2(world_p.x - pivot.x, world_p.y - (eff_size.y - (draw_size.y - pivot.y)))
-	draw_texture_rect(entry["texture"], Rect2(top_left, eff_size), false, tint)
+	var bmod := _encode_pcol_modulate(p_slot, tint, is_orig)
+	draw_texture_rect(entry["texture"], Rect2(top_left, eff_size), false, bmod)
 
+	# Authentic 1997 Fire & Smoke flames on damaged buildings!
 	var hp := int(b["hp"])
 	var max_hp := int(b["max_hp"])
-	if build_pct >= 100 and max_hp > 0 and hp < int(max_hp * 0.65):
-		var flames := 2 if hp < int(max_hp * 0.35) else 1
-		for fi in range(flames):
-			var fph := _anim_time * 7.0 + float(bid + fi * 3)
-			var fpos := world_p + Vector2(-14.0 + float(fi) * 26.0, -pivot.y * 0.45 + sin(fph) * 3.0)
-			draw_circle(fpos + Vector2(sin(fph * 0.6) * 4.0, -14.0 - abs(sin(fph * 0.5)) * 8.0), 8.0, Color(0.18, 0.16, 0.15, 0.42))
-			draw_circle(fpos, 6.0 + sin(fph * 1.4) * 1.5, Color(1.0, 0.42, 0.08, 0.85))
-			draw_circle(fpos + Vector2(0, -3), 3.4, Color(1.0, 0.88, 0.25, 0.92))
+	if build_pct >= 100 and max_hp > 0 and hp < int(max_hp * 0.75):
+		var hp_ratio := float(hp) / float(max_hp)
+		if is_orig:
+			var fire_key := "fire_large" if hp_ratio < 0.30 else ("fire_med" if hp_ratio < 0.55 else "fire_small")
+			var fire_fx := theme_loader.get_fx_strip(fire_key)
+			var smoke_fx := theme_loader.get_fx_strip("smoke")
+			var flame_offsets: Array[Vector2] = [Vector2(0.0, -pivot.y * 0.35)]
+			if hp_ratio < 0.50:
+				flame_offsets.append(Vector2(-fp * 9.0, -pivot.y * 0.18))
+			if hp_ratio < 0.28:
+				flame_offsets.append(Vector2(fp * 9.0, -pivot.y * 0.22))
+			for fi in range(flame_offsets.size()):
+				var fpos := world_p + flame_offsets[fi]
+				if not smoke_fx.is_empty():
+					var scnt := int(smoke_fx["count"])
+					var sidx := int(floor(_anim_time * 7.0 + float(bid * 3 + fi * 5))) % maxi(scnt, 1)
+					var sw := float(smoke_fx["frame_w"])
+					var sh := float(smoke_fx["frame_h"])
+					var spiv: Vector2 = smoke_fx["pivot"]
+					draw_texture_rect_region(smoke_fx["texture"], Rect2(fpos + Vector2(0.0, -18.0) - spiv, Vector2(sw, sh)), Rect2(sidx * sw, 0, sw, sh), Color(fog_tint.r, fog_tint.g, fog_tint.b, 0.72))
+				if not fire_fx.is_empty():
+					var fcnt := int(fire_fx["count"])
+					var fidx := int(floor(_anim_time * 13.0 + float(bid * 5 + fi * 7))) % maxi(fcnt, 1)
+					var fw := float(fire_fx["frame_w"])
+					var fh := float(fire_fx["frame_h"])
+					var fpiv: Vector2 = fire_fx["pivot"]
+					draw_texture_rect_region(fire_fx["texture"], Rect2(fpos - fpiv, Vector2(fw, fh)), Rect2(fidx * fw, 0, fw, fh), fog_tint)
+		else:
+			var flames := 2 if hp_ratio < 0.35 else 1
+			for fi in range(flames):
+				var fph := _anim_time * 7.0 + float(bid + fi * 3)
+				var fpos := world_p + Vector2(-14.0 + float(fi) * 26.0, -pivot.y * 0.45 + sin(fph) * 3.0)
+				draw_circle(fpos + Vector2(sin(fph * 0.6) * 4.0, -14.0 - abs(sin(fph * 0.5)) * 8.0), 8.0, Color(0.18, 0.16, 0.15, 0.42))
+				draw_circle(fpos, 6.0 + sin(fph * 1.4) * 1.5, Color(1.0, 0.42, 0.08, 0.85))
+				draw_circle(fpos + Vector2(0, -3), 3.4, Color(1.0, 0.88, 0.25, 0.92))
 
-	if str(b["kind"]) != "Farm" and str(b["kind"]) != "StoneWall":
+	if not is_orig and str(b["kind"]) != "Farm" and str(b["kind"]) != "StoneWall":
 		var crest := world_p + Vector2(0, fp * 9.0)
 		var diamond := PackedVector2Array([
 			crest + Vector2(0, -6),
@@ -1021,7 +1306,7 @@ func _draw_building(b: Dictionary, player_colors: Dictionary, fog_tint: Color) -
 			_draw_bar(bar_pos + Vector2(0, 5), 52.0, tpct, Color(0.22, 0.72, 1.0))
 
 
-func _draw_unit(u: Dictionary, player_colors: Dictionary) -> void:
+func _draw_unit(u: Dictionary, player_colors: Dictionary, player_color_slots: Dictionary) -> void:
 	var uid: int = int(u["id"])
 	var owner_id: int = int(u["owner"])
 	var ux: float = float(u["pos_x_milli"]) / 1000.0
@@ -1029,12 +1314,14 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary) -> void:
 	var world_p := tile_to_iso_elevated(ux, uy)
 
 	var col_arr: Array = player_colors.get(owner_id, [200, 200, 200])
+	var p_slot: int = int(player_color_slots.get(owner_id, owner_id % 8))
 	var team_col := Color(float(col_arr[0]) / 255.0, float(col_arr[1]) / 255.0, float(col_arr[2]) / 255.0)
 	var anim := str(u.get("anim_state", "Idle"))
 	var facing_left: bool = bool(u.get("facing_left", false))
 	var facing_dir: int = int(u.get("facing_dir", 1))
 	var sprite_id := _sprite_enum_to_id(str(u["sprite"]))
 	var is_ship := sprite_id >= 117 and sprite_id <= 121
+	var is_orig := theme_loader.is_original()
 	var flip_x := -1.0 if facing_left else 1.0
 
 	var phase := _anim_time * 9.0 + float(uid) * 1.37
@@ -1044,11 +1331,12 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary) -> void:
 	if is_ship:
 		var wake := ring_r + 3.0 + sin(_anim_time * 4.0 + float(uid)) * 2.5
 		draw_arc(Vector2.ZERO, wake, 0.0, TAU, 20, Color(0.85, 0.95, 1.0, 0.45), 1.8)
-	else:
+	elif not is_orig:
 		draw_circle(Vector2.ZERO, ring_r, Color(0, 0, 0, 0.34))
-	draw_arc(Vector2.ZERO, ring_r, 0.0, TAU, 18, Color(team_col.r, team_col.g, team_col.b, 0.78), 2.2)
+	if not is_orig:
+		draw_arc(Vector2.ZERO, ring_r, 0.0, TAU, 18, Color(team_col.r, team_col.g, team_col.b, 0.78), 2.2)
 	if selected_unit_ids.has(uid):
-		draw_arc(Vector2.ZERO, ring_r + 3.8, 0.0, TAU, 22, Color(0.25, 1.0, 0.4, 0.98), 2.5)
+		draw_arc(Vector2.ZERO, ring_r + 2.5, 0.0, TAU, 22, Color(0.25, 1.0, 0.4, 0.98), 2.5)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	if anim == "Heal":
@@ -1056,9 +1344,18 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary) -> void:
 	elif anim == "Convert":
 		draw_circle(world_p + Vector2(0, -24), 20.0 + sin(phase) * 5.0, Color(1.0, 0.85, 0.2, 0.32))
 
+	var carry_amt := int(u.get("carry_amount", 0))
+	var carrying_raw = u.get("carrying", null)
+	var carrying_kind := str(carrying_raw) if carrying_raw != null else ""
+	var is_carrying_visual := carry_amt > 0 and not carrying_kind.is_empty() and carrying_kind != "null" and anim != "Gather" and anim != "Build" and anim != "Attack"
+
 	var sheet: Dictionary = {}
 	if sprite_id == 100:
-		sheet = theme_loader.get_villager_sheet(str(u.get("villager_role", "Default")))
+		var vrole := str(u.get("villager_role", "Default"))
+		if is_carrying_visual and is_orig:
+			sheet = theme_loader.get_villager_carry_sheet(carrying_kind, vrole)
+		else:
+			sheet = theme_loader.get_villager_sheet(vrole)
 	else:
 		sheet = theme_loader.get_unit_sheet(sprite_id)
 
@@ -1091,8 +1388,9 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary) -> void:
 		var pivot: Vector2 = sheet["pivot"]
 		var draw_size: Vector2 = sheet["draw_size"]
 		hp_bar_y = pivot.y
+		var umod := _encode_pcol_modulate(p_slot, Color.WHITE, is_orig)
 		draw_set_transform(world_p, 0.0, Vector2(flip_x, 1.0))
-		draw_texture_rect_region(sheet["texture"], Rect2(-pivot, draw_size), src, Color.WHITE)
+		draw_texture_rect_region(sheet["texture"], Rect2(-pivot, draw_size), src, umod)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	else:
 		var bob_y := 0.0
@@ -1126,6 +1424,17 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary) -> void:
 			draw_set_transform(world_p + Vector2(lunge_x, bob_y), tilt, Vector2(flip_x, 1.0))
 			draw_texture_rect(entry["texture"], Rect2(-pivot, draw_size), false, Color.WHITE)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# Visual carried-resource bundle for non-original themes (Original 1997 uses authentic SLP carry sheets!)
+	if sprite_id == 100 and is_carrying_visual and not is_orig:
+		var bundle_col := Color(0.85, 0.35, 0.25)
+		match carrying_kind:
+			"Wood": bundle_col = Color(0.55, 0.34, 0.16)
+			"Gold": bundle_col = Color(0.98, 0.84, 0.14)
+			"Stone": bundle_col = Color(0.72, 0.74, 0.78)
+		var bpos := world_p + Vector2(7.0 * flip_x, -16.0)
+		draw_circle(bpos, 4.5, Color(0.08, 0.06, 0.04, 0.85))
+		draw_circle(bpos, 3.4, bundle_col)
 
 	if not theme_loader.is_original():
 		if anim == "Attack" and sin(phase * 1.6) > 0.72:
@@ -1212,6 +1521,12 @@ func _sprite_enum_to_id(name_str: String) -> int:
 		"UnitBigDaddy": return 122
 		"UnitPhotonMan": return 123
 		"UnitNukeTrooper": return 124
+		"UnitBigMomma": return 125
+		"UnitStormbilly": return 126
+		"UnitPow": return 127
+		"UnitSaintFrancis": return 128
+		"UnitDragonBird": return 129
+		"UnitLaserBear": return 130
 		"BuildingTownCenter": return 200
 		"BuildingHouse": return 201
 		"BuildingGranary": return 202
@@ -1239,4 +1554,5 @@ func _sprite_enum_to_id(name_str: String) -> int:
 		"ResourceFarmPlot": return 307
 		"MapArtifact": return 308
 		"ResourceLion": return 309
+		"ResourceTreeStump": return 310
 		_: return 100

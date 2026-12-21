@@ -109,6 +109,18 @@ pub enum UnitKind {
     PhotonMan = 23,
     /// Iconic 1997 `E=MC2 TROOPER` cheat nuclear splash trooper (`Soldier_Nuker`).
     NukeTrooper = 24,
+    /// Iconic 1997 `BIG MOMMA` cheat white sports car (`Winsett's_Z` white).
+    BigMomma = 25,
+    /// Iconic Rise of Rome `STORMBILLY` cheat robot.
+    Stormbilly = 26,
+    /// Iconic Rise of Rome `POW` cheat baby on tricycle.
+    Pow = 27,
+    /// Iconic Rise of Rome `CONVERT THIS!` cheat Saint Francis priest.
+    SaintFrancis = 28,
+    /// Iconic Rise of Rome `KING ARTHUR` cheat flying dragon bird.
+    DragonBird = 29,
+    /// Iconic Rise of Rome `GRANTLINKSPENCE` cheat laser bear / animal king.
+    LaserBear = 30,
 }
 
 impl UnitKind {
@@ -128,7 +140,18 @@ impl UnitKind {
     /// True for special cheat-spawned units.
     #[must_use]
     pub const fn is_cheat_unit(self) -> bool {
-        matches!(self, Self::BigDaddy | Self::PhotonMan | Self::NukeTrooper)
+        matches!(
+            self,
+            Self::BigDaddy
+                | Self::BigMomma
+                | Self::PhotonMan
+                | Self::NukeTrooper
+                | Self::Stormbilly
+                | Self::Pow
+                | Self::SaintFrancis
+                | Self::DragonBird
+                | Self::LaserBear
+        )
     }
 }
 

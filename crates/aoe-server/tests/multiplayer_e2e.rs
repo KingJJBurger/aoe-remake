@@ -597,7 +597,7 @@ async fn http_req(
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
     let body = json_body.unwrap_or("");
-    let auth_hdr = bearer.map_or_default(|t| format!("Authorization: Bearer {t}\r\n"));
+    let auth_hdr = bearer.map_or_else(String::new, |t| format!("Authorization: Bearer {t}\r\n"));
     let ct_hdr = if json_body.is_some() {
         format!(
             "Content-Type: application/json\r\nContent-Length: {}\r\n",
@@ -620,7 +620,7 @@ async fn http_req(
         .unwrap_or(0);
     let body_out = resp
         .split_once("\r\n\r\n")
-        .map_or_default(|(_, b)| b.to_string());
+        .map_or_else(String::new, |(_, b)| b.to_string());
     (status, body_out)
 }
 

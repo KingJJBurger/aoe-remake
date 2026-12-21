@@ -135,12 +135,24 @@ impl AssetProvider for DummyPixelProvider {
                 Self::draw_rect(&mut s, 24, 20, 6, 4, [12, 12, 12, 255]);
                 s
             }
-            SpriteId::UnitPhotonMan | SpriteId::UnitNukeTrooper => {
+            SpriteId::UnitPhotonMan
+            | SpriteId::UnitNukeTrooper
+            | SpriteId::UnitStormbilly
+            | SpriteId::UnitSaintFrancis
+            | SpriteId::UnitPow
+            | SpriteId::UnitDragonBird
+            | SpriteId::UnitLaserBear
+            | SpriteId::UnitBigMomma => {
                 let mut s = SpriteSurface::new(24, 32, 12, 28);
-                let suit = if matches!(sprite, SpriteId::UnitNukeTrooper) {
-                    [235, 195, 120, 255]
-                } else {
-                    [232, 240, 248, 255]
+                let suit = match sprite {
+                    SpriteId::UnitNukeTrooper => [235, 195, 120, 255],
+                    SpriteId::UnitStormbilly => [130, 150, 225, 255],
+                    SpriteId::UnitSaintFrancis => [248, 214, 96, 255],
+                    SpriteId::UnitPow => [238, 175, 112, 255],
+                    SpriteId::UnitDragonBird => [230, 96, 52, 255],
+                    SpriteId::UnitLaserBear => [210, 72, 62, 255],
+                    SpriteId::UnitBigMomma => [245, 245, 255, 255],
+                    _ => [232, 240, 248, 255],
                 };
                 Self::draw_rect(&mut s, 8, 4, 8, 7, suit);
                 Self::draw_rect(&mut s, 10, 6, 5, 3, [40, 220, 255, 255]);
@@ -225,6 +237,12 @@ impl AssetProvider for DummyPixelProvider {
                 Self::draw_rect(&mut s, 13, 22, 6, 14, [104, 68, 36, 255]);
                 Self::draw_rect(&mut s, 5, 4, 22, 20, [36, 104, 42, 255]);
                 Self::draw_rect(&mut s, 8, 6, 16, 12, [52, 136, 54, 255]);
+                s
+            }
+            SpriteId::ResourceTreeStump => {
+                let mut s = SpriteSurface::new(24, 20, 12, 16);
+                Self::draw_rect(&mut s, 7, 10, 10, 7, [98, 66, 38, 255]);
+                Self::draw_rect(&mut s, 8, 8, 8, 3, [178, 138, 92, 255]);
                 s
             }
             SpriteId::ResourceGoldMine => {

@@ -114,6 +114,8 @@ pub struct RenderUnit {
     pub stance: UnitStance,
     pub passengers: u8,
     pub is_idle: bool,
+    #[serde(default)]
+    pub is_returning: bool,
 }
 
 /// Read-only render record for a fading fallen unit playing its death animation.
@@ -185,8 +187,20 @@ pub struct RenderProjectile {
 pub struct RenderArtifact {
     pub id: EntityId,
     pub tile: TileCoord,
+    #[serde(default)]
+    pub pos_x_milli: i64,
+    #[serde(default)]
+    pub pos_y_milli: i64,
+    #[serde(default)]
+    pub owner: Option<PlayerId>,
     pub controller_team: Option<u8>,
     pub remaining_secs: u64,
+    #[serde(default)]
+    pub facing_dir: u8,
+    #[serde(default)]
+    pub moving: bool,
+    #[serde(default)]
+    pub aboard_transport_id: Option<EntityId>,
 }
 
 /// Read-only player HUD summary.
@@ -195,6 +209,8 @@ pub struct RenderArtifact {
 pub struct RenderPlayerHud {
     pub player_id: PlayerId,
     pub username: String,
+    #[serde(default)]
+    pub color_id: u8,
     pub color_rgb: [u8; 3],
     pub team: u8,
     pub civ: CivilizationId,
@@ -455,6 +471,12 @@ impl SimWorld {
                 big_bertha_active: false,
                 icbm_active: false,
                 flying_dutchman_active: false,
+                jack_be_nimble_active: false,
+                dark_rain_active: false,
+                upsidflintmobile_active: false,
+                black_rider_active: false,
+                medusa_active: false,
+                gaia_active: false,
             };
             if cfg.is_ai {
                 world.ai_players.insert(cfg.player_id);
@@ -976,8 +998,16 @@ impl SimWorld {
                     Artifact {
                         id: aid,
                         tile,
+                        pos: FixedVec2::tile_center(tile),
+                        owner: None,
                         controller_team: None,
                         hold_ticks: 0,
+                        path: Vec::new(),
+                        target_tile: None,
+                        board_transport_id: None,
+                        aboard_transport_id: None,
+                        facing_dir: 1,
+                        moving: false,
                     },
                 );
             }
@@ -1013,6 +1043,9 @@ impl SimWorld {
         if kind == UnitKind::Priest && p.hoyohoyo_active {
             spd = Fixed::from_milli((spd.raw() * 240) / 100);
         }
+        if kind == UnitKind::ChariotArcher && p.upsidflintmobile_active {
+            spd = Fixed::from_milli((spd.raw() * 250) / 100);
+        }
         spd
     }
 
@@ -1021,7 +1054,11 @@ impl SimWorld {
         let Some(p) = self.players.get(&owner) else {
             return base;
         };
-        civ_attack_cooldown(p.civ, kind, base).max(8)
+        let mut cd = civ_attack_cooldown(p.civ, kind, base).max(8);
+        if kind == UnitKind::ChariotArcher && p.upsidflintmobile_active {
+            cd = (cd / 2).max(4);
+        }
+        cd
     }
 
     fn effective_unit_los(&self, owner: PlayerId, kind: UnitKind) -> u8 {
@@ -1067,6 +1104,7 @@ impl SimWorld {
                 villager_role: VillagerRole::Default,
                 queued_orders: Vec::new(),
                 passengers: Vec::new(),
+                medusa_stage: 0,
             },
         );
         id
@@ -1120,6 +1158,22 @@ impl SimWorld {
                     self.map
                         .set_blocked(TileCoord::new(tile.x + dx, tile.y + dy), true);
                 }
+            }
+            // Clear any decorative tree stumps under the newly placed building footprint
+            let stump_ids: Vec<EntityId> = self
+                .resources
+                .values()
+                .filter(|r| {
+                    r.sprite == SpriteId::ResourceTreeStump
+                        && r.tile.x >= tile.x
+                        && r.tile.x < tile.x + fp
+                        && r.tile.y >= tile.y
+                        && r.tile.y < tile.y + fp
+                })
+                .map(|r| r.id)
+                .collect();
+            for sid in stump_ids {
+                self.resources.remove(&sid);
             }
             // Eject any land units standing inside the newly placed building footprint
             // so villagers can never become permanently trapped inside foundations.
@@ -1407,6 +1461,16 @@ impl SimWorld {
                 }
             }
         }
+        for a in self.artifacts.values() {
+            if a.aboard_transport_id.is_none()
+                && let Some(owner_pid) = a.owner
+                && let Some(teams) = team_shares.get(&owner_pid)
+            {
+                for &team in teams {
+                    self.fog.reveal_circle(team, a.tile, 4);
+                }
+            }
+        }
     }
 
     fn emit_event(&mut self, sound: SoundId, tile: TileCoord, owner: Option<PlayerId>) {
@@ -1446,6 +1510,24 @@ impl SimWorld {
                             if u_mut.kind == UnitKind::Villager && u_mut.carry_amount == 0 {
                                 u_mut.villager_role = VillagerRole::Default;
                             }
+                            moved = true;
+                        }
+                    } else if let Some(art) = self.artifacts.get(&uid)
+                        && art.owner == Some(player_id)
+                        && art.aboard_transport_id.is_none()
+                    {
+                        let dest = if self.map.is_traversable(clamped, false) {
+                            clamped
+                        } else {
+                            self.map
+                                .nearest_traversable(clamped, 12, false)
+                                .unwrap_or(clamped)
+                        };
+                        let path = self.map.find_path_mode(art.pos.to_tile(), dest, false);
+                        if let Some(art_mut) = self.artifacts.get_mut(&uid) {
+                            art_mut.target_tile = Some(dest);
+                            art_mut.path = path;
+                            art_mut.board_transport_id = None;
                             moved = true;
                         }
                     }
@@ -1528,11 +1610,17 @@ impl SimWorld {
                 unit_ids,
                 resource_id,
             } => {
-                let Some((res_tile, res_sprite)) =
-                    self.resources.get(resource_id).map(|r| (r.tile, r.sprite))
+                let Some((res_tile, res_sprite, res_remaining, res_alive)) = self
+                    .resources
+                    .get(resource_id)
+                    .map(|r| (r.tile, r.sprite, r.remaining, r.alive))
                 else {
                     return;
                 };
+                // Authentic 1997 rule: dead animals with 0 meat (e.g. Lions) cannot be harvested.
+                if !res_alive && res_remaining == 0 {
+                    return;
+                }
                 for &uid in unit_ids {
                     if let Some(u) = self.units.get(&uid) {
                         if u.owner != player_id {
@@ -1617,12 +1705,32 @@ impl SimWorld {
                         && u.owner == player_id
                         && !u.kind.is_naval()
                     {
-                        let path = self.map.find_path(u.pos.to_tile(), t_tile);
+                        let shore = if self.map.is_walkable(t_tile) {
+                            t_tile
+                        } else {
+                            self.map.nearest_walkable(t_tile, 8).unwrap_or(t_tile)
+                        };
+                        let path = self.map.find_path(u.pos.to_tile(), shore);
                         if let Some(u_mut) = self.units.get_mut(&uid) {
                             u_mut.order = UnitOrder::BoardTransport {
                                 transport_id: *transport_id,
                             };
                             u_mut.path = path;
+                        }
+                    } else if let Some(art) = self.artifacts.get(&uid)
+                        && art.owner == Some(player_id)
+                        && art.aboard_transport_id.is_none()
+                    {
+                        let shore = if self.map.is_walkable(t_tile) {
+                            t_tile
+                        } else {
+                            self.map.nearest_walkable(t_tile, 8).unwrap_or(t_tile)
+                        };
+                        let path = self.map.find_path(art.pos.to_tile(), shore);
+                        if let Some(art_mut) = self.artifacts.get_mut(&uid) {
+                            art_mut.board_transport_id = Some(*transport_id);
+                            art_mut.target_tile = Some(shore);
+                            art_mut.path = path;
                         }
                     }
                 }
@@ -2103,6 +2211,13 @@ impl SimWorld {
                         u.order = UnitOrder::Idle;
                         u.anim_state = UnitAnimState::Idle;
                         u.path.clear();
+                    } else if let Some(art) = self.artifacts.get_mut(&uid)
+                        && art.owner == Some(player_id)
+                    {
+                        art.path.clear();
+                        art.target_tile = None;
+                        art.board_transport_id = None;
+                        art.moving = false;
                     }
                 }
             }
@@ -2280,11 +2395,18 @@ impl SimWorld {
                     },
                 ))
             }
-            "BIGDADDY" | "BIGMOMMA" => {
+            "BIGDADDY" => {
                 self.spawn_unit(player_id, UnitKind::BigDaddy, tc_spot);
                 Some((
                     "Original 1997",
                     "Raketen-Sportwagen (Winsett's Z) gespawnt!".to_string(),
+                ))
+            }
+            "BIG MOMMA" | "BIGMOMMA" => {
+                self.spawn_unit(player_id, UnitKind::BigMomma, tc_spot);
+                Some((
+                    "Original 1997",
+                    "Weißer Raketen-Sportwagen (Big Momma) gespawnt!".to_string(),
                 ))
             }
             "PHOTON MAN" => {
@@ -2299,6 +2421,122 @@ impl SimWorld {
                 Some((
                     "Original 1997",
                     "Nuklear-Trooper (E=MC2) gespawnt!".to_string(),
+                ))
+            }
+            "STORM BILLY" | "STORMBILLY" => {
+                self.spawn_unit(player_id, UnitKind::Stormbilly, tc_spot);
+                Some((
+                    "Rise of Rome",
+                    "Laser-Roboter (Stormbilly) gespawnt!".to_string(),
+                ))
+            }
+            "POW" => {
+                self.spawn_unit(player_id, UnitKind::Pow, tc_spot);
+                Some((
+                    "Rise of Rome",
+                    "Baby-Dreirad (POW) mit Schrotflinte gespawnt!".to_string(),
+                ))
+            }
+            "CONVERT THIS!" | "CONVERT THIS" => {
+                self.spawn_unit(player_id, UnitKind::SaintFrancis, tc_spot);
+                Some((
+                    "Rise of Rome",
+                    "Saint Francis (Blitz-Priester) gespawnt!".to_string(),
+                ))
+            }
+            "KING ARTHUR" => {
+                self.spawn_unit(player_id, UnitKind::DragonBird, tc_spot);
+                self.spawn_unit(player_id, UnitKind::DragonBird, tc_spot);
+                Some((
+                    "Rise of Rome",
+                    "2x Fliegender Feuer-Drachenvogel (King Arthur) gespawnt!".to_string(),
+                ))
+            }
+            "GRANTLINKSPENCE" => {
+                self.spawn_unit(player_id, UnitKind::LaserBear, tc_spot);
+                self.spawn_unit(player_id, UnitKind::LaserBear, tc_spot);
+                Some((
+                    "Rise of Rome",
+                    "2x Tierkönig (Grantlinkspence) gespawnt!".to_string(),
+                ))
+            }
+            "GAIA" => {
+                let mut tamed = 0usize;
+                let near_animals: Vec<(EntityId, TileCoord)> = self
+                    .resources
+                    .values()
+                    .filter(|r| r.is_huntable && r.alive)
+                    .take(6)
+                    .map(|r| (r.id, r.tile))
+                    .collect();
+                for (rid, rtile) in near_animals {
+                    self.resources.remove(&rid);
+                    self.spawn_unit(player_id, UnitKind::LaserBear, rtile);
+                    tamed += 1;
+                }
+                if tamed == 0 {
+                    self.spawn_unit(player_id, UnitKind::LaserBear, tc_spot);
+                    tamed = 1;
+                }
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.gaia_active = true;
+                }
+                Some((
+                    "Original 1997",
+                    format!("Gaia! {tamed} Wildtiere gezähmt und übernommen!"),
+                ))
+            }
+            "MEDUSA" => {
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.medusa_active = true;
+                }
+                Some((
+                    "Original 1997",
+                    "Medusa aktiv: Dorfbewohner werden beim Tod zu Reiter -> Katapult!".to_string(),
+                ))
+            }
+            "DARK RAIN" => {
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.dark_rain_active = true;
+                }
+                Some((
+                    "Original 1997",
+                    "Dark Rain: Kompositbogenschützen +50% Schaden & +3 Reichweite!".to_string(),
+                ))
+            }
+            "UPSIDFLINTMOBILE" => {
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.upsidflintmobile_active = true;
+                }
+                Some((
+                    "Original 1997",
+                    "Upsidflintmobile: Streitwagen-Bogenschützen 2.5x Tempo & 2x Feuerrate!"
+                        .to_string(),
+                ))
+            }
+            "BLACK RIDER" => {
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.black_rider_active = true;
+                }
+                for u in self.units.values_mut() {
+                    if u.owner == player_id && u.kind == UnitKind::HorseArcher {
+                        u.max_hp = u.max_hp.saturating_mul(2);
+                        u.hp = u.max_hp;
+                    }
+                }
+                Some((
+                    "Original 1997",
+                    "Black Rider: Ber. Bogenschützen 2x HP & werden beim Tod zum Katapult!"
+                        .to_string(),
+                ))
+            }
+            "JACK BE NIMBLE" => {
+                if let Some(p) = self.players.get_mut(&player_id) {
+                    p.jack_be_nimble_active = true;
+                }
+                Some((
+                    "Original 1997",
+                    "Jack Be Nimble: Katapulte schleudern Extra-Flächenschaden (+30%)!".to_string(),
                 ))
             }
             "HOYOHOYO" => {
@@ -2343,7 +2581,7 @@ impl SimWorld {
                     "Kriegsschiffe können an Land fahren!".to_string(),
                 ))
             }
-            "DIEDIEDIE" | "HOME RUN" => {
+            "DIEDIEDIE" | "HOME RUN" | "HOMERUN" => {
                 let my_team = self.players.get(&player_id).map(|p| p.team);
                 for p in self.players.values_mut() {
                     if Some(p.team) != my_team {
@@ -2731,6 +2969,12 @@ impl SimWorld {
         if kind == UnitKind::Catapult && p.big_bertha_active {
             atk = (atk * 180) / 100;
         }
+        if kind == UnitKind::Catapult && p.jack_be_nimble_active {
+            atk = (atk * 130) / 100;
+        }
+        if kind == UnitKind::CompositeBowman && p.dark_rain_active {
+            atk = (atk * 150) / 100;
+        }
         atk
     }
 
@@ -2800,6 +3044,9 @@ impl SimWorld {
         }
         if kind == UnitKind::Ballista && p.icbm_active {
             r += Fixed::from_int(40);
+        }
+        if kind == UnitKind::CompositeBowman && p.dark_rain_active {
+            r += Fixed::from_int(3);
         }
         r
     }
@@ -2894,7 +3141,7 @@ impl SimWorld {
                             if r.action_timer == 0 {
                                 r.action_timer = 24;
                                 wildlife_damage_events.push((tuid, 3, ttile));
-                                wildlife_sound_events.push((SoundId::AttackHit, ttile, None));
+                                wildlife_sound_events.push((SoundId::LionAttack, ttile, None));
                             }
                         }
                     } else {
@@ -3299,10 +3546,29 @@ impl SimWorld {
                     }
                 }
                 UnitOrder::Gather { resource_id } => {
-                    let Some((res_tile, res_pos, res_sprite, res_huntable, res_alive, res_kind)) =
-                        self.resources
-                            .get(&resource_id)
-                            .map(|r| (r.tile, r.pos, r.sprite, r.is_huntable, r.alive, r.kind))
+                    let Some((
+                        res_tile,
+                        res_pos,
+                        res_sprite,
+                        res_huntable,
+                        res_alive,
+                        res_kind,
+                        res_remaining,
+                    )) = self
+                        .resources
+                        .get(&resource_id)
+                        .filter(|r| r.sprite != SpriteId::ResourceTreeStump)
+                        .map(|r| {
+                        (
+                            r.tile,
+                            r.pos,
+                            r.sprite,
+                            r.is_huntable,
+                            r.alive,
+                            r.kind,
+                            r.remaining,
+                        )
+                    })
                     else {
                         // Continuous forest chopping / resource chaining (Lumberjacks scan 14 tiles for trees!)
                         let fallback_kind = match next_unit.villager_role {
@@ -3368,8 +3634,7 @@ impl SimWorld {
                             Self::villager_role_for_resource(res_sprite, res_huntable, res_alive);
                     }
 
-                    // Authentic AoE 1 Hunting: living Gazelles & Elephants must first be hunted
-                    // with thrown spears before they can be butchered for meat!
+                    // Authentic AoE 1 Hunting: living Gazelles, Elephants & Lions must first be killed!
                     if res_huntable && res_alive {
                         let hunt_range = Fixed::from_milli(2_700);
                         if next_unit.pos.distance(res_pos) > hunt_range {
@@ -3413,6 +3678,38 @@ impl SimWorld {
                                     Some(next_unit.owner),
                                 ));
                             }
+                        }
+                        self.units.insert(uid, next_unit);
+                        continue;
+                    }
+
+                    // Authentic 1997 rule: dead animals with 0 meat (Lions) cannot be gathered!
+                    if !res_alive && res_remaining == 0 {
+                        if next_unit.carry_amount > 0
+                            && let Some(ckind) = next_unit.carry_kind
+                            && let Some(dropoff_id) = self.nearest_dropoff(
+                                next_unit.owner,
+                                ckind,
+                                Some(res_sprite),
+                                next_unit.pos,
+                                is_naval,
+                            )
+                            && let Some(dcenter) = self
+                                .buildings
+                                .get(&dropoff_id)
+                                .map(|b| b.center().to_tile())
+                        {
+                            next_unit.path =
+                                self.map
+                                    .find_path_mode(next_unit.pos.to_tile(), dcenter, is_naval);
+                            next_unit.order = UnitOrder::ReturnResource {
+                                dropoff_building_id: dropoff_id,
+                                last_resource_id: resource_id,
+                            };
+                        } else {
+                            next_unit.order = UnitOrder::Idle;
+                            next_unit.anim_state = UnitAnimState::Idle;
+                            next_unit.path.clear();
                         }
                         self.units.insert(uid, next_unit);
                         continue;
@@ -3529,8 +3826,11 @@ impl SimWorld {
                             p.add_resource(rk, u32::from(next_unit.carry_amount));
                         }
                         next_unit.carry_amount = 0;
-                        if let Some(res_tile) =
-                            self.resources.get(&last_resource_id).map(|r| r.tile)
+                        if let Some(res_tile) = self
+                            .resources
+                            .get(&last_resource_id)
+                            .filter(|r| r.remaining > 0 || r.alive)
+                            .map(|r| r.tile)
                         {
                             next_unit.path = self.map.find_path_mode(
                                 next_unit.pos.to_tile(),
@@ -3902,8 +4202,13 @@ impl SimWorld {
 
         // 1b. Apply Transport Ship Boarding & Unloading
         for (uid, transport_id) in board_events {
+            let aboard_arts = self
+                .artifacts
+                .values()
+                .filter(|a| a.aboard_transport_id == Some(transport_id))
+                .count();
             if let Some(t) = self.units.get(&transport_id)
-                && t.passengers.len() < usize::from(unit_stats(t.kind).transport_capacity)
+                && t.passengers.len() + aboard_arts < usize::from(unit_stats(t.kind).transport_capacity)
                 && let Some(mut passenger) = self.units.remove(&uid)
             {
                 passenger.order = UnitOrder::Idle;
@@ -3925,6 +4230,25 @@ impl SimWorld {
                 p_unit.order = UnitOrder::Idle;
                 p_unit.path.clear();
                 self.units.insert(p_unit.id, p_unit);
+            }
+            // Also disembark any Ancient Artifacts embarked aboard this Transport Ship!
+            let aboard_art_ids: Vec<EntityId> = self
+                .artifacts
+                .values()
+                .filter(|a| a.aboard_transport_id == Some(transport_id))
+                .map(|a| a.id)
+                .collect();
+            for aid in aboard_art_ids {
+                let drop_tile = self.map.nearest_walkable(target, 6).unwrap_or(target);
+                if let Some(art) = self.artifacts.get_mut(&aid) {
+                    art.aboard_transport_id = None;
+                    art.board_transport_id = None;
+                    art.tile = drop_tile;
+                    art.pos = FixedVec2::tile_center(drop_tile);
+                    art.path.clear();
+                    art.target_tile = None;
+                    art.moving = false;
+                }
             }
         }
 
@@ -4104,6 +4428,21 @@ impl SimWorld {
                 false
             };
             if auto_reseeded {
+                continue;
+            }
+            // Authentic 1997 Tree Stumps: felled/depleted trees leave a walkable, buildable tree stump!
+            let is_tree = self
+                .resources
+                .get(&rid)
+                .is_some_and(|r| r.sprite == SpriteId::ResourceTree);
+            if is_tree {
+                if let Some(res_mut) = self.resources.get_mut(&rid) {
+                    let tile = res_mut.tile;
+                    res_mut.sprite = SpriteId::ResourceTreeStump;
+                    res_mut.remaining = 0;
+                    res_mut.alive = false;
+                    self.map.set_blocked(tile, false);
+                }
                 continue;
             }
             if let Some(res) = self.resources.remove(&rid) {
@@ -4302,10 +4641,31 @@ impl SimWorld {
                     false
                 };
                 if killed && let Some(dead_u) = self.units.remove(&target_id) {
+                    let dead_owner = dead_u.owner;
+                    let dead_kind = dead_u.kind;
+                    let dead_stage = dead_u.medusa_stage;
+                    let dead_tile = dead_u.pos.to_tile();
                     self.spawn_corpse(&dead_u);
                     sound_events.push((SoundId::UnitDeath, hit_tile, Some(victim_owner)));
                     if let Some(a) = self.players.get_mut(&attacker_owner) {
                         a.units_killed += 1;
+                    }
+                    // MEDUSA & BLACK RIDER authentic 1997 reincarnation cheats!
+                    if let Some(vp) = self.players.get(&dead_owner) {
+                        if dead_kind == UnitKind::Villager && vp.medusa_active && dead_stage == 0 {
+                            let new_id =
+                                self.spawn_unit(dead_owner, UnitKind::HorseArcher, dead_tile);
+                            if let Some(nu) = self.units.get_mut(&new_id) {
+                                nu.medusa_stage = 1;
+                            }
+                        } else if dead_kind == UnitKind::HorseArcher
+                            && (vp.black_rider_active || (vp.medusa_active && dead_stage == 1))
+                        {
+                            let new_id = self.spawn_unit(dead_owner, UnitKind::Catapult, dead_tile);
+                            if let Some(nu) = self.units.get_mut(&new_id) {
+                                nu.medusa_stage = 2;
+                            }
+                        }
                     }
                     if let Some(v) = self.players.get_mut(&victim_owner) {
                         v.units_lost += 1;
@@ -4355,7 +4715,12 @@ impl SimWorld {
                     false
                 };
                 if killed {
-                    sound_events.push((SoundId::UnitDeath, hit_tile, None));
+                    let death_sfx = if res_sprite == SpriteId::ResourceLion {
+                        SoundId::LionDeath
+                    } else {
+                        SoundId::UnitDeath
+                    };
+                    sound_events.push((death_sfx, hit_tile, None));
                 } else {
                     // Nearest hunter from attacker_owner determines Gazelle flee vector or Elephant aggro
                     let nearest_hunter = self
@@ -4441,6 +4806,145 @@ impl SimWorld {
             }
         }
 
+        // 10b. Tick Controllable Ancient Artifacts (Capture, Rolling Movement, Transport Embarkation!)
+        let art_ids: Vec<EntityId> = self.artifacts.keys().copied().collect();
+        const ARTIFACT_SPEED: Fixed = Fixed::from_milli(95);
+        for aid in art_ids {
+            let Some(mut art) = self.artifacts.remove(&aid) else {
+                continue;
+            };
+            // Backwards-compat sync if a test/loader mutated `art.tile` directly
+            if art.aboard_transport_id.is_none()
+                && ((art.pos.x == Fixed::ZERO && art.pos.y == Fixed::ZERO)
+                    || (!art.moving && art.path.is_empty() && art.pos.to_tile() != art.tile))
+            {
+                art.pos = FixedVec2::tile_center(art.tile);
+            }
+
+            if let Some(tid) = art.aboard_transport_id {
+                if let Some(ship) = self.units.get(&tid) {
+                    art.pos = ship.pos;
+                    art.tile = ship.pos.to_tile();
+                    art.moving = false;
+                } else {
+                    // Ship sank/deleted -> safely wash artifact onto nearest walkable shore!
+                    let drop_tile = self.map.nearest_walkable(art.tile, 20).unwrap_or(art.tile);
+                    art.aboard_transport_id = None;
+                    art.board_transport_id = None;
+                    art.tile = drop_tile;
+                    art.pos = FixedVec2::tile_center(drop_tile);
+                    art.path.clear();
+                    art.target_tile = None;
+                    art.moving = false;
+                }
+                self.artifacts.insert(aid, art);
+                continue;
+            }
+
+            // 1) Transport Ship boarding order
+            if let Some(tid) = art.board_transport_id {
+                let aboard_arts = self
+                    .artifacts
+                    .values()
+                    .filter(|a| a.aboard_transport_id == Some(tid))
+                    .count();
+                let ship_info = self.units.get(&tid).and_then(|t| {
+                    if t.kind == UnitKind::TransportShip && Some(t.owner) == art.owner {
+                        let cap_ok = t.passengers.len() + aboard_arts
+                            < usize::from(unit_stats(t.kind).transport_capacity);
+                        Some((t.pos, t.pos.to_tile(), cap_ok))
+                    } else {
+                        None
+                    }
+                });
+                if let Some((tpos, ttile, cap_ok)) = ship_info {
+                    if !cap_ok {
+                        art.board_transport_id = None;
+                        art.path.clear();
+                        art.moving = false;
+                    } else if art.pos.distance(tpos) <= Fixed::from_milli(2_800) {
+                        art.aboard_transport_id = Some(tid);
+                        art.board_transport_id = None;
+                        art.path.clear();
+                        art.target_tile = None;
+                        art.moving = false;
+                        art.pos = tpos;
+                        art.tile = ttile;
+                        self.artifacts.insert(aid, art);
+                        continue;
+                    } else if art.path.is_empty() {
+                        let shore = if self.map.is_walkable(ttile) {
+                            ttile
+                        } else {
+                            self.map.nearest_walkable(ttile, 8).unwrap_or(ttile)
+                        };
+                        art.path = self.map.find_path(art.pos.to_tile(), shore);
+                    }
+                } else {
+                    art.board_transport_id = None;
+                    art.path.clear();
+                    art.moving = false;
+                }
+            }
+
+            // 2) Autonomous rolling movement along path
+            if let Some(&next_tile) = art.path.first() {
+                let target_pos = FixedVec2::tile_center(next_tile);
+                let dx = target_pos.x.raw() - art.pos.x.raw();
+                let dy = target_pos.y.raw() - art.pos.y.raw();
+                if (dx - dy).abs() > 5 || (dx + dy).abs() > 5 {
+                    art.facing_dir = Self::iso_facing_dir(dx, dy);
+                }
+                let (new_pos, arrived) = art.pos.step_toward(target_pos, ARTIFACT_SPEED);
+                art.pos = new_pos;
+                art.tile = new_pos.to_tile();
+                art.moving = true;
+                if arrived {
+                    art.path.remove(0);
+                    if art.path.is_empty() {
+                        art.moving = false;
+                        art.target_tile = None;
+                    }
+                }
+            } else {
+                art.moving = false;
+            }
+
+            // 3) Authentic AoE 1 Artifact Capture: walk any own unit next to it to take ownership & player color!
+            let mut nearby_teams: BTreeSet<u8> = BTreeSet::new();
+            let mut closest_capturer: Option<(Fixed, PlayerId, u8)> = None;
+            for u in self.units.values() {
+                let d = u.pos.distance(art.pos);
+                if d <= Fixed::from_int(3)
+                    && let Some(team) = self.players.get(&u.owner).map(|p| p.team)
+                {
+                    nearby_teams.insert(team);
+                    if closest_capturer.is_none_or(|(best_d, _, _)| d < best_d) {
+                        closest_capturer = Some((d, u.owner, team));
+                    }
+                }
+            }
+            if nearby_teams.len() == 1
+                && let Some((_, cap_pid, cap_team)) = closest_capturer
+            {
+                if art.controller_team != Some(cap_team) || art.owner.is_none() {
+                    art.owner = Some(cap_pid);
+                    art.controller_team = Some(cap_team);
+                    art.hold_ticks = 0;
+                    art.path.clear();
+                    art.target_tile = None;
+                    art.board_transport_id = None;
+                    art.moving = false;
+                    sound_events.push((SoundId::PriestConvert, art.tile, Some(cap_pid)));
+                }
+            } else if nearby_teams.len() > 1 {
+                art.controller_team = None;
+                art.hold_ticks = 0;
+            }
+
+            self.artifacts.insert(aid, art);
+        }
+
         // 11. Tick Wonder & Artifact Victory timers (Standard victory mode)
         let mut special_winner: Option<u8> = None;
         if self.victory == VictoryCondition::Standard {
@@ -4459,33 +4963,6 @@ impl SimWorld {
                 }
             }
 
-            let a_ids: Vec<EntityId> = self.artifacts.keys().copied().collect();
-            for aid in a_ids {
-                let Some(art_tile) = self.artifacts.get(&aid).map(|a| a.tile) else {
-                    continue;
-                };
-                let art_pos = FixedVec2::tile_center(art_tile);
-                let mut nearby_teams: BTreeSet<u8> = BTreeSet::new();
-                for u in self.units.values() {
-                    if u.pos.distance(art_pos) <= Fixed::from_int(3)
-                        && let Some(team) = self.players.get(&u.owner).map(|p| p.team)
-                    {
-                        nearby_teams.insert(team);
-                    }
-                }
-                if let Some(art) = self.artifacts.get_mut(&aid) {
-                    if nearby_teams.len() == 1 {
-                        let holder = *nearby_teams.iter().next().unwrap();
-                        if art.controller_team != Some(holder) {
-                            art.controller_team = Some(holder);
-                            art.hold_ticks = 0;
-                        }
-                    } else if nearby_teams.len() > 1 {
-                        art.controller_team = None;
-                        art.hold_ticks = 0;
-                    }
-                }
-            }
             // Authentic AoE 1 Artifact Victory: ONE team must control ALL artifacts simultaneously
             // to start & maintain the 2000-year countdown!
             let total_arts = self.artifacts.len();
@@ -4946,6 +5423,18 @@ impl SimWorld {
             hasher.update(&proj.pos.y.raw().to_le_bytes());
         }
 
+        for a in self.artifacts.values() {
+            hasher.update(&a.id.to_le_bytes());
+            hasher.update(&a.pos.x.raw().to_le_bytes());
+            hasher.update(&a.pos.y.raw().to_le_bytes());
+            hasher.update(&[
+                a.owner.unwrap_or(255),
+                a.controller_team.unwrap_or(255),
+                a.facing_dir,
+                u8::from(a.aboard_transport_id.is_some()),
+            ]);
+        }
+
         hasher.update(&self.map.elevation);
         hasher.update(&(self.cheat_log.len() as u32).to_le_bytes());
 
@@ -5013,6 +5502,7 @@ impl SimWorld {
                 RenderPlayerHud {
                     player_id: p.player_id,
                     username: p.username.clone(),
+                    color_id: p.color as u8,
                     color_rgb: p.color.rgb(),
                     team: p.team,
                     civ: p.civ,
@@ -5066,15 +5556,21 @@ impl SimWorld {
                 pos_y_milli: u.pos.y.raw(),
                 hp: u.hp,
                 max_hp: u.max_hp,
-                carrying: u.carry_kind,
+                carrying: if u.carry_amount > 0 { u.carry_kind } else { None },
                 carry_amount: u.carry_amount,
                 facing_left: u.facing_left,
                 facing_dir: u.facing_dir,
                 anim_state: u.anim_state,
                 villager_role: u.villager_role,
                 stance: u.stance,
-                passengers: u.passengers.len() as u8,
+                passengers: (u.passengers.len()
+                    + self
+                        .artifacts
+                        .values()
+                        .filter(|a| a.aboard_transport_id == Some(u.id))
+                        .count()) as u8,
                 is_idle: matches!(u.order, UnitOrder::Idle),
+                is_returning: matches!(u.order, UnitOrder::ReturnResource { .. }),
             })
             .collect();
 
@@ -5194,14 +5690,33 @@ impl SimWorld {
             .artifacts
             .values()
             .filter(|a| {
-                viewer_team.is_none_or(|vt| self.fog.visibility_at(vt, a.tile) >= FOG_EXPLORED)
+                if a.aboard_transport_id.is_some() {
+                    return false;
+                }
+                if let Some(vt) = viewer_team {
+                    if a.owner
+                        .and_then(|o| self.players.get(&o))
+                        .is_some_and(|p| p.team == vt)
+                    {
+                        return true;
+                    }
+                    self.fog.visibility_at(vt, a.tile) >= FOG_EXPLORED
+                } else {
+                    true
+                }
             })
             .map(|a| RenderArtifact {
                 id: a.id,
                 tile: a.tile,
+                pos_x_milli: a.pos.x.raw(),
+                pos_y_milli: a.pos.y.raw(),
+                owner: a.owner,
                 controller_team: a.controller_team,
                 remaining_secs: ARTIFACT_VICTORY_TICKS.saturating_sub(a.hold_ticks)
                     / SIM_TICKS_PER_SECOND,
+                facing_dir: a.facing_dir,
+                moving: a.moving,
+                aboard_transport_id: a.aboard_transport_id,
             })
             .collect();
 

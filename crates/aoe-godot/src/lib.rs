@@ -827,6 +827,87 @@ impl AoeGameBridge {
     }
 
     #[func]
+    fn get_building_status_json(&self, building_kind_idx: i32) -> GString {
+        let Some(w) = &self.world else {
+            return GString::from("{}");
+        };
+        let Some(p) = w.players.get(&self.local_player_id) else {
+            return GString::from("{}");
+        };
+        let kind = building_kind_from_index(building_kind_idx);
+        let stats = aoe_sim::data::building_stats(kind);
+        let cost = aoe_sim::data::civ_building_cost(p.civ, kind);
+        let age_name = |a: aoe_protocol::sim_types::Age| -> &'static str {
+            match a {
+                aoe_protocol::sim_types::Age::Stone => "Steinzeit",
+                aoe_protocol::sim_types::Age::Tool => "Werkzeugzeit",
+                aoe_protocol::sim_types::Age::Bronze => "Bronzezeit",
+                aoe_protocol::sim_types::Age::Iron => "Eisenzeit",
+            }
+        };
+        let has_completed = |bk: BuildingKind| -> bool {
+            w.buildings
+                .values()
+                .any(|b| b.owner == self.local_player_id && b.kind == bk && b.is_complete())
+        };
+        let locked_age = p.age < stats.required_age;
+        let missing_prereq = match kind {
+            BuildingKind::Market | BuildingKind::WatchTower | BuildingKind::StoneWall => {
+                if has_completed(BuildingKind::Granary) {
+                    ""
+                } else {
+                    "Kornspeicher"
+                }
+            }
+            BuildingKind::Farm => {
+                if has_completed(BuildingKind::Market) {
+                    ""
+                } else {
+                    "Marktplatz"
+                }
+            }
+            _ => "",
+        };
+        let locked_prereq = !missing_prereq.is_empty();
+        let mut missing_res: Vec<String> = Vec::new();
+        if p.food < cost.food {
+            missing_res.push(format!("{}N", cost.food - p.food));
+        }
+        if p.wood < cost.wood {
+            missing_res.push(format!("{}H", cost.wood - p.wood));
+        }
+        if p.gold < cost.gold {
+            missing_res.push(format!("{}G", cost.gold - p.gold));
+        }
+        if p.stone < cost.stone {
+            missing_res.push(format!("{}S", cost.stone - p.stone));
+        }
+        let affordable = missing_res.is_empty();
+        let can_build = !p.defeated && !locked_age && !locked_prereq && affordable;
+        let mut reasons: Vec<String> = Vec::new();
+        if locked_age {
+            reasons.push(format!("Ab {}", age_name(stats.required_age)));
+        }
+        if locked_prereq {
+            reasons.push(format!("Benötigt {}", missing_prereq));
+        }
+        if !affordable {
+            reasons.push(format!("Es fehlt: {}", missing_res.join(" ")));
+        }
+        let out = serde_json::json!({
+            "can_build": can_build,
+            "locked_age": locked_age,
+            "required_age": age_name(stats.required_age),
+            "locked_prereq": locked_prereq,
+            "missing_prereq": missing_prereq,
+            "affordable": affordable,
+            "missing_resources": missing_res.join(" "),
+            "reason": reasons.join(" · "),
+        });
+        GString::from(&out.to_string())
+    }
+
+    #[func]
     fn has_active_world(&self) -> bool {
         self.world.is_some()
     }
@@ -1018,6 +1099,12 @@ impl AoeGameBridge {
             122 => SpriteId::UnitBigDaddy,
             123 => SpriteId::UnitPhotonMan,
             124 => SpriteId::UnitNukeTrooper,
+            125 => SpriteId::UnitBigMomma,
+            126 => SpriteId::UnitStormbilly,
+            127 => SpriteId::UnitPow,
+            128 => SpriteId::UnitSaintFrancis,
+            129 => SpriteId::UnitDragonBird,
+            130 => SpriteId::UnitLaserBear,
             200 => SpriteId::BuildingTownCenter,
             201 => SpriteId::BuildingHouse,
             202 => SpriteId::BuildingGranary,
@@ -1044,6 +1131,8 @@ impl AoeGameBridge {
             306 => SpriteId::ResourceFish,
             307 => SpriteId::ResourceFarmPlot,
             308 => SpriteId::MapArtifact,
+            309 => SpriteId::ResourceLion,
+            310 => SpriteId::ResourceTreeStump,
             _ => SpriteId::UnitVillager,
         };
         let team = Some([r as u8, g as u8, b as u8]);

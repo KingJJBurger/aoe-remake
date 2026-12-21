@@ -44,6 +44,8 @@ const SFX_ORIG_REL_PATHS := {
 	"FishSplash": "audio/sfx_fish.ogg",
 	"MarketTrade": "audio/sfx_trade.ogg",
 	"CheatActivated": "audio/sfx_cheat.ogg",
+	"LionAttack": "audio/sfx_lion_roar.ogg",
+	"LionDeath": "audio/sfx_lion_death.ogg",
 }
 
 const SFX_0AD_PATHS := {
@@ -62,6 +64,8 @@ const SFX_0AD_PATHS := {
 	"Victory": "res://assets/themes/0ad/audio/sfx_age_up.ogg",
 	"CatapultHit": "res://assets/themes/0ad/audio/sfx_catapult.ogg",
 	"CheatActivated": "res://assets/themes/0ad/audio/sfx_age_up.ogg",
+	"LionAttack": "res://assets/themes/0ad/audio/sfx_lion_roar.ogg",
+	"LionDeath": "res://assets/themes/0ad/audio/sfx_lion_death.ogg",
 }
 
 const SFX_FALLBACK_PATHS := {
@@ -97,6 +101,8 @@ const SFX_COOLDOWN_MS := {
 	"PriestConvert": 800,
 	"UnitMove": 220,
 	"UnitSelect": 120,
+	"LionAttack": 900,
+	"LionDeath": 400,
 }
 
 
@@ -215,13 +221,20 @@ func _apply_volumes() -> void:
 
 
 func _load_audio_assets() -> void:
-	for key in SFX_FALLBACK_PATHS:
+	var all_keys: Dictionary = {}
+	for k in SFX_FALLBACK_PATHS:
+		all_keys[k] = true
+	for k in SFX_0AD_PATHS:
+		all_keys[k] = true
+	for k in SFX_ORIG_REL_PATHS:
+		all_keys[k] = true
+	for key in all_keys:
 		var stream: AudioStream = null
 		if sfx_theme == "original_1997" and not original_assets_root.is_empty() and SFX_ORIG_REL_PATHS.has(key):
 			stream = _load_audio_file(original_assets_root + SFX_ORIG_REL_PATHS[key])
 		if stream == null and (sfx_theme == "0ad_ancient" or sfx_theme == "original_1997") and SFX_0AD_PATHS.has(key):
 			stream = _load_audio_file(SFX_0AD_PATHS[key])
-		if stream == null:
+		if stream == null and SFX_FALLBACK_PATHS.has(key):
 			stream = _load_audio_file(SFX_FALLBACK_PATHS[key])
 		if stream != null:
 			_streams[key] = stream

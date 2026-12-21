@@ -7,8 +7,8 @@ extends Control
 ## - Shows Fog of War, Terrain, Hills, Gold/Forests, Buildings, Units & live Camera Viewport box
 ## - Click/drag anywhere inside the diamond to pan the camera accurately
 
-const DIA_W := 220
-const DIA_H := 110
+const DIA_W := 280
+const DIA_H := 140
 
 var map_width: int = 0
 var map_height: int = 0
@@ -138,6 +138,20 @@ func _rebuild_texture() -> void:
 		if pt.x + 1 < DIA_W and _img.get_pixel(pt.x + 1, pt.y).a > 0.5:
 			_img.set_pixel(pt.x + 1, pt.y, c)
 
+	for a in snapshot.get("artifacts", []):
+		var ax := float(a.get("pos_x_milli", int(a["tile"]["x"]) * 1000 + 500)) / 1000.0
+		var ay := float(a.get("pos_y_milli", int(a["tile"]["y"]) * 1000 + 500)) / 1000.0
+		var pt := _tile_to_dia_px(ax, ay)
+		var acol := Color(1.0, 0.90, 0.18)
+		if a.get("owner") != null:
+			acol = pcols.get(int(a["owner"]), acol).lightened(0.30)
+		for oy in range(-1, 2):
+			for ox in range(-1, 2):
+				var bx := clampi(pt.x + ox, 0, DIA_W - 1)
+				var by := clampi(pt.y + oy, 0, DIA_H - 1)
+				if _img.get_pixel(bx, by).a > 0.5:
+					_img.set_pixel(bx, by, acol)
+
 	_tex.update(_img)
 
 
@@ -162,10 +176,11 @@ func _diamond_rect() -> Rect2:
 
 
 func _draw() -> void:
-	var bg_col := Color(0.76, 0.64, 0.45, 0.96) if is_original_theme else Color(0.11, 0.09, 0.07, 0.96)
-	var border_col := Color(0.45, 0.34, 0.18, 1.0) if is_original_theme else Color(0.72, 0.58, 0.32, 1.0)
-	draw_rect(Rect2(Vector2.ZERO, size), bg_col, true)
-	draw_rect(Rect2(Vector2.ZERO, size), border_col, false, 2.0)
+	# Authentic 1997 mode: remove the rectangular background box around the isometric diamond minimap;
+	# keep the rectangular container backdrop in all other theme modes (0 A.D., HQ, Pixel)!
+	if not is_original_theme:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.11, 0.09, 0.07, 0.96), true)
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.72, 0.58, 0.32, 1.0), false, 2.0)
 
 	var drect := _diamond_rect()
 	var cx := drect.position.x + drect.size.x * 0.5

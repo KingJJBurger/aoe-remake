@@ -1449,4 +1449,306 @@ mod tests {
         assert_eq!(loaded.buildings.len(), world.buildings.len());
         assert_eq!(loaded.units.len(), world.units.len());
     }
+
+    #[test]
+    fn dead_lion_zero_meat_cannot_be_gathered_and_all_new_cheats_work() {
+        let mut init = sample_8_player_init(8080, MapSize::Tiny);
+        init.players.truncate(2);
+        init.cheats_enabled = true;
+        let mut world = SimWorld::new(&init);
+
+        // Find or place a dead Lion (0 meat) and ensure GatherResource ignores it
+        let vil_id = world
+            .units
+            .values()
+            .find(|u| u.owner == 0 && u.kind == UnitKind::Villager)
+            .unwrap()
+            .id;
+        let vil_tile = {
+            let u = &world.units[&vil_id];
+            TileCoord::new(u.pos.x.floor_int(), u.pos.y.floor_int())
+        };
+        let lion_id = 888_001;
+        let mut dead_lion = world.resources.values().next().unwrap().clone();
+        dead_lion.id = lion_id;
+        dead_lion.sprite = crate::ids::SpriteId::ResourceLion;
+        dead_lion.kind = ResourceKind::Food;
+        dead_lion.tile = vil_tile;
+        dead_lion.is_huntable = true;
+        dead_lion.alive = false;
+        dead_lion.hp = 0;
+        dead_lion.remaining = 0;
+        world.resources.insert(lion_id, dead_lion);
+
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::GatherResource {
+                unit_ids: vec![vil_id],
+                resource_id: lion_id,
+            },
+        }]);
+        assert!(
+            matches!(world.units[&vil_id].order, crate::entity::UnitOrder::Idle),
+            "Villager must not attempt to gather meat from a 0-meat dead Lion"
+        );
+
+        // Verify all new original 1997 + Rise of Rome cheats execute & log cleanly
+        let codes = [
+            "BIG MOMMA",
+            "STORMBILLY",
+            "POW",
+            "CONVERT THIS!",
+            "KING ARTHUR",
+            "GRANTLINKSPENCE",
+            "GAIA",
+            "MEDUSA",
+            "DARK RAIN",
+            "UPSIDFLINTMOBILE",
+            "BLACK RIDER",
+            "JACK BE NIMBLE",
+        ];
+        let cmds: Vec<TurnCommand> = codes
+            .iter()
+            .map(|c| TurnCommand {
+                player_id: 0,
+                command: PlayerCommand::TriggerCheat {
+                    code: (*c).to_string(),
+                },
+            })
+            .collect();
+        world.apply_turn(&cmds);
+
+        let p0_kinds: Vec<UnitKind> = world
+            .units
+            .values()
+            .filter(|u| u.owner == 0)
+            .map(|u| u.kind)
+            .collect();
+        for expected in [
+            UnitKind::BigMomma,
+            UnitKind::Stormbilly,
+            UnitKind::Pow,
+            UnitKind::SaintFrancis,
+            UnitKind::DragonBird,
+            UnitKind::LaserBear,
+        ] {
+            assert!(
+                p0_kinds.contains(&expected),
+                "Cheat unit {expected:?} must spawn!"
+            );
+        }
+        assert!(world.players[&0].medusa_active);
+        assert!(world.players[&0].dark_rain_active);
+        assert!(world.players[&0].upsidflintmobile_active);
+        assert!(world.players[&0].black_rider_active);
+        assert!(world.players[&0].jack_be_nimble_active);
+        assert_eq!(world.match_summary().cheats_used.len(), codes.len());
+    }
+
+    #[test]
+    fn tree_leaves_stump_and_villager_carry_distinguishes_return_vs_walk() {
+        let mut init = sample_8_player_init(303, MapSize::Tiny);
+        init.players.truncate(2);
+        let mut world = SimWorld::new(&init);
+        let v_id = world
+            .units
+            .values()
+            .find(|u| u.owner == 0 && u.kind == UnitKind::Villager)
+            .unwrap()
+            .id;
+        let tc = world
+            .buildings
+            .values()
+            .find(|b| b.owner == 0 && b.kind == BuildingKind::TownCenter)
+            .unwrap()
+            .center()
+            .to_tile();
+        // Place a small 12-wood tree nearby so villager fills carry (10), returns (carrying=Wood), drops off (carrying=None), and fells tree to stump!
+        let tree_tile = world
+            .map
+            .nearest_walkable(TileCoord::new(tc.x + 6, tc.y), 6)
+            .unwrap();
+        let tree_id = 999_101;
+        world.resources.insert(
+            tree_id,
+            crate::entity::ResourceNode {
+                id: tree_id,
+                kind: ResourceKind::Wood,
+                sprite: crate::ids::SpriteId::ResourceTree,
+                tile: tree_tile,
+                pos: FixedVec2::tile_center(tree_tile),
+                remaining: 12,
+                is_huntable: false,
+                hp: 0,
+                max_hp: 0,
+                alive: false,
+                facing_dir: 0,
+                anim_state: 0,
+                flee_target: None,
+                aggro_unit_id: None,
+                action_timer: 0,
+                owner: None,
+            },
+        );
+        world.map.set_blocked(tree_tile, true);
+
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::GatherResource {
+                unit_ids: vec![v_id],
+                resource_id: tree_id,
+            },
+        }]);
+
+        let mut saw_returning_with_wood = false;
+        let mut saw_walking_back_empty = false;
+        let mut saw_stump = false;
+        for _ in 0..450 {
+            world.apply_turn(&[]);
+            let snap = world.render_snapshot();
+            if let Some(ru) = snap.units.iter().find(|u| u.id == v_id) {
+                if ru.is_returning && ru.carrying == Some(ResourceKind::Wood) && ru.carry_amount > 0
+                {
+                    saw_returning_with_wood = true;
+                }
+                if saw_returning_with_wood
+                    && !ru.is_returning
+                    && ru.carrying.is_none()
+                    && ru.carry_amount == 0
+                {
+                    saw_walking_back_empty = true;
+                }
+            }
+            if world
+                .resources
+                .get(&tree_id)
+                .is_some_and(|r| {
+                    r.sprite == crate::ids::SpriteId::ResourceTreeStump && r.remaining == 0
+                })
+            {
+                saw_stump = true;
+                break;
+            }
+        }
+        assert!(
+            saw_returning_with_wood,
+            "Villager must visibly carry Wood while returning to dropoff"
+        );
+        assert!(
+            saw_walking_back_empty,
+            "Villager must have carrying=None & carry_amount=0 when walking back to resource!"
+        );
+        assert!(
+            saw_stump,
+            "Depleted tree must transform into a walkable ResourceTreeStump"
+        );
+        assert!(
+            world.map.is_walkable(tree_tile),
+            "Tree stump tile must be walkable (unblocked)"
+        );
+    }
+
+    #[test]
+    fn ancient_artifact_capture_roll_and_transport_ship() {
+        let mut init = sample_8_player_init(404, MapSize::Tiny);
+        init.players.truncate(2);
+        let mut world = SimWorld::new(&init);
+        let aid = *world.artifacts.keys().next().unwrap();
+        let u_pos = world
+            .units
+            .values()
+            .find(|u| u.owner == 0)
+            .unwrap()
+            .pos
+            .to_tile();
+
+        // 1. Capture: place artifact next to player 0 unit -> takes ownership!
+        {
+            let art = world.artifacts.get_mut(&aid).unwrap();
+            art.tile = u_pos;
+            art.pos = FixedVec2::tile_center(u_pos);
+        }
+        world.apply_turn(&[]);
+        assert_eq!(
+            world.artifacts[&aid].owner,
+            Some(0),
+            "Approaching artifact with own unit must capture ownership"
+        );
+
+        // 2. Direct control: order artifact to roll to a nearby walkable tile!
+        let dest = world
+            .map
+            .nearest_walkable(TileCoord::new(u_pos.x + 5, u_pos.y + 2), 6)
+            .unwrap();
+        let start_pos = world.artifacts[&aid].pos;
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::MoveUnits {
+                unit_ids: vec![aid],
+                target: dest,
+            },
+        }]);
+        for _ in 0..80 {
+            world.apply_turn(&[]);
+        }
+        assert_ne!(
+            world.artifacts[&aid].pos, start_pos,
+            "Controlled artifact must roll autonomously on wheels toward target!"
+        );
+
+        // 3. Transport Ship embark & unload: place a friendly TransportShip right next to artifact!
+        let art_tile = world.artifacts[&aid].tile;
+        let ship_id = 999_202;
+        let template_unit = world.units.values().next().unwrap().clone();
+        let mut ship = template_unit;
+        ship.id = ship_id;
+        ship.owner = 0;
+        ship.kind = UnitKind::TransportShip;
+        ship.pos = FixedVec2::tile_center(art_tile);
+        ship.order = crate::entity::UnitOrder::Idle;
+        ship.path.clear();
+        ship.passengers.clear();
+        world.units.insert(ship_id, ship);
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::LoadTransport {
+                unit_ids: vec![aid],
+                transport_id: ship_id,
+            },
+        }]);
+        for _ in 0..20 {
+            world.apply_turn(&[]);
+        }
+        assert_eq!(
+            world.artifacts[&aid].aboard_transport_id,
+            Some(ship_id),
+            "Artifact must embark aboard friendly TransportShip!"
+        );
+        // Snapshot hides embarked artifact on land and counts it in transport passengers
+        let snap = world.render_snapshot();
+        assert!(
+            !snap.artifacts.iter().any(|a| a.id == aid),
+            "Embarked artifact should not draw on ground while inside transport"
+        );
+        assert_eq!(
+            snap.units.iter().find(|u| u.id == ship_id).unwrap().passengers,
+            1
+        );
+
+        // Unload transport -> artifact returns to land!
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::UnloadTransport {
+                transport_id: ship_id,
+                target: art_tile,
+            },
+        }]);
+        for _ in 0..10 {
+            world.apply_turn(&[]);
+        }
+        assert_eq!(
+            world.artifacts[&aid].aboard_transport_id, None,
+            "Unloading transport must disembark the artifact onto land!"
+        );
+    }
 }

@@ -92,6 +92,8 @@ pub struct Unit {
     pub queued_orders: Vec<UnitOrder>,
     /// Land units embarked aboard a `TransportShip` (max 5).
     pub passengers: Vec<Unit>,
+    #[serde(default)]
+    pub medusa_stage: u8,
 }
 
 /// Fading fallen unit playing its 0 A.D. death animation before decaying.
@@ -198,8 +200,24 @@ pub struct ResourceNode {
 pub struct Artifact {
     pub id: EntityId,
     pub tile: TileCoord,
+    #[serde(default)]
+    pub pos: FixedVec2,
+    #[serde(default)]
+    pub owner: Option<PlayerId>,
     pub controller_team: Option<u8>,
     pub hold_ticks: u64,
+    #[serde(default)]
+    pub path: Vec<TileCoord>,
+    #[serde(default)]
+    pub target_tile: Option<TileCoord>,
+    #[serde(default)]
+    pub board_transport_id: Option<EntityId>,
+    #[serde(default)]
+    pub aboard_transport_id: Option<EntityId>,
+    #[serde(default)]
+    pub facing_dir: u8,
+    #[serde(default)]
+    pub moving: bool,
 }
 
 /// Per-player economy, age, researched techs, diplomacy, AI config, stats, and match status.
@@ -269,6 +287,18 @@ pub struct PlayerState {
     pub icbm_active: bool,
     #[serde(default)]
     pub flying_dutchman_active: bool,
+    #[serde(default)]
+    pub jack_be_nimble_active: bool,
+    #[serde(default)]
+    pub dark_rain_active: bool,
+    #[serde(default)]
+    pub upsidflintmobile_active: bool,
+    #[serde(default)]
+    pub black_rider_active: bool,
+    #[serde(default)]
+    pub medusa_active: bool,
+    #[serde(default)]
+    pub gaia_active: bool,
 }
 
 impl PlayerState {
