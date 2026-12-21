@@ -141,18 +141,32 @@ jobs:
           Steuerung & Hotkeys:
             - Linksklick / Rahmenziehen: Einheiten oder Gebaeude auswaehlen
             - Rechtsklick: Bewegen, Sammeln, Angreifen, Reparieren, Heilen/Bekehren, Sammelpunkt
-            - [F10] Gefechts-Setup (Zeitalter, KI-Staerke, Kartentyp inkl. Binnenland/Fluesse/Engpass/Huegelland)
-            - [T] Technologiebaum, [Tab] Multiplayer-Lobby, [F3] Pause
+            - [O] Einstellungen & Tastenbelegung, [T] Technologiebaum, [Tab] Multiplayer-Lobby, [ESC] Pause
             - [.] Freier Dorfbewohner, [H] Dorfzentrum, [A] Angriff-Bewegen, [P] Patrouille, [Ctrl+1..9] Gruppen
             - Kamera: WASD / Pfeiltasten + Mausrad-Zoom
           TXT
           ls -lh dist/AoE-Remake-Linux-x86_64
           tar -czf dist/AoE-Remake-Linux-x86_64.tar.gz -C dist AoE-Remake-Linux-x86_64
 
+      - name: Package Linux AppImage
+        run: |
+          chmod +x installer/build-appimage.sh
+          ./installer/build-appimage.sh "$PWD/dist/AoE-Remake-Linux-x86_64" "$PWD/dist/AoE-Remake-Linux-x86_64.AppImage"
+
+      - name: Package Linux Flatpak Bundle
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq flatpak flatpak-builder
+          chmod +x installer/build-flatpak.sh
+          ./installer/build-flatpak.sh "$PWD/dist/AoE-Remake-Linux-x86_64.flatpak"
+
       - uses: actions/upload-artifact@v6
         with:
           name: release-client-linux
-          path: dist/AoE-Remake-Linux-x86_64.tar.gz
+          path: |
+            dist/AoE-Remake-Linux-x86_64.tar.gz
+            dist/AoE-Remake-Linux-x86_64.AppImage
+            dist/AoE-Remake-Linux-x86_64.flatpak
           if-no-files-found: error
 
   client-windows:
@@ -206,18 +220,26 @@ jobs:
           Steuerung & Hotkeys:
             - Linksklick / Rahmenziehen: Einheiten oder Gebaeude auswaehlen
             - Rechtsklick: Bewegen, Sammeln, Angreifen, Reparieren, Heilen/Bekehren, Sammelpunkt
-            - [F10] Gefechts-Setup (Zeitalter, KI-Staerke, Kartentyp inkl. Binnenland/Fluesse/Engpass/Huegelland)
-            - [T] Technologiebaum, [Tab] Multiplayer-Lobby, [F3] Pause
+            - [O] Einstellungen & Tastenbelegung, [T] Technologiebaum, [Tab] Multiplayer-Lobby, [ESC] Pause
             - [.] Freier Dorfbewohner, [H] Dorfzentrum, [A] Angriff-Bewegen, [P] Patrouille, [Ctrl+1..9] Gruppen
             - Kamera: WASD / Pfeiltasten + Mausrad-Zoom
           "@ | Set-Content -Encoding UTF8 dist/AoE-Remake-Windows-x64/README-Windows.txt
           Get-ChildItem dist/AoE-Remake-Windows-x64
           Compress-Archive -Path dist/AoE-Remake-Windows-x64 -DestinationPath dist/AoE-Remake-Windows-x64.zip -Force
 
+      - name: Build Windows MSI Installer (WiX v4)
+        shell: pwsh
+        run: |
+          $tag = "${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          if (-not $tag) { $tag = "0.5.0" }
+          .\installer\build-msi.ps1 -SourceDir "dist\AoE-Remake-Windows-x64" -OutMsi "dist\AoE-Remake-Windows-x64.msi" -AppVersion $tag
+
       - uses: actions/upload-artifact@v6
         with:
           name: release-client-windows
-          path: dist/AoE-Remake-Windows-x64.zip
+          path: |
+            dist/AoE-Remake-Windows-x64.zip
+            dist/AoE-Remake-Windows-x64.msi
           if-no-files-found: error
 
   client-android:
@@ -363,8 +385,11 @@ jobs:
           ### Downloads
           | Plattform | Datei | Hinweis |
           |---|---|---|
-          | **Linux Client (x86_64)** | \`AoE-Remake-Linux-x86_64.tar.gz\` | Entpacken & \`./AoE-Remake.x86_64\` starten |
-          | **Windows Client (x64)** | \`AoE-Remake-Windows-x64.zip\` | Entpacken & \`AoE-Remake.exe\` starten (\`aoe_godot.dll\` im selben Ordner belassen) |
+          | **Linux Client (AppImage)** | \`AoE-Remake-Linux-x86_64.AppImage\` | \`chmod +x\` & direkt starten (portabel) |
+          | **Linux Client (Flatpak)** | \`AoE-Remake-Linux-x86_64.flatpak\` | \`flatpak install --user AoE-Remake-Linux-x86_64.flatpak\` |
+          | **Linux Client (Tarball)** | \`AoE-Remake-Linux-x86_64.tar.gz\` | Entpacken & \`./AoE-Remake.x86_64\` starten |
+          | **Windows Client (MSI Installer)** | \`AoE-Remake-Windows-x64.msi\` | Doppelklick für geführte Installation inkl. Startmenü & Desktop-Verknüpfung |
+          | **Windows Client (Portable ZIP)** | \`AoE-Remake-Windows-x64.zip\` | Entpacken & \`AoE-Remake.exe\` starten (\`aoe_godot.dll\` im selben Ordner belassen) |
           | **Android Client (ARM64)** | \`AoE-Remake-Android-arm64.apk\` | Direkt installierbare signierte APK (Querformat, Touch-Steuerung) |
           | **Dedicated Server (Linux)** | \`aoe-server-linux-x86_64.tar.gz\` | Standalone-Binary + \`docker-compose.yml\` |
           | **Dedicated Server (Windows)** | \`aoe-server-windows-x86_64.zip\` | Standalone-Binary + \`docker-compose.yml\` |

@@ -1,0 +1,43 @@
+app-id: com.kingjjburger.aoeremake
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: aoe-remake
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --filesystem=xdg-documents/AoE-Original-Assets:ro
+  - --persist=.local/share/godot
+modules:
+  - name: aoe-remake
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 AoE-Remake.x86_64 /app/lib/aoe-remake/AoE-Remake.x86_64
+      - install -Dm755 libaoe_godot.so /app/lib/aoe-remake/libaoe_godot.so
+      - install -Dm644 CREDITS-0AD.md /app/share/doc/aoe-remake/CREDITS-0AD.md
+      - install -Dm644 com.kingjjburger.aoeremake.desktop /app/share/applications/com.kingjjburger.aoeremake.desktop
+      - install -Dm644 com.kingjjburger.aoeremake.metainfo.xml /app/share/metainfo/com.kingjjburger.aoeremake.metainfo.xml
+      - install -Dm644 icon.png /app/share/icons/hicolor/256x256/apps/com.kingjjburger.aoeremake.png
+      - |
+        install -Dm755 /dev/stdin /app/bin/aoe-remake <<'EOF'
+        #!/usr/bin/env bash
+        export LD_LIBRARY_PATH="/app/lib/aoe-remake${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        exec /app/lib/aoe-remake/AoE-Remake.x86_64 "$@"
+        EOF
+    sources:
+      - type: file
+        path: ../../dist/AoE-Remake-Linux-x86_64/AoE-Remake.x86_64
+      - type: file
+        path: ../../dist/AoE-Remake-Linux-x86_64/libaoe_godot.so
+      - type: file
+        path: ../../dist/AoE-Remake-Linux-x86_64/CREDITS-0AD.md
+      - type: file
+        path: ../linux/com.kingjjburger.aoeremake.desktop
+      - type: file
+        path: ../linux/com.kingjjburger.aoeremake.metainfo.xml
+      - type: file
+        path: ../../godot-client/assets/icon.png

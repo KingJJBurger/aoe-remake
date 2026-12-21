@@ -11,6 +11,12 @@ var sfx_enabled: bool = true
 var audio_theme: String = "0ad_ancient"
 var sfx_theme: String = "0ad_ancient"
 var music_theme: String = "0ad_ancient"
+var music_playlist_sources: Dictionary = {
+	"original_1997": true,
+	"pixel_classic": true,
+	"0ad_ancient": true,
+}
+var music_shuffle: bool = false
 var original_assets_root: String = ""
 var music_volume_linear: float = 0.55
 var sfx_volume_linear: float = 0.80
@@ -25,6 +31,7 @@ var _music_track_names: Array[String] = []
 var _music_idx: int = 0
 
 const SFX_ORIG_REL_PATHS := {
+	"UiClick": "audio/sfx_ui_click.ogg",
 	"UnitSelect": "audio/sfx_select.ogg",
 	"UnitMove": "audio/sfx_move.ogg",
 	"GatherChop": "audio/sfx_chop.ogg",
@@ -49,6 +56,7 @@ const SFX_ORIG_REL_PATHS := {
 }
 
 const SFX_0AD_PATHS := {
+	"UiClick": "res://assets/themes/0ad/audio/sfx_select.ogg",
 	"UnitSelect": "res://assets/themes/0ad/audio/sfx_select.ogg",
 	"UnitMove": "res://assets/themes/0ad/audio/sfx_move.ogg",
 	"GatherChop": "res://assets/themes/0ad/audio/sfx_chop.ogg",
@@ -69,6 +77,7 @@ const SFX_0AD_PATHS := {
 }
 
 const SFX_FALLBACK_PATHS := {
+	"UiClick": "res://assets/audio/sfx_select.mp3",
 	"UnitSelect": "res://assets/audio/sfx_select.mp3",
 	"UnitMove": "res://assets/audio/sfx_move.mp3",
 	"GatherChop": "res://assets/audio/sfx_chop.mp3",
@@ -91,6 +100,7 @@ const SFX_FALLBACK_PATHS := {
 }
 
 const SFX_COOLDOWN_MS := {
+	"UiClick": 65,
 	"GatherChop": 360,
 	"BuildHammer": 420,
 	"FishSplash": 420,
@@ -130,7 +140,7 @@ func set_original_assets_root(root: String) -> void:
 	if sfx_theme == "original_1997":
 		_streams.clear()
 		_load_audio_assets()
-	if music_theme == "original_1997":
+	if music_theme in ["original_1997", "playlist", "all_mix", "1997_plus_pixel"]:
 		_music_tracks.clear()
 		_music_track_names.clear()
 		_start_music()
@@ -157,6 +167,40 @@ func set_music_theme(theme_key: String) -> void:
 	_music_tracks.clear()
 	_music_track_names.clear()
 	_start_music()
+
+
+func set_playlist_sources(sources: Dictionary, shuffle: bool = music_shuffle) -> void:
+	for k in ["original_1997", "pixel_classic", "0ad_ancient"]:
+		if sources.has(k):
+			music_playlist_sources[k] = bool(sources[k])
+	music_shuffle = shuffle
+	if music_theme == "playlist":
+		_music_tracks.clear()
+		_music_track_names.clear()
+		_start_music()
+
+
+func set_music_shuffle(enabled: bool) -> void:
+	music_shuffle = enabled
+
+
+func get_music_track_count() -> int:
+	return _music_tracks.size()
+
+
+func get_music_track_names() -> Array[String]:
+	return _music_track_names.duplicate()
+
+
+func play_music_track_index(idx: int) -> String:
+	if _music_tracks.is_empty() or _music_player == null:
+		return "-"
+	_music_idx = clampi(idx, 0, _music_tracks.size() - 1)
+	_music_player.stream = _music_tracks[_music_idx]
+	if music_enabled:
+		_music_player.stream_paused = false
+		_music_player.play()
+	return current_track_label()
 
 
 func next_music_track() -> String:
@@ -230,7 +274,10 @@ func _load_audio_assets() -> void:
 		all_keys[k] = true
 	for key in all_keys:
 		var stream: AudioStream = null
-		if sfx_theme == "original_1997" and not original_assets_root.is_empty() and SFX_ORIG_REL_PATHS.has(key):
+		if sfx_theme == "pixel_classic":
+			if SFX_FALLBACK_PATHS.has(key):
+				stream = _load_audio_file(SFX_FALLBACK_PATHS[key])
+		elif sfx_theme == "original_1997" and not original_assets_root.is_empty() and SFX_ORIG_REL_PATHS.has(key):
 			stream = _load_audio_file(original_assets_root + SFX_ORIG_REL_PATHS[key])
 		if stream == null and (sfx_theme == "0ad_ancient" or sfx_theme == "original_1997") and SFX_0AD_PATHS.has(key):
 			stream = _load_audio_file(SFX_0AD_PATHS[key])
@@ -240,35 +287,79 @@ func _load_audio_assets() -> void:
 			_streams[key] = stream
 
 
+func _append_1997_music_tracks() -> void:
+	if original_assets_root.is_empty():
+		return
+	for tr in [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 2, 3, 4]:
+		var p := original_assets_root + ("audio/music_cd_%02d.ogg" % tr)
+		var s := _load_audio_file(p)
+		if s != null:
+			_music_tracks.append(s)
+			_music_track_names.append("AoE 1997 CD Track %02d" % tr)
+
+
+func _append_0ad_music_tracks() -> void:
+	for pair in [
+		["res://assets/themes/0ad/audio/music_mediterranean.ogg", "0 A.D. — Mediterranean"],
+		["res://assets/themes/0ad/audio/music_city_state.ogg", "0 A.D. — City State"],
+	]:
+		var s := _load_audio_file(str(pair[0]))
+		if s != null:
+			_music_tracks.append(s)
+			_music_track_names.append(str(pair[1]))
+
+
+func _append_pixel_music_tracks() -> void:
+	var bgm := _load_audio_file("res://assets/audio/music_ambient.mp3")
+	if bgm != null:
+		if bgm is AudioStreamMP3:
+			(bgm as AudioStreamMP3).loop = false
+		_music_tracks.append(bgm)
+		_music_track_names.append("Pixel-Klassik — Ambient")
+
+
 func _start_music() -> void:
 	_music_tracks.clear()
 	_music_track_names.clear()
-	if music_theme == "original_1997" and not original_assets_root.is_empty():
-		# Original Stephen Rippy Red Book CD Audio tracks!
-		for tr in [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 2, 3, 4]:
-			var p := original_assets_root + ("audio/music_cd_%02d.ogg" % tr)
-			var s := _load_audio_file(p)
-			if s != null:
-				_music_tracks.append(s)
-				_music_track_names.append("AoE 1997 CD Track %02d" % tr)
-	if _music_tracks.is_empty() and (music_theme == "0ad_ancient" or music_theme == "hq_generated" or music_theme == "original_1997"):
-		for pair in [
-			["res://assets/themes/0ad/audio/music_mediterranean.ogg", "0 A.D. — Mediterranean"],
-			["res://assets/themes/0ad/audio/music_city_state.ogg", "0 A.D. — City State"],
-		]:
-			var s := _load_audio_file(str(pair[0]))
-			if s != null:
-				_music_tracks.append(s)
-				_music_track_names.append(str(pair[1]))
+	match music_theme:
+		"original_1997":
+			_append_1997_music_tracks()
+			if _music_tracks.is_empty():
+				_append_0ad_music_tracks()
+		"pixel_classic":
+			_append_pixel_music_tracks()
+		"0ad_ancient", "hq_generated":
+			_append_0ad_music_tracks()
+		"1997_plus_pixel":
+			_append_1997_music_tracks()
+			_append_pixel_music_tracks()
+		"all_mix":
+			_append_1997_music_tracks()
+			_append_pixel_music_tracks()
+			_append_0ad_music_tracks()
+		"playlist":
+			if bool(music_playlist_sources.get("original_1997", true)):
+				_append_1997_music_tracks()
+			if bool(music_playlist_sources.get("pixel_classic", true)):
+				_append_pixel_music_tracks()
+			if bool(music_playlist_sources.get("0ad_ancient", false)):
+				_append_0ad_music_tracks()
+		_:
+			_append_0ad_music_tracks()
+
 	if _music_tracks.is_empty():
-		var bgm := _load_audio_file("res://assets/audio/music_ambient.mp3")
-		if bgm != null:
-			_music_tracks.append(bgm)
-			_music_track_names.append("Classic Ambient")
+		_append_pixel_music_tracks()
+
+	# Disable stream-level infinite loop when multiple tracks exist so playlist advances cleanly!
+	for s in _music_tracks:
+		if s is AudioStreamMP3:
+			(s as AudioStreamMP3).loop = false
+		elif s is AudioStreamOggVorbis:
+			(s as AudioStreamOggVorbis).loop = false
 
 	if not _music_tracks.is_empty():
-		_music_idx = 0
-		_music_player.stream = _music_tracks[0]
+		_music_idx = randi() % _music_tracks.size() if (music_shuffle and _music_tracks.size() > 1) else 0
+		_music_player.stream = _music_tracks[_music_idx]
 		if music_enabled and not _music_player.stream_paused:
 			_music_player.play()
 
@@ -276,7 +367,13 @@ func _start_music() -> void:
 func _on_music_finished() -> void:
 	if not music_enabled or _music_tracks.is_empty():
 		return
-	_music_idx = (_music_idx + 1) % _music_tracks.size()
+	if music_shuffle and _music_tracks.size() > 1:
+		var next_i := randi() % _music_tracks.size()
+		if next_i == _music_idx:
+			next_i = (_music_idx + 1) % _music_tracks.size()
+		_music_idx = next_i
+	else:
+		_music_idx = (_music_idx + 1) % _music_tracks.size()
 	_music_player.stream = _music_tracks[_music_idx]
 	_music_player.play()
 

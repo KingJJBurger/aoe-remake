@@ -5328,13 +5328,16 @@ impl SimWorld {
     }
 
     fn check_victory(&mut self) {
-        if self.players.len() <= 1 {
+        if self.players.len() <= 1 || self.finished {
             return;
         }
         let player_ids: Vec<PlayerId> = self.players.keys().copied().collect();
         for pid in player_ids {
             let has_units = self.units.values().any(|u| u.owner == pid);
-            let has_buildings = self.buildings.values().any(|b| b.owner == pid);
+            // Authentic AoE 1 defeat rule: lone leftover Farms or Stone Walls do not keep an eliminated empire alive.
+            let has_buildings = self.buildings.values().any(|b| {
+                b.owner == pid && !matches!(b.kind, BuildingKind::Farm | BuildingKind::StoneWall)
+            });
             if !has_units
                 && !has_buildings
                 && let Some(p) = self.players.get_mut(&pid)
@@ -5352,9 +5355,29 @@ impl SimWorld {
         surviving_teams.sort_unstable();
         surviving_teams.dedup();
 
-        if surviving_teams.len() <= 1 {
+        // In singleplayer (or any match where human players participate), if ALL human players
+        // have been defeated, end the match automatically instead of letting AIs fight forever!
+        let has_any_human = self
+            .players
+            .keys()
+            .any(|pid| !self.ai_players.contains(pid));
+        let any_surviving_human = self
+            .players
+            .values()
+            .any(|p| !p.defeated && !self.ai_players.contains(&p.player_id));
+
+        if surviving_teams.len() <= 1 || (has_any_human && !any_surviving_human) {
             self.finished = true;
-            self.winner_team = surviving_teams.first().copied();
+            self.winner_team = if surviving_teams.len() <= 1 {
+                surviving_teams.first().copied()
+            } else {
+                // Pick the highest-scoring surviving team deterministically
+                self.players
+                    .values()
+                    .filter(|p| !p.defeated)
+                    .max_by_key(|p| (p.score(), std::cmp::Reverse(p.team)))
+                    .map(|p| p.team)
+            };
             self.emit_event(SoundId::Victory, TileCoord::new(0, 0), None);
         }
     }

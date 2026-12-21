@@ -368,7 +368,16 @@ const ADMIN_HTML: &str = r#"<!DOCTYPE html>
     </div>
   </div>
   <div class="card"><h2>Online-Spieler & Offene Lobbys</h2><div id="onlineBox"></div><div id="lobbyBox"></div></div>
-  <div class="card"><h2>Benutzerverwaltung</h2><table><thead><tr><th>ID</th><th>Name</th><th>Spiele/Siege</th><th>Spielzeit</th><th>Status</th><th>Aktionen</th></tr></thead><tbody id="usersTbl"></tbody></table></div>
+  <div class="card">
+    <div class="row" style="justify-content:space-between;margin-bottom:8px">
+      <h2 style="margin:0">Benutzerverwaltung</h2>
+      <div class="row">
+        <button onclick="copyUsersMarkdown(true)">📋 Ausgewählte als Markdown</button>
+        <button onclick="copyUsersMarkdown(false)">📋 Alle als Markdown</button>
+      </div>
+    </div>
+    <table><thead><tr><th style="width:28px"><input type="checkbox" id="selAllUsers" title="Alle auswählen" onchange="toggleAllUsers(this.checked)"></th><th>ID</th><th>Name</th><th>Spiele/Siege</th><th>Siegrate</th><th>Spielzeit</th><th>Status</th><th>Aktionen</th></tr></thead><tbody id="usersTbl"></tbody></table>
+  </div>
   <div class="card"><h2>Letzte Matches</h2><table><thead><tr><th>Start</th><th>Karte</th><th>Dauer</th><th>Sieger</th></tr></thead><tbody id="matchTbl"></tbody></table></div>
 </div>
 <script>
@@ -377,6 +386,34 @@ const say=t=>document.getElementById('msg').textContent=t;
 function login(){sessionStorage.setItem('aoe_tok',document.getElementById('tok').value.trim());refresh();}
 function logout(){sessionStorage.removeItem('aoe_tok');location.reload();}
 function fmtT(s){const m=Math.floor(s/60);const h=Math.floor(m/60);return h?`${h}h ${m%60}m`:`${m}m ${s%60}s`;}
+let cachedUsers=[];
+const selectedUserIds=new Set();
+function toggleUserSel(id,checked){if(checked)selectedUserIds.add(id);else selectedUserIds.delete(id);}
+function toggleAllUsers(checked){selectedUserIds.clear();if(checked)cachedUsers.forEach(u=>selectedUserIds.add(u.id));document.querySelectorAll('.usr-chk').forEach(c=>c.checked=checked);}
+function userStatusTxt(u){return u.banned?'Gebannt':u.must_change_password?'PW-Wechsel':'Aktiv';}
+function userWinRate(u){return u.matches_played>0?Math.round((u.wins/u.matches_played)*100)+'%':'–';}
+function formatUsersMarkdown(list){
+  const lines=['| ID | Spieler | Spiele | Siege | Siegrate | Spielzeit | Status |','|---:|---|---:|---:|---:|---:|---|'];
+  for(const u of list){
+    const name=String(u.username||'').replace(/\|/g,'\\|');
+    lines.push(`| ${u.id} | ${name} | ${u.matches_played} | ${u.wins} | ${userWinRate(u)} | ${fmtT(u.total_playtime_secs)} | ${userStatusTxt(u)} |`);
+  }
+  return lines.join('\n');
+}
+async function copyText(txt,label){
+  try{await navigator.clipboard.writeText(txt);say(`✓ ${label} in die Zwischenablage kopiert!`);}
+  catch(_){const ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();say(`✓ ${label} in die Zwischenablage kopiert!`);}
+}
+function copyUsersMarkdown(onlySelected){
+  const list=onlySelected?cachedUsers.filter(u=>selectedUserIds.has(u.id)):cachedUsers;
+  if(!list.length){say(onlySelected?'Bitte zuerst mindestens einen Spieler auswählen!':'Keine Spieler vorhanden.');return;}
+  copyText(formatUsersMarkdown(list),`${list.length} Spielerstatistik(en) als Markdown`);
+}
+function copySingleUserMarkdown(id){
+  const u=cachedUsers.find(x=>x.id===id);
+  if(!u)return;
+  copyText(formatUsersMarkdown([u]),`Statistik für "${u.username}" als Markdown`);
+}
 async function refresh(){
   const r=await api('/api/v1/admin/overview');
   if(r.status===401){say('Ungültiges Token.');document.getElementById('loginBox').style.display='block';document.getElementById('app').style.display='none';return;}
@@ -386,7 +423,8 @@ async function refresh(){
   document.getElementById('onlineBox').innerHTML='<b>Online:</b> '+(ov.online_users.length?ov.online_users.map(u=>`${u.username} (#${u.user_id}${u.in_match?' · Match':u.lobby_id?' · Lobby '+u.lobby_id:''})`).join(', '):'niemand');
   document.getElementById('lobbyBox').innerHTML='<table><thead><tr><th>ID</th><th>Name</th><th>Spieler</th><th>Karte</th><th>Status</th><th></th></tr></thead><tbody>'+ov.lobbies.map(l=>`<tr><td>${l.lobby_id}</td><td>${l.name}</td><td>${l.players}/${l.max_players}</td><td>${l.map_size}</td><td>${l.in_progress?'Läuft':'Offen'}</td><td><button class="red" onclick="closeLobby('${l.lobby_id}')">Schließen</button></td></tr>`).join('')+'</tbody></table>';
   const ur=await api('/api/v1/admin/users');const users=await ur.json();
-  document.getElementById('usersTbl').innerHTML=users.map(u=>`<tr><td>${u.id}</td><td>${u.username}</td><td>${u.matches_played} / ${u.wins}</td><td>${fmtT(u.total_playtime_secs)}</td><td>${u.banned?'<span class="pill bad">Gebannt</span>':u.must_change_password?'<span class="pill">PW-Wechsel</span>':'<span class="pill ok">Aktiv</span>'}</td><td class="row"><button onclick="kickUser(${u.id})">Kicken</button><button onclick="resetPw(${u.id},'${u.username}')">PW Reset</button>${u.banned?`<button class="green" onclick="setBan(${u.id},false)">Entbannen</button>`:`<button class="red" onclick="setBan(${u.id},true)">Bannen</button>`}<button class="red" onclick="delUser(${u.id},'${u.username}')">Löschen</button></td></tr>`).join('');
+  cachedUsers=users;
+  document.getElementById('usersTbl').innerHTML=users.map(u=>`<tr><td><input type="checkbox" class="usr-chk" ${selectedUserIds.has(u.id)?'checked':''} onchange="toggleUserSel(${u.id},this.checked)"></td><td>${u.id}</td><td>${u.username}</td><td>${u.matches_played} / ${u.wins}</td><td>${userWinRate(u)}</td><td>${fmtT(u.total_playtime_secs)}</td><td>${u.banned?'<span class="pill bad">Gebannt</span>':u.must_change_password?'<span class="pill">PW-Wechsel</span>':'<span class="pill ok">Aktiv</span>'}</td><td class="row"><button onclick="copySingleUserMarkdown(${u.id})" title="Als Markdown kopieren">📋 MD</button><button onclick="kickUser(${u.id})">Kicken</button><button onclick="resetPw(${u.id},'${u.username}')">PW Reset</button>${u.banned?`<button class="green" onclick="setBan(${u.id},false)">Entbannen</button>`:`<button class="red" onclick="setBan(${u.id},true)">Bannen</button>`}<button class="red" onclick="delUser(${u.id},'${u.username}')">Löschen</button></td></tr>`).join('');
   const mr=await api('/api/v1/admin/matches?limit=20');const matches=await mr.json();
   document.getElementById('matchTbl').innerHTML=matches.map(m=>`<tr><td>${(m.started_at||'').slice(0,16).replace('T',' ')}</td><td>${m.map_type} · ${m.map_size}</td><td>${fmtT(m.duration_secs)}</td><td>${m.winner_team?'Team '+m.winner_team:'-'}</td></tr>`).join('');
   say('');

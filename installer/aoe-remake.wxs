@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="Age of Empires 1 Remake"
+    Manufacturer="KingJJBurger"
+    Version="$(var.AppVersion)"
+    UpgradeCode="94F2A8D1-3C4B-4E91-A72E-5C18D2F09B44"
+    Scope="perMachine">
+
+    <MajorUpgrade DowngradeErrorMessage="Eine neuere Version von Age of Empires 1 Remake ist bereits installiert." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="AoE 1 Remake">
+        <Component Id="MainExecutable" Guid="B81D3A21-7D4F-4E2A-9B0E-1F4A7C3D9E01">
+          <File Id="AoERemakeExe" Source="$(var.SourceDir)\AoE-Remake.exe" KeyPath="yes" />
+          <File Id="AoEGodotDll" Source="$(var.SourceDir)\aoe_godot.dll" />
+          <File Id="Credits0ad" Source="$(var.SourceDir)\CREDITS-0AD.md" />
+          <File Id="ReadmeWin" Source="$(var.SourceDir)\README-Windows.txt" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="AoE 1 Remake">
+        <Component Id="StartMenuShortcut" Guid="C92E4B32-8E50-4F3B-AC1F-2A5B8D4E0F02">
+          <Shortcut
+            Id="ApplicationStartMenuShortcut"
+            Name="AoE 1 Remake"
+            Description="Age of Empires 1 Remake starten"
+            Target="[INSTALLFOLDER]AoE-Remake.exe"
+            WorkingDirectory="INSTALLFOLDER" />
+          <RemoveFolder Id="CleanUpShortCut" On="uninstall" />
+          <RegistryValue
+            Root="HKCU"
+            Key="Software\KingJJBurger\AoE1Remake"
+            Name="installed"
+            Type="integer"
+            Value="1"
+            KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopShortcut" Guid="DA3F5C43-9F61-404C-BD20-3B6C9E5F1003">
+        <Shortcut
+          Id="ApplicationDesktopShortcut"
+          Name="AoE 1 Remake"
+          Description="Age of Empires 1 Remake starten"
+          Target="[INSTALLFOLDER]AoE-Remake.exe"
+          WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue
+          Root="HKCU"
+          Key="Software\KingJJBurger\AoE1Remake"
+          Name="desktop_shortcut"
+          Type="integer"
+          Value="1"
+          KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="ProductFeature" Title="Age of Empires 1 Remake" Level="1">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+  </Package>
+</Wix>

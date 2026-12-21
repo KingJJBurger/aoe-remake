@@ -1279,6 +1279,7 @@ def main() -> None:
         "sfx_bow.ogg": (sounds, 5009),
         "sfx_catapult.ogg": (sounds, 5041),
         "sfx_complete.ogg": (sounds, 5032),
+        "sfx_ui_click.ogg": (interfac, 50300),
         "sfx_age_up.ogg": (interfac, 50300),
         "sfx_heal.ogg": (sounds, 5109),
         "sfx_convert.ogg": (sounds, 5050),

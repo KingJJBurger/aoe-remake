@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=AoE 1 Remake
+GenericName=Real-Time Strategy Game
+Comment=Age of Empires 1 (1997) Deterministic Cross-Platform Remake
+Exec=aoe-remake
+Icon=com.kingjjburger.aoeremake
+Terminal=false
+Categories=Game;StrategyGame;
+Keywords=aoe;age of empires;rts;strategy;1997;
+StartupWMClass=AoE 1 Remake

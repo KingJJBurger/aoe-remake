@@ -46,6 +46,7 @@ var build_ghost_kind: int = -1
 var build_ghost_footprint: int = 2
 var build_ghost_tile: Vector2i = Vector2i.ZERO
 var build_ghost_valid: bool = false
+var colorblind_mode: bool = false
 
 # Live performance telemetry exposed to Debug/Insights overlay
 var perf_draw_ms: float = 0.0
@@ -1082,7 +1083,7 @@ func _draw_resource(r: Dictionary, tint: Color) -> void:
 			if alive and max_hp > 0 and hp < max_hp:
 				var bar_w := 30.0 if sprite_id == 305 else 22.0
 				var ratio := clampf(float(hp) / float(max_hp), 0.0, 1.0)
-				var bar_col := Color(0.28, 0.88, 0.34) if ratio > 0.5 else (Color(0.96, 0.74, 0.18) if ratio > 0.25 else Color(0.95, 0.25, 0.2))
+				var bar_col := (Color(0.14, 0.66, 1.0) if ratio > 0.5 else (Color(0.95, 0.82, 0.22) if ratio > 0.25 else Color(0.98, 0.48, 0.08))) if colorblind_mode else (Color(0.28, 0.88, 0.34) if ratio > 0.5 else (Color(0.96, 0.74, 0.18) if ratio > 0.25 else Color(0.95, 0.25, 0.2)))
 				_draw_bar(world_p + Vector2(-bar_w * 0.5, -pivot.y - 6.0), bar_w, ratio, bar_col)
 			return
 
@@ -1130,7 +1131,7 @@ func _draw_resource(r: Dictionary, tint: Color) -> void:
 		if is_huntable and alive and max_hp > 0 and hp < max_hp:
 			var bar_w := 30.0 if sprite_id == 305 else 22.0
 			var ratio := clampf(float(hp) / float(max_hp), 0.0, 1.0)
-			var bar_col := Color(0.28, 0.88, 0.34) if ratio > 0.5 else Color(0.95, 0.30, 0.22)
+			var bar_col := (Color(0.14, 0.66, 1.0) if ratio > 0.5 else Color(0.98, 0.48, 0.08)) if colorblind_mode else (Color(0.28, 0.88, 0.34) if ratio > 0.5 else Color(0.95, 0.30, 0.22))
 			_draw_bar(world_p + Vector2(-bar_w * 0.5, -pivot.y - 6.0), bar_w, ratio, bar_col)
 
 
@@ -1158,7 +1159,7 @@ func _draw_artifact(a: Dictionary, player_colors: Dictionary, player_color_slots
 		var pulse := 0.75 + 0.25 * sin(_anim_time * 4.0)
 		draw_circle(Vector2.ZERO, ring_r * pulse, Color(1.0, 0.86, 0.25, 0.22))
 	if selected_unit_ids.has(aid):
-		draw_arc(Vector2.ZERO, ring_r + 3.8, 0.0, TAU, 22, Color(0.25, 1.0, 0.4, 0.98), 2.6)
+		draw_arc(Vector2.ZERO, ring_r + 3.8, 0.0, TAU, 22, Color(0.22, 0.86, 1.0, 0.98) if colorblind_mode else Color(0.25, 1.0, 0.4, 0.98), 2.6)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	var moving: bool = bool(a.get("moving", false))
@@ -1336,7 +1337,7 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary, player_color_slots: Di
 	if not is_orig:
 		draw_arc(Vector2.ZERO, ring_r, 0.0, TAU, 18, Color(team_col.r, team_col.g, team_col.b, 0.78), 2.2)
 	if selected_unit_ids.has(uid):
-		draw_arc(Vector2.ZERO, ring_r + 2.5, 0.0, TAU, 22, Color(0.25, 1.0, 0.4, 0.98), 2.5)
+		draw_arc(Vector2.ZERO, ring_r + 2.5, 0.0, TAU, 22, Color(0.22, 0.86, 1.0, 0.98) if colorblind_mode else Color(0.25, 1.0, 0.4, 0.98), 2.5)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	if anim == "Heal":
@@ -1452,7 +1453,7 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary, player_color_slots: Di
 
 func _draw_build_ghost() -> void:
 	var fp := build_ghost_footprint
-	var col := Color(0.25, 1.0, 0.4, 0.55) if build_ghost_valid else Color(1.0, 0.25, 0.25, 0.55)
+	var col := (Color(0.18, 0.72, 1.0, 0.55) if build_ghost_valid else Color(1.0, 0.52, 0.0, 0.62)) if colorblind_mode else (Color(0.25, 1.0, 0.4, 0.55) if build_ghost_valid else Color(1.0, 0.25, 0.25, 0.55))
 	for dy in range(fp):
 		for dx in range(fp):
 			var c := tile_to_iso_elevated(float(build_ghost_tile.x + dx), float(build_ghost_tile.y + dy))
@@ -1478,7 +1479,7 @@ func _draw_hp_bar(pos: Vector2, width: float, hp: int, max_hp: int) -> void:
 	if max_hp <= 0 or hp >= max_hp:
 		return
 	var ratio := clampf(float(hp) / float(max_hp), 0.0, 1.0)
-	var col := Color(0.2, 0.92, 0.28) if ratio > 0.45 else Color(0.95, 0.25, 0.2)
+	var col := (Color(0.14, 0.66, 1.0) if ratio > 0.45 else Color(0.98, 0.48, 0.08)) if colorblind_mode else (Color(0.2, 0.92, 0.28) if ratio > 0.45 else Color(0.95, 0.25, 0.2))
 	_draw_bar(pos, width, ratio, col)
 
 

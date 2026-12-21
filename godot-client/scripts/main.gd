@@ -124,6 +124,7 @@ var _cli_run_cheats: bool = false
 var _cli_cheats_fired: bool = false
 var _cli_show_debug: bool = false
 var _cli_show_settings: bool = false
+var _cli_show_tech: bool = false
 
 # Touch / Mobile UI & Gesture State
 var _is_touch_ui: bool = false
@@ -214,7 +215,6 @@ var _chat_feed_panel: PanelContainer
 var _chat_feed_lbl: RichTextLabel
 var _debug_panel: PanelContainer
 var _debug_lbl: Label
-var _settings_debug_chk: CheckButton
 var _modal_scrim: ColorRect
 var _menu_card: PanelContainer
 var _theme_drop_btn: Button
@@ -267,13 +267,20 @@ var _setup_seed_input: LineEdit
 var _diplo_panel: PanelContainer
 var _diplo_list_vbox: VBoxContainer
 var _tech_panel: PanelContainer
-var _tech_scroll_label: RichTextLabel
+var _tech_tabs: TabContainer
+var _tech_hdr_lbl: Label
+var _tech_age_bar: HBoxContainer
+var _tech_bldg_vbox: VBoxContainer
+var _tech_list_vbox: VBoxContainer
+var _mp_slots_frame: PanelContainer
+var _colorblind_mode: bool = false
+var _settings_colorblind_btn: Button
 var _cheat_panel: PanelContainer
 var _cheat_input: LineEdit
 var _cheat_status_lbl: Label
 var _settings_panel: PanelContainer
-var _settings_music_slider: HSlider
-var _settings_sfx_slider: HSlider
+var _settings_music_slider: Control
+var _settings_sfx_slider: Control
 var _settings_theme_opt: OptionButton
 var _settings_sfx_opt: OptionButton
 var _settings_music_opt: OptionButton
@@ -281,14 +288,28 @@ var _settings_hud_opt: OptionButton
 var _settings_track_lbl: Label
 var _settings_play_btn: Button
 var _settings_byoa_lbl: Label
-var _settings_autofarm_chk: CheckButton
+var _settings_autofarm_btn: Button
+var _settings_debug_btn: Button
+var _settings_autofarm_on: bool = true
+var _settings_pl_row: HBoxContainer
+var _settings_pl_1997_btn: Button
+var _settings_pl_pixel_btn: Button
+var _settings_pl_0ad_btn: Button
+var _settings_pl_shuffle_btn: Button
 var _settings_ingame_box: VBoxContainer
 var _settings_sp_box: HBoxContainer
 var _settings_mp_box: HBoxContainer
+var _settings_postgame_box: HBoxContainer
 var _settings_tabs: TabContainer
-var _settings_hud_zoom_slider: HSlider
-var _settings_hud_zoom_lbl: Label
-var _hud_zoom: float = 1.0
+var _settings_hud_zoom_slider: Control
+var _hud_zoom: float = 1.20
+var _postgame_bar: PanelContainer
+var _postgame_lbl: Label
+var _sel_card_panel: PanelContainer
+var _sel_hp_lbl: Label
+var _sel_icons_row: HBoxContainer
+var _sel_title_lbl: Label
+var _last_release_markdown: String = ""
 var _keybindings: Dictionary = {}
 var _keybind_buttons: Dictionary = {}
 var _rebinding_action: String = ""
@@ -319,10 +340,13 @@ var _summary_sub_lbl: Label
 var _summary_tabs: TabContainer
 var _summary_chart: Control
 var _summary_metric_opt: OptionButton
-var _summary_stats_rtl: RichTextLabel
+var _summary_table_grid: GridContainer
+var _summary_table_scroll: ScrollContainer
 var _summary_cheats_rtl: RichTextLabel
 var _summary_rematch_btn: Button
 var _summary_return_lobby_btn: Button
+var _summary_main_menu_btn: Button
+var _summary_view_map_btn: Button
 var _cached_summary: Dictionary = {}
 var _assets_import_panel: PanelContainer
 var _assets_import_status_lbl: Label
@@ -354,6 +378,22 @@ var _current_setup: Dictionary = {
 const INTRO_VIDEO_PATH := "res://assets/video/intro_original.ogv"
 const StatsChartScript := preload("res://scripts/stats_chart.gd")
 const StartScreenParallaxScript := preload("res://scripts/startscreen_parallax.gd")
+const ClassicSliderScript := preload("res://scripts/classic_slider.gd")
+const MarkdownBBCodeScript := preload("res://scripts/markdown_bbcode.gd")
+const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
+const MUSIC_MODES := [
+	{"key": "original_1997", "label": "Original 1997 (CD)"},
+	{"key": "pixel_classic", "label": "Pixel-Klassik (Ambient)"},
+	{"key": "0ad_ancient", "label": "Modern / 0 A.D. Antike"},
+	{"key": "1997_plus_pixel", "label": "1997 + Pixel-Klassik"},
+	{"key": "all_mix", "label": "Alle gemischt (1997 + Pixel + 0 A.D.)"},
+	{"key": "playlist", "label": "Eigene Playlist"},
+]
+const SFX_MODES := [
+	{"key": "original_1997", "label": "Original 1997"},
+	{"key": "0ad_ancient", "label": "Modern / 0 A.D."},
+	{"key": "pixel_classic", "label": "Pixel-Klassik"},
+]
 const ENC_KEY := "aoe-remake-local-v050-keystore"
 const SETTINGS_ENC_PATH := "user://settings.enc"
 const CREDS_ENC_PATH := "user://credentials.enc"
@@ -514,6 +554,8 @@ func _ready() -> void:
 			_cli_show_debug = true
 		elif arg == "--show-settings":
 			_cli_show_settings = true
+		elif arg == "--show-tech":
+			_cli_show_tech = true
 		elif arg.begins_with("--map-gen="):
 			var mg := arg.substr("--map-gen=".length()).to_lower()
 			_current_setup["map_generator"] = 0 if (mg == "original" or mg == "0") else 1
@@ -551,6 +593,7 @@ func _ready() -> void:
 	_build_discreet_chat_bar()
 	_build_debug_insights_overlay()
 	_build_desktop_toast()
+	_build_postgame_bar()
 	_apply_hud_theme_styling()
 	if _cli_show_debug:
 		_set_debug_overlay(true)
@@ -615,10 +658,12 @@ func _ready() -> void:
 			mp_panel.visible = true
 			_refresh_mp_view_visibility()
 			_sync_modal_backdrop()
-	elif _cli_skip_intro or _cli_show_summary or _cli_show_settings:
+	elif _cli_skip_intro or _cli_show_summary or _cli_show_settings or _cli_show_tech:
 		_start_skirmish_from_setup()
 		if _cli_show_settings:
 			_on_settings_pressed()
+		elif _cli_show_tech:
+			_on_tech_tree_pressed()
 	else:
 		if _has_intro_video():
 			_enter_intro_video(false)
@@ -810,7 +855,8 @@ func _sync_modal_backdrop() -> void:
 	if _menu_corner_top_right != null:
 		_menu_corner_top_right.visible = (_app_screen == AppScreen.MAIN_MENU and not open)
 	if _pause_overlay_panel != null:
-		_pause_overlay_panel.visible = (_app_screen == AppScreen.IN_GAME and _paused and not open)
+		_pause_overlay_panel.visible = (_app_screen == AppScreen.IN_GAME and _paused and not _is_match_ended() and not open)
+	_sync_postgame_ui()
 	_update_mouse_confinement()
 
 
@@ -966,8 +1012,11 @@ func _process(delta: float) -> void:
 					_update_hud(snap)
 					_play_sim_events(snap)
 					_rebuild_action_panel(false)
-					if bool(snap.get("finished", false)) and not _summary_shown_for_match:
+					var match_over := _is_match_ended()
+					if match_over and not _summary_shown_for_match:
 						_summary_shown_for_match = true
+						_paused = false
+						_sync_pause_ui()
 						if not bridge.is_multiplayer_active():
 							var won_sp := false
 							var lp := _local_player_dict()
@@ -975,6 +1024,7 @@ func _process(delta: float) -> void:
 								won_sp = (int(snap.get("winner_team", -1)) == int(lp.get("team", -2))) and not bool(lp.get("defeated", false))
 							_record_offline_match(won_sp)
 						_open_summary_panel()
+					_sync_postgame_ui()
 			elif not _latest_snapshot.is_empty():
 				minimap.update_minimap(_latest_snapshot, renderer.fog_grid, delta)
 			_update_build_ghost_hover()
@@ -1145,10 +1195,10 @@ func _update_hud(snap: Dictionary) -> void:
 			if _mobile_autofarm_btn != null:
 				_mobile_autofarm_btn.disabled = not af_allowed
 				_mobile_autofarm_btn.text = ("Auto-Feld: AN" if af else "Auto-Feld: AUS") if af_allowed else "Auto-Feld: Gesperrt"
-			if _settings_autofarm_chk != null:
-				_settings_autofarm_chk.disabled = not af_allowed
-				if _settings_autofarm_chk.button_pressed != af:
-					_settings_autofarm_chk.set_pressed_no_signal(af)
+			_settings_autofarm_on = af
+			if _settings_autofarm_btn != null:
+				_settings_autofarm_btn.disabled = not af_allowed
+				_settings_autofarm_btn.text = ("Weizenfelder automatisch neu aussäen: AN" if af else "Weizenfelder automatisch neu aussäen: AUS") if af_allowed else "Weizenfelder automatisch neu aussäen: Gesperrt"
 
 			var badges := ""
 			if god:
@@ -1174,10 +1224,9 @@ func _update_hud(snap: Dictionary) -> void:
 					_age_short_label(str(p["age"])), mm, ss,
 				]
 			_refresh_selection_portrait()
-			if bool(snap.get("finished", false)):
-				banner_label.visible = not (_summary_panel != null and _summary_panel.visible)
-				var won := (int(snap.get("winner_team", -1)) == int(p["team"])) and not bool(p["defeated"])
-				banner_label.text = "SIEG! Dein Imperium herrscht! (Punkte: %d)" % int(p["score"]) if won else "NIEDERLAGE! Öffne Statistik oder 'Setup / Neu' für eine Revanche."
+			if bool(snap.get("finished", false)) or bool(p.get("defeated", false)):
+				banner_label.visible = false
+				_sync_postgame_ui()
 			return
 
 
@@ -1399,6 +1448,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				renderer.selected_building_id = -1
 				_delete_confirm_until_ms = 0
 				_rebuild_action_panel(true)
+				return
+			# Post-game map view: ESC re-opens match summary instead of toggling Pause!
+			if _is_match_ended():
+				_open_summary_panel()
 				return
 			# No selected unit/building and no open HUD modal -> automatically trigger Pause!
 			_on_pause_pressed()
@@ -2337,10 +2390,11 @@ func _rebuild_action_panel(force: bool) -> void:
 			var req_age := str(status_obj.get("required_age", ""))
 			var miss_pr := str(status_obj.get("missing_prereq", ""))
 			var btn := Button.new()
-			btn.custom_minimum_size = Vector2(154, 62) if _is_touch_ui else Vector2(138, 46)
-			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var tile_sz := _action_tile_size()
+			btn.custom_minimum_size = tile_sz
+			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _is_touch_ui else Control.SIZE_SHRINK_BEGIN
 			var disp_lbl := base_lbl
-			var disp_tip := base_tip
+			var disp_tip := "%s\n%s" % [base_lbl.replace("\n", " — "), base_tip] if not base_tip.is_empty() else base_lbl
 			if locked_age or locked_prereq:
 				var req_parts: Array[String] = []
 				if locked_age and not req_age.is_empty():
@@ -2348,35 +2402,35 @@ func _rebuild_action_panel(force: bool) -> void:
 				if locked_prereq and not miss_pr.is_empty():
 					req_parts.append(_building_german_name(miss_pr))
 				disp_lbl = "✕ " + base_lbl.split("\n")[0] + ("\n" + " + ".join(req_parts) if not req_parts.is_empty() else "")
-				disp_tip = "%s\nGesperrt: %s" % [base_tip, reason if not reason.is_empty() else " + ".join(req_parts)]
+				disp_tip = "%s\nGesperrt: %s" % [disp_tip, reason if not reason.is_empty() else " + ".join(req_parts)]
 			elif not affordable:
 				disp_lbl = base_lbl
-				disp_tip = "%s\nZu wenig Rohstoffe: %s" % [base_tip, reason]
+				disp_tip = "%s\nZu wenig Rohstoffe: %s" % [disp_tip, reason]
 			btn.text = disp_lbl
 			_style_hud_action_button(btn, str(binfo.get("icon", "")), disp_tip)
 			var orig_hud := theme_loader.is_sandstone_hud()
 			if locked_age or locked_prereq:
 				if orig_hud:
-					btn.add_theme_stylebox_override("normal", _make_button_style(Color(0.75, 0.68, 0.54, 0.95), Color(0.46, 0.36, 0.22, 0.92), 1, 6, 4))
-					btn.add_theme_stylebox_override("hover", _make_button_style(Color(0.82, 0.75, 0.61, 0.98), Color(0.56, 0.42, 0.22, 0.98), 1, 6, 4))
+					btn.add_theme_stylebox_override("normal", _make_button_style(Color(0.70, 0.63, 0.50, 0.94), Color(0.42, 0.32, 0.18, 0.92), 2, 4, 4))
+					btn.add_theme_stylebox_override("hover", _make_button_style(Color(0.70, 0.63, 0.50, 0.94), Color(0.42, 0.32, 0.18, 0.92), 2, 4, 4))
 					btn.add_theme_color_override("font_color", Color(0.24, 0.17, 0.09))
-					btn.add_theme_color_override("font_hover_color", Color(0.14, 0.09, 0.04))
-					btn.modulate = Color(1.0, 1.0, 1.0, 0.96)
+					btn.modulate = Color(0.84, 0.80, 0.74, 0.92)
 				else:
-					btn.add_theme_stylebox_override("normal", _make_button_style(Color(0.18, 0.16, 0.14, 0.90), Color(0.50, 0.44, 0.36, 0.88), 1, 6, 4))
-					btn.add_theme_stylebox_override("hover", _make_button_style(Color(0.26, 0.22, 0.18, 0.95), Color(0.78, 0.62, 0.36, 0.95), 1, 6, 4))
-					btn.add_theme_color_override("font_color", Color(0.86, 0.82, 0.74))
-					btn.modulate = Color(0.90, 0.88, 0.84, 0.94)
+					btn.add_theme_stylebox_override("normal", _make_button_style(Color(0.16, 0.14, 0.12, 0.90), Color(0.46, 0.40, 0.32, 0.88), 2, 4, 4))
+					btn.add_theme_stylebox_override("hover", _make_button_style(Color(0.22, 0.19, 0.15, 0.95), Color(0.72, 0.58, 0.34, 0.95), 2, 4, 4))
+					btn.add_theme_color_override("font_color", Color(0.84, 0.80, 0.72))
+					btn.modulate = Color(0.82, 0.80, 0.76, 0.90)
+				_add_tile_corner_badge(btn, "🔒", Color(0.95, 0.88, 0.72))
 			elif not affordable:
-				if orig_hud:
-					btn.add_theme_stylebox_override("normal", _make_button_style(Color(0.92, 0.77, 0.68, 0.97), Color(0.68, 0.22, 0.14, 0.95), 2, 6, 4))
-					btn.add_theme_stylebox_override("hover", _make_button_style(Color(0.96, 0.82, 0.73, 1.0), Color(0.80, 0.26, 0.16, 1.0), 2, 6, 4))
-					btn.add_theme_color_override("font_color", Color(0.42, 0.06, 0.02))
-					btn.add_theme_color_override("font_hover_color", Color(0.32, 0.03, 0.01))
-				else:
-					btn.add_theme_stylebox_override("normal", _make_button_style(Color(0.28, 0.13, 0.11, 0.92), Color(0.80, 0.36, 0.28, 0.92), 1, 6, 4))
-					btn.add_theme_stylebox_override("hover", _make_button_style(Color(0.36, 0.17, 0.14, 0.96), Color(0.96, 0.46, 0.36, 1.0), 1, 6, 4))
-					btn.add_theme_color_override("font_color", Color(1.0, 0.82, 0.76))
+				var u_bg := UiThemeManagerScript.unaffordable_bg(orig_hud, _colorblind_mode)
+				var u_bd := UiThemeManagerScript.unaffordable_border(orig_hud, _colorblind_mode)
+				var u_exp := UiThemeManagerScript.HOVER_EXPAND_PX if orig_hud else 0.0
+				btn.add_theme_stylebox_override("normal", UiThemeManagerScript.make_flat(u_bg, u_bd, 3, 4, 4, 4, 0.0))
+				btn.add_theme_stylebox_override("hover", UiThemeManagerScript.make_flat(u_bg if orig_hud else u_bg.lightened(0.08), u_bd, 3, 4, 4, 4, u_exp))
+				btn.add_theme_stylebox_override("pressed", UiThemeManagerScript.make_flat(u_bg.darkened(0.10), u_bd, 3, 4, 4, 4, 0.0))
+				btn.add_theme_stylebox_override("focus", UiThemeManagerScript.make_flat(u_bg, u_bd, 3, 4, 4, 4, 0.0))
+				btn.add_theme_color_override("font_color", Color(0.06, 0.14, 0.32) if (_colorblind_mode and orig_hud) else (Color(0.42, 0.06, 0.02) if orig_hud else Color(0.92, 0.96, 1.0)))
+				_add_tile_corner_badge(btn, "!", UiThemeManagerScript.unaffordable_badge(_colorblind_mode))
 			if _is_touch_ui:
 				btn.mouse_filter = Control.MOUSE_FILTER_PASS
 			var click_reason := reason
@@ -2441,6 +2495,7 @@ func _rebuild_action_panel(force: bool) -> void:
 			if _is_touch_ui:
 				var del_txt := "Sicher?\nAbreißen" if Time.get_ticks_msec() <= _delete_confirm_until_ms else "Abreißen"
 				_add_action_button(del_txt, func() -> void: _trigger_delete_selected_with_confirm(), "cmd_delete")
+			_sync_action_grid_columns()
 			_refresh_selection_portrait()
 			return
 		hint_label.text = "Tippe 'Sammelpunkt' für Zielpunkt." if _is_touch_ui else "Rechtsklick setzt Sammelpunkt | Queue: %d | [Del] Abreißen" % qlen
@@ -2465,7 +2520,8 @@ func _rebuild_action_panel(force: bool) -> void:
 						prog_txt = " (%d%%)" % pct
 				var chip_lbl := ("%dx %s%s" % [gcnt, qname, prog_txt]) if gcnt > 1 else ("%s%s" % [qname, prog_txt])
 				var cancel_idx := grp_end
-				_add_action_button(chip_lbl, func() -> void: bridge.issue_cancel_train(bid, cancel_idx), _unit_kind_to_icon(qname), "Klick bricht letzte Einheit dieser Gruppe ab (100% Erstattung)")
+				var q_badge := ("%d" % gcnt) if gcnt > 1 else ""
+				_add_action_button(chip_lbl, func() -> void: bridge.issue_cancel_train(bid, cancel_idx), _unit_kind_to_icon(qname), "Klick bricht letzte Einheit dieser Gruppe ab (100% Erstattung)", q_badge)
 				grp_start = grp_end + 1
 		elif qlen > 0:
 			_add_action_button("Abbruch\n(100% Zur.)", func() -> void: bridge.issue_cancel_train(bid, 0), "cmd_delete", "Bricht aktuelles Training ab und erstattet Rohstoffe")
@@ -2556,6 +2612,7 @@ func _rebuild_action_panel(force: bool) -> void:
 		else:
 			selection_label.text = "Bereit — Einheit oder Gebäude anklicken"
 			hint_label.text = "[.] Freier Arbeiter | [H] Basis | [Enter] Chat | [ESC] Pause"
+	_sync_action_grid_columns()
 	_refresh_selection_portrait()
 
 
@@ -2590,28 +2647,102 @@ func _format_action_label(raw_label: String) -> String:
 	return out
 
 
+func _action_tile_size() -> Vector2:
+	if _is_touch_ui:
+		return Vector2(154.0, 62.0)
+	# Authentic 1997 proportions: large icon-first square tiles, STRICTLY max 2 rows inside BottomBar!
+	var bot_h := roundf(188.0 * _hud_zoom)
+	var s := clampf(floorf((bot_h - 28.0) * 0.5), 54.0, 114.0)
+	return Vector2(s, s)
+
+
+func _sync_action_grid_columns() -> void:
+	if action_grid == null:
+		return
+	if _is_touch_ui:
+		action_grid.columns = 4
+		return
+	# Count live non-queued-for-deletion children so we keep at most 2 stacked rows!
+	var cnt := 0
+	for ch in action_grid.get_children():
+		if not ch.is_queued_for_deletion():
+			cnt += 1
+	action_grid.columns = maxi(5, int(ceil(float(cnt) / 2.0)))
+
+
+func _add_tile_corner_badge(btn: Button, badge_text: String, badge_col: Color) -> void:
+	if _is_touch_ui or badge_text.is_empty():
+		return
+	var b := Label.new()
+	b.text = badge_text
+	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.anchor_left = 1.0
+	b.anchor_right = 1.0
+	b.anchor_top = 0.0
+	b.anchor_bottom = 0.0
+	b.offset_left = -28.0
+	b.offset_right = -3.0
+	b.offset_top = 2.0
+	b.offset_bottom = 22.0
+	b.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	b.add_theme_font_size_override("font_size", int(round(12.0 * _hud_zoom)))
+	b.add_theme_color_override("font_color", badge_col)
+	b.add_theme_color_override("font_outline_color", Color(0.05, 0.03, 0.01, 0.95))
+	b.add_theme_constant_override("outline_size", 3)
+	btn.add_child(b)
+
+
 func _style_hud_action_button(btn: Button, icon_key: String, tip: String) -> void:
+	var has_icon := false
 	if not icon_key.is_empty():
 		var tex := theme_loader.get_icon(icon_key)
 		if tex != null:
 			btn.icon = tex
 			btn.expand_icon = true
-			btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	if not tip.is_empty():
-		btn.tooltip_text = tip
-	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	btn.add_theme_font_size_override("font_size", 15 if _is_touch_ui else 12)
+			has_icon = true
+	var orig_label := btn.text.strip_edges()
+	var full_tip := tip
+	if not orig_label.is_empty():
+		var clean_lbl := orig_label.replace("\n", " · ")
+		if full_tip.is_empty():
+			full_tip = clean_lbl
+		elif not full_tip.to_lower().contains(clean_lbl.split(" · ")[0].to_lower()):
+			full_tip = "%s\n%s" % [clean_lbl, full_tip]
+	if not full_tip.is_empty():
+		btn.tooltip_text = full_tip
+
+	# Desktop: authentic icon-only tiles (full text shown in hover popup tooltip!)
+	if not _is_touch_ui and has_icon:
+		btn.text = ""
+		btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	else:
+		btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	btn.add_theme_font_size_override("font_size", 15 if _is_touch_ui else int(round(12.0 * _hud_zoom)))
 	if theme_loader.is_sandstone_hud():
-		btn.add_theme_stylebox_override("normal", _make_button_style(Color(0.90, 0.82, 0.65, 0.99), Color(0.38, 0.26, 0.12, 1.0), 2, 6, 4))
-		btn.add_theme_stylebox_override("hover", _make_button_style(Color(0.97, 0.90, 0.74, 1.0), Color(0.56, 0.38, 0.14, 1.0), 2, 6, 4))
-		btn.add_theme_stylebox_override("pressed", _make_button_style(Color(0.78, 0.68, 0.50, 1.0), Color(0.28, 0.18, 0.08, 1.0), 2, 6, 4))
+		# 1997 button design: identical brightness on hover, uniform +3px outward expansion on all 4 sides!
+		var st_n := UiThemeManagerScript.make_flat(Color(0.90, 0.82, 0.65, 0.99), Color(0.36, 0.24, 0.10, 1.0), 2, 4, 4, 4, 0.0)
+		var st_h := UiThemeManagerScript.make_flat(Color(0.90, 0.82, 0.65, 0.99), Color(0.36, 0.24, 0.10, 1.0), 2, 4, 4, 4, UiThemeManagerScript.HOVER_EXPAND_PX)
+		var st_p := UiThemeManagerScript.make_flat(Color(0.78, 0.68, 0.50, 1.0), Color(0.26, 0.16, 0.06, 1.0), 2, 4, 4, 4, 0.0)
+		btn.add_theme_stylebox_override("normal", st_n)
+		btn.add_theme_stylebox_override("hover", st_h)
+		btn.add_theme_stylebox_override("focus", st_n)
+		btn.add_theme_stylebox_override("pressed", st_p)
 		btn.add_theme_color_override("font_color", Color(0.06, 0.03, 0.01))
-		btn.add_theme_color_override("font_hover_color", Color(0.02, 0.01, 0.0))
+		btn.add_theme_color_override("font_hover_color", Color(0.06, 0.03, 0.01))
 		btn.add_theme_color_override("font_pressed_color", Color(0.04, 0.02, 0.0))
 	else:
-		btn.add_theme_stylebox_override("normal", _make_button_style(Color(0.16, 0.13, 0.10, 0.95), Color(0.68, 0.54, 0.30, 0.92), 2, 6, 4))
-		btn.add_theme_stylebox_override("hover", _make_button_style(Color(0.24, 0.19, 0.13, 0.98), Color(0.92, 0.76, 0.40, 1.0), 2, 6, 4))
+		var dk_n := UiThemeManagerScript.make_flat(Color(0.16, 0.13, 0.10, 0.95), Color(0.68, 0.54, 0.30, 0.92), 2, 4, 4, 4, 0.0)
+		var dk_h := UiThemeManagerScript.make_flat(Color(0.24, 0.19, 0.13, 0.98), Color(0.92, 0.76, 0.40, 1.0), 2, 4, 4, 4, 0.0)
+		var dk_p := UiThemeManagerScript.make_flat(Color(0.34, 0.26, 0.15, 1.0), Color(1.0, 0.86, 0.46, 1.0), 2, 4, 4, 4, 0.0)
+		btn.add_theme_stylebox_override("normal", dk_n)
+		btn.add_theme_stylebox_override("hover", dk_h)
+		btn.add_theme_stylebox_override("focus", dk_h)
+		btn.add_theme_stylebox_override("pressed", dk_p)
 		btn.add_theme_color_override("font_color", Color(0.95, 0.91, 0.82))
+		btn.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.86))
+		btn.add_theme_color_override("font_pressed_color", Color(1.0, 0.94, 0.76))
 
 
 func _add_tech_button(bid: int, tech_idx: int, tech_name: String, label: String, researched: Array, icon_key: String = "") -> void:
@@ -2619,28 +2750,33 @@ func _add_tech_button(bid: int, tech_idx: int, tech_name: String, label: String,
 	var btn := Button.new()
 	btn.text = ("✓ " + label.split("\n")[0]) if done else label
 	btn.disabled = done
-	btn.custom_minimum_size = Vector2(154, 62) if _is_touch_ui else Vector2(138, 46)
-	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_hud_action_button(btn, icon_key, "Technologie: %s" % tech_name)
+	btn.custom_minimum_size = _action_tile_size()
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _is_touch_ui else Control.SIZE_SHRINK_BEGIN
+	var tip_txt := "%s (%s)" % [label.replace("\n", " — "), "Erforscht" if done else tech_name]
+	_style_hud_action_button(btn, icon_key, tip_txt)
+	if done:
+		_add_tile_corner_badge(btn, "✓", Color(0.24, 0.78, 1.0) if _colorblind_mode else Color(0.32, 0.96, 0.44))
 	if _is_touch_ui:
 		btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	btn.pressed.connect(func() -> void:
 		bridge.issue_research_tech(bid, tech_idx)
-		audio_mgr.play_sfx("UnitSelect")
+		audio_mgr.play_sfx("UiClick")
 	)
 	action_grid.add_child(btn)
 
 
-func _add_action_button(label: String, callback: Callable, icon_key: String = "", tooltip: String = "") -> void:
+func _add_action_button(label: String, callback: Callable, icon_key: String = "", tooltip: String = "", badge: String = "") -> void:
 	var btn := Button.new()
 	btn.text = label
-	btn.custom_minimum_size = Vector2(154, 62) if _is_touch_ui else Vector2(138, 46)
-	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.custom_minimum_size = _action_tile_size()
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _is_touch_ui else Control.SIZE_SHRINK_BEGIN
 	_style_hud_action_button(btn, icon_key, tooltip)
+	if not badge.is_empty():
+		_add_tile_corner_badge(btn, badge, Color(1.0, 0.92, 0.55))
 	if _is_touch_ui:
 		btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	btn.pressed.connect(func() -> void:
-		audio_mgr.play_sfx("UnitSelect")
+		audio_mgr.play_sfx("UiClick")
 		callback.call()
 	)
 	action_grid.add_child(btn)
@@ -2893,10 +3029,14 @@ func _refresh_diplomacy_panel() -> void:
 
 		if pid != local_pid and not bool(p["defeated"]):
 			var cur_st := str(my_diplo.get(str(pid), "Enemy"))
+			var ally_bg := Color(0.10, 0.34, 0.62, 0.98) if _colorblind_mode else Color(0.14, 0.44, 0.20, 0.98)
+			var ally_bd := Color(0.38, 0.80, 1.0, 1.0) if _colorblind_mode else Color(0.45, 0.96, 0.52, 1.0)
+			var enemy_bg := Color(0.64, 0.30, 0.04, 0.98) if _colorblind_mode else Color(0.50, 0.14, 0.14, 0.98)
+			var enemy_bd := Color(1.0, 0.68, 0.20, 1.0) if _colorblind_mode else Color(1.0, 0.42, 0.38, 1.0)
 			var st_defs := [
-				[0, "Verbündet", Color(0.14, 0.44, 0.20, 0.98), Color(0.45, 0.96, 0.52, 1.0)],
+				[0, "Verbündet", ally_bg, ally_bd],
 				[1, "Neutral", Color(0.46, 0.34, 0.10, 0.98), Color(0.98, 0.80, 0.34, 1.0)],
-				[2, "Feindlich", Color(0.50, 0.14, 0.14, 0.98), Color(1.0, 0.42, 0.38, 1.0)],
+				[2, "Feindlich", enemy_bg, enemy_bd],
 			]
 			var cur_idx := 0 if cur_st == "Ally" else (1 if cur_st == "Neutral" else 2)
 			for sd in st_defs:
@@ -2905,15 +3045,18 @@ func _refresh_diplomacy_panel() -> void:
 				var active := (sidx == cur_idx)
 				var sb_btn := Button.new()
 				sb_btn.text = ("● " + sname) if active else sname
-				sb_btn.custom_minimum_size = Vector2(90 if _is_touch_ui else 76, 42 if _is_touch_ui else 28)
+				sb_btn.custom_minimum_size = Vector2(90 if _is_touch_ui else 82, 42 if _is_touch_ui else 30)
 				if active:
-					sb_btn.add_theme_stylebox_override("normal", _make_button_style(sd[2], sd[3], 2, 6, 4))
-					sb_btn.add_theme_stylebox_override("hover", _make_button_style(sd[2], sd[3], 2, 6, 4))
+					var act_sb := UiThemeManagerScript.make_flat(sd[2], sd[3], 2, 6, 4, 4)
+					sb_btn.add_theme_stylebox_override("normal", act_sb)
+					sb_btn.add_theme_stylebox_override("hover", act_sb)
+					sb_btn.add_theme_stylebox_override("pressed", act_sb)
+					sb_btn.add_theme_stylebox_override("focus", act_sb)
 					sb_btn.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
-				else:
-					sb_btn.add_theme_stylebox_override("normal", _make_button_style(Color(0.14, 0.12, 0.10, 0.85), Color(0.36, 0.32, 0.26, 0.80), 1, 6, 4))
-					sb_btn.add_theme_color_override("font_color", Color(0.72, 0.70, 0.65))
+					sb_btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
+					sb_btn.add_theme_color_override("font_pressed_color", Color(1.0, 1.0, 1.0))
 				sb_btn.pressed.connect(func() -> void:
+					audio_mgr.play_sfx("UiClick")
 					bridge.issue_set_diplomacy(pid, sidx)
 					if not bridge.is_multiplayer_active():
 						bridge.step_local_sandbox()
@@ -2937,131 +3080,306 @@ func _refresh_diplomacy_panel() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Tech Tree Reference Dialog ([T])
+# Modern Visual Tech Tree & Building Progression Dialog ([T]) — Theme-Aware!
 # ---------------------------------------------------------------------------
 
 func _build_tech_tree_panel() -> void:
-	_tech_panel = _make_modal_panel(370.0, 235.0)
+	_tech_panel = _make_modal_panel(540.0, 315.0)
 
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 16)
-	margin.add_theme_constant_override("margin_right", 16)
-	margin.add_theme_constant_override("margin_top", 12)
-	margin.add_theme_constant_override("margin_bottom", 12)
+	margin.add_theme_constant_override("margin_left", 20)
+	margin.add_theme_constant_override("margin_right", 20)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
 	_tech_panel.add_child(margin)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
+	vbox.add_theme_constant_override("separation", 10)
 	margin.add_child(vbox)
 
 	var title := Label.new()
-	title.text = "Technologiebaum & Gebäude-Ketten" if _is_touch_ui else "Technologiebaum & Gebäude-Ketten [T]"
+	title.text = "Technologiebaum & Gebäude-Ketten"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 20)
 	vbox.add_child(title)
 
-	_tech_scroll_label = RichTextLabel.new()
-	_tech_scroll_label.bbcode_enabled = true
-	_tech_scroll_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_child(_tech_scroll_label)
+	_tech_hdr_lbl = Label.new()
+	_tech_hdr_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tech_hdr_lbl.add_theme_font_size_override("font_size", 14)
+	vbox.add_child(_tech_hdr_lbl)
+
+	# 4-Age visual progression bar
+	_tech_age_bar = HBoxContainer.new()
+	_tech_age_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	_tech_age_bar.add_theme_constant_override("separation", 8)
+	vbox.add_child(_tech_age_bar)
+
+	_tech_tabs = TabContainer.new()
+	_tech_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(_tech_tabs)
+
+	# Tab 1: Gebäude-Ketten (Visual icon progression!)
+	var bldg_scroll := ScrollContainer.new()
+	bldg_scroll.name = "Gebäude-Ketten"
+	bldg_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_tech_tabs.add_child(bldg_scroll)
+	var bm := MarginContainer.new()
+	bm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bm.add_theme_constant_override("margin_left", 10)
+	bm.add_theme_constant_override("margin_right", 10)
+	bm.add_theme_constant_override("margin_top", 10)
+	bm.add_theme_constant_override("margin_bottom", 10)
+	bldg_scroll.add_child(bm)
+	_tech_bldg_vbox = VBoxContainer.new()
+	_tech_bldg_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tech_bldg_vbox.add_theme_constant_override("separation", 10)
+	bm.add_child(_tech_bldg_vbox)
+
+	# Tab 2: Technologien nach Gebäude (Visual tech cards!)
+	var tech_scroll := ScrollContainer.new()
+	tech_scroll.name = "Technologien"
+	tech_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_tech_tabs.add_child(tech_scroll)
+	var tm := MarginContainer.new()
+	tm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tm.add_theme_constant_override("margin_left", 10)
+	tm.add_theme_constant_override("margin_right", 10)
+	tm.add_theme_constant_override("margin_top", 10)
+	tm.add_theme_constant_override("margin_bottom", 10)
+	tech_scroll.add_child(tm)
+	_tech_list_vbox = VBoxContainer.new()
+	_tech_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tech_list_vbox.add_theme_constant_override("separation", 12)
+	tm.add_child(_tech_list_vbox)
 
 	var close := Button.new()
 	close.text = "Schließen"
-	if _is_touch_ui:
-		close.custom_minimum_size = Vector2(0, 48)
-	close.pressed.connect(func() -> void: _tech_panel.visible = false)
+	close.custom_minimum_size = Vector2(0, 48 if _is_touch_ui else 38)
+	close.pressed.connect(func() -> void:
+		_tech_panel.visible = false
+		_sync_modal_backdrop()
+	)
 	vbox.add_child(close)
 
 
+func _make_tech_visual_card(icon_key: String, title_txt: String, sub_txt: String, state_txt: String, card_bg: Color, card_bd: Color, title_col: Color, sub_col: Color, state_col: Color) -> PanelContainer:
+	var pc := PanelContainer.new()
+	pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pc.add_theme_stylebox_override("panel", UiThemeManagerScript.make_flat(card_bg, card_bd, 2, 8, 6, 5))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	pc.add_child(h)
+	var tex := theme_loader.get_icon(icon_key) if not icon_key.is_empty() else null
+	if tex != null:
+		var ico := TextureRect.new()
+		ico.custom_minimum_size = Vector2(36, 36)
+		ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ico.texture = tex
+		h.add_child(ico)
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 2)
+	h.add_child(v)
+	var tl := Label.new()
+	tl.text = title_txt
+	tl.add_theme_font_size_override("font_size", 13)
+	tl.add_theme_color_override("font_color", title_col)
+	v.add_child(tl)
+	if not sub_txt.is_empty():
+		var sl := Label.new()
+		sl.text = sub_txt
+		sl.add_theme_font_size_override("font_size", 11)
+		sl.add_theme_color_override("font_color", sub_col)
+		v.add_child(sl)
+	if not state_txt.is_empty():
+		var st := Label.new()
+		st.text = state_txt
+		st.add_theme_font_size_override("font_size", 11)
+		st.add_theme_color_override("font_color", state_col)
+		v.add_child(st)
+	return pc
+
+
 func _refresh_tech_tree_panel() -> void:
+	if _tech_bldg_vbox == null or _tech_list_vbox == null or _tech_age_bar == null:
+		return
+	for box in [_tech_age_bar, _tech_bldg_vbox, _tech_list_vbox]:
+		for ch in box.get_children():
+			ch.queue_free()
+
 	var me := _local_player_dict()
 	var done: Array = me.get("techs", [])
+	var cur_age := str(me.get("age", "Stone"))
+	var age_order := ["Stone", "Tool", "Bronze", "Iron"]
+	var age_names := ["Steinzeit", "Werkzeugzeit", "Bronzezeit", "Eisenzeit"]
+	var cur_age_idx := maxi(age_order.find(cur_age), 0)
 	var orig := theme_loader.is_sandstone_hud()
-	var c_done := "#0f5c22" if orig else "#66ff88"
-	var c_avail := "#2a1a0a" if orig else "#d8d2c4"
-	var c_lock := "#5e503d" if orig else "#a69d90"
-	var c_ok := "#6b3800" if orig else "#ffe28a"
-	var mk := func(key: String, txt: String) -> String:
-		return ("[color=%s][b][✓ %s][/b][/color]" % [c_done, txt]) if done.has(key) else ("[color=%s]%s[/color]" % [c_avail, txt])
-	var b_state := func(idx: int, label_txt: String) -> String:
-		var raw := bridge.get_building_status_json(idx)
-		var st = JSON.parse_string(raw) if not raw.is_empty() else {}
-		if st is Dictionary and (bool(st.get("locked_age", false)) or bool(st.get("locked_prereq", false))):
-			return "[color=%s]🔒 %s[/color]" % [c_lock, label_txt]
-		return "[color=%s][b]✓ %s[/b][/color]" % [c_ok, label_txt]
-	var lines := [
-		"[b]Aktuelles Zeitalter:[/b] %s  |  [b]Volk:[/b] %s" % [_age_label(str(me.get("age", "Stone"))), str(me.get("civ", "Greek"))],
-		"",
-		"[b]Gebäude-Ketten (Live-Freischaltung):[/b]",
-		"  • [b]Wirtschaft:[/b] %s → %s → %s   |   %s   |   %s" % [
-			b_state.call(2, "Kornspeicher"),
-			b_state.call(8, "Marktplatz (Werkz.)"),
-			b_state.call(9, "Feld (Werkz.)"),
-			b_state.call(3, "Lagergrube"),
-			b_state.call(16, "Hafen (Küste)"),
-		],
-		"  • [b]Verteidigung:[/b] %s → %s & %s" % [
-			b_state.call(2, "Kornspeicher"),
-			b_state.call(7, "Wachturm (Werkz.)"),
-			b_state.call(10, "Steinmauer (Werkz.)"),
-		],
-		"  • [b]Militär:[/b] %s → %s & %s → %s / %s / %s" % [
-			b_state.call(4, "Kaserne"),
-			b_state.call(5, "Schießanlage (Werkz.)"),
-			b_state.call(6, "Stall (Werkz.)"),
-			b_state.call(11, "Tempel (Bronze)"),
-			b_state.call(12, "Akademie (Bronze)"),
-			b_state.call(13, "Belagerung (Bronze)"),
-		],
-		"  • [b]Endgame:[/b] %s   →   %s" % [
-			b_state.call(14, "Regierungszentrum (Bronze)"),
-			b_state.call(15, "Weltwunder (Eisen)"),
-		],
-		"",
-		"[b]Lagergrube (Kampf & Rüstung):[/b] %s | %s | %s | %s | %s | %s | %s | %s | %s" % [
-			mk.call("HuntingDogs", "Jagdhunde"),
-			mk.call("Toolworking", "Werkzeuge"),
-			mk.call("Metalworking", "Metallbau"),
-			mk.call("Metallurgy", "Metallurgie"),
-			mk.call("LeatherArmor", "Lederrüst."),
-			mk.call("ScaleArmor", "Schuppenr."),
-			mk.call("ChainMail", "Kettenhemd"),
-			mk.call("BronzeShield", "Bronzeschild"),
-			mk.call("IronShield", "Eisenschild"),
-		],
-		"",
-		"[b]Marktplatz (Wirtschaft & Rad):[/b] %s | %s | %s | %s | %s | %s | %s | %s" % [
-			mk.call("Woodworking", "Holzfällerei"),
-			mk.call("Artisanship", "Handwerk"),
-			mk.call("Domestication", "Domestikation"),
-			mk.call("Plow", "Pflug"),
-			mk.call("GoldMining", "Goldabbau"),
-			mk.call("StoneMining", "Steinabbau"),
-			mk.call("Wheel", "Rad [Streitwagen]"),
-			mk.call("Coinage", "Münzwesen"),
-		],
-		"",
-		"[b]Kornspeicher (Verteidigung):[/b] %s | %s | %s | %s" % [
-			mk.call("GuardTower", "Wachturm"),
-			mk.call("BallistaTower", "Ballistaturm"),
-			mk.call("MediumWall", "Mittl. Mauer"),
-			mk.call("FortifiedWall", "Festungsmauer"),
-		],
-		"",
-		"[b]Regierungszentrum:[/b] %s | %s | %s" % [
-			mk.call("Architecture", "Architektur"),
-			mk.call("Writing", "Schrift"),
-			mk.call("Engineering", "Ingenieurwesen"),
-		],
-		"",
-		"[b]Tempel (Priester):[/b] %s | %s | %s" % [
-			mk.call("Medicine", "Medizin"),
-			mk.call("Mysticism", "Mystik"),
-			mk.call("Monotheism", "Monotheismus"),
-		],
-		"",
-		"[b]Einheiten-Klassen:[/b] Kaserne (Keule/Axt/Schleuder/Schwert) | Schießanlage (Bogen/Komposit/Streitwagen-Bog./Ber. Bog.) | Stall (Späher/Streitwagen/Kavallerie/Kriegselefant) | Akademie (Hoplit) | Belagerung (Katapult/Ballista) | Tempel (Priester) | Hafen (Fischer/Handel/Galeere/Trireme/Transport)",
+
+	var c_title := Color(0.06, 0.03, 0.01) if orig else Color(0.97, 0.93, 0.84)
+	var c_sub := Color(0.32, 0.22, 0.10) if orig else Color(0.75, 0.72, 0.64)
+	var c_ok := UiThemeManagerScript.status_ok_color(orig, _colorblind_mode)
+	var c_lock := Color(0.45, 0.36, 0.25) if orig else Color(0.62, 0.58, 0.52)
+	var c_card_ok_bg := Color(0.96, 0.92, 0.82, 0.98) if orig else Color(0.14, 0.12, 0.09, 0.96)
+	var c_card_done_bg := (Color(0.84, 0.91, 0.98, 0.98) if _colorblind_mode else Color(0.86, 0.95, 0.84, 0.98)) if orig else (Color(0.08, 0.20, 0.30, 0.96) if _colorblind_mode else Color(0.10, 0.22, 0.13, 0.96))
+	var c_card_lock_bg := Color(0.84, 0.78, 0.66, 0.88) if orig else Color(0.09, 0.085, 0.075, 0.88)
+	var c_bd_norm := Color(0.48, 0.34, 0.16, 0.95) if orig else Color(0.56, 0.45, 0.24, 0.90)
+
+	var civ_name := str(me.get("civ", "Greek"))
+	_tech_hdr_lbl.text = "Volk: %s   ·   Zeitalter: %s   ·   Erforschte Technologien: %d" % [civ_name, _age_label(cur_age), done.size()]
+	_tech_hdr_lbl.add_theme_color_override("font_color", c_sub)
+
+	for i in range(4):
+		var reached := i <= cur_age_idx
+		var is_cur := i == cur_age_idx
+		var pill := PanelContainer.new()
+		var pbg := c_card_done_bg if is_cur else (c_card_ok_bg if reached else c_card_lock_bg)
+		var pbd := c_ok if is_cur else c_bd_norm
+		pill.add_theme_stylebox_override("panel", UiThemeManagerScript.make_flat(pbg, pbd, 2 if is_cur else 1, 12, 5, 4))
+		var pl := Label.new()
+		pl.text = ("★ " + age_names[i]) if is_cur else (("✓ " + age_names[i]) if reached else age_names[i])
+		pl.add_theme_font_size_override("font_size", 13)
+		pl.add_theme_color_override("font_color", c_ok if reached else c_lock)
+		pill.add_child(pl)
+		_tech_age_bar.add_child(pill)
+		if i < 3:
+			var arr := Label.new()
+			arr.text = "→"
+			arr.add_theme_color_override("font_color", c_sub)
+			_tech_age_bar.add_child(arr)
+
+	var bldg_groups := [
+		{
+			"name": "Wirtschaft & Hafen",
+			"items": [
+				[2, "Kornspeicher", "bldg_granary", "Steinzeit · 120H"],
+				[8, "Marktplatz", "bldg_market", "Werkz. + Kornspeicher · 150H"],
+				[9, "Weizenfeld", "bldg_farm", "Werkz. + Marktplatz · 75H"],
+				[3, "Lagergrube", "bldg_storage_pit", "Steinzeit · 120H"],
+				[16, "Hafen", "bldg_dock", "Steinzeit (Küste) · 100H"],
+			],
+		},
+		{
+			"name": "Militär & Verteidigung",
+			"items": [
+				[4, "Kaserne", "bldg_barracks", "Steinzeit · 125H"],
+				[5, "Schießanlage", "bldg_archery_range", "Werkz. + Kaserne · 150H"],
+				[6, "Stall", "bldg_stable", "Werkz. + Kaserne · 150H"],
+				[7, "Wachturm", "bldg_watch_tower", "Werkz. + Kornspeicher · 150S"],
+				[10, "Steinmauer", "bldg_stone_wall", "Werkz. + Kornspeicher · 5S"],
+			],
+		},
+		{
+			"name": "Bronze- & Eisenzeit (Endgame)",
+			"items": [
+				[11, "Tempel", "bldg_temple", "Bronzezeit · 200H"],
+				[12, "Akademie", "bldg_academy", "Bronzezeit · 200H"],
+				[13, "Belagerungswerkstatt", "bldg_siege_workshop", "Bronzezeit · 200H"],
+				[14, "Regierungszentrum", "bldg_government_center", "Bronzezeit · 175H"],
+				[15, "Weltwunder", "bldg_wonder", "Eisenzeit · 1000 H/G/S"],
+			],
+		},
 	]
-	_tech_scroll_label.text = "\n".join(lines)
+	for grp in bldg_groups:
+		var gh := Label.new()
+		gh.text = str(grp["name"])
+		gh.add_theme_font_size_override("font_size", 15)
+		gh.add_theme_color_override("font_color", c_title)
+		_tech_bldg_vbox.add_child(gh)
+		var ggrid := GridContainer.new()
+		ggrid.columns = 2 if _is_touch_ui else 3
+		ggrid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ggrid.add_theme_constant_override("h_separation", 8)
+		ggrid.add_theme_constant_override("v_separation", 8)
+		_tech_bldg_vbox.add_child(ggrid)
+		for it in grp["items"]:
+			var bidx: int = int(it[0])
+			var raw := bridge.get_building_status_json(bidx)
+			var st = JSON.parse_string(raw) if not raw.is_empty() else {}
+			var locked := (st is Dictionary) and (bool(st.get("locked_age", false)) or bool(st.get("locked_prereq", false)))
+			var card := _make_tech_visual_card(
+				str(it[2]),
+				str(it[1]),
+				str(it[3]),
+				"🔒 Gesperrt" if locked else "✓ Freigeschaltet",
+				c_card_lock_bg if locked else c_card_ok_bg,
+				c_bd_norm if locked else c_ok,
+				c_lock if locked else c_title,
+				c_sub,
+				c_lock if locked else c_ok,
+			)
+			ggrid.add_child(card)
+
+	var tech_groups := [
+		{
+			"name": "Lagergrube — Kampf, Rüstung & Jagd",
+			"items": [
+				["HuntingDogs", "Jagdhunde", "res_gazelle", "75N · Jäger +30% Tempo"],
+				["Toolworking", "Werkzeuge", "stat_attack", "120N · Nahkampf +2"],
+				["Metalworking", "Metallbau", "stat_attack", "200N 120G · Nahkampf +2"],
+				["Metallurgy", "Metallurgie", "stat_attack", "300N 180G · Nahkampf +3"],
+				["LeatherArmor", "Lederrüstung", "stat_armor", "100N · Rüstung +2"],
+				["ScaleArmor", "Schuppenrüstung", "stat_armor", "150N 80G · Rüstung +2"],
+				["ChainMail", "Kettenhemd", "stat_armor", "220N 140G · Rüstung +2"],
+				["BronzeShield", "Bronzeschild", "stat_shield", "150N 80G · Fern-Rüstung +1"],
+				["IronShield", "Eisenschild", "stat_shield", "220N 160G · Fern-Rüstung +2"],
+			],
+		},
+		{
+			"name": "Marktplatz — Wirtschaft, Bergbau & Rad",
+			"items": [
+				["Woodworking", "Holzfällerei", "res_wood", "120N 75H · Holz +20% / Reichw. +1"],
+				["Artisanship", "Handwerk", "res_wood", "170N 150H · Holz +20% / Reichw. +1"],
+				["Domestication", "Domestikation", "bldg_farm", "200N 50H · Felder +75 Nahrung"],
+				["Plow", "Pflug", "bldg_farm", "250N 75H · Felder +75 Nahrung"],
+				["GoldMining", "Goldabbau", "res_gold", "120N 100H · Gold-Sammeln +30%"],
+				["StoneMining", "Steinabbau", "res_stone", "120N 100H · Stein-Sammeln +30%"],
+				["Wheel", "Rad", "unit_chariot", "175N 75H · Bewohner +30% & Streitwagen"],
+				["Coinage", "Münzwesen", "res_gold", "100N 100G · Tribut ohne Steuer"],
+			],
+		},
+		{
+			"name": "Kornspeicher, Tempel & Regierungszentrum",
+			"items": [
+				["GuardTower", "Wachturm-Upgrade", "bldg_watch_tower", "200N 100S · Turm +HP & Angriff"],
+				["BallistaTower", "Ballistaturm", "bldg_watch_tower", "300N 200S · Schwerer Turm"],
+				["MediumWall", "Mittlere Mauer", "bldg_stone_wall", "180N 100S · Mauer +HP"],
+				["FortifiedWall", "Festungsmauer", "bldg_stone_wall", "300N 175S · Maximale Mauer-HP"],
+				["Medicine", "Medizin", "cmd_heal", "150G · Priester heilen schneller"],
+				["Mysticism", "Mystik", "unit_priest", "120G · Priester +HP"],
+				["Monotheism", "Monotheismus", "bldg_temple", "350G · Gebäude & Priester bekehren"],
+				["Architecture", "Architektur", "bldg_government_center", "150N 175H · Gebäude +20% HP"],
+				["Writing", "Schrift", "bldg_government_center", "200N · Gemeinsame Kartensicht"],
+				["Engineering", "Ingenieurwesen", "unit_catapult", "200N 120H · Belagerung +2 Reichw."],
+			],
+		},
+	]
+	for tgrp in tech_groups:
+		var th := Label.new()
+		th.text = str(tgrp["name"])
+		th.add_theme_font_size_override("font_size", 15)
+		th.add_theme_color_override("font_color", c_title)
+		_tech_list_vbox.add_child(th)
+		var tgrid := GridContainer.new()
+		tgrid.columns = 2 if _is_touch_ui else 3
+		tgrid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tgrid.add_theme_constant_override("h_separation", 8)
+		tgrid.add_theme_constant_override("v_separation", 8)
+		_tech_list_vbox.add_child(tgrid)
+		for tit in tgrp["items"]:
+			var is_done := done.has(str(tit[0]))
+			var tcard := _make_tech_visual_card(
+				str(tit[2]),
+				str(tit[1]),
+				str(tit[3]),
+				"✓ Erforscht" if is_done else "Verfügbar",
+				c_card_done_bg if is_done else c_card_ok_bg,
+				c_ok if is_done else c_bd_norm,
+				c_ok if is_done else c_title,
+				c_sub,
+				c_ok if is_done else c_sub,
+			)
+			tgrid.add_child(tcard)
 
 
 # --- Top Bar & Multiplayer Callbacks ---
@@ -3075,14 +3393,32 @@ func _on_speed_pressed() -> void:
 	_update_speed_button_label()
 
 
+func _is_match_ended() -> bool:
+	if _latest_snapshot.is_empty():
+		return false
+	if bool(_latest_snapshot.get("finished", false)):
+		return true
+	var lp := _local_player_dict()
+	return not lp.is_empty() and bool(lp.get("defeated", false))
+
+
 func _on_pause_pressed() -> void:
+	if _is_match_ended():
+		_paused = false
+		_sync_pause_ui()
+		_open_summary_panel()
+		return
 	_paused = not _paused
 	_sync_pause_ui()
 	_update_mouse_confinement()
 
 
 func _sync_pause_ui() -> void:
+	var ended := _is_match_ended()
+	if ended:
+		_paused = false
 	if pause_btn != null:
+		pause_btn.visible = (_app_screen == AppScreen.IN_GAME and not ended)
 		pause_btn.text = "▶" if _paused else "⏸"
 		pause_btn.tooltip_text = "Spiel fortsetzen" if _paused else "Spiel pausieren"
 		if _paused:
@@ -3090,10 +3426,81 @@ func _sync_pause_ui() -> void:
 			pause_btn.add_theme_color_override("font_color", Color(1.0, 0.98, 0.88))
 		else:
 			_apply_hud_theme_styling()
+	if speed_btn != null:
+		speed_btn.visible = (_app_screen == AppScreen.IN_GAME and not ended)
 	if _pause_overlay_panel != null:
-		_pause_overlay_panel.visible = (_app_screen == AppScreen.IN_GAME and _paused and not _any_modal_open())
+		_pause_overlay_panel.visible = (_app_screen == AppScreen.IN_GAME and _paused and not ended and not _any_modal_open())
 	if _pause_overlay_lbl != null:
 		_pause_overlay_lbl.text = "⏸  SPIEL PAUSIERT"
+
+
+func _build_postgame_bar() -> void:
+	_postgame_bar = PanelContainer.new()
+	_postgame_bar.visible = false
+	_postgame_bar.anchor_left = 0.5
+	_postgame_bar.anchor_right = 0.5
+	_postgame_bar.anchor_top = 0.0
+	_postgame_bar.anchor_bottom = 0.0
+	_postgame_bar.offset_left = -350.0
+	_postgame_bar.offset_right = 350.0
+	_postgame_bar.offset_top = 58.0
+	_postgame_bar.offset_bottom = 104.0
+	canvas_layer.add_child(_postgame_bar)
+
+	var m := MarginContainer.new()
+	m.add_theme_constant_override("margin_left", 14)
+	m.add_theme_constant_override("margin_right", 14)
+	m.add_theme_constant_override("margin_top", 6)
+	m.add_theme_constant_override("margin_bottom", 6)
+	_postgame_bar.add_child(m)
+
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 10)
+	m.add_child(h)
+
+	_postgame_lbl = Label.new()
+	_postgame_lbl.text = "GEFECHT BEENDET — Kartenansicht"
+	_postgame_lbl.add_theme_font_size_override("font_size", 15)
+	h.add_child(_postgame_lbl)
+
+	var b_stats := Button.new()
+	b_stats.text = "Statistik"
+	b_stats.pressed.connect(func() -> void: _open_summary_panel())
+	h.add_child(b_stats)
+
+	var b_new := Button.new()
+	b_new.text = "Neues Gefecht"
+	b_new.pressed.connect(func() -> void:
+		_close_all_modals()
+		_setup_panel.visible = true
+		_sync_modal_backdrop()
+	)
+	h.add_child(b_new)
+
+	var b_menu := Button.new()
+	b_menu.text = "Hauptmenü"
+	b_menu.pressed.connect(func() -> void:
+		_close_all_modals()
+		if bridge.is_multiplayer_active():
+			bridge.return_to_lobby()
+		_set_app_screen(AppScreen.MAIN_MENU)
+	)
+	h.add_child(b_menu)
+
+
+func _sync_postgame_ui() -> void:
+	var ended := (_app_screen == AppScreen.IN_GAME and _is_match_ended())
+	if _postgame_bar != null:
+		_postgame_bar.visible = ended and not _any_modal_open()
+		if ended and _postgame_lbl != null:
+			var lp := _local_player_dict()
+			var won := bool(_latest_snapshot.get("finished", false)) and not lp.is_empty() and (int(_latest_snapshot.get("winner_team", -1)) == int(lp.get("team", -2))) and not bool(lp.get("defeated", false))
+			_postgame_lbl.text = "★ SIEG — Kartenansicht" if won else "NIEDERLAGE — Kartenansicht"
+	if pause_btn != null and _app_screen == AppScreen.IN_GAME:
+		pause_btn.visible = not ended
+	if speed_btn != null and _app_screen == AppScreen.IN_GAME:
+		speed_btn.visible = not ended
 
 
 func _build_pause_overlay() -> void:
@@ -3191,13 +3598,43 @@ func _sync_theme_everywhere() -> void:
 	if _theme_quick_gfx_opt != null and idx >= 0:
 		_theme_quick_gfx_opt.selected = idx
 	if _theme_quick_sfx_opt != null:
-		_theme_quick_sfx_opt.selected = 0 if audio_mgr.sfx_theme == ThemeLoader.THEME_ORIGINAL else 1
+		var sidx := 0
+		for i in range(SFX_MODES.size()):
+			if str(SFX_MODES[i]["key"]) == audio_mgr.sfx_theme:
+				sidx = i
+				break
+		_theme_quick_sfx_opt.selected = sidx
 	if _settings_sfx_opt != null:
-		_settings_sfx_opt.selected = 0 if audio_mgr.sfx_theme == ThemeLoader.THEME_ORIGINAL else 1
+		var sidx2 := 0
+		for i in range(SFX_MODES.size()):
+			if str(SFX_MODES[i]["key"]) == audio_mgr.sfx_theme:
+				sidx2 = i
+				break
+		_settings_sfx_opt.selected = sidx2
 	if _theme_quick_music_opt != null:
-		_theme_quick_music_opt.selected = 0 if audio_mgr.music_theme == ThemeLoader.THEME_ORIGINAL else 1
+		var midx := 0
+		for i in range(MUSIC_MODES.size()):
+			if str(MUSIC_MODES[i]["key"]) == audio_mgr.music_theme:
+				midx = i
+				break
+		_theme_quick_music_opt.selected = midx
 	if _settings_music_opt != null:
-		_settings_music_opt.selected = 0 if audio_mgr.music_theme == ThemeLoader.THEME_ORIGINAL else 1
+		var midx2 := 0
+		for i in range(MUSIC_MODES.size()):
+			if str(MUSIC_MODES[i]["key"]) == audio_mgr.music_theme:
+				midx2 = i
+				break
+		_settings_music_opt.selected = midx2
+	if _settings_pl_1997_btn != null:
+		_settings_pl_1997_btn.text = "1997: AN" if bool(audio_mgr.music_playlist_sources.get("original_1997", true)) else "1997: AUS"
+	if _settings_pl_pixel_btn != null:
+		_settings_pl_pixel_btn.text = "Pixel: AN" if bool(audio_mgr.music_playlist_sources.get("pixel_classic", true)) else "Pixel: AUS"
+	if _settings_pl_0ad_btn != null:
+		_settings_pl_0ad_btn.text = "0 A.D.: AN" if bool(audio_mgr.music_playlist_sources.get("0ad_ancient", true)) else "0 A.D.: AUS"
+	if _settings_pl_shuffle_btn != null:
+		_settings_pl_shuffle_btn.text = "Zufall: AN" if audio_mgr.music_shuffle else "Zufall: AUS"
+	if _settings_colorblind_btn != null:
+		_settings_colorblind_btn.text = "Rot-Grün-Schwäche-Modus: AN" if _colorblind_mode else "Rot-Grün-Schwäche-Modus: AUS"
 	var hud_idx := 0 if theme_loader.hud_style == "auto" else (1 if theme_loader.hud_style == "original_1997" else 2)
 	if _theme_quick_hud_opt != null:
 		_theme_quick_hud_opt.selected = hud_idx
@@ -3205,6 +3642,7 @@ func _sync_theme_everywhere() -> void:
 		_settings_hud_opt.selected = hud_idx
 	_refresh_track_labels()
 	if renderer != null:
+		renderer.colorblind_mode = _colorblind_mode
 		renderer.invalidate_chunks()
 	if minimap != null:
 		minimap.is_original_theme = theme_loader.is_original()
@@ -3216,6 +3654,10 @@ func _sync_theme_everywhere() -> void:
 	_rebuild_action_panel(true)
 	_refresh_menu_backdrops()
 	_sync_music_play_icons()
+	if _tech_panel != null and _tech_panel.visible:
+		_refresh_tech_tree_panel()
+	if _summary_panel != null and _summary_panel.visible:
+		_refresh_summary_panel()
 
 
 func _refresh_track_labels() -> void:
@@ -3405,7 +3847,6 @@ func _build_multiplayer_panel() -> void:
 	login_btn.text = "▶  Verbinden & Einloggen"
 	login_btn.custom_minimum_size = Vector2(0, 40)
 	login_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	login_btn.add_theme_stylebox_override("normal", _make_card_style(Color(0.36, 0.25, 0.09, 0.96), Color(1.0, 0.84, 0.40, 1.0), 2, 6))
 	login_btn.pressed.connect(_on_login_pressed)
 	auth_btns.add_child(login_btn)
 
@@ -3484,7 +3925,6 @@ func _build_multiplayer_panel() -> void:
 	_mp_join_btn = Button.new()
 	_mp_join_btn.text = "➡  Ausgewählter Lobby beitreten (oder Doppelklick)"
 	_mp_join_btn.custom_minimum_size = Vector2(0, 38)
-	_mp_join_btn.add_theme_stylebox_override("normal", _make_card_style(Color(0.14, 0.36, 0.18, 0.96), Color(0.45, 0.90, 0.50, 1.0), 2, 6))
 	_mp_join_btn.pressed.connect(_on_join_lobby_pressed)
 	_mp_browser_view.add_child(_mp_join_btn)
 
@@ -3577,7 +4017,6 @@ func _build_multiplayer_panel() -> void:
 	var create_btn := Button.new()
 	create_btn.text = "+  Neue Lobby erstellen"
 	create_btn.custom_minimum_size = Vector2(0, 38)
-	create_btn.add_theme_stylebox_override("normal", _make_card_style(Color(0.36, 0.25, 0.09, 0.96), Color(1.0, 0.84, 0.40, 1.0), 2, 6))
 	create_btn.pressed.connect(_on_create_lobby_pressed)
 	_mp_browser_view.add_child(create_btn)
 
@@ -3601,16 +4040,15 @@ func _build_multiplayer_panel() -> void:
 	_mp_room_info_lbl.add_theme_color_override("font_color", Color(0.80, 0.78, 0.70))
 	_mp_room_view.add_child(_mp_room_info_lbl)
 
-	var slots_frame := PanelContainer.new()
-	slots_frame.add_theme_stylebox_override("panel", _make_card_style(Color(0.06, 0.055, 0.048, 0.95), Color(0.45, 0.36, 0.20, 0.90), 1, 6))
-	_mp_room_view.add_child(slots_frame)
+	_mp_slots_frame = PanelContainer.new()
+	_mp_room_view.add_child(_mp_slots_frame)
 
 	var sm := MarginContainer.new()
 	sm.add_theme_constant_override("margin_left", 10)
 	sm.add_theme_constant_override("margin_right", 10)
 	sm.add_theme_constant_override("margin_top", 8)
 	sm.add_theme_constant_override("margin_bottom", 8)
-	slots_frame.add_child(sm)
+	_mp_slots_frame.add_child(sm)
 
 	_mp_room_slots_box = VBoxContainer.new()
 	_mp_room_slots_box.add_theme_constant_override("separation", 5)
@@ -3706,7 +4144,6 @@ func _build_multiplayer_panel() -> void:
 	_mp_room_ready_btn.text = "✓  Ich bin bereit!"
 	_mp_room_ready_btn.custom_minimum_size = Vector2(0, 42)
 	_mp_room_ready_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_mp_room_ready_btn.add_theme_stylebox_override("normal", _make_card_style(Color(0.14, 0.40, 0.18, 0.96), Color(0.46, 0.95, 0.52, 1.0), 2, 6))
 	_mp_room_ready_btn.pressed.connect(_on_toggle_ready_pressed)
 	room_btns.add_child(_mp_room_ready_btn)
 
@@ -3714,7 +4151,6 @@ func _build_multiplayer_panel() -> void:
 	_mp_room_start_btn.text = "▶  Match jetzt starten"
 	_mp_room_start_btn.custom_minimum_size = Vector2(0, 42)
 	_mp_room_start_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_mp_room_start_btn.add_theme_stylebox_override("normal", _make_card_style(Color(0.38, 0.26, 0.08, 0.96), Color(1.0, 0.86, 0.38, 1.0), 2, 6))
 	_mp_room_start_btn.pressed.connect(_on_start_match_pressed)
 	room_btns.add_child(_mp_room_start_btn)
 
@@ -4771,14 +5207,43 @@ func _build_modern_topbar_controls() -> void:
 
 
 func _build_selection_portrait_card() -> void:
+	# Framed dark contrasting selection card (inspired by original 1997 left info box, modernized with icons!)
+	_sel_card_panel = PanelContainer.new()
+	_sel_card_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sel_card_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_sel_card_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.08, 0.065, 0.05, 0.95), Color(0.62, 0.46, 0.24, 1.0), 2, 5))
+	left_info.add_child(_sel_card_panel)
+	left_info.move_child(_sel_card_panel, 0)
+
+	var cm := MarginContainer.new()
+	cm.add_theme_constant_override("margin_left", 10)
+	cm.add_theme_constant_override("margin_right", 10)
+	cm.add_theme_constant_override("margin_top", 8)
+	cm.add_theme_constant_override("margin_bottom", 8)
+	_sel_card_panel.add_child(cm)
+
+	var cv := VBoxContainer.new()
+	cv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cv.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cv.add_theme_constant_override("separation", 6)
+	cm.add_child(cv)
+
+	_sel_title_lbl = Label.new()
+	_sel_title_lbl.text = "Bereit"
+	_sel_title_lbl.add_theme_font_size_override("font_size", 17)
+	_sel_title_lbl.add_theme_color_override("font_color", Color(0.99, 0.92, 0.70))
+	_sel_title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	cv.add_child(_sel_title_lbl)
+
 	_sel_portrait_row = HBoxContainer.new()
-	_sel_portrait_row.add_theme_constant_override("separation", 8)
-	left_info.add_child(_sel_portrait_row)
-	left_info.move_child(_sel_portrait_row, 0)
+	_sel_portrait_row.add_theme_constant_override("separation", 10)
+	_sel_portrait_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cv.add_child(_sel_portrait_row)
 
 	var frame := PanelContainer.new()
-	frame.custom_minimum_size = Vector2(56, 56)
-	frame.add_theme_stylebox_override("panel", _make_card_style(Color(0.06, 0.05, 0.04, 0.96), Color(0.55, 0.42, 0.22, 1.0), 2, 3))
+	frame.custom_minimum_size = Vector2(68, 68)
+	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	frame.add_theme_stylebox_override("panel", _make_card_style(Color(0.04, 0.035, 0.03, 0.98), Color(0.76, 0.58, 0.28, 1.0), 2, 4))
 	_sel_portrait_row.add_child(frame)
 
 	_sel_portrait = TextureRect.new()
@@ -4788,35 +5253,145 @@ func _build_selection_portrait_card() -> void:
 
 	var stat_col := VBoxContainer.new()
 	stat_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stat_col.add_theme_constant_override("separation", 4)
+	stat_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stat_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	stat_col.add_theme_constant_override("separation", 6)
 	_sel_portrait_row.add_child(stat_col)
 
+	var hp_wrap := Control.new()
+	hp_wrap.custom_minimum_size = Vector2(0, 20)
+	hp_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stat_col.add_child(hp_wrap)
+
 	_sel_hp_bar = ProgressBar.new()
+	_sel_hp_bar.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_sel_hp_bar.min_value = 0.0
 	_sel_hp_bar.max_value = 100.0
 	_sel_hp_bar.value = 100.0
 	_sel_hp_bar.show_percentage = false
-	_sel_hp_bar.custom_minimum_size = Vector2(0, 10)
-	_sel_hp_bar.add_theme_stylebox_override("background", _make_card_style(Color(0.18, 0.05, 0.05, 1.0), Color(0.35, 0.28, 0.16, 1.0), 1, 2))
-	_sel_hp_bar.add_theme_stylebox_override("fill", _make_card_style(Color(0.18, 0.82, 0.24, 1.0), Color(0.35, 0.96, 0.40, 1.0), 0, 2))
-	stat_col.add_child(_sel_hp_bar)
+	_sel_hp_bar.add_theme_stylebox_override("background", _make_card_style(Color(0.28, 0.05, 0.05, 1.0), Color(0.45, 0.34, 0.18, 1.0), 1, 3))
+	_sel_hp_bar.add_theme_stylebox_override("fill", _make_card_style(Color(0.16, 0.78, 0.22, 1.0), Color(0.32, 0.94, 0.38, 1.0), 0, 3))
+	hp_wrap.add_child(_sel_hp_bar)
+
+	_sel_hp_lbl = Label.new()
+	_sel_hp_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_sel_hp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sel_hp_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_sel_hp_lbl.add_theme_font_size_override("font_size", 13)
+	_sel_hp_lbl.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
+	_sel_hp_lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.95))
+	_sel_hp_lbl.add_theme_constant_override("outline_size", 3)
+	hp_wrap.add_child(_sel_hp_lbl)
+
+	# Modern icon-stat pill row (Resource carry, Attack, Armor, Queue, Passengers)
+	_sel_icons_row = HBoxContainer.new()
+	_sel_icons_row.add_theme_constant_override("separation", 10)
+	stat_col.add_child(_sel_icons_row)
 
 	_sel_stats_lbl = Label.new()
 	_sel_stats_lbl.text = ""
-	_sel_stats_lbl.add_theme_font_size_override("font_size", 12)
+	_sel_stats_lbl.visible = false
+	_sel_stats_lbl.add_theme_font_size_override("font_size", 13)
+	_sel_stats_lbl.add_theme_color_override("font_color", Color(0.90, 0.86, 0.76))
 	_sel_stats_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD
 	stat_col.add_child(_sel_stats_lbl)
+
+	# Move scene's selection_label & hint_label inside the framed card for idle state only
+	if selection_label != null and selection_label.get_parent() == left_info:
+		left_info.remove_child(selection_label)
+		cv.add_child(selection_label)
+		selection_label.visible = false
+	if hint_label != null and hint_label.get_parent() == left_info:
+		left_info.remove_child(hint_label)
+		cv.add_child(hint_label)
+		hint_label.add_theme_color_override("font_color", Color(0.84, 0.80, 0.70))
+		hint_label.add_theme_font_size_override("font_size", 13)
+
+
+func _add_sel_stat_pill(icon_key: String, val_text: String, tip: String = "") -> void:
+	if _sel_icons_row == null:
+		return
+	var pill := HBoxContainer.new()
+	pill.add_theme_constant_override("separation", 4)
+	if not tip.is_empty():
+		pill.tooltip_text = tip
+	var tex := theme_loader.get_icon(icon_key) if not icon_key.is_empty() else null
+	if tex != null:
+		var tr := TextureRect.new()
+		var isz := roundf(22.0 * _hud_zoom)
+		tr.custom_minimum_size = Vector2(isz, isz)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.texture = tex
+		pill.add_child(tr)
+	var lbl := Label.new()
+	lbl.text = val_text
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", int(round(14.0 * _hud_zoom)))
+	lbl.add_theme_color_override("font_color", Color(0.98, 0.94, 0.82))
+	pill.add_child(lbl)
+	_sel_icons_row.add_child(pill)
+
+
+func _clear_sel_stat_pills() -> void:
+	if _sel_icons_row == null:
+		return
+	for ch in _sel_icons_row.get_children():
+		ch.queue_free()
+
+
+func _carry_kind_to_icon(ckind: String) -> String:
+	match ckind:
+		"Wood": return "res_wood"
+		"Food", "Berries", "Meat", "Fish": return "res_food"
+		"Gold": return "res_gold"
+		"Stone": return "res_stone"
+		_: return "res_food"
+
+
+func _unit_german_name(ukind: String) -> String:
+	match ukind:
+		"Villager": return "Dorfbewohner"
+		"Clubman": return "Keulenträger"
+		"Axeman": return "Axtkämpfer"
+		"Bowman": return "Bogenschütze"
+		"Scout": return "Späher"
+		"Swordsman": return "Schwertkämpfer"
+		"Cavalry": return "Kavallerie"
+		"Slinger": return "Schleuderer"
+		"Hoplite": return "Hoplit"
+		"Priest": return "Priester"
+		"Catapult": return "Katapult"
+		"Ballista": return "Ballista"
+		"CompositeBowman": return "Kompositbogen"
+		"Chariot": return "Streitwagen"
+		"ChariotArcher": return "Streitwagen-Bog."
+		"HorseArcher": return "Beritt. Bogensch."
+		"WarElephant": return "Kriegselefant"
+		"FishingBoat": return "Fischerboot"
+		"TradeBoat": return "Handelsboot"
+		"WarGalley": return "Kriegsgaleere"
+		"Trireme": return "Trireme"
+		"TransportShip": return "Transportschiff"
+		_: return ukind
 
 
 func _refresh_selection_portrait() -> void:
 	if _sel_portrait == null or _sel_portrait_row == null:
 		return
-	if not renderer.selected_unit_ids.is_empty():
+	_clear_sel_stat_pills()
+	var sel_cnt := renderer.selected_unit_ids.size()
+	if sel_cnt > 0:
 		var uid := renderer.selected_unit_ids[0]
 		for u in _latest_snapshot.get("units", []):
 			if int(u["id"]) == uid:
 				_sel_portrait_row.visible = true
-				var ikey := _unit_kind_to_icon(str(u["kind"]))
+				if selection_label != null:
+					selection_label.visible = false
+				if hint_label != null:
+					hint_label.visible = false
+				var ukind := str(u["kind"])
+				var ikey := _unit_kind_to_icon(ukind)
 				_sel_portrait.texture = theme_loader.get_icon(ikey)
 				if _sel_portrait.get_parent() is Control:
 					(_sel_portrait.get_parent() as Control).visible = (_sel_portrait.texture != null)
@@ -4824,28 +5399,57 @@ func _refresh_selection_portrait() -> void:
 				var mhp := maxi(int(u["max_hp"]), 1)
 				_sel_hp_bar.max_value = float(mhp)
 				_sel_hp_bar.value = float(hp)
-				var role_txt := ""
-				if str(u["kind"]) == "Villager":
-					role_txt = " (%s)" % _villager_role_label(str(u.get("villager_role", "Default")))
-				var carry_txt := ""
+				var hpc := UiThemeManagerScript.hp_bar_color(float(hp) / float(mhp), _colorblind_mode)
+				_sel_hp_bar.add_theme_stylebox_override("fill", _make_card_style(hpc, hpc.lightened(0.18), 0, 3))
+				if _sel_hp_lbl != null:
+					_sel_hp_lbl.text = "%d / %d" % [hp, mhp]
+				var title_txt := _unit_german_name(ukind)
+				if ukind == "Villager":
+					var rlbl := _villager_role_label(str(u.get("villager_role", "Default")))
+					if rlbl != "Bewohner":
+						title_txt = rlbl
+				if sel_cnt > 1:
+					title_txt += "  (×%d)" % sel_cnt
+				if _sel_title_lbl != null:
+					_sel_title_lbl.text = title_txt
 				if u.get("carrying") != null and int(u.get("carry_amount", 0)) > 0:
-					carry_txt = " | Trägt %d %s" % [int(u["carry_amount"]), str(u["carrying"])]
-				_sel_stats_lbl.text = "%s%s\nHP %d/%d%s" % [str(u["kind"]), role_txt, hp, mhp, carry_txt]
+					var ck := str(u["carrying"])
+					_add_sel_stat_pill(_carry_kind_to_icon(ck), str(int(u["carry_amount"])), "Getragene Rohstoffe: %s" % ck)
+				if int(u.get("attack", 0)) > 0:
+					_add_sel_stat_pill("stat_attack", str(int(u["attack"])), "Angriffskraft")
+				if int(u.get("armor", 0)) > 0:
+					_add_sel_stat_pill("stat_armor", str(int(u["armor"])), "Rüstung")
+				if ukind == "TransportShip":
+					_add_sel_stat_pill("res_pop", "%d/5" % int(u.get("passengers", 0)), "Passagiere an Bord")
+				if _sel_icons_row.get_child_count() == 0 and sel_cnt > 1:
+					_add_sel_stat_pill("res_pop", "×%d" % sel_cnt, "Ausgewählte Einheiten")
 				return
 		for a in _latest_snapshot.get("artifacts", []):
 			if int(a["id"]) == uid:
 				_sel_portrait_row.visible = true
+				if selection_label != null:
+					selection_label.visible = false
+				if hint_label != null:
+					hint_label.visible = false
 				_sel_portrait.texture = theme_loader.get_icon("res_artifact")
 				if _sel_portrait.get_parent() is Control:
 					(_sel_portrait.get_parent() as Control).visible = (_sel_portrait.texture != null)
 				_sel_hp_bar.max_value = 100.0
 				_sel_hp_bar.value = 100.0
-				_sel_stats_lbl.text = "Antikes Artefakt\nUnzerstörbar | Auf Rädern"
+				if _sel_hp_lbl != null:
+					_sel_hp_lbl.text = "∞"
+				if _sel_title_lbl != null:
+					_sel_title_lbl.text = "Antikes Artefakt"
+				_add_sel_stat_pill("res_artifact", "Steuerbar", "Auf Rädern — Rechtsklick zum Bewegen oder Verschiffen")
 				return
 	elif renderer.selected_building_id >= 0:
 		for b in _latest_snapshot.get("buildings", []):
 			if int(b["id"]) == renderer.selected_building_id:
 				_sel_portrait_row.visible = true
+				if selection_label != null:
+					selection_label.visible = false
+				if hint_label != null:
+					hint_label.visible = false
 				_sel_portrait.texture = theme_loader.get_icon(_building_kind_to_icon(str(b["kind"])))
 				if _sel_portrait.get_parent() is Control:
 					(_sel_portrait.get_parent() as Control).visible = (_sel_portrait.texture != null)
@@ -4853,9 +5457,28 @@ func _refresh_selection_portrait() -> void:
 				var mhp := maxi(int(b["max_hp"]), 1)
 				_sel_hp_bar.max_value = float(mhp)
 				_sel_hp_bar.value = float(hp)
-				_sel_stats_lbl.text = "%s\nHP %d/%d | Bau %d%%" % [_building_german_name(str(b["kind"])), hp, mhp, int(b.get("build_percent", 100))]
+				var hpc := UiThemeManagerScript.hp_bar_color(float(hp) / float(mhp), _colorblind_mode)
+				_sel_hp_bar.add_theme_stylebox_override("fill", _make_card_style(hpc, hpc.lightened(0.18), 0, 3))
+				if _sel_hp_lbl != null:
+					_sel_hp_lbl.text = "%d / %d" % [hp, mhp]
+				if _sel_title_lbl != null:
+					_sel_title_lbl.text = _building_german_name(str(b["kind"]))
+				var bpct := int(b.get("build_percent", 100))
+				if bpct < 100:
+					_add_sel_stat_pill("bldg_house", "%d%%" % bpct, "Baufortschritt")
+				var qlen := int(b.get("queue_len", 0))
+				if qlen > 0:
+					var tpct := int(b.get("train_percent", 0))
+					_add_sel_stat_pill("res_pop", "%d (%d%%)" % [qlen, tpct], "Ausbildungswarteschlange")
 				return
 	_sel_portrait_row.visible = false
+	if _sel_title_lbl != null:
+		_sel_title_lbl.text = "Bereit"
+	if selection_label != null:
+		selection_label.visible = false
+	if hint_label != null:
+		hint_label.visible = true
+		hint_label.text = "Einheit oder Gebäude anklicken" if not _is_touch_ui else "Tippe Einheit oder Gebäude"
 
 
 func _villager_role_label(role_name: String) -> String:
@@ -4968,56 +5591,42 @@ func _apply_hud_theme_styling() -> void:
 			rlbl.add_theme_constant_override("outline_size", 2)
 			rlbl.add_theme_constant_override("shadow_offset_x", 1)
 			rlbl.add_theme_constant_override("shadow_offset_y", 1)
-		selection_label.add_theme_color_override("font_color", Color(0.04, 0.02, 0.0))
-		selection_label.add_theme_color_override("font_shadow_color", Color(1.0, 0.97, 0.86, 0.88))
-		selection_label.add_theme_color_override("font_outline_color", Color(0.97, 0.92, 0.79, 0.92))
-		selection_label.add_theme_constant_override("outline_size", 2)
-		hint_label.add_theme_color_override("font_color", Color(0.08, 0.04, 0.01))
-		hint_label.add_theme_color_override("font_shadow_color", Color(1.0, 0.96, 0.84, 0.85))
-		hint_label.add_theme_color_override("font_outline_color", Color(0.97, 0.92, 0.79, 0.92))
-		hint_label.add_theme_constant_override("outline_size", 2)
+		selection_label.add_theme_color_override("font_color", Color(0.98, 0.91, 0.68))
+		selection_label.add_theme_constant_override("outline_size", 0)
+		hint_label.add_theme_color_override("font_color", Color(0.88, 0.84, 0.74))
+		hint_label.add_theme_constant_override("outline_size", 0)
 		if _sel_stats_lbl != null:
-			_sel_stats_lbl.add_theme_color_override("font_color", Color(0.05, 0.02, 0.0))
-			_sel_stats_lbl.add_theme_color_override("font_shadow_color", Color(1.0, 0.96, 0.84, 0.85))
-			_sel_stats_lbl.add_theme_color_override("font_outline_color", Color(0.97, 0.92, 0.79, 0.92))
-			_sel_stats_lbl.add_theme_constant_override("outline_size", 2)
+			_sel_stats_lbl.add_theme_color_override("font_color", Color(0.94, 0.90, 0.80))
+			_sel_stats_lbl.add_theme_constant_override("outline_size", 0)
 		for b in [idle_btn, speed_btn, pause_btn, _autofarm_btn, tech_btn, diplo_btn, theme_btn, _theme_drop_btn, music_btn, new_game_btn, mp_toggle_btn, _settings_btn]:
 			if b != null and not _is_touch_ui:
+				UiThemeManagerScript.clear_stale_control_overrides(b)
 				if btn_tex != null:
-					var st_n := StyleBoxTexture.new()
-					st_n.texture = btn_tex
-					st_n.modulate_color = Color(1.10, 1.06, 0.98, 1.0)
-					st_n.set_texture_margin_all(4)
-					st_n.content_margin_left = 7
-					st_n.content_margin_right = 7
-					st_n.content_margin_top = 3
-					st_n.content_margin_bottom = 3
-					var st_h := StyleBoxTexture.new()
-					st_h.texture = btn_tex
-					st_h.modulate_color = Color(1.18, 1.13, 1.03, 1.0)
-					st_h.set_texture_margin_all(4)
-					st_h.content_margin_left = 7
-					st_h.content_margin_right = 7
-					st_h.content_margin_top = 3
-					st_h.content_margin_bottom = 3
-					var st_p := StyleBoxTexture.new()
-					st_p.texture = btn_p_tex if btn_p_tex != null else btn_tex
-					st_p.set_texture_margin_all(4)
-					st_p.modulate_color = Color(0.94, 0.88, 0.78, 1.0)
+					# Authentic 1997 design: hover keeps identical brightness & expands uniformly by +3px on ALL 4 sides!
+					var st_n := UiThemeManagerScript.make_tex(btn_tex, Color(1.10, 1.06, 0.98, 1.0), 4, 6, 3, 0.0)
+					var st_h := UiThemeManagerScript.make_tex(btn_tex, Color(1.10, 1.06, 0.98, 1.0), 4, 6, 3, UiThemeManagerScript.HOVER_EXPAND_PX)
+					var st_p := UiThemeManagerScript.make_tex(btn_p_tex if btn_p_tex != null else btn_tex, Color(0.94, 0.88, 0.78, 1.0), 4, 6, 3, 0.0)
 					b.add_theme_stylebox_override("normal", st_n)
 					b.add_theme_stylebox_override("hover", st_h)
+					b.add_theme_stylebox_override("focus", st_n)
 					b.add_theme_stylebox_override("pressed", st_p)
 				else:
-					b.add_theme_stylebox_override("normal", _make_button_style(Color(0.88, 0.79, 0.60, 0.99), Color(0.38, 0.26, 0.12, 1.0), 2, 7, 3))
-					b.add_theme_stylebox_override("hover", _make_button_style(Color(0.96, 0.88, 0.70, 1.0), Color(0.55, 0.38, 0.16, 1.0), 2, 7, 3))
+					var st_f := UiThemeManagerScript.make_flat(Color(0.88, 0.79, 0.60, 0.99), Color(0.38, 0.26, 0.12, 1.0), 2, 6, 3, 3, 0.0)
+					var st_fh := UiThemeManagerScript.make_flat(Color(0.88, 0.79, 0.60, 0.99), Color(0.38, 0.26, 0.12, 1.0), 2, 6, 3, 3, UiThemeManagerScript.HOVER_EXPAND_PX)
+					var st_fp := UiThemeManagerScript.make_flat(Color(0.76, 0.66, 0.48, 1.0), Color(0.28, 0.18, 0.08, 1.0), 2, 6, 3, 3, 0.0)
+					b.add_theme_stylebox_override("normal", st_f)
+					b.add_theme_stylebox_override("hover", st_fh)
+					b.add_theme_stylebox_override("focus", st_f)
+					b.add_theme_stylebox_override("pressed", st_fp)
 				b.add_theme_color_override("font_color", Color(0.05, 0.02, 0.0))
-				b.add_theme_color_override("font_hover_color", Color(0.0, 0.0, 0.0))
+				b.add_theme_color_override("font_hover_color", Color(0.05, 0.02, 0.0))
 				b.add_theme_color_override("font_pressed_color", Color(0.04, 0.02, 0.0))
+				b.add_theme_color_override("font_focus_color", Color(0.05, 0.02, 0.0))
 		if hover_panel != null and hover_label != null:
 			hover_panel.add_theme_stylebox_override("panel", _make_button_style(Color(0.93, 0.87, 0.72, 0.98), Color(0.38, 0.25, 0.10, 1.0), 2, 8, 5))
 			hover_label.add_theme_color_override("font_color", Color(0.06, 0.03, 0.01))
 	else:
-		# Sleek dark ancient bronze-gold palette for 0 A.D. / Enhanced HQ / Classic Pixel
+		# Sleek dark ancient bronze-gold palette for 0 A.D. / Enhanced HQ / Classic Pixel (strictly zero 1997 leftovers!)
 		if _top_bar_tex != null:
 			_top_bar_tex.visible = false
 		top_bar_bg.color = Color(0.09, 0.075, 0.06, 0.96)
@@ -5035,12 +5644,20 @@ func _apply_hud_theme_styling() -> void:
 		if _sel_stats_lbl != null:
 			_sel_stats_lbl.add_theme_color_override("font_color", Color(0.93, 0.90, 0.82))
 			_sel_stats_lbl.add_theme_constant_override("outline_size", 0)
+		var dk_n := UiThemeManagerScript.make_flat(Color(0.17, 0.14, 0.10, 0.96), Color(0.70, 0.56, 0.30, 0.95), 2, 7, 3, 4)
+		var dk_h := UiThemeManagerScript.make_flat(Color(0.28, 0.22, 0.15, 0.98), Color(0.96, 0.80, 0.40, 1.0), 2, 7, 3, 4)
+		var dk_p := UiThemeManagerScript.make_flat(Color(0.36, 0.28, 0.16, 1.0), Color(1.0, 0.88, 0.48, 1.0), 2, 7, 3, 4)
 		for b in [idle_btn, speed_btn, pause_btn, _autofarm_btn, tech_btn, diplo_btn, theme_btn, _theme_drop_btn, music_btn, new_game_btn, mp_toggle_btn, _settings_btn]:
 			if b != null and not _is_touch_ui:
-				b.add_theme_stylebox_override("normal", _make_button_style(Color(0.17, 0.14, 0.10, 0.96), Color(0.70, 0.56, 0.30, 0.95), 2, 7, 3))
-				b.add_theme_stylebox_override("hover", _make_button_style(Color(0.28, 0.22, 0.15, 0.98), Color(0.96, 0.80, 0.40, 1.0), 2, 7, 3))
+				UiThemeManagerScript.clear_stale_control_overrides(b)
+				b.add_theme_stylebox_override("normal", dk_n)
+				b.add_theme_stylebox_override("hover", dk_h)
+				b.add_theme_stylebox_override("focus", dk_h)
+				b.add_theme_stylebox_override("pressed", dk_p)
 				b.add_theme_color_override("font_color", Color(0.96, 0.93, 0.85))
 				b.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.90))
+				b.add_theme_color_override("font_pressed_color", Color(1.0, 0.95, 0.78))
+				b.add_theme_color_override("font_focus_color", Color(0.96, 0.93, 0.85))
 		if hover_panel != null and hover_label != null:
 			hover_panel.add_theme_stylebox_override("panel", _make_button_style(Color(0.10, 0.09, 0.07, 0.95), Color(0.76, 0.62, 0.32, 0.95), 2, 8, 5))
 			hover_label.add_theme_color_override("font_color", Color(0.96, 0.93, 0.85))
@@ -5049,16 +5666,20 @@ func _apply_hud_theme_styling() -> void:
 		for b in [_mobile_base_btn, _mobile_menu_btn, idle_btn, speed_btn, pause_btn]:
 			if b == null:
 				continue
+			UiThemeManagerScript.clear_stale_control_overrides(b)
 			if orig and stone_tex != null:
-				var st_n := StyleBoxTexture.new()
-				st_n.texture = stone_tex
-				st_n.modulate_color = Color(1.10, 1.06, 0.98, 1.0)
-				st_n.set_texture_margin_all(4)
+				var st_n := UiThemeManagerScript.make_tex(stone_tex, Color(1.10, 1.06, 0.98, 1.0), 4, 10, 6)
 				b.add_theme_stylebox_override("normal", st_n)
 				b.add_theme_stylebox_override("hover", st_n)
+				b.add_theme_stylebox_override("pressed", st_n)
+				b.add_theme_stylebox_override("focus", st_n)
 				b.add_theme_color_override("font_color", Color(0.05, 0.02, 0.0))
 			else:
-				b.add_theme_stylebox_override("normal", _make_button_style(Color(0.16, 0.13, 0.10, 0.94), Color(0.72, 0.58, 0.30, 0.95), 2, 12, 8))
+				var dk_m := UiThemeManagerScript.make_flat(Color(0.16, 0.13, 0.10, 0.94), Color(0.72, 0.58, 0.30, 0.95), 2, 12, 8, 4)
+				b.add_theme_stylebox_override("normal", dk_m)
+				b.add_theme_stylebox_override("hover", dk_m)
+				b.add_theme_stylebox_override("pressed", dk_m)
+				b.add_theme_stylebox_override("focus", dk_m)
 				b.add_theme_color_override("font_color", Color(0.96, 0.93, 0.86))
 	if _paused and pause_btn != null:
 		pause_btn.add_theme_stylebox_override("normal", _make_button_style(Color(0.68, 0.44, 0.08, 0.98), Color(1.0, 0.86, 0.34, 1.0), 2, 10, 4))
@@ -5067,121 +5688,59 @@ func _apply_hud_theme_styling() -> void:
 
 func _apply_unified_ui_theme() -> void:
 	var orig := theme_loader.is_sandstone_hud()
-	var th := Theme.new()
-	var base_fs := int(round((20.0 if _is_touch_ui else 13.0) * _hud_zoom))
-	th.default_font_size = base_fs
+	var built: Dictionary = UiThemeManagerScript.build_theme(orig, _hud_zoom, _is_touch_ui, theme_loader)
+	var th: Theme = built["theme"]
+	var panel_sb: StyleBox = built["panel_sb"]
+	var inner_sb: StyleBox = built["inner_sb"]
 
-	var panel_sb: StyleBox
-	var btn_n: StyleBox
-	var btn_h: StyleBox
-	var btn_p: StyleBox
-	var input_sb: StyleBox
-	var font_col: Color
-	var font_dim: Color
-	var accent_col: Color
+	# Apply theme to HUD bars too so ActionScroll & TopBar get 1997 Sandstone Scrollbars & Tooltips!
+	if bottom_bar != null:
+		bottom_bar.theme = th
+	if top_bar != null:
+		top_bar.theme = th
+	if _mp_slots_frame != null:
+		_mp_slots_frame.add_theme_stylebox_override("panel", inner_sb)
 
-	if orig:
-		# High-contrast warm parchment / bright sandstone with crisp deep-espresso ink!
-		font_col = Color(0.06, 0.03, 0.01)
-		font_dim = Color(0.32, 0.24, 0.15)
-		accent_col = Color(0.42, 0.26, 0.10)
-		var b_tex := theme_loader.get_hud_texture("hud_btn_1997")
-		var bp_tex := theme_loader.get_hud_texture("hud_btn_1997_pressed")
-		# Warm bright sandstone dialog panel (never dark brown wood behind black text!)
-		panel_sb = _make_button_style(Color(0.91, 0.84, 0.69, 0.99), Color(0.38, 0.25, 0.11, 1.0), 3, 12, 12)
-		if b_tex != null:
-			var sb_t := StyleBoxTexture.new()
-			sb_t.texture = b_tex
-			sb_t.modulate_color = Color(1.12, 1.08, 0.99, 1.0)
-			sb_t.set_texture_margin_all(5)
-			sb_t.content_margin_left = 10
-			sb_t.content_margin_right = 10
-			sb_t.content_margin_top = 5
-			sb_t.content_margin_bottom = 5
-			var sb_th := StyleBoxTexture.new()
-			sb_th.texture = b_tex
-			sb_th.modulate_color = Color(1.20, 1.15, 1.05, 1.0)
-			sb_th.set_texture_margin_all(5)
-			sb_th.content_margin_left = 10
-			sb_th.content_margin_right = 10
-			sb_th.content_margin_top = 5
-			sb_th.content_margin_bottom = 5
-			var sb_tp := StyleBoxTexture.new()
-			sb_tp.texture = bp_tex if bp_tex != null else b_tex
-			sb_tp.set_texture_margin_all(5)
-			sb_tp.modulate_color = Color(0.94, 0.88, 0.78, 1.0)
-			sb_tp.content_margin_left = 10
-			sb_tp.content_margin_right = 10
-			sb_tp.content_margin_top = 5
-			sb_tp.content_margin_bottom = 5
-			btn_n = sb_t
-			btn_h = sb_th
-			btn_p = sb_tp
-		else:
-			btn_n = _make_button_style(Color(0.88, 0.79, 0.60, 0.99), accent_col, 2, 10, 5)
-			btn_h = _make_button_style(Color(0.96, 0.88, 0.70, 1.0), Color(0.62, 0.42, 0.14, 1.0), 2, 10, 5)
-			btn_p = _make_button_style(Color(0.76, 0.66, 0.48, 1.0), accent_col, 2, 10, 5)
-		input_sb = _make_button_style(Color(0.97, 0.93, 0.83, 0.99), Color(0.42, 0.30, 0.14, 1.0), 2, 8, 5)
-	else:
-		font_col = Color(0.96, 0.92, 0.84)
-		font_dim = Color(0.58, 0.54, 0.48)
-		accent_col = Color(0.82, 0.66, 0.34, 1.0)
-		panel_sb = _make_button_style(Color(0.10, 0.088, 0.072, 0.97), accent_col, 2, 10, 10)
-		btn_n = _make_button_style(Color(0.17, 0.14, 0.11, 0.96), Color(0.70, 0.56, 0.30, 0.95), 2, 10, 6)
-		btn_h = _make_button_style(Color(0.27, 0.21, 0.15, 0.98), Color(0.96, 0.80, 0.40, 1.0), 2, 10, 6)
-		btn_p = _make_button_style(Color(0.36, 0.28, 0.16, 1.0), Color(1.0, 0.88, 0.48, 1.0), 2, 10, 6)
-		input_sb = _make_button_style(Color(0.06, 0.055, 0.048, 0.98), Color(0.62, 0.50, 0.28, 0.95), 2, 8, 5)
-
-	var btn_dis := _make_button_style(Color(0.18, 0.17, 0.16, 0.55) if not orig else Color(0.74, 0.68, 0.56, 0.65), Color(0.42, 0.38, 0.34, 0.65), 1, 10, 5)
-	for cls in ["Button", "OptionButton", "MenuButton"]:
-		th.set_stylebox("normal", cls, btn_n)
-		th.set_stylebox("hover", cls, btn_h)
-		th.set_stylebox("pressed", cls, btn_p)
-		th.set_stylebox("focus", cls, btn_h)
-		th.set_stylebox("disabled", cls, btn_dis)
-		th.set_color("font_color", cls, font_col)
-		th.set_color("font_hover_color", cls, font_col)
-		th.set_color("font_pressed_color", cls, font_col)
-		th.set_color("font_disabled_color", cls, font_dim)
-		th.set_font_size("font_size", cls, base_fs)
-
-	th.set_stylebox("normal", "LineEdit", input_sb)
-	th.set_stylebox("focus", "LineEdit", btn_h)
-	th.set_color("font_color", "LineEdit", font_col)
-	th.set_color("font_placeholder_color", "LineEdit", font_dim)
-	th.set_stylebox("panel", "ItemList", input_sb)
-	th.set_color("font_color", "ItemList", font_col)
-	th.set_stylebox("panel", "PanelContainer", panel_sb)
-	th.set_stylebox("tab_selected", "TabContainer", btn_p)
-	th.set_stylebox("tab_unselected", "TabContainer", btn_n)
-	th.set_stylebox("panel", "TabContainer", input_sb)
-	th.set_color("font_selected_color", "TabContainer", font_col)
-	th.set_color("font_unselected_color", "TabContainer", font_dim)
-	th.set_color("font_color", "Label", font_col)
-	th.set_color("font_color", "CheckButton", font_col)
-	th.set_color("font_hover_color", "CheckButton", font_col)
-	th.set_color("font_pressed_color", "CheckButton", font_col)
-	th.set_color("default_color", "RichTextLabel", font_col)
-	th.set_font_size("font_size", "Label", base_fs)
-	th.set_font_size("font_size", "LineEdit", base_fs)
-	th.set_font_size("font_size", "ItemList", base_fs)
-	th.set_font_size("font_size", "PopupMenu", int(round((22.0 if _is_touch_ui else 14.0) * _hud_zoom)))
-
+	var click_cb := func() -> void: audio_mgr.play_sfx("UiClick")
 	for modal in _all_modals:
 		if modal != null:
+			UiThemeManagerScript.clear_stale_control_overrides(modal)
 			modal.theme = th
 			modal.add_theme_stylebox_override("panel", panel_sb)
 			_apply_sandstone_label_contrast(modal, orig)
-	if _resign_confirm_panel != null:
-		_resign_confirm_panel.theme = th
-		_resign_confirm_panel.add_theme_stylebox_override("panel", panel_sb)
-		_apply_sandstone_label_contrast(_resign_confirm_panel, orig)
-	if _theme_quick_panel != null:
-		_theme_quick_panel.theme = th
-		_theme_quick_panel.add_theme_stylebox_override("panel", panel_sb)
-		_apply_sandstone_label_contrast(_theme_quick_panel, orig)
+			UiThemeManagerScript.wire_button_click_sfx(modal, click_cb)
+	for extra_panel in [_resign_confirm_panel, _theme_quick_panel, _postgame_bar]:
+		if extra_panel != null:
+			UiThemeManagerScript.clear_stale_control_overrides(extra_panel)
+			extra_panel.theme = th
+			extra_panel.add_theme_stylebox_override("panel", panel_sb)
+			_apply_sandstone_label_contrast(extra_panel, orig)
+			UiThemeManagerScript.wire_button_click_sfx(extra_panel, click_cb)
 	if _menu_corner_top_right != null:
+		UiThemeManagerScript.clear_stale_control_overrides(_menu_corner_top_right)
 		_menu_corner_top_right.theme = th
+		UiThemeManagerScript.wire_button_click_sfx(_menu_corner_top_right, click_cb)
+	if _menu_card != null:
+		UiThemeManagerScript.wire_button_click_sfx(_menu_card, click_cb)
+	if top_bar != null:
+		UiThemeManagerScript.wire_button_click_sfx(top_bar, click_cb)
+	for sl in [_settings_music_slider, _settings_sfx_slider, _settings_hud_zoom_slider]:
+		if sl != null:
+			sl.set_theme_style(orig)
+	_render_update_notes_markdown()
+
+
+func _wire_1997_button_hover(btn: BaseButton) -> void:
+	# Kept as a clean reset helper: 1997 hover now uses uniform absolute-pixel StyleBox expand_margin!
+	if btn != null:
+		btn.scale = Vector2.ONE
+
+
+func _wire_1997_hover_tree(node: Node) -> void:
+	if node is BaseButton:
+		(node as BaseButton).scale = Vector2.ONE
+	for ch in node.get_children():
+		_wire_1997_hover_tree(ch)
 
 
 func _apply_sandstone_label_contrast(node: Node, orig: bool) -> void:
@@ -5320,8 +5879,8 @@ func _set_debug_overlay(enabled: bool) -> void:
 	_debug_overlay_visible = enabled
 	if _debug_panel != null:
 		_debug_panel.visible = enabled and (_app_screen == AppScreen.IN_GAME)
-	if _settings_debug_chk != null and _settings_debug_chk.button_pressed != enabled:
-		_settings_debug_chk.set_pressed_no_signal(enabled)
+	if _settings_debug_btn != null:
+		_settings_debug_btn.text = "Performance- & Debug-Insights: AN" if enabled else "Performance- & Debug-Insights: AUS"
 
 
 func _update_debug_insights(delta: float) -> void:
@@ -5870,38 +6429,27 @@ func _refresh_menu_backdrops() -> void:
 	if _menu_assets_import_btn != null:
 		_menu_assets_import_btn.visible = not theme_loader.has_original_assets
 	if _menu_sp_btn != null and _menu_mp_btn != null:
+		for b in [_menu_sp_btn, _menu_mp_btn, _menu_load_btn]:
+			if b != null:
+				UiThemeManagerScript.clear_stale_control_overrides(b)
 		if is_orig:
 			var stone_tex := theme_loader.get_hud_texture("hud_btn_1997")
 			var press_tex := theme_loader.get_hud_texture("hud_btn_1997_pressed")
 			if stone_tex != null:
-				var st_n := StyleBoxTexture.new()
-				st_n.texture = stone_tex
-				st_n.modulate_color = Color(1.12, 1.07, 0.98, 1.0)
-				st_n.set_texture_margin_all(6)
-				st_n.content_margin_left = 18
-				st_n.content_margin_right = 18
-				st_n.content_margin_top = 10
-				st_n.content_margin_bottom = 10
-				var st_h := StyleBoxTexture.new()
-				st_h.texture = stone_tex
-				st_h.modulate_color = Color(1.20, 1.15, 1.04, 1.0)
-				st_h.set_texture_margin_all(6)
-				st_h.content_margin_left = 18
-				st_h.content_margin_right = 18
-				st_h.content_margin_top = 10
-				st_h.content_margin_bottom = 10
-				var st_p := StyleBoxTexture.new()
-				st_p.texture = press_tex if press_tex != null else stone_tex
-				st_p.set_texture_margin_all(6)
-				st_p.modulate_color = Color(0.92, 0.86, 0.76, 1.0)
+				# 1997 Main Menu buttons: identical brightness on hover + uniform +3px outward expansion!
+				var st_n := UiThemeManagerScript.make_tex(stone_tex, Color(1.12, 1.07, 0.98, 1.0), 6, 18, 10, 0.0)
+				var st_h := UiThemeManagerScript.make_tex(stone_tex, Color(1.12, 1.07, 0.98, 1.0), 6, 18, 10, UiThemeManagerScript.HOVER_EXPAND_PX)
+				var st_p := UiThemeManagerScript.make_tex(press_tex if press_tex != null else stone_tex, Color(0.92, 0.86, 0.76, 1.0), 6, 18, 10, 0.0)
 				for b in [_menu_sp_btn, _menu_mp_btn, _menu_load_btn]:
 					if b != null:
 						b.add_theme_stylebox_override("normal", st_n)
 						b.add_theme_stylebox_override("hover", st_h)
+						b.add_theme_stylebox_override("focus", st_n)
 						b.add_theme_stylebox_override("pressed", st_p)
 						b.add_theme_color_override("font_color", Color(0.05, 0.02, 0.0))
-						b.add_theme_color_override("font_hover_color", Color(0.0, 0.0, 0.0))
+						b.add_theme_color_override("font_hover_color", Color(0.05, 0.02, 0.0))
 						b.add_theme_color_override("font_pressed_color", Color(0.04, 0.02, 0.0))
+						b.add_theme_color_override("font_focus_color", Color(0.05, 0.02, 0.0))
 				if _menu_sp_btn != null:
 					_menu_sp_btn.modulate = Color(1.04, 1.0, 0.92, 1.0)
 				if _menu_mp_btn != null:
@@ -5909,16 +6457,37 @@ func _refresh_menu_backdrops() -> void:
 				return
 		_menu_sp_btn.modulate = Color.WHITE
 		_menu_mp_btn.modulate = Color.WHITE
-		_menu_sp_btn.add_theme_stylebox_override("normal", _make_button_style(Color(0.46, 0.30, 0.08, 0.95), Color(1.0, 0.84, 0.38, 1.0), 2, 18, 10))
-		_menu_sp_btn.add_theme_stylebox_override("hover", _make_button_style(Color(0.58, 0.39, 0.11, 0.98), Color(1.0, 0.92, 0.54, 1.0), 3, 18, 10))
+		var sp_n := UiThemeManagerScript.make_flat(Color(0.46, 0.30, 0.08, 0.95), Color(1.0, 0.84, 0.38, 1.0), 2, 18, 10, 5)
+		var sp_h := UiThemeManagerScript.make_flat(Color(0.58, 0.39, 0.11, 0.98), Color(1.0, 0.92, 0.54, 1.0), 3, 18, 10, 5)
+		var sp_p := UiThemeManagerScript.make_flat(Color(0.36, 0.23, 0.06, 1.0), Color(1.0, 0.88, 0.48, 1.0), 2, 18, 10, 5)
+		_menu_sp_btn.add_theme_stylebox_override("normal", sp_n)
+		_menu_sp_btn.add_theme_stylebox_override("hover", sp_h)
+		_menu_sp_btn.add_theme_stylebox_override("focus", sp_h)
+		_menu_sp_btn.add_theme_stylebox_override("pressed", sp_p)
 		_menu_sp_btn.add_theme_color_override("font_color", Color(1.0, 0.96, 0.86))
-		_menu_mp_btn.add_theme_stylebox_override("normal", _make_button_style(Color(0.14, 0.24, 0.36, 0.95), Color(0.55, 0.82, 1.0, 1.0), 2, 18, 10))
-		_menu_mp_btn.add_theme_stylebox_override("hover", _make_button_style(Color(0.18, 0.32, 0.48, 0.98), Color(0.75, 0.92, 1.0, 1.0), 3, 18, 10))
+		_menu_sp_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.92))
+		_menu_sp_btn.add_theme_color_override("font_pressed_color", Color(1.0, 0.95, 0.82))
+		var mp_n := UiThemeManagerScript.make_flat(Color(0.14, 0.24, 0.36, 0.95), Color(0.55, 0.82, 1.0, 1.0), 2, 18, 10, 5)
+		var mp_h := UiThemeManagerScript.make_flat(Color(0.18, 0.32, 0.48, 0.98), Color(0.75, 0.92, 1.0, 1.0), 3, 18, 10, 5)
+		var mp_p := UiThemeManagerScript.make_flat(Color(0.10, 0.19, 0.30, 1.0), Color(0.70, 0.88, 1.0, 1.0), 2, 18, 10, 5)
+		_menu_mp_btn.add_theme_stylebox_override("normal", mp_n)
+		_menu_mp_btn.add_theme_stylebox_override("hover", mp_h)
+		_menu_mp_btn.add_theme_stylebox_override("focus", mp_h)
+		_menu_mp_btn.add_theme_stylebox_override("pressed", mp_p)
 		_menu_mp_btn.add_theme_color_override("font_color", Color(0.92, 0.97, 1.0))
+		_menu_mp_btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
+		_menu_mp_btn.add_theme_color_override("font_pressed_color", Color(0.88, 0.95, 1.0))
 		if _menu_load_btn != null:
-			_menu_load_btn.add_theme_stylebox_override("normal", _make_button_style(Color(0.14, 0.12, 0.09, 0.90), Color(0.76, 0.62, 0.34, 0.90), 2, 14, 6))
-			_menu_load_btn.add_theme_stylebox_override("hover", _make_button_style(Color(0.22, 0.18, 0.13, 0.96), Color(0.94, 0.78, 0.42, 1.0), 2, 14, 6))
+			var ld_n := UiThemeManagerScript.make_flat(Color(0.14, 0.12, 0.09, 0.90), Color(0.76, 0.62, 0.34, 0.90), 2, 14, 6, 4)
+			var ld_h := UiThemeManagerScript.make_flat(Color(0.22, 0.18, 0.13, 0.96), Color(0.94, 0.78, 0.42, 1.0), 2, 14, 6, 4)
+			var ld_p := UiThemeManagerScript.make_flat(Color(0.30, 0.24, 0.16, 1.0), Color(1.0, 0.86, 0.48, 1.0), 2, 14, 6, 4)
+			_menu_load_btn.add_theme_stylebox_override("normal", ld_n)
+			_menu_load_btn.add_theme_stylebox_override("hover", ld_h)
+			_menu_load_btn.add_theme_stylebox_override("focus", ld_h)
+			_menu_load_btn.add_theme_stylebox_override("pressed", ld_p)
 			_menu_load_btn.add_theme_color_override("font_color", Color(0.96, 0.92, 0.82))
+			_menu_load_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.88))
+			_menu_load_btn.add_theme_color_override("font_pressed_color", Color(1.0, 0.94, 0.78))
 	if _loading_bg != null:
 		_loading_bg.texture = theme_loader.get_menu_backdrop("loading")
 	if _summary_bg != null:
@@ -6157,35 +6726,58 @@ func _build_settings_panel() -> void:
 	grid.add_theme_constant_override("v_separation", 7)
 	gen_v.add_child(grid)
 
-	var m_lbl := Label.new()
-	m_lbl.text = "Musik-Lautstärke:"
-	grid.add_child(m_lbl)
-	_settings_music_slider = HSlider.new()
+	# Minecraft-style recessed dark button-sliders for Music, SFX & HUD Zoom
+	_settings_music_slider = ClassicSliderScript.new()
 	_settings_music_slider.min_value = 0.0
 	_settings_music_slider.max_value = 1.0
 	_settings_music_slider.step = 0.05
-	_settings_music_slider.value = audio_mgr.music_volume_linear
-	_settings_music_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_settings_music_slider.label_prefix = "Musik-Lautstärke"
+	_settings_music_slider.value_formatter = func(v: float) -> String: return "AUS" if v <= 0.01 else "%d%%" % int(round(v * 100.0))
+	_settings_music_slider.set_value_no_signal(audio_mgr.music_volume_linear)
 	_settings_music_slider.value_changed.connect(func(v: float) -> void:
+		audio_mgr.set_music_volume_linear(v)
+	)
+	_settings_music_slider.drag_ended.connect(func(v: float) -> void:
 		audio_mgr.set_music_volume_linear(v)
 		_save_encrypted_settings()
 	)
-	grid.add_child(_settings_music_slider)
+	gen_v.add_child(_settings_music_slider)
+	gen_v.move_child(_settings_music_slider, 0)
 
-	var s_lbl := Label.new()
-	s_lbl.text = "Soundeffekt-Lautstärke:"
-	grid.add_child(s_lbl)
-	_settings_sfx_slider = HSlider.new()
+	_settings_sfx_slider = ClassicSliderScript.new()
 	_settings_sfx_slider.min_value = 0.0
 	_settings_sfx_slider.max_value = 1.0
 	_settings_sfx_slider.step = 0.05
-	_settings_sfx_slider.value = audio_mgr.sfx_volume_linear
-	_settings_sfx_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_settings_sfx_slider.label_prefix = "Soundeffekte"
+	_settings_sfx_slider.value_formatter = func(v: float) -> String: return "AUS" if v <= 0.01 else "%d%%" % int(round(v * 100.0))
+	_settings_sfx_slider.set_value_no_signal(audio_mgr.sfx_volume_linear)
 	_settings_sfx_slider.value_changed.connect(func(v: float) -> void:
+		audio_mgr.set_sfx_volume_linear(v)
+	)
+	_settings_sfx_slider.drag_ended.connect(func(v: float) -> void:
 		audio_mgr.set_sfx_volume_linear(v)
 		_save_encrypted_settings()
 	)
-	grid.add_child(_settings_sfx_slider)
+	gen_v.add_child(_settings_sfx_slider)
+	gen_v.move_child(_settings_sfx_slider, 1)
+
+	# HUD-Zoom slider: previews percentage while dragging, applies ONLY on release (drag_ended)!
+	_settings_hud_zoom_slider = ClassicSliderScript.new()
+	_settings_hud_zoom_slider.min_value = 0.80
+	_settings_hud_zoom_slider.max_value = 1.50
+	_settings_hud_zoom_slider.step = 0.05
+	_settings_hud_zoom_slider.label_prefix = "HUD-Zoom (beim Loslassen)"
+	_settings_hud_zoom_slider.value_formatter = func(v: float) -> String: return "%d%%" % int(round(v * 100.0))
+	_settings_hud_zoom_slider.set_value_no_signal(_hud_zoom)
+	_settings_hud_zoom_slider.drag_ended.connect(func(v: float) -> void:
+		_hud_zoom = clampf(v, 0.80, 1.50)
+		_apply_hud_zoom()
+		_apply_unified_ui_theme()
+		_rebuild_action_panel(true)
+		_save_encrypted_settings()
+	)
+	gen_v.add_child(_settings_hud_zoom_slider)
+	gen_v.move_child(_settings_hud_zoom_slider, 2)
 
 	var t_lbl := Label.new()
 	t_lbl.text = "Grafik-Paket:"
@@ -6212,25 +6804,29 @@ func _build_settings_panel() -> void:
 	sfx_lbl.text = "SFX-Stil:"
 	grid.add_child(sfx_lbl)
 	_settings_sfx_opt = OptionButton.new()
-	_settings_sfx_opt.add_item("Original 1997")
-	_settings_sfx_opt.add_item("Modern / 0 A.D.")
+	_settings_sfx_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for sm in SFX_MODES:
+		_settings_sfx_opt.add_item(str(sm["label"]))
 	_settings_sfx_opt.item_selected.connect(func(idx: int) -> void:
-		audio_mgr.set_sfx_theme(ThemeLoader.THEME_ORIGINAL if idx == 0 else ThemeLoader.THEME_0AD)
-		_sync_theme_everywhere()
-		_save_encrypted_settings()
+		if idx >= 0 and idx < SFX_MODES.size():
+			audio_mgr.set_sfx_theme(str(SFX_MODES[idx]["key"]))
+			_sync_theme_everywhere()
+			_save_encrypted_settings()
 	)
 	grid.add_child(_settings_sfx_opt)
 
 	var mus_lbl := Label.new()
-	mus_lbl.text = "Musik-Stil:"
+	mus_lbl.text = "Musik-Quelle / Modus:"
 	grid.add_child(mus_lbl)
 	_settings_music_opt = OptionButton.new()
-	_settings_music_opt.add_item("Original 1997")
-	_settings_music_opt.add_item("Modern / 0 A.D.")
+	_settings_music_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for mm in MUSIC_MODES:
+		_settings_music_opt.add_item(str(mm["label"]))
 	_settings_music_opt.item_selected.connect(func(idx: int) -> void:
-		audio_mgr.set_music_theme(ThemeLoader.THEME_ORIGINAL if idx == 0 else ThemeLoader.THEME_0AD)
-		_sync_theme_everywhere()
-		_save_encrypted_settings()
+		if idx >= 0 and idx < MUSIC_MODES.size():
+			audio_mgr.set_music_theme(str(MUSIC_MODES[idx]["key"]))
+			_sync_theme_everywhere()
+			_save_encrypted_settings()
 	)
 	grid.add_child(_settings_music_opt)
 
@@ -6238,6 +6834,7 @@ func _build_settings_panel() -> void:
 	hud_lbl.text = "HUD-Stil:"
 	grid.add_child(hud_lbl)
 	_settings_hud_opt = OptionButton.new()
+	_settings_hud_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_settings_hud_opt.add_item("Auto (passend zum Theme)")
 	_settings_hud_opt.add_item("Original Sandstein (1997)")
 	_settings_hud_opt.add_item("Modern Dunkel")
@@ -6248,32 +6845,51 @@ func _build_settings_panel() -> void:
 	)
 	grid.add_child(_settings_hud_opt)
 
-	var zoom_lbl := Label.new()
-	zoom_lbl.text = "HUD-Zoom:"
-	grid.add_child(zoom_lbl)
-	var zoom_row := HBoxContainer.new()
-	zoom_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	zoom_row.add_theme_constant_override("separation", 8)
-	grid.add_child(zoom_row)
-	_settings_hud_zoom_slider = HSlider.new()
-	_settings_hud_zoom_slider.min_value = 0.75
-	_settings_hud_zoom_slider.max_value = 1.50
-	_settings_hud_zoom_slider.step = 0.05
-	_settings_hud_zoom_slider.value = _hud_zoom
-	_settings_hud_zoom_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_settings_hud_zoom_slider.value_changed.connect(func(v: float) -> void:
-		_hud_zoom = clampf(v, 0.75, 1.50)
-		if _settings_hud_zoom_lbl != null:
-			_settings_hud_zoom_lbl.text = "%d%%" % int(round(_hud_zoom * 100.0))
-		_apply_hud_zoom()
-		_apply_unified_ui_theme()
+	# Playlist source quick toggles (persisted in settings!)
+	_settings_pl_row = HBoxContainer.new()
+	_settings_pl_row.add_theme_constant_override("separation", 6)
+	gen_v.add_child(_settings_pl_row)
+	_settings_pl_1997_btn = Button.new()
+	_settings_pl_1997_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_settings_pl_1997_btn.pressed.connect(func() -> void:
+		var s := audio_mgr.music_playlist_sources.duplicate()
+		s["original_1997"] = not bool(s.get("original_1997", true))
+		audio_mgr.set_music_theme("playlist")
+		audio_mgr.set_playlist_sources(s, audio_mgr.music_shuffle)
+		_sync_theme_everywhere()
 		_save_encrypted_settings()
 	)
-	zoom_row.add_child(_settings_hud_zoom_slider)
-	_settings_hud_zoom_lbl = Label.new()
-	_settings_hud_zoom_lbl.text = "%d%%" % int(round(_hud_zoom * 100.0))
-	_settings_hud_zoom_lbl.custom_minimum_size = Vector2(46, 0)
-	zoom_row.add_child(_settings_hud_zoom_lbl)
+	_settings_pl_row.add_child(_settings_pl_1997_btn)
+	_settings_pl_pixel_btn = Button.new()
+	_settings_pl_pixel_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_settings_pl_pixel_btn.pressed.connect(func() -> void:
+		var s := audio_mgr.music_playlist_sources.duplicate()
+		s["pixel_classic"] = not bool(s.get("pixel_classic", true))
+		audio_mgr.set_music_theme("playlist")
+		audio_mgr.set_playlist_sources(s, audio_mgr.music_shuffle)
+		_sync_theme_everywhere()
+		_save_encrypted_settings()
+	)
+	_settings_pl_row.add_child(_settings_pl_pixel_btn)
+	_settings_pl_0ad_btn = Button.new()
+	_settings_pl_0ad_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_settings_pl_0ad_btn.pressed.connect(func() -> void:
+		var s := audio_mgr.music_playlist_sources.duplicate()
+		s["0ad_ancient"] = not bool(s.get("0ad_ancient", true))
+		audio_mgr.set_music_theme("playlist")
+		audio_mgr.set_playlist_sources(s, audio_mgr.music_shuffle)
+		_sync_theme_everywhere()
+		_save_encrypted_settings()
+	)
+	_settings_pl_row.add_child(_settings_pl_0ad_btn)
+	_settings_pl_shuffle_btn = Button.new()
+	_settings_pl_shuffle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_settings_pl_shuffle_btn.pressed.connect(func() -> void:
+		audio_mgr.set_music_shuffle(not audio_mgr.music_shuffle)
+		_sync_theme_everywhere()
+		_save_encrypted_settings()
+	)
+	_settings_pl_row.add_child(_settings_pl_shuffle_btn)
 
 	var trk_row := HBoxContainer.new()
 	trk_row.add_theme_constant_override("separation", 6)
@@ -6303,23 +6919,35 @@ func _build_settings_panel() -> void:
 	)
 	trk_row.add_child(next_b)
 
-	_settings_autofarm_chk = CheckButton.new()
-	_settings_autofarm_chk.text = "Weizenfelder automatisch neu aussäen (Auto-Farm QoL)"
-	_settings_autofarm_chk.button_pressed = true
-	_settings_autofarm_chk.toggled.connect(func(on: bool) -> void:
+	# Text-only toggle buttons (authentic clean button style — state shown purely via text!)
+	_settings_autofarm_btn = Button.new()
+	_settings_autofarm_btn.text = "Weizenfelder automatisch neu aussäen: AN"
+	_settings_autofarm_btn.pressed.connect(func() -> void:
+		_settings_autofarm_on = not _settings_autofarm_on
+		_settings_autofarm_btn.text = "Weizenfelder automatisch neu aussäen: AN" if _settings_autofarm_on else "Weizenfelder automatisch neu aussäen: AUS"
 		if bridge.has_active_world():
-			bridge.issue_set_auto_reseed_farms(on)
+			bridge.issue_set_auto_reseed_farms(_settings_autofarm_on)
 	)
-	gen_v.add_child(_settings_autofarm_chk)
+	gen_v.add_child(_settings_autofarm_btn)
 
-	_settings_debug_chk = CheckButton.new()
-	_settings_debug_chk.text = "Performance- & Debug-Insights anzeigen"
-	_settings_debug_chk.button_pressed = _debug_overlay_visible
-	_settings_debug_chk.toggled.connect(func(on: bool) -> void:
-		_set_debug_overlay(on)
+	_settings_debug_btn = Button.new()
+	_settings_debug_btn.text = "Performance- & Debug-Insights: AN" if _debug_overlay_visible else "Performance- & Debug-Insights: AUS"
+	_settings_debug_btn.pressed.connect(func() -> void:
+		_set_debug_overlay(not _debug_overlay_visible)
 		_save_encrypted_settings()
 	)
-	gen_v.add_child(_settings_debug_chk)
+	gen_v.add_child(_settings_debug_btn)
+
+	_settings_colorblind_btn = Button.new()
+	_settings_colorblind_btn.text = "Rot-Grün-Schwäche-Modus: AN" if _colorblind_mode else "Rot-Grün-Schwäche-Modus: AUS"
+	_settings_colorblind_btn.tooltip_text = "Ersetzt Rot/Grün-Markierungen (z.B. fehlende Rohstoffe, HP-Balken, Baugeist) durch kontrastreiches Blau/Orange"
+	_settings_colorblind_btn.pressed.connect(func() -> void:
+		_colorblind_mode = not _colorblind_mode
+		_settings_colorblind_btn.text = "Rot-Grün-Schwäche-Modus: AN" if _colorblind_mode else "Rot-Grün-Schwäche-Modus: AUS"
+		_sync_theme_everywhere()
+		_save_encrypted_settings()
+	)
+	gen_v.add_child(_settings_colorblind_btn)
 
 	var byoa_row := HBoxContainer.new()
 	byoa_row.add_theme_constant_override("separation", 8)
@@ -6435,9 +7063,12 @@ func _build_settings_panel() -> void:
 	upd_v.add_child(_update_progress)
 
 	_update_notes_rtl = RichTextLabel.new()
-	_update_notes_rtl.bbcode_enabled = false
+	_update_notes_rtl.bbcode_enabled = true
+	_update_notes_rtl.selection_enabled = true
 	_update_notes_rtl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_update_notes_rtl.text = "Klicke auf 'Nach Updates suchen', um die neueste Version von GitHub abzurufen."
+	_update_notes_rtl.meta_clicked.connect(func(meta) -> void: OS.shell_open(str(meta)))
+	_last_release_markdown = "Klicke auf **Nach Updates suchen**, um die neueste Version und Release-Notizen von GitHub abzurufen."
+	_render_update_notes_markdown()
 	upd_v.add_child(_update_notes_rtl)
 
 	var upd_row := HBoxContainer.new()
@@ -6528,6 +7159,35 @@ func _build_settings_panel() -> void:
 		_sync_modal_backdrop()
 	)
 	_settings_mp_box.add_child(mp_leave_b)
+
+	# Post-game in-game actions (after victory/defeat/resign — clean exit without needing a second Resign!)
+	_settings_postgame_box = HBoxContainer.new()
+	_settings_postgame_box.add_theme_constant_override("separation", 8)
+	_settings_ingame_box.add_child(_settings_postgame_box)
+	var pg_stats_b := Button.new()
+	pg_stats_b.text = "Statistik anzeigen"
+	pg_stats_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pg_stats_b.pressed.connect(func() -> void: _open_summary_panel())
+	_settings_postgame_box.add_child(pg_stats_b)
+	var pg_new_b := Button.new()
+	pg_new_b.text = "Neues Gefecht"
+	pg_new_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pg_new_b.pressed.connect(func() -> void:
+		_close_all_modals()
+		_setup_panel.visible = true
+		_sync_modal_backdrop()
+	)
+	_settings_postgame_box.add_child(pg_new_b)
+	var pg_menu_b := Button.new()
+	pg_menu_b.text = "Hauptmenü"
+	pg_menu_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pg_menu_b.pressed.connect(func() -> void:
+		_close_all_modals()
+		if bridge.is_multiplayer_active():
+			bridge.return_to_lobby()
+		_set_app_screen(AppScreen.MAIN_MENU)
+	)
+	_settings_postgame_box.add_child(pg_menu_b)
 
 	var bottom_row := HBoxContainer.new()
 	bottom_row.add_theme_constant_override("separation", 8)
@@ -6627,11 +7287,14 @@ func _on_settings_pressed() -> void:
 	_close_all_modals()
 	if _settings_ingame_box != null:
 		var in_game := (_app_screen == AppScreen.IN_GAME)
+		var ended := in_game and _is_match_ended()
 		_settings_ingame_box.visible = in_game
 		if _settings_sp_box != null:
-			_settings_sp_box.visible = in_game and not bridge.is_multiplayer_active()
+			_settings_sp_box.visible = in_game and not ended and not bridge.is_multiplayer_active()
 		if _settings_mp_box != null:
-			_settings_mp_box.visible = in_game and bridge.is_multiplayer_active()
+			_settings_mp_box.visible = in_game and not ended and bridge.is_multiplayer_active()
+		if _settings_postgame_box != null:
+			_settings_postgame_box.visible = ended
 	_refresh_track_labels()
 	_settings_panel.visible = opening
 	_sync_modal_backdrop()
@@ -6649,37 +7312,36 @@ func _on_autofarm_toggled() -> void:
 # ---------------------------------------------------------------------------
 
 func _build_summary_panel() -> void:
-	_summary_panel = _make_modal_panel(500.0, 315.0)
+	_summary_panel = _make_modal_panel(590.0, 335.0)
 
 	_summary_bg = TextureRect.new()
 	_summary_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_summary_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_summary_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_summary_bg.modulate = Color(1.0, 1.0, 1.0, 0.18)
+	_summary_bg.modulate = Color(1.0, 1.0, 1.0, 0.14)
 	_summary_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_summary_panel.add_child(_summary_bg)
 
 	var m := MarginContainer.new()
-	m.add_theme_constant_override("margin_left", 18)
-	m.add_theme_constant_override("margin_right", 18)
-	m.add_theme_constant_override("margin_top", 12)
-	m.add_theme_constant_override("margin_bottom", 12)
+	m.add_theme_constant_override("margin_left", 22)
+	m.add_theme_constant_override("margin_right", 22)
+	m.add_theme_constant_override("margin_top", 16)
+	m.add_theme_constant_override("margin_bottom", 16)
 	_summary_panel.add_child(m)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
+	vbox.add_theme_constant_override("separation", 10)
 	m.add_child(vbox)
 
 	_summary_header_lbl = Label.new()
 	_summary_header_lbl.text = "GEFECHTS-ZUSAMMENFASSUNG"
 	_summary_header_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_summary_header_lbl.add_theme_font_size_override("font_size", 24)
-	_summary_header_lbl.add_theme_color_override("font_color", Color(0.98, 0.85, 0.44))
 	vbox.add_child(_summary_header_lbl)
 
 	_summary_sub_lbl = Label.new()
 	_summary_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_summary_sub_lbl.add_theme_color_override("font_color", Color(0.86, 0.82, 0.72))
+	_summary_sub_lbl.add_theme_font_size_override("font_size", 14)
 	vbox.add_child(_summary_sub_lbl)
 
 	_summary_tabs = TabContainer.new()
@@ -6687,18 +7349,26 @@ func _build_summary_panel() -> void:
 	vbox.add_child(_summary_tabs)
 
 	# Tab 1: Verlaufskurven (Original AoE 1 Timeline Chart!)
-	var chart_tab := VBoxContainer.new()
+	var chart_tab := MarginContainer.new()
 	chart_tab.name = "Verlaufskurven"
-	chart_tab.add_theme_constant_override("separation", 6)
+	chart_tab.add_theme_constant_override("margin_left", 10)
+	chart_tab.add_theme_constant_override("margin_right", 10)
+	chart_tab.add_theme_constant_override("margin_top", 10)
+	chart_tab.add_theme_constant_override("margin_bottom", 10)
 	_summary_tabs.add_child(chart_tab)
 
+	var chart_v := VBoxContainer.new()
+	chart_v.add_theme_constant_override("separation", 8)
+	chart_tab.add_child(chart_v)
+
 	var m_row := HBoxContainer.new()
-	m_row.add_theme_constant_override("separation", 8)
-	chart_tab.add_child(m_row)
+	m_row.add_theme_constant_override("separation", 10)
+	chart_v.add_child(m_row)
 	var mlbl := Label.new()
 	mlbl.text = "Kennzahl:"
 	m_row.add_child(mlbl)
 	_summary_metric_opt = OptionButton.new()
+	_summary_metric_opt.custom_minimum_size = Vector2(200, 32)
 	for md in ["Gesamtpunkte", "Wirtschaft", "Militär", "Technologie", "Bevölkerung", "Rohstoffe gesamt"]:
 		_summary_metric_opt.add_item(md)
 	_summary_metric_opt.item_selected.connect(func(_i: int) -> void: _update_summary_chart())
@@ -6707,38 +7377,55 @@ func _build_summary_panel() -> void:
 	_summary_chart = StatsChartScript.new()
 	_summary_chart.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_summary_chart.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_summary_chart.custom_minimum_size = Vector2(0, 260)
-	chart_tab.add_child(_summary_chart)
+	_summary_chart.custom_minimum_size = Vector2(0, 280)
+	chart_v.add_child(_summary_chart)
 
-	# Tab 2: Detaillierte Tabelle
-	var table_tab := VBoxContainer.new()
+	# Tab 2: Detaillierte Tabelle (True structured multi-column table!)
+	var table_tab := MarginContainer.new()
 	table_tab.name = "Detaillierte Tabelle"
+	table_tab.add_theme_constant_override("margin_left", 8)
+	table_tab.add_theme_constant_override("margin_right", 8)
+	table_tab.add_theme_constant_override("margin_top", 8)
+	table_tab.add_theme_constant_override("margin_bottom", 8)
 	_summary_tabs.add_child(table_tab)
-	_summary_stats_rtl = RichTextLabel.new()
-	_summary_stats_rtl.bbcode_enabled = true
-	_summary_stats_rtl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	table_tab.add_child(_summary_stats_rtl)
+
+	_summary_table_scroll = ScrollContainer.new()
+	_summary_table_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_summary_table_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	table_tab.add_child(_summary_table_scroll)
+
+	_summary_table_grid = GridContainer.new()
+	_summary_table_grid.columns = 13
+	_summary_table_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_summary_table_grid.add_theme_constant_override("h_separation", 2)
+	_summary_table_grid.add_theme_constant_override("v_separation", 2)
+	_summary_table_scroll.add_child(_summary_table_grid)
 
 	# Tab 3: Cheat-Protokoll
-	var cheat_tab := VBoxContainer.new()
+	var cheat_tab := MarginContainer.new()
 	cheat_tab.name = "Cheat-Protokoll"
+	cheat_tab.add_theme_constant_override("margin_left", 10)
+	cheat_tab.add_theme_constant_override("margin_right", 10)
+	cheat_tab.add_theme_constant_override("margin_top", 10)
+	cheat_tab.add_theme_constant_override("margin_bottom", 10)
 	_summary_tabs.add_child(cheat_tab)
 	_summary_cheats_rtl = RichTextLabel.new()
 	_summary_cheats_rtl.bbcode_enabled = true
 	_summary_cheats_rtl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	cheat_tab.add_child(_summary_cheats_rtl)
 
-	var btn_row := HBoxContainer.new()
-	btn_row.add_theme_constant_override("separation", 10)
-	vbox.add_child(btn_row)
+	var btn_pad := MarginContainer.new()
+	btn_pad.add_theme_constant_override("margin_top", 6)
+	vbox.add_child(btn_pad)
 
-	var sum_btn_style := _make_card_style(Color(0.20, 0.16, 0.10, 0.96), Color(0.84, 0.68, 0.34, 0.95), 1, 6)
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 14)
+	btn_pad.add_child(btn_row)
 
 	_summary_return_lobby_btn = Button.new()
 	_summary_return_lobby_btn.text = "↩ Zurück in die Lobby"
-	_summary_return_lobby_btn.custom_minimum_size = Vector2(0, 38)
+	_summary_return_lobby_btn.custom_minimum_size = Vector2(0, 40)
 	_summary_return_lobby_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_summary_return_lobby_btn.add_theme_stylebox_override("normal", _make_card_style(Color(0.14, 0.34, 0.18, 0.96), Color(0.46, 0.95, 0.52, 1.0), 2, 6))
 	_summary_return_lobby_btn.pressed.connect(func() -> void:
 		_close_all_modals()
 		bridge.return_to_lobby()
@@ -6751,9 +7438,8 @@ func _build_summary_panel() -> void:
 
 	_summary_rematch_btn = Button.new()
 	_summary_rematch_btn.text = "Neues Gefecht (Setup)"
-	_summary_rematch_btn.custom_minimum_size = Vector2(0, 38)
+	_summary_rematch_btn.custom_minimum_size = Vector2(0, 40)
 	_summary_rematch_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_summary_rematch_btn.add_theme_stylebox_override("normal", sum_btn_style)
 	_summary_rematch_btn.pressed.connect(func() -> void:
 		_summary_panel.visible = false
 		_setup_panel.visible = true
@@ -6761,33 +7447,42 @@ func _build_summary_panel() -> void:
 	)
 	btn_row.add_child(_summary_rematch_btn)
 
-	var main_menu_btn := Button.new()
-	main_menu_btn.text = "Hauptmenü"
-	main_menu_btn.custom_minimum_size = Vector2(0, 38)
-	main_menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	main_menu_btn.add_theme_stylebox_override("normal", sum_btn_style)
-	main_menu_btn.pressed.connect(func() -> void:
+	_summary_main_menu_btn = Button.new()
+	_summary_main_menu_btn.text = "Hauptmenü"
+	_summary_main_menu_btn.custom_minimum_size = Vector2(0, 40)
+	_summary_main_menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_summary_main_menu_btn.pressed.connect(func() -> void:
 		_close_all_modals()
+		if bridge.is_multiplayer_active():
+			bridge.return_to_lobby()
 		_set_app_screen(AppScreen.MAIN_MENU)
 	)
-	btn_row.add_child(main_menu_btn)
+	btn_row.add_child(_summary_main_menu_btn)
 
-	var view_map_btn := Button.new()
-	view_map_btn.text = "Karte ansehen"
-	view_map_btn.custom_minimum_size = Vector2(0, 38)
-	view_map_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	view_map_btn.add_theme_stylebox_override("normal", sum_btn_style)
-	view_map_btn.pressed.connect(func() -> void:
+	_summary_view_map_btn = Button.new()
+	_summary_view_map_btn.text = "Karte ansehen"
+	_summary_view_map_btn.custom_minimum_size = Vector2(0, 40)
+	_summary_view_map_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_summary_view_map_btn.pressed.connect(func() -> void:
 		_summary_panel.visible = false
 		_sync_modal_backdrop()
 	)
-	btn_row.add_child(view_map_btn)
+	btn_row.add_child(_summary_view_map_btn)
 
 
 func _open_summary_panel() -> void:
 	if _summary_panel == null:
 		return
 	_close_all_modals()
+	# Fit generously to viewport width so graphs & 13-column stats table shine!
+	var vp := get_viewport_rect().size
+	if not _is_touch_ui and vp.x > 640.0 and vp.y > 480.0:
+		var hw := clampf(vp.x * 0.45, 480.0, 740.0)
+		var hh := clampf(vp.y * 0.42, 290.0, 420.0)
+		_summary_panel.offset_left = -hw
+		_summary_panel.offset_right = hw
+		_summary_panel.offset_top = -hh
+		_summary_panel.offset_bottom = hh
 	_refresh_summary_panel()
 	var is_mp := bridge.is_multiplayer_active()
 	if _summary_return_lobby_btn != null:
@@ -6796,6 +7491,43 @@ func _open_summary_panel() -> void:
 		_summary_rematch_btn.visible = not is_mp
 	_summary_panel.visible = true
 	_sync_modal_backdrop()
+
+
+func _add_stats_table_cell(text_val: String, bg: Color, fg: Color, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, bold: bool = false, swatch: Color = Color(0, 0, 0, 0)) -> void:
+	if _summary_table_grid == null:
+		return
+	var cell := PanelContainer.new()
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.content_margin_left = 8
+	sb.content_margin_right = 8
+	sb.content_margin_top = 5
+	sb.content_margin_bottom = 5
+	cell.add_theme_stylebox_override("panel", sb)
+
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 6)
+	if align == HORIZONTAL_ALIGNMENT_RIGHT:
+		h.alignment = BoxContainer.ALIGNMENT_END
+	elif align == HORIZONTAL_ALIGNMENT_CENTER:
+		h.alignment = BoxContainer.ALIGNMENT_CENTER
+	cell.add_child(h)
+
+	if swatch.a > 0.1:
+		var dot := ColorRect.new()
+		dot.custom_minimum_size = Vector2(10, 10)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		dot.color = swatch
+		h.add_child(dot)
+
+	var lbl := Label.new()
+	lbl.text = text_val
+	lbl.horizontal_alignment = align
+	lbl.add_theme_color_override("font_color", fg)
+	lbl.add_theme_font_size_override("font_size", 14 if bold else 13)
+	h.add_child(lbl)
+	_summary_table_grid.add_child(cell)
 
 
 func _update_summary_chart() -> void:
@@ -6834,10 +7566,15 @@ func _refresh_summary_panel() -> void:
 			summary = parsed
 
 	_cached_summary = summary
+	if _summary_table_grid != null:
+		for ch in _summary_table_grid.get_children():
+			ch.queue_free()
+	var orig_s := theme_loader.is_sandstone_hud()
 	if summary.is_empty():
 		_summary_header_lbl.text = "GEFECHTS-STATISTIK"
+		_summary_header_lbl.add_theme_color_override("font_color", Color(0.24, 0.11, 0.02) if orig_s else Color(0.98, 0.85, 0.44))
 		_summary_sub_lbl.text = "Keine laufende Partie vorhanden."
-		_summary_stats_rtl.text = ""
+		_summary_sub_lbl.add_theme_color_override("font_color", Color(0.26, 0.17, 0.08) if orig_s else Color(0.86, 0.82, 0.72))
 		_summary_cheats_rtl.text = ""
 		_update_summary_chart()
 		return
@@ -6858,23 +7595,57 @@ func _refresh_summary_panel() -> void:
 
 	if bool(_latest_snapshot.get("finished", false)):
 		_summary_header_lbl.text = "★  SIEG! DEIN IMPERIUM HERRSCHT!  ★" if local_won else "NIEDERLAGE — ZUSAMMENFASSUNG"
-		_summary_header_lbl.add_theme_color_override("font_color", Color(0.45, 0.98, 0.55) if local_won else Color(1.0, 0.45, 0.38))
+		var c_win := UiThemeManagerScript.status_ok_color(orig_s, _colorblind_mode)
+		var c_lose := UiThemeManagerScript.status_danger_color(orig_s, _colorblind_mode)
+		_summary_header_lbl.add_theme_color_override("font_color", c_win if local_won else c_lose)
 	elif local_defeated:
 		_summary_header_lbl.text = "AUFGEGEBEN — GEFECHTS-ZUSAMMENFASSUNG"
-		_summary_header_lbl.add_theme_color_override("font_color", Color(1.0, 0.52, 0.38))
+		_summary_header_lbl.add_theme_color_override("font_color", UiThemeManagerScript.status_danger_color(orig_s, _colorblind_mode))
 	else:
 		_summary_header_lbl.text = "ZWISCHENSTAND & GEFECHTS-STATISTIK"
-		_summary_header_lbl.add_theme_color_override("font_color", Color(0.98, 0.85, 0.44))
+		_summary_header_lbl.add_theme_color_override("font_color", Color(0.28, 0.14, 0.02) if orig_s else Color(0.98, 0.85, 0.44))
 
 	_summary_sub_lbl.text = "Spieldauer: %02d:%02d   |   Spieler: %d   |   Cheats: %d" % [mm, ss, players.size(), cheats.size()]
+	_summary_sub_lbl.add_theme_color_override("font_color", Color(0.24, 0.16, 0.07) if orig_s else Color(0.86, 0.82, 0.72))
 	_update_summary_chart()
 
-	var max_score := 1
-	for p in players:
-		max_score = maxi(max_score, int(p.get("score", 0)))
+	# Build real structured 13-column Table!
+	var hdr_bg := Color(0.68, 0.56, 0.38, 1.0) if orig_s else Color(0.20, 0.16, 0.11, 1.0)
+	var hdr_fg := Color(0.08, 0.04, 0.01, 1.0) if orig_s else Color(0.98, 0.88, 0.52, 1.0)
+	var row_a := Color(0.96, 0.91, 0.80, 1.0) if orig_s else Color(0.11, 0.10, 0.08, 1.0)
+	var row_b := Color(0.90, 0.84, 0.71, 1.0) if orig_s else Color(0.15, 0.13, 0.10, 1.0)
+	var row_fg := Color(0.08, 0.04, 0.01, 1.0) if orig_s else Color(0.95, 0.92, 0.84, 1.0)
+	var c_fair := UiThemeManagerScript.status_ok_color(orig_s, _colorblind_mode)
+	var c_warn := Color(0.64, 0.24, 0.02, 1.0) if orig_s else Color(1.0, 0.72, 0.32, 1.0)
 
-	var lines: Array[String] = []
+	var headers := [
+		["Spieler", HORIZONTAL_ALIGNMENT_LEFT],
+		["Volk", HORIZONTAL_ALIGNMENT_LEFT],
+		["Zeitalter", HORIZONTAL_ALIGNMENT_LEFT],
+		["Punkte", HORIZONTAL_ALIGNMENT_RIGHT],
+		["Wirtsch.", HORIZONTAL_ALIGNMENT_RIGHT],
+		["Militär", HORIZONTAL_ALIGNMENT_RIGHT],
+		["Tech", HORIZONTAL_ALIGNMENT_RIGHT],
+		["Rel.", HORIZONTAL_ALIGNMENT_RIGHT],
+		["Rohstoffe", HORIZONTAL_ALIGNMENT_RIGHT],
+		["K / D", HORIZONTAL_ALIGNMENT_RIGHT],
+		["Bekehrt", HORIZONTAL_ALIGNMENT_RIGHT],
+		["Geb. +/-", HORIZONTAL_ALIGNMENT_RIGHT],
+		["Status", HORIZONTAL_ALIGNMENT_CENTER],
+	]
+	for hdef in headers:
+		_add_stats_table_cell(str(hdef[0]), hdr_bg, hdr_fg, int(hdef[1]), true)
+
+	var pcolor_map: Dictionary = {}
+	for sp in _latest_snapshot.get("players", []):
+		var rgb: Array = sp.get("color_rgb", [180, 180, 180])
+		pcolor_map[int(sp["player_id"])] = Color(float(rgb[0]) / 255.0, float(rgb[1]) / 255.0, float(rgb[2]) / 255.0, 1.0)
+
+	var row_idx := 0
 	for p in players:
+		var pid := int(p.get("player_id", -1))
+		var rbg := row_a if (row_idx % 2 == 0) else row_b
+		row_idx += 1
 		var uname := str(p.get("username", "Spieler"))
 		var civ := str(p.get("civ", "Greek"))
 		var won := bool(p.get("won", false))
@@ -6889,10 +7660,6 @@ func _refresh_summary_panel() -> void:
 		var conv := int(p.get("units_converted", 0))
 		var b_built := int(p.get("buildings_constructed", 0))
 		var b_razed := int(p.get("buildings_razed", 0))
-		var techs := int(p.get("techs_researched", 0))
-		var p_vil := int(p.get("peak_villagers", 0))
-		var p_arm := int(p.get("peak_army", 0))
-		var trib := int(p.get("tribute_sent", 0))
 		var ch := int(p.get("cheats_count", 0))
 		var fg := int(p.get("food_gathered", 0))
 		var wg := int(p.get("wood_gathered", 0))
@@ -6900,27 +7667,22 @@ func _refresh_summary_panel() -> void:
 		var sg := int(p.get("stone_gathered", 0))
 		var total_res := int(p.get("resources_gathered", fg + wg + gg + sg))
 
-		var orig_s := theme_loader.is_sandstone_hud()
-		var c_crown := "#8c5200" if orig_s else "#ffd95c"
-		var c_warn := "#8a3c00" if orig_s else "#ffb84d"
-		var c_fair := "#0e5c22" if orig_s else "#66ee88"
-		var c_bar := "#164d7a" if orig_s else "#8fd3ff"
-		var bar_len := clampi(int(round(float(score) / float(max_score) * 16.0)), 1, 16)
-		var bar := "█".repeat(bar_len) + "░".repeat(16 - bar_len)
-		var crown := "[color=%s]★[/color] " % c_crown if won else "   "
-		var cheat_badge := ("[color=%s]⚠ %d Cheat(s)[/color]" % [c_warn, ch]) if ch > 0 else ("[color=%s]✓ Fair-Play[/color]" % c_fair)
-
-		lines.append("%s[b]%s[/b] (%s | %s) — [color=%s]%s[/color] [b]%d Pkt[/b] | %s" % [crown, uname, civ, age_txt, c_bar, bar, score, cheat_badge])
-		lines.append("      Punkte: Wirtsch. %d · Militär %d · Tech %d · Rel. %d  |  Zeitalter: W %s / B %s / E %s" % [
-			ec_s, mil_s, tch_s, rel_s,
-			_fmt_opt_time(p.get("tool_age_secs")),
-			_fmt_opt_time(p.get("bronze_age_secs")),
-			_fmt_opt_time(p.get("iron_age_secs")),
-		])
-		lines.append("      Rohstoffe: %d (N:%d H:%d G:%d S:%d) | K/D: %d/%d | Bekehrt: %d | Max Bew./Armee: %d/%d | Geb.: %d/%d | Techs: %d | Tribut: %d" % [
-			total_res, fg, wg, gg, sg, kills, losses, conv, p_vil, p_arm, b_built, b_razed, techs, trib
-		])
-	_summary_stats_rtl.text = "\n".join(lines)
+		var sw: Color = pcolor_map.get(pid, Color(0.55, 0.55, 0.55, 1.0))
+		var name_disp := ("★ " + uname) if won else uname
+		_add_stats_table_cell(name_disp, rbg, row_fg, HORIZONTAL_ALIGNMENT_LEFT, won, sw)
+		_add_stats_table_cell(civ, rbg, row_fg, HORIZONTAL_ALIGNMENT_LEFT)
+		_add_stats_table_cell(age_txt, rbg, row_fg, HORIZONTAL_ALIGNMENT_LEFT)
+		_add_stats_table_cell(str(score), rbg, row_fg, HORIZONTAL_ALIGNMENT_RIGHT, true)
+		_add_stats_table_cell(str(ec_s), rbg, row_fg, HORIZONTAL_ALIGNMENT_RIGHT)
+		_add_stats_table_cell(str(mil_s), rbg, row_fg, HORIZONTAL_ALIGNMENT_RIGHT)
+		_add_stats_table_cell(str(tch_s), rbg, row_fg, HORIZONTAL_ALIGNMENT_RIGHT)
+		_add_stats_table_cell(str(rel_s), rbg, row_fg, HORIZONTAL_ALIGNMENT_RIGHT)
+		_add_stats_table_cell(str(total_res), rbg, row_fg, HORIZONTAL_ALIGNMENT_RIGHT)
+		_add_stats_table_cell("%d / %d" % [kills, losses], rbg, row_fg, HORIZONTAL_ALIGNMENT_RIGHT)
+		_add_stats_table_cell(str(conv), rbg, row_fg, HORIZONTAL_ALIGNMENT_RIGHT)
+		_add_stats_table_cell("%d / %d" % [b_built, b_razed], rbg, row_fg, HORIZONTAL_ALIGNMENT_RIGHT)
+		var st_txt := ("⚠ %d Cheat" % ch) if ch > 0 else "✓ Fair"
+		_add_stats_table_cell(st_txt, rbg, c_warn if ch > 0 else c_fair, HORIZONTAL_ALIGNMENT_CENTER, true)
 
 	var orig_c := theme_loader.is_sandstone_hud()
 	if cheats.is_empty():
@@ -6999,23 +7761,25 @@ func _build_theme_quick_panel() -> void:
 
 	var ls := Label.new(); ls.text = "SFX:"; g.add_child(ls)
 	_theme_quick_sfx_opt = OptionButton.new()
-	_theme_quick_sfx_opt.add_item("Original 1997")
-	_theme_quick_sfx_opt.add_item("Modern / 0 A.D.")
+	for sm in SFX_MODES:
+		_theme_quick_sfx_opt.add_item(str(sm["label"]))
 	_theme_quick_sfx_opt.item_selected.connect(func(idx: int) -> void:
-		audio_mgr.set_sfx_theme(ThemeLoader.THEME_ORIGINAL if idx == 0 else ThemeLoader.THEME_0AD)
-		_sync_theme_everywhere()
-		_save_encrypted_settings()
+		if idx >= 0 and idx < SFX_MODES.size():
+			audio_mgr.set_sfx_theme(str(SFX_MODES[idx]["key"]))
+			_sync_theme_everywhere()
+			_save_encrypted_settings()
 	)
 	g.add_child(_theme_quick_sfx_opt)
 
 	var lm := Label.new(); lm.text = "Musik:"; g.add_child(lm)
 	_theme_quick_music_opt = OptionButton.new()
-	_theme_quick_music_opt.add_item("Original 1997")
-	_theme_quick_music_opt.add_item("Modern / 0 A.D.")
+	for mm in MUSIC_MODES:
+		_theme_quick_music_opt.add_item(str(mm["label"]))
 	_theme_quick_music_opt.item_selected.connect(func(idx: int) -> void:
-		audio_mgr.set_music_theme(ThemeLoader.THEME_ORIGINAL if idx == 0 else ThemeLoader.THEME_0AD)
-		_sync_theme_everywhere()
-		_save_encrypted_settings()
+		if idx >= 0 and idx < MUSIC_MODES.size():
+			audio_mgr.set_music_theme(str(MUSIC_MODES[idx]["key"]))
+			_sync_theme_everywhere()
+			_save_encrypted_settings()
 	)
 	g.add_child(_theme_quick_music_opt)
 
@@ -7418,6 +8182,10 @@ func _load_encrypted_settings() -> void:
 		theme_loader.set_theme(str(parsed["theme"]))
 	if parsed.has("sfx_theme"):
 		audio_mgr.set_sfx_theme(str(parsed["sfx_theme"]))
+	if parsed.has("music_playlist_sources") and parsed["music_playlist_sources"] is Dictionary:
+		audio_mgr.set_playlist_sources(parsed["music_playlist_sources"], bool(parsed.get("music_shuffle", false)))
+	elif parsed.has("music_shuffle"):
+		audio_mgr.set_music_shuffle(bool(parsed["music_shuffle"]))
 	if parsed.has("music_theme"):
 		audio_mgr.set_music_theme(str(parsed["music_theme"]))
 	if parsed.has("hud_style"):
@@ -7428,8 +8196,10 @@ func _load_encrypted_settings() -> void:
 		audio_mgr.set_sfx_volume_linear(float(parsed["sfx_vol"]))
 	if parsed.has("debug_overlay"):
 		_debug_overlay_visible = bool(parsed["debug_overlay"])
+	if parsed.has("colorblind_mode"):
+		_colorblind_mode = bool(parsed["colorblind_mode"])
 	if parsed.has("hud_zoom"):
-		_hud_zoom = clampf(float(parsed["hud_zoom"]), 0.75, 1.50)
+		_hud_zoom = clampf(float(parsed["hud_zoom"]), 0.80, 1.50)
 	if parsed.has("keybindings") and parsed["keybindings"] is Dictionary:
 		for k in parsed["keybindings"]:
 			if DEFAULT_KEYBINDINGS.has(k):
@@ -7447,10 +8217,13 @@ func _save_encrypted_settings() -> void:
 		"theme": theme_loader.active_theme,
 		"sfx_theme": audio_mgr.sfx_theme,
 		"music_theme": audio_mgr.music_theme,
+		"music_playlist_sources": audio_mgr.music_playlist_sources,
+		"music_shuffle": audio_mgr.music_shuffle,
 		"hud_style": theme_loader.hud_style,
 		"music_vol": audio_mgr.music_volume_linear,
 		"sfx_vol": audio_mgr.sfx_volume_linear,
 		"debug_overlay": _debug_overlay_visible,
+		"colorblind_mode": _colorblind_mode,
 		"hud_zoom": _hud_zoom,
 		"keybindings": _keybindings,
 		"setup": _current_setup,
@@ -7709,40 +8482,46 @@ func _refresh_keybind_buttons() -> void:
 
 
 func _apply_hud_zoom() -> void:
-	var z := clampf(_hud_zoom, 0.75, 1.50)
+	var z := clampf(_hud_zoom, 0.80, 1.50)
 	if _settings_hud_zoom_slider != null and absf(_settings_hud_zoom_slider.value - z) > 0.01:
 		_settings_hud_zoom_slider.set_value_no_signal(z)
-	if _settings_hud_zoom_lbl != null:
-		_settings_hud_zoom_lbl.text = "%d%%" % int(round(z * 100.0))
 
 	if _is_touch_ui:
 		_apply_responsive_layout()
 		return
 
-	var top_h := roundf(42.0 * z)
+	# Top bar: default 120% height with markedly enlarged resource icons & numbers (width stays full-viewport!)
+	var top_h := roundf(44.0 * z)
 	var bot_h := roundf(188.0 * z)
 	if top_bar_bg != null:
 		top_bar_bg.offset_bottom = top_h
 	if top_bar != null:
-		top_bar.offset_top = roundf(4.0 * z)
-		top_bar.offset_bottom = roundf(38.0 * z)
+		top_bar.offset_top = roundf(3.0 * z)
+		top_bar.offset_bottom = top_h - roundf(3.0 * z)
+	if _postgame_bar != null:
+		_postgame_bar.offset_top = top_h + 8.0
+		_postgame_bar.offset_bottom = top_h + 8.0 + roundf(44.0 * z)
+	if _theme_quick_panel != null:
+		_theme_quick_panel.offset_top = top_h + 2.0
+		_theme_quick_panel.offset_bottom = top_h + 242.0
 	if bottom_bar != null:
 		bottom_bar.offset_top = -bot_h
 	if left_info != null:
-		left_info.custom_minimum_size = Vector2(roundf(288.0 * z), 0.0)
+		left_info.custom_minimum_size = Vector2(roundf(265.0 * z), 0.0)
 	if minimap != null:
-		minimap.custom_minimum_size = Vector2(roundf(336.0 * z), roundf(174.0 * z))
+		minimap.custom_minimum_size = Vector2(roundf(320.0 * z), roundf(168.0 * z))
 	if objective_label != null:
 		objective_label.offset_top = top_h + 6.0
 		objective_label.offset_bottom = top_h + 34.0 * z
 		objective_label.add_theme_font_size_override("font_size", int(round(14.0 * z)))
 
-	var res_fs := int(round(14.0 * z))
-	var ico_sz := roundf(22.0 * z)
+	# Resource icons significantly larger relative to top bar height (~68% of bar height!)
+	var res_fs := int(round(15.5 * z))
+	var ico_sz := roundf(30.0 * z)
 	for k in _res_val_labels:
 		var lbl: Label = _res_val_labels[k]
 		if lbl != null:
-			lbl.add_theme_font_size_override("font_size", res_fs + (1 if k == "age" else 0))
+			lbl.add_theme_font_size_override("font_size", res_fs + (1 if k == "age" else (-1 if k == "clock" else 0)))
 	for k in _res_icon_rects:
 		var tr: TextureRect = _res_icon_rects[k]
 		if tr != null:
@@ -7750,12 +8529,32 @@ func _apply_hud_zoom() -> void:
 	for b in [idle_btn, speed_btn, pause_btn, _autofarm_btn, tech_btn, diplo_btn, theme_btn, _theme_drop_btn, music_btn, new_game_btn, mp_toggle_btn, _settings_btn]:
 		if b != null:
 			b.add_theme_font_size_override("font_size", int(round(13.0 * z)))
+
+	# Scale framed Left Selection Card portrait, HP bar & typography
+	if _sel_portrait != null and _sel_portrait.get_parent() is Control:
+		var ps := roundf(66.0 * z)
+		(_sel_portrait.get_parent() as Control).custom_minimum_size = Vector2(ps, ps)
+	if _sel_title_lbl != null:
+		_sel_title_lbl.add_theme_font_size_override("font_size", int(round(17.0 * z)))
+	if _sel_hp_bar != null and _sel_hp_bar.get_parent() is Control:
+		(_sel_hp_bar.get_parent() as Control).custom_minimum_size = Vector2(0.0, roundf(20.0 * z))
+	if _sel_hp_lbl != null:
+		_sel_hp_lbl.add_theme_font_size_override("font_size", int(round(13.0 * z)))
 	if selection_label != null:
-		selection_label.add_theme_font_size_override("font_size", int(round(14.0 * z)))
+		selection_label.add_theme_font_size_override("font_size", int(round(15.0 * z)))
 	if hint_label != null:
-		hint_label.add_theme_font_size_override("font_size", int(round(12.0 * z)))
+		hint_label.add_theme_font_size_override("font_size", int(round(14.0 * z)))
 	if _sel_stats_lbl != null:
-		_sel_stats_lbl.add_theme_font_size_override("font_size", int(round(12.0 * z)))
+		_sel_stats_lbl.add_theme_font_size_override("font_size", int(round(14.0 * z)))
+
+	# Scale all existing ActionGrid tiles live with HUD zoom (max 2 rows!)
+	if action_grid != null:
+		var tsz := _action_tile_size()
+		for ch in action_grid.get_children():
+			if ch is Button:
+				(ch as Button).custom_minimum_size = tsz
+		_sync_action_grid_columns()
+	_refresh_selection_portrait()
 
 
 func _apply_custom_cursors() -> void:
@@ -7888,9 +8687,9 @@ func _pick_platform_release_asset(assets: Array) -> Dictionary:
 		var nm := str(a.get("name", "")).to_lower()
 		if nm.contains("original") or nm.contains("assets-addon"):
 			continue
-		if want_linux and (nm.ends_with(".tar.gz") or nm.contains("linux")):
+		if want_linux and (nm.ends_with(".appimage") or nm.ends_with(".tar.gz") or nm.contains("linux")):
 			return a
-		if want_win and (nm.ends_with(".zip") or nm.ends_with(".exe")) and nm.contains("win"):
+		if want_win and (nm.ends_with(".msi") or nm.ends_with(".exe") or nm.ends_with(".zip")) and (nm.contains("win") or nm.contains("x64")):
 			return a
 		if want_android and nm.ends_with(".apk"):
 			return a
@@ -7898,6 +8697,13 @@ func _pick_platform_release_asset(assets: Array) -> Dictionary:
 		if a is Dictionary and not str(a.get("name", "")).to_lower().contains("original"):
 			return a
 	return {}
+
+
+func _render_update_notes_markdown() -> void:
+	if _update_notes_rtl == null:
+		return
+	var md := _last_release_markdown if not _last_release_markdown.is_empty() else "Klicke auf **Nach Updates suchen**, um die neueste Version von GitHub abzurufen."
+	_update_notes_rtl.text = MarkdownBBCodeScript.to_bbcode(md, theme_loader.is_sandstone_hud())
 
 
 func _on_github_release_checked(result: int, code: int, _hdrs: PackedStringArray, body: PackedByteArray) -> void:
@@ -7921,12 +8727,12 @@ func _on_github_release_checked(result: int, code: int, _hdrs: PackedStringArray
 	_latest_asset_name = str(chosen.get("name", ""))
 
 	var newer := _is_newer_version(_latest_release_tag, APP_VERSION)
-	if _update_notes_rtl != null:
-		_update_notes_rtl.text = "Neuestes GitHub-Release: %s\nPaket: %s\n\n%s" % [
-			_latest_release_tag if not _latest_release_tag.is_empty() else "unbekannt",
-			_latest_asset_name if not _latest_asset_name.is_empty() else "(kein Plattform-Asset)",
-			release_body if not release_body.is_empty() else "Keine Release-Notizen hinterlegt.",
-		]
+	_last_release_markdown = "## GitHub-Release %s\n**Paket:** `%s`\n\n---\n\n%s" % [
+		_latest_release_tag if not _latest_release_tag.is_empty() else "unbekannt",
+		_latest_asset_name if not _latest_asset_name.is_empty() else "(kein Plattform-Asset)",
+		release_body if not release_body.is_empty() else "Keine Release-Notizen hinterlegt.",
+	]
+	_render_update_notes_markdown()
 	if newer:
 		if _update_status_lbl != null:
 			_update_status_lbl.text = "✓ Neues Update verfügbar: %s (aktuell: v%s)!" % [_latest_release_tag, APP_VERSION]
@@ -7983,7 +8789,13 @@ func _on_github_update_downloaded(result: int, code: int, _hdrs: PackedStringArr
 	var stage_dir := OS.get_user_data_dir().path_join("updates/staged_" + _latest_release_tag.replace("/", "_"))
 	DirAccess.make_dir_recursive_absolute(stage_dir)
 
-	if OS.has_feature("linux") and not OS.has_feature("android") and dl_path.ends_with(".tar.gz"):
+	if OS.has_feature("linux") and not OS.has_feature("android") and dl_path.to_lower().ends_with(".appimage"):
+		OS.execute("chmod", PackedStringArray(["+x", dl_path]))
+		if _update_status_lbl != null:
+			_update_status_lbl.text = "✓ AppImage heruntergeladen & ausführbar gemacht:\n%s" % dl_path
+		OS.shell_open("file://" + dl_path.get_base_dir())
+		return
+	elif OS.has_feature("linux") and not OS.has_feature("android") and dl_path.ends_with(".tar.gz"):
 		var out_arr := []
 		var rc := OS.execute("tar", PackedStringArray(["-xzf", dl_path, "-C", stage_dir]), out_arr, true)
 		if rc == 0:
@@ -8004,6 +8816,11 @@ func _on_github_update_downloaded(result: int, code: int, _hdrs: PackedStringArr
 				_update_status_lbl.text = "✓ Update heruntergeladen & entpackt nach:\n%s" % stage_dir
 			OS.shell_open("file://" + stage_dir)
 			return
+	elif OS.has_feature("windows") and dl_path.to_lower().ends_with(".msi"):
+		if _update_status_lbl != null:
+			_update_status_lbl.text = "✓ MSI-Installer geladen — starte Installation..."
+		OS.create_process("msiexec.exe", PackedStringArray(["/i", dl_path]))
+		return
 	elif OS.has_feature("windows") and dl_path.ends_with(".zip"):
 		var zr := ZIPReader.new()
 		if zr.open(dl_path) == OK:

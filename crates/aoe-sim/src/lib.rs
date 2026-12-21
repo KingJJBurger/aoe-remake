@@ -1751,4 +1751,42 @@ mod tests {
             "Unloading transport must disembark the artifact onto land!"
         );
     }
+
+    #[test]
+    fn singleplayer_four_player_auto_defeat_when_human_wiped_out() {
+        let mut init = sample_8_player_init(42, MapSize::Small);
+        init.players.truncate(4);
+        for (i, p) in init.players.iter_mut().enumerate() {
+            p.is_ai = i > 0;
+        }
+        let mut world = SimWorld::new(&init);
+
+        // Leave a Farm for Player 0, remove all Player 0 units and non-farm buildings
+        let tc = world
+            .buildings
+            .values()
+            .find(|b| b.owner == 0)
+            .unwrap()
+            .clone();
+        let mut leftover_farm = tc;
+        leftover_farm.id = 999_301;
+        leftover_farm.kind = BuildingKind::Farm;
+        world.buildings.retain(|_, b| b.owner != 0);
+        world.buildings.insert(leftover_farm.id, leftover_farm);
+        world.units.retain(|_, u| u.owner != 0);
+
+        world.apply_turn(&[]);
+        assert!(
+            world.players[&0].defeated,
+            "Human player with 0 units and only a leftover Farm must be marked defeated!"
+        );
+        assert!(
+            world.finished,
+            "4-player singleplayer match must automatically finish once the sole human is defeated!"
+        );
+        assert!(
+            world.winner_team.is_some() && world.winner_team != Some(world.players[&0].team),
+            "An AI team must be crowned winner when the human is defeated"
+        );
+    }
 }

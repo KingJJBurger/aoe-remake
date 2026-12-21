@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.kingjjburger.aoeremake</id>
+  <name>AoE 1 Remake</name>
+  <summary>Deterministic cross-platform Age of Empires 1 (1997) remake built with Rust and Godot 4</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="com.kingjjburger">
+    <name>KingJJBurger</name>
+  </developer>
+  <launchable type="desktop-id">com.kingjjburger.aoeremake.desktop</launchable>
+  <description>
+    <p>
+      A high-performance, strictly deterministic real-time strategy remake in the spirit of
+      Age of Empires (1997 / Rise of Rome), powered by a decoupled Rust fixed-point simulation
+      engine and a Godot 4 frontend supporting 0 A.D. Ancient, Enhanced HQ, Classic Pixel, and
+      optional user-provided Original 1997 CD assets.
+    </p>
+  </description>
+  <url type="homepage">https://github.com/KingJJBurger/aoe-remake</url>
+  <categories>
+    <category>Game</category>
+    <category>StrategyGame</category>
+  </categories>
+  <content_rating type="oars-1.1">
+    <content_attribute id="violence-cartoon">mild</content_attribute>
+    <content_attribute id="social-chat">moderate</content_attribute>
+  </content_rating>
+  <releases>
+    <release version="0.5.0" date="2026-12-21" />
+  </releases>
+</component>
