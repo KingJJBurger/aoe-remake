@@ -3,17 +3,49 @@
 //! counter-unit military production (Infantry, Archers, Cavalry, Hoplites, Elephants, Siege, Priests),
 //! coastal Docks & Warships on water maps, defensive Watch Towers, and multi-wave raids.
 
-use aoe_protocol::lobby::{AiDifficulty, MapType};
+use aoe_protocol::lobby::{AiDifficulty, CivilizationId, MapType};
 use aoe_protocol::sim_types::{
     Age, BuildingKind, PlayerCommand, PlayerId, ResourceKind, TechId, TileCoord, TurnCommand,
     UnitKind,
 };
 
 use crate::data::{
-    building_stats, civ_building_cost, civ_unit_cost, next_age, tech_stats, unit_stats,
+    building_stats, civ_allows_tech, civ_allows_unit, civ_building_cost, civ_unit_cost, next_age,
+    tech_stats, unit_stats,
 };
 use crate::entity::UnitOrder;
 use crate::world::SimWorld;
+
+/// Authentic AoE 1 Civilization AI personality strategies (modeled on original `*.AI` scripts!).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AiStrategy {
+    ChariotRush,
+    HoplitePhalanx,
+    CavalryRaid,
+    InfantryLegion,
+    ArcherNaval,
+}
+
+#[must_use]
+pub const fn civ_ai_strategy(civ: CivilizationId) -> AiStrategy {
+    match civ {
+        CivilizationId::Egyptian
+        | CivilizationId::Assyrian
+        | CivilizationId::Hittite
+        | CivilizationId::Sumerian => AiStrategy::ChariotRush,
+        CivilizationId::Greek | CivilizationId::Macedonian | CivilizationId::Carthaginian => {
+            AiStrategy::HoplitePhalanx
+        }
+        CivilizationId::Yamato
+        | CivilizationId::Persian
+        | CivilizationId::Shang
+        | CivilizationId::Palmyran => AiStrategy::CavalryRaid,
+        CivilizationId::Roman | CivilizationId::Choson => AiStrategy::InfantryLegion,
+        CivilizationId::Minoan | CivilizationId::Phoenician | CivilizationId::Babylonian => {
+            AiStrategy::ArcherNaval
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 struct AiProfile {
@@ -375,9 +407,13 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
         });
     }
 
-    // 6. Train balanced military army (Barracks, Archery Range, Stable, Academy, Siege, Temple, Dock)
+    // 6. Train Civ-Personality-driven military army (respects authentic civ tech-tree rules!)
+    let strategy = civ_ai_strategy(civ);
     let try_train = |cmds: &mut Vec<TurnCommand>, bkind: BuildingKind, ukind: UnitKind| {
         if pop_now >= pop_cap {
+            return;
+        }
+        if !world.full_tech_tree && !civ_allows_unit(civ, ukind) {
             return;
         }
         let ustats = unit_stats(ukind);
@@ -405,6 +441,60 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
         }
     };
 
+    // Civ-specific upgrade tech research (e.g. Legion, Phalanx, HeavyCavalry, Wheel, Ballistics)
+    if profile.researches_full_techs {
+        let strat_techs: &[TechId] = match strategy {
+            AiStrategy::InfantryLegion => &[
+                TechId::BroadSwordsman,
+                TechId::LongSwordsman,
+                TechId::Legion,
+                TechId::Logistics,
+            ],
+            AiStrategy::HoplitePhalanx => &[
+                TechId::Phalanx,
+                TechId::Centurion,
+                TechId::Aristocracy,
+            ],
+            AiStrategy::CavalryRaid => &[
+                TechId::HeavyCavalry,
+                TechId::Cataphract,
+                TechId::Nobility,
+                TechId::ArmoredElephant,
+            ],
+            AiStrategy::ChariotRush => &[
+                TechId::Wheel,
+                TechId::ScytheChariot,
+                TechId::Nobility,
+                TechId::Ballistics,
+            ],
+            AiStrategy::ArcherNaval => &[
+                TechId::ImprovedBowman,
+                TechId::Ballistics,
+                TechId::Alchemy,
+                TechId::Juggernaut,
+            ],
+        };
+        for &tech in strat_techs {
+            if !player.has_tech(tech) && (world.full_tech_tree || civ_allows_tech(civ, tech)) {
+                let ts = tech_stats(tech);
+                if player.age >= ts.required_age && player.can_afford(ts.cost)
+                    && let Some(tb) = world.buildings.values().find(|b| {
+                        b.owner == ai_player && b.kind == ts.building && b.is_complete()
+                    })
+                {
+                    cmds.push(TurnCommand {
+                        player_id: ai_player,
+                        command: PlayerCommand::ResearchTech {
+                            building_id: tb.id,
+                            tech,
+                        },
+                    });
+                    break;
+                }
+            }
+        }
+    }
+
     let infantry_kind = if player.age >= Age::Bronze && player.gold >= 15 {
         UnitKind::Swordsman
     } else if player.age >= Age::Tool {
@@ -414,7 +504,12 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
     };
     try_train(&mut cmds, BuildingKind::Barracks, infantry_kind);
 
-    let archer_kind = if player.age >= Age::Iron && player.gold >= 70 {
+    let archer_kind = if strategy == AiStrategy::ChariotRush
+        && player.age >= Age::Bronze
+        && player.has_tech(TechId::Wheel)
+    {
+        UnitKind::ChariotArcher
+    } else if player.age >= Age::Iron && player.gold >= 70 {
         UnitKind::HorseArcher
     } else if player.age >= Age::Bronze && player.gold >= 15 {
         UnitKind::CompositeBowman
@@ -423,8 +518,19 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
     };
     try_train(&mut cmds, BuildingKind::ArcheryRange, archer_kind);
 
-    let stable_kind = if player.age >= Age::Iron && player.food >= 170 && player.gold >= 40 {
+    let stable_kind = if strategy == AiStrategy::ChariotRush
+        && player.age >= Age::Bronze
+        && player.has_tech(TechId::Wheel)
+    {
+        UnitKind::Chariot
+    } else if player.age >= Age::Iron && player.food >= 170 && player.gold >= 40 {
         UnitKind::WarElephant
+    } else if strategy == AiStrategy::CavalryRaid
+        && player.age >= Age::Bronze
+        && player.gold >= 60
+        && world.turn.is_multiple_of(3)
+    {
+        UnitKind::CamelRider
     } else if player.age >= Age::Bronze && player.gold >= 80 {
         UnitKind::Cavalry
     } else if player.age >= Age::Bronze && player.has_tech(TechId::Wheel) {
@@ -452,8 +558,11 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
         }
     }
 
-    // Train fishing & naval warships at Dock
-    let boat_kind = if player.age >= Age::Bronze && player.gold >= 50 {
+    // Train fishing, warships & Catapult Triremes at Dock
+    let boat_kind = if player.age >= Age::Iron && player.gold >= 75 && world.turn.is_multiple_of(3)
+    {
+        UnitKind::CatapultTrireme
+    } else if player.age >= Age::Bronze && player.gold >= 50 {
         UnitKind::Trireme
     } else if player.age >= Age::Tool {
         UnitKind::WarGalley

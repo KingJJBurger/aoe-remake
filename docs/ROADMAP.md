@@ -30,10 +30,10 @@
 - [x] **Original-Kampf- & Spielmechaniken:** Ballistik-Vorhalte-Zielen & Ausweichen, Katapult-Eigenbeschuss (Friendly Fire), Priester-Glaubensleiste (Faith), Ruinen-Siegbedingung (`Artifact_Ruins`), 2-Gebäude-Zeitalter-Voraussetzung, Dorfbewohner-Gegenwehr & Gebäude-Trümmerfelder (`Rubble`).
 
 ### Phase P2 — Optik, 4 Architekturstile & Lebendige Atmosphäre
-- [ ] **Alle 4 Original-1997-Architekturstile (`GRAPHICS.DRS`):** Separate Gebäudesets (inkl. Weltwunder) für **Ägyptisch**, **Griechisch**, **Babylonisch** und **Asiatisch** je nach gewählter Zivilisation.
-- [ ] **Natur, Gelände & Tierwelt:** Unpassierbare **Klippen** (`Cliffs`), **Tiefwasser** vs. Küstenwasser, biom-spezifische Baumarten (Palmen, Kiefern, Eichen), **Krokodile**, **Wale** und fliegende Vögel.
-- [ ] **Original-Umgebungs-Soundscape (`GAME/SOUND/`):** Die 19 originalen Natur-Ambient-WAVs (Vögel, Wind, Wald, Wüste, Meer, Bach) kamerapositionsabhängig abspielen.
-- [ ] **Ziv-spezifische KI-Persönlichkeiten:** Unterschiedliche Strategie-Profile (z. B. Streitwagen-Rush, Hopliten-Push, Bogenschützen, Priester-Fokus, Marine/Transporter).
+- [x] **Alle 4 Original-1997-Architekturstile (`GRAPHICS.DRS`):** Separate Gebäudesets (inkl. Weltwunder) für **Ägyptisch**, **Griechisch**, **Babylonisch** und **Asiatisch** je nach gewählter Zivilisation.
+- [x] **Natur, Gelände & Tierwelt:** Unpassierbare **Klippen** (`Cliffs`), **Tiefwasser** vs. Küstenwasser, biom-spezifische Baumarten (Palmen, Kiefern, Eichen), **Krokodile**, **Wale** und fliegende Vögel.
+- [x] **Original-Umgebungs-Soundscape (`GAME/SOUND/`):** Die 19+ originalen Natur-Ambient-WAVs (Vögel, Wind, Wald, Wüste, Meer, Bach) kamerapositionsabhängig abspielen.
+- [x] **Ziv-spezifische KI-Persönlichkeiten:** Unterschiedliche Strategie-Profile (z. B. Streitwagen-Rush, Hopliten-Push, Bogenschützen, Kavallerie-Raid, Infanterie-Legion, Marine/Transporter).
 
 ### Phase P4 — RTS-Komfort, Feedback & Feinschliff
 - [ ] **Dynamische Gebäude-Brände & Rauch:** Beschädigte Gebäude zeigen automatisch `fx_fire_small/med/large/xl` & `fx_smoke` je nach HP-Zustand.

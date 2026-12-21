@@ -232,6 +232,7 @@ var _chat_feed_scroll: ScrollContainer
 var _chat_last_msg_ms: int = 0
 var _chat_last_count: int = 0
 var _diplo_refresh_accum: float = 0.0
+var _ambient_sound_timer: float = 4.0
 var _playtime_accum: float = 0.0
 var _offline_playtime_accum: float = 0.0
 var _offline_profile: Dictionary = {}
@@ -1025,6 +1026,14 @@ func _process(delta: float) -> void:
 			if _sandbox_accum >= step_dt:
 				_sandbox_accum = 0.0
 				bridge.step_local_sandbox()
+			_ambient_sound_timer -= delta
+			if _ambient_sound_timer <= 0.0:
+				_ambient_sound_timer = randf_range(10.0, 16.0)
+				if renderer != null and camera != null and audio_mgr != null:
+					var ctile := renderer.iso_to_tile(camera.position)
+					var ctt := renderer.tile_type_at(ctile.x, ctile.y)
+					var biome := "water" if (ctt == 3 or ctt == 5) else ("sand" if ctt == 2 else ("forest" if ctt == 4 else "grass"))
+					audio_mgr.play_biome_ambient(biome)
 
 		if bridge.has_active_world():
 			var cur_tick := bridge.get_sim_tick()
@@ -1350,7 +1359,12 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 					return ("Wilde Gazelle (HP %d/%d | %d Nahrung — Speerjagd, flieht!)" % [r_hp, r_mhp, rem]) if r_alive else ("Gazellen-Kadaver (%d Nahrung — Schlachten!)" % rem)
 				"ResourceElephant":
 					return ("Wilder Elefant (HP %d/%d | %d Nahrung — Großwild, wehrt sich!)" % [r_hp, r_mhp, rem]) if r_alive else ("Elefanten-Kadaver (%d Nahrung — Schlachten!)" % rem)
+				"ResourceLion":
+					return ("Wilder Löwe (HP %d/%d — Raubtier!)" % [r_hp, r_mhp]) if r_alive else "Erlegter Löwe"
+				"ResourceCrocodile":
+					return ("Wildes Krokodil (HP %d/%d — Küsten-Raubtier!)" % [r_hp, r_mhp]) if r_alive else "Erlegtes Krokodil"
 				"ResourceFish": return "Fischschwarm (%d Nahrung — Arbeiter oder Fischerboot!)" % rem
+				"ResourceWhale": return "Wal (%d Nahrung — Tiefsee, Fischerboot!)" % rem
 				"ResourceFarmPlot": return "Weizenfeld (%d Nahrung)" % rem
 				"ResourceTree": return "Wald / Baum (%d Holz)" % rem
 				"ResourceTreeStump": return "Baumstumpf — Begehbar & bebaubar"

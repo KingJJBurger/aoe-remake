@@ -318,6 +318,8 @@ pub struct RenderSnapshot {
     pub ruins: Vec<RenderRuin>,
     #[serde(default)]
     pub rubble: Vec<RenderRubble>,
+    #[serde(default)]
+    pub cliffs: Vec<TileCoord>,
     pub events: Vec<SimEvent>,
     pub cheat_log: Vec<CheatAuditEntry>,
     pub chat_feed: Vec<String>,
@@ -954,9 +956,11 @@ impl SimWorld {
             }
         }
 
-        // 3. Coastal Shore Fish & Deep-Water Fish Shoals (seeded randomly along actual water!)
+        // 3. Coastal Shore Fish & Deep-Water Whales (seeded randomly along actual water!)
         let max_fish = (16 + area_scale * 6).min(48);
         let mut fish_count = 0usize;
+        let mut whale_count = 0usize;
+        let max_whales = (3 + area_scale).min(10);
         for _ in 0..(max_fish * 18) {
             if fish_count >= max_fish {
                 break;
@@ -967,16 +971,29 @@ impl SimWorld {
             if self.map.tile_at(t) == Some(TileTypeId::Water)
                 && !self.resources.values().any(|r| r.tile == t)
             {
+                let is_deep_water = (-1..=1).all(|dy| {
+                    (-1..=1).all(|dx| {
+                        self.map.tile_at(TileCoord::new(fx + dx, fy + dy))
+                            == Some(TileTypeId::Water)
+                    })
+                });
+                let spawn_whale = is_deep_water
+                    && whale_count < max_whales
+                    && (self.rng.next_u32() % 4 == 0);
                 let id = self.alloc_id();
                 self.resources.insert(
                     id,
                     ResourceNode {
                         id,
                         kind: ResourceKind::Food,
-                        sprite: SpriteId::ResourceFish,
+                        sprite: if spawn_whale {
+                            SpriteId::ResourceWhale
+                        } else {
+                            SpriteId::ResourceFish
+                        },
                         tile: t,
                         pos: FixedVec2::tile_center(t),
-                        remaining: 250,
+                        remaining: if spawn_whale { 350 } else { 250 },
                         is_huntable: false,
                         owner: None,
                         hp: 0,
@@ -989,11 +1006,14 @@ impl SimWorld {
                         action_timer: 0,
                     },
                 );
+                if spawn_whale {
+                    whale_count += 1;
+                }
                 fish_count += 1;
             }
         }
 
-        // 3b. Wild Predators: Lions (25 HP, proactive aggro, no food carcass — authentic AoE 1!)
+        // 3b. Wild Predators: Lions (inland) & Crocodiles (coastal/riverbank — 25 HP, proactive aggro, 0 meat!)
         let lion_count = (3 + area_scale * 2).min(12);
         for _ in 0..lion_count {
             if let Some(spot) = pick_open_land(self, 16) {
@@ -1005,6 +1025,43 @@ impl SimWorld {
                     true,
                     None,
                 );
+            }
+        }
+        let croc_goal = (2 + area_scale).min(8);
+        let mut crocs_placed = 0usize;
+        for _ in 0..(croc_goal * 40) {
+            if crocs_placed >= croc_goal {
+                break;
+            }
+            let cx = 6 + (self.rng.next_u32() % ((w - 12).max(1) as u32)) as i32;
+            let cy = 6 + (self.rng.next_u32() % ((h - 12).max(1) as u32)) as i32;
+            let spot = TileCoord::new(cx, cy);
+            if !self.map.is_walkable(spot) {
+                continue;
+            }
+            let near_water = (-3..=3).any(|dy| {
+                (-3..=3).any(|dx| {
+                    matches!(
+                        self.map.tile_at(TileCoord::new(cx + dx, cy + dy)),
+                        Some(TileTypeId::Water | TileTypeId::Shallows)
+                    )
+                })
+            });
+            let far_tc = tc_centers.iter().all(|tc| {
+                let dx = spot.x - tc.x;
+                let dy = spot.y - tc.y;
+                dx * dx + dy * dy >= 15 * 15
+            });
+            if near_water && far_tc {
+                self.spawn_resource(
+                    ResourceKind::Food,
+                    SpriteId::ResourceCrocodile,
+                    spot,
+                    0,
+                    true,
+                    None,
+                );
+                crocs_placed += 1;
             }
         }
 
@@ -1369,7 +1426,7 @@ impl SimWorld {
         id
     }
 
-    fn spawn_resource(
+    pub(crate) fn spawn_resource(
         &mut self,
         kind: ResourceKind,
         sprite: SpriteId,
@@ -1389,7 +1446,7 @@ impl SimWorld {
         let (max_hp, alive) = if is_huntable {
             match sprite {
                 SpriteId::ResourceElephant => (45, true),
-                SpriteId::ResourceLion => (25, true),
+                SpriteId::ResourceLion | SpriteId::ResourceCrocodile => (25, true),
                 _ => (8, true),
             }
         } else {
@@ -1838,7 +1895,10 @@ impl SimWorld {
                         }
                         let valid_gatherer = u.kind == UnitKind::Villager
                             || (u.kind == UnitKind::FishingBoat
-                                && res_sprite == SpriteId::ResourceFish);
+                                && matches!(
+                                    res_sprite,
+                                    SpriteId::ResourceFish | SpriteId::ResourceWhale
+                                ));
                         if !valid_gatherer {
                             continue;
                         }
@@ -3377,8 +3437,8 @@ impl SimWorld {
                 r.action_timer -= 1;
             }
 
-            // Lion proactive predator AI (scans 4 tiles for nearby land units & bites for 3 dmg)
-            if sprite == SpriteId::ResourceLion {
+            // Lion & Crocodile proactive predator AI (scans 4 tiles for nearby land units & bites for 3 dmg)
+            if matches!(sprite, SpriteId::ResourceLion | SpriteId::ResourceCrocodile) {
                 let mut target_uid = aggro_u.filter(|id| {
                     self.units.get(id).is_some_and(|u| {
                         !u.kind.is_naval() && cur_pos.distance(u.pos) <= Fixed::from_int(7)
@@ -3880,7 +3940,10 @@ impl SimWorld {
                                         return false;
                                     }
                                     if is_naval {
-                                        return r.sprite == SpriteId::ResourceFish;
+                                        return matches!(
+                                            r.sprite,
+                                            SpriteId::ResourceFish | SpriteId::ResourceWhale
+                                        );
                                     }
                                     if next_unit.villager_role == VillagerRole::Lumberjack {
                                         return r.sprite == SpriteId::ResourceTree;
@@ -3889,7 +3952,10 @@ impl SimWorld {
                                         return r.sprite == SpriteId::ResourceBerryBush;
                                     }
                                     !r.is_huntable
-                                        && r.sprite != SpriteId::ResourceFish
+                                        && !matches!(
+                                            r.sprite,
+                                            SpriteId::ResourceFish | SpriteId::ResourceWhale
+                                        )
                                         && r.sprite != SpriteId::ResourceFarmPlot
                                 })
                                 .min_by_key(|r| (next_unit.pos.distance(r.pos), r.id))
@@ -4001,7 +4067,10 @@ impl SimWorld {
                         continue;
                     }
 
-                    let reach = if res_sprite == SpriteId::ResourceFish {
+                    let reach = if matches!(
+                        res_sprite,
+                        SpriteId::ResourceFish | SpriteId::ResourceWhale
+                    ) {
                         Fixed::from_milli(2_400)
                     } else {
                         Fixed::from_milli(1_850)
@@ -4035,14 +4104,17 @@ impl SimWorld {
                                     next_unit.action_timer = gt;
                                     if next_unit.carry_amount % 3 == 1 {
                                         let sfx = match res_sprite {
-                                            SpriteId::ResourceFish => SoundId::FishSplash,
+                                            SpriteId::ResourceFish | SpriteId::ResourceWhale => {
+                                                SoundId::FishSplash
+                                            }
                                             SpriteId::ResourceGoldMine
                                             | SpriteId::ResourceStoneMine => SoundId::GatherMine,
                                             SpriteId::ResourceBerryBush
                                             | SpriteId::ResourceFarmPlot => SoundId::GatherForage,
                                             SpriteId::ResourceGazelle
                                             | SpriteId::ResourceElephant
-                                            | SpriteId::ResourceLion => SoundId::GatherHunt,
+                                            | SpriteId::ResourceLion
+                                            | SpriteId::ResourceCrocodile => SoundId::GatherHunt,
                                             _ => SoundId::GatherChop,
                                         };
                                         sound_events.push((sfx, res_tile, Some(next_unit.owner)));
@@ -4140,7 +4212,11 @@ impl SimWorld {
                                 .filter(|r| {
                                     r.kind == rk
                                         && r.remaining > 0
-                                        && (!is_naval || r.sprite == SpriteId::ResourceFish)
+                                        && (!is_naval
+                                            || matches!(
+                                                r.sprite,
+                                                SpriteId::ResourceFish | SpriteId::ResourceWhale
+                                            ))
                                 })
                                 .min_by_key(|r| {
                                     (next_unit.pos.distance(FixedVec2::tile_center(r.tile)), r.id)
@@ -4792,7 +4868,10 @@ impl SimWorld {
             if let Some(res) = self.resources.remove(&rid) {
                 if !res.is_huntable
                     && res.sprite != SpriteId::ResourceFarmPlot
-                    && res.sprite != SpriteId::ResourceFish
+                    && !matches!(
+                        res.sprite,
+                        SpriteId::ResourceFish | SpriteId::ResourceWhale
+                    )
                 {
                     self.map.set_blocked(res.tile, false);
                 }
@@ -5130,7 +5209,10 @@ impl SimWorld {
                     false
                 };
                 if killed {
-                    let death_sfx = if res_sprite == SpriteId::ResourceLion {
+                    let death_sfx = if matches!(
+                        res_sprite,
+                        SpriteId::ResourceLion | SpriteId::ResourceCrocodile
+                    ) {
                         SoundId::LionDeath
                     } else {
                         SoundId::UnitDeath
@@ -6360,6 +6442,14 @@ impl SimWorld {
             None
         };
 
+        let cliffs = self
+            .map
+            .cliffs
+            .iter()
+            .copied()
+            .filter(|t| viewer_team.is_none_or(|vt| self.fog.visibility_at(vt, *t) >= FOG_EXPLORED))
+            .collect();
+
         RenderSnapshot {
             tick: self.tick,
             turn: self.turn,
@@ -6397,6 +6487,7 @@ impl SimWorld {
             artifacts,
             ruins,
             rubble,
+            cliffs,
             events,
             cheat_log: self.cheat_log.clone(),
             chat_feed: self.chat_feed.clone(),

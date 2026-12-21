@@ -636,6 +636,28 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 					_blit_sloped_quad_into_image(img, pN, pE, pS, pW, src_img, src_r, shade)
 				else:
 					img.blend_rect(src_img, src_r, dst_pos)
+					# Deep Water vs Coastal Water: darken open-ocean water tiles surrounded by water!
+					if tid == 3:
+						var is_deep := true
+						for ndy: int in [-1, 0, 1]:
+							for ndx: int in [-1, 0, 1]:
+								if tile_type_at(tx + ndx, ty + ndy) != 3:
+									is_deep = false
+									break
+							if not is_deep:
+								break
+						if is_deep:
+							var dw0 := maxi(0, dst_pos.x)
+							var dh0 := maxi(0, dst_pos.y)
+							var dw1 := mini(b["w"], dst_pos.x + 65)
+							var dh1 := mini(b["h"], dst_pos.y + 33)
+							for dpy in range(dh0, dh1):
+								for dpx in range(dw0, dw1):
+									var rel_x := absf(float(dpx - dst_pos.x) - 32.0) / 32.5
+									var rel_y := absf(float(dpy - dst_pos.y) - 16.0) / 16.5
+									if rel_x + rel_y <= 1.0:
+										var dc := img.get_pixel(dpx, dpy)
+										img.set_pixel(dpx, dpy, Color(dc.r * 0.78, dc.g * 0.84, dc.b * 0.96, dc.a))
 
 				if not is_orig and not is_sloped:
 					var nb_offsets := [
@@ -902,10 +924,12 @@ func _draw() -> void:
 
 	var player_colors: Dictionary = {}
 	var player_color_slots: Dictionary = {}
+	var player_civs: Dictionary = {}
 	for p in snapshot.get("players", []):
 		var pid := int(p["player_id"])
 		player_colors[pid] = p.get("color_rgb", [200, 200, 200])
 		player_color_slots[pid] = int(p.get("color_id", pid % 8))
+		player_civs[pid] = str(p.get("civ", "Greek"))
 
 	# 2. Flat walkable Farms, Tree Stumps & fallen Corpses beneath living units
 	for b in snapshot.get("buildings", []):
@@ -918,7 +942,7 @@ func _draw() -> void:
 			continue
 		var fog_val := maxi(_fog_at(tx + 1, ty + 1), 1)
 		var fog_tint := Color.WHITE if fog_val == 2 else Color(0.52, 0.56, 0.66, 1.0)
-		_draw_building(b, player_colors, player_color_slots, fog_tint)
+		_draw_building(b, player_colors, player_color_slots, player_civs, fog_tint)
 		perf_entities_drawn += 1
 
 	for r in snapshot.get("resources", []):
@@ -982,6 +1006,21 @@ func _draw() -> void:
 			draw_texture(rtex, rp - Vector2(rhx, rhy), Color(0.90, 0.88, 0.84, 0.92))
 		else:
 			draw_circle(rp, float(fp) * 9.0, Color(0.38, 0.34, 0.28, 0.72))
+
+	for cl in snapshot.get("cliffs", []):
+		var clx: int = int(cl["x"])
+		var cly: int = int(cl["y"])
+		if clx < min_x - 2 or clx > max_x + 2 or cly < min_y - 2 or cly > max_y + 2:
+			continue
+		var cfog := _fog_at(clx, cly)
+		if cfog == 0:
+			continue
+		draw_items.append({
+			"kind": "cliff",
+			"depth": float(clx + cly) + 0.4,
+			"fog": cfog,
+			"data": cl,
+		})
 
 	for a in snapshot.get("artifacts", []):
 		var ax: float = float(a.get("pos_x_milli", int(a["tile"]["x"]) * 1000 + 500)) / 1000.0
@@ -1048,12 +1087,17 @@ func _draw() -> void:
 				_draw_resource(item["data"], fog_tint)
 			"artifact":
 				_draw_artifact(item["data"], player_colors, player_color_slots, fog_tint)
+			"cliff":
+				_draw_cliff(item["data"], fog_tint)
 			"ruin":
 				_draw_ruin(item["data"], player_colors, fog_tint)
 			"building":
-				_draw_building(item["data"], player_colors, player_color_slots, fog_tint)
+				_draw_building(item["data"], player_colors, player_color_slots, player_civs, fog_tint)
 			"unit":
 				_draw_unit(item["data"], player_colors, player_color_slots)
+
+	# 3b. Soaring atmospheric Eagles / Birds gliding smoothly across explored sky!
+	_draw_soaring_birds(min_x, max_x, min_y, max_y, is_orig)
 
 	# 4. Rally Point Flag (authentic 1997 waving flag in Original theme!)
 	if selected_building_id >= 0:
@@ -1244,6 +1288,16 @@ func _draw_resource(r: Dictionary, tint: Color) -> void:
 	var entry: Dictionary = {}
 	var rid := int(r["id"])
 	if theme_loader.is_original():
+		if sprite_id == 314:
+			var wfx := theme_loader.get_fx_strip("whale_swim")
+			if not wfx.is_empty():
+				var wcnt := int(wfx["count"])
+				var widx := int(floor(_anim_time * 5.0 + float(rid) * 0.7)) % maxi(wcnt, 1)
+				var wfw := float(wfx["frame_w"])
+				var wfh := float(wfx["frame_h"])
+				var wpiv: Vector2 = wfx["pivot"]
+				draw_texture_rect_region(wfx["texture"], Rect2(world_p - wpiv, Vector2(wfw, wfh)), Rect2(widx * wfw, 0, wfw, wfh), tint)
+				return
 		if sprite_id == 310:
 			var stump_stems := ["resource_tree_stump", "resource_tree_stump_1", "resource_tree_stump_2", "resource_tree_stump_3"]
 			entry = theme_loader.get_named_original_sprite(stump_stems[rid % stump_stems.size()], 310)
@@ -1254,11 +1308,13 @@ func _draw_resource(r: Dictionary, tint: Color) -> void:
 			var elev := elevation_at(tx_i, ty_i)
 			var tree_stem := "resource_tree"
 			if ttype == 2:
-				tree_stem = "resource_tree_palm1" if (rid % 2 == 0) else "resource_tree_palm2"
+				var palms := ["resource_tree_palm1", "resource_tree_palm2", "resource_tree_palm3", "resource_tree_palm4"]
+				tree_stem = palms[rid % palms.size()]
 			elif elev >= 2:
-				tree_stem = "resource_tree_pine1" if (rid % 2 == 0) else "resource_tree_pine2"
+				var pines := ["resource_tree_pine1", "resource_tree_pine2", "resource_tree_pine3", "resource_tree_pine4"]
+				tree_stem = pines[rid % pines.size()]
 			else:
-				var oaks := ["resource_tree_oak1", "resource_tree_oak2", "resource_tree_oak3"]
+				var oaks := ["resource_tree_oak1", "resource_tree_oak2", "resource_tree_oak3", "resource_tree_oak4", "resource_tree_oak5"]
 				tree_stem = oaks[rid % oaks.size()]
 			entry = theme_loader.get_named_original_sprite(tree_stem, 301)
 	if entry.is_empty():
@@ -1369,7 +1425,81 @@ func _draw_artifact(a: Dictionary, player_colors: Dictionary, player_color_slots
 		draw_texture_rect(entry["texture"], Rect2(world_p + Vector2(0.0, roll_bob) - pivot, draw_size), false, tint)
 
 
-func _draw_building(b: Dictionary, player_colors: Dictionary, player_color_slots: Dictionary, fog_tint: Color) -> void:
+func _draw_cliff(cl: Dictionary, tint: Color) -> void:
+	var clx: int = int(cl["x"])
+	var cly: int = int(cl["y"])
+	var world_p := tile_to_iso_elevated(float(clx) + 0.5, float(cly) + 0.5)
+	if theme_loader.is_original():
+		var cliff_stems := ["cliff_1", "cliff_2", "cliff_3", "cliff_4"]
+		var cstem: String = cliff_stems[(clx * 7 + cly * 13) % cliff_stems.size()]
+		var cdict := theme_loader.get_named_original_sprite(cstem, 303)
+		if not cdict.is_empty() and cdict.get("texture") != null:
+			var cpiv: Vector2 = cdict["pivot"]
+			var csz: Vector2 = cdict["draw_size"]
+			draw_texture_rect(cdict["texture"], Rect2(world_p - cpiv, csz), false, tint)
+			return
+	# Stylized rock ridge fallback for non-original themes
+	var base := world_p + Vector2(0, 6)
+	var rock_top := PackedVector2Array([
+		base + Vector2(-24, -10),
+		base + Vector2(-6, -24),
+		base + Vector2(18, -18),
+		base + Vector2(26, -6),
+		base + Vector2(4, 2),
+	])
+	var rock_face := PackedVector2Array([
+		base + Vector2(-24, -10),
+		base + Vector2(4, 2),
+		base + Vector2(26, -6),
+		base + Vector2(22, 10),
+		base + Vector2(-4, 14),
+		base + Vector2(-26, 4),
+	])
+	draw_colored_polygon(rock_face, Color(0.36, 0.32, 0.27, 0.96) * tint)
+	draw_colored_polygon(rock_top, Color(0.56, 0.50, 0.42, 0.98) * tint)
+
+
+func _draw_soaring_birds(min_x: int, max_x: int, min_y: int, max_y: int, is_orig: bool) -> void:
+	if map_width <= 8 or map_height <= 8:
+		return
+	var eagle_fx := theme_loader.get_fx_strip("eagle") if is_orig else {}
+	for bi in range(4):
+		var speed := 0.24 + float(bi) * 0.05
+		var angle := _anim_time * speed + float(bi) * 1.57
+		var cx := float(map_width) * (0.25 + 0.18 * float(bi % 3)) + cos(angle) * 14.0
+		var cy := float(map_height) * (0.28 + 0.22 * float((bi + 1) % 3)) + sin(angle * 0.85) * 12.0
+		if cx < float(min_x - 2) or cx > float(max_x + 2) or cy < float(min_y - 2) or cy > float(max_y + 2):
+			continue
+		if _fog_at(int(floor(cx)), int(floor(cy))) == 0:
+			continue
+		var ground_p := tile_to_iso_elevated(cx, cy)
+		var sky_p := ground_p + Vector2(0.0, -78.0)
+		var dir_x := -sin(angle)
+		var flip_x := -1.0 if dir_x < 0.0 else 1.0
+		# Soft ground shadow beneath gliding bird
+		draw_set_transform(ground_p, 0.0, Vector2(1.0, 0.5))
+		draw_circle(Vector2.ZERO, 6.5, Color(0.0, 0.0, 0.0, 0.16))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		if not eagle_fx.is_empty():
+			var ecnt := int(eagle_fx["count"])
+			var eidx := int(floor(_anim_time * 9.0 + float(bi) * 2.3)) % maxi(ecnt, 1)
+			var efw := float(eagle_fx["frame_w"])
+			var efh := float(eagle_fx["frame_h"])
+			var epiv: Vector2 = eagle_fx["pivot"]
+			draw_set_transform(sky_p, 0.0, Vector2(flip_x, 1.0))
+			draw_texture_rect_region(eagle_fx["texture"], Rect2(-epiv, Vector2(efw, efh)), Rect2(eidx * efw, 0, efw, efh), Color(1, 1, 1, 0.94))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		else:
+			var flap := sin(_anim_time * 8.0 + float(bi) * 1.9) * 4.5
+			draw_polyline(PackedVector2Array([
+				sky_p + Vector2(-9.0, -flap),
+				sky_p + Vector2(-2.0, -1.5),
+				sky_p + Vector2(2.0, -1.5),
+				sky_p + Vector2(9.0, -flap),
+			]), Color(0.18, 0.14, 0.10, 0.85), 2.0, true)
+
+
+func _draw_building(b: Dictionary, player_colors: Dictionary, player_color_slots: Dictionary, player_civs: Dictionary, fog_tint: Color) -> void:
 	var t: Dictionary = b["tile"]
 	var fp := float(b.get("footprint", 2))
 	var bid: int = int(b["id"])
@@ -1393,7 +1523,8 @@ func _draw_building(b: Dictionary, player_colors: Dictionary, player_color_slots
 		draw_polyline(poly, Color(0.25, 1.0, 0.4, 0.95), 2.2)
 
 	var sprite_id := _sprite_enum_to_id(str(b["sprite"]))
-	var entry := theme_loader.get_building_texture(bridge, sprite_id, owner_age, col_arr)
+	var owner_civ: String = str(player_civs.get(owner_id, "Greek"))
+	var entry := theme_loader.get_building_texture(bridge, sprite_id, owner_age, col_arr, owner_civ)
 	if entry.is_empty():
 		return
 
@@ -1706,6 +1837,9 @@ func _sprite_enum_to_id(name_str: String) -> int:
 		"UnitSaintFrancis": return 128
 		"UnitDragonBird": return 129
 		"UnitLaserBear": return 130
+		"UnitCamelRider": return 131
+		"UnitElephantArcher": return 132
+		"UnitCatapultTrireme": return 133
 		"BuildingTownCenter": return 200
 		"BuildingHouse": return 201
 		"BuildingGranary": return 202
@@ -1734,4 +1868,8 @@ func _sprite_enum_to_id(name_str: String) -> int:
 		"MapArtifact": return 308
 		"ResourceLion": return 309
 		"ResourceTreeStump": return 310
+		"MapRuin": return 311
+		"Rubble": return 312
+		"ResourceCrocodile": return 313
+		"ResourceWhale": return 314
 		_: return 100

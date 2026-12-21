@@ -22,8 +22,10 @@ var music_volume_linear: float = 0.55
 var sfx_volume_linear: float = 0.80
 
 var _music_player: AudioStreamPlayer
+var _ambient_player: AudioStreamPlayer
 var _sfx_players: Array[AudioStreamPlayer] = []
 var _stream_pools: Dictionary = {} # String -> Array[AudioStream]
+var _ambient_pools: Dictionary = {} # biome -> Array[AudioStream]
 var _taunt_cache: Dictionary = {}
 var _last_play_ms: Dictionary = {}
 var _music_tracks: Array[AudioStream] = []
@@ -249,6 +251,9 @@ func _ready() -> void:
 	_music_player.finished.connect(_on_music_finished)
 	add_child(_music_player)
 
+	_ambient_player = AudioStreamPlayer.new()
+	add_child(_ambient_player)
+
 	for _i in range(16):
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -267,6 +272,7 @@ func set_original_assets_root(root: String) -> void:
 	_taunt_cache.clear()
 	if sfx_theme == "original_1997":
 		_stream_pools.clear()
+		_ambient_pools.clear()
 		_load_audio_assets()
 	if music_theme in ["original_1997", "playlist", "all_mix", "1997_plus_pixel"]:
 		_music_tracks.clear()
@@ -390,6 +396,8 @@ func _apply_volumes() -> void:
 	var sdb := -80.0 if sfx_volume_linear <= 0.01 else linear_to_db(sfx_volume_linear) - 3.0
 	for p in _sfx_players:
 		p.volume_db = sdb
+	if _ambient_player != null:
+		_ambient_player.volume_db = -80.0 if sfx_volume_linear <= 0.01 else linear_to_db(sfx_volume_linear) - 16.0
 
 
 func _load_audio_assets() -> void:
@@ -435,6 +443,38 @@ func _load_audio_assets() -> void:
 					pool.append(s)
 		if not pool.is_empty():
 			_stream_pools[key] = pool
+
+	# Load authentic 1997 GAME/SOUND/ nature ambient biome pools (21 WAVs -> OGG)
+	_ambient_pools.clear()
+	if not original_assets_root.is_empty():
+		var biome_files := {
+			"water": ["ambient_ocean1.ogg", "ambient_ocean2.ogg", "ambient_ocean3.ogg", "ambient_ocean4.ogg", "ambient_ocean5.ogg", "ambient_lake1.ogg", "ambient_stream2.ogg"],
+			"sand": ["ambient_desert1.ogg", "ambient_desert2.ogg", "ambient_desert3.ogg", "ambient_desert4.ogg", "ambient_wind1.ogg", "ambient_wind2.ogg"],
+			"forest": ["ambient_forest1.ogg", "ambient_forest2.ogg", "ambient_forest3.ogg", "ambient_forest4.ogg", "ambient_bird.ogg", "ambient_birds1.ogg"],
+			"grass": ["ambient_grass2.ogg", "ambient_grass3.ogg", "ambient_bird.ogg", "ambient_birds1.ogg", "ambient_wind1.ogg"],
+		}
+		for bkey in biome_files:
+			var apool: Array[AudioStream] = []
+			for fname in biome_files[bkey]:
+				var s: AudioStream = _cached_load.call(original_assets_root + "audio/" + str(fname))
+				if s != null:
+					if s is AudioStreamOggVorbis:
+						(s as AudioStreamOggVorbis).loop = false
+					apool.append(s)
+			if not apool.is_empty():
+				_ambient_pools[bkey] = apool
+
+
+## Plays a subtle camera-biome-matched 1997 nature soundscape (water, sand, forest, grass).
+func play_biome_ambient(biome: String) -> void:
+	if not sfx_enabled or _ambient_player == null or _ambient_player.playing:
+		return
+	var pool: Array = _ambient_pools.get(biome, _ambient_pools.get("grass", []))
+	if pool.is_empty():
+		return
+	_ambient_player.stream = pool[randi() % pool.size()]
+	_ambient_player.pitch_scale = randf_range(0.95, 1.05)
+	_ambient_player.play()
 
 
 func _fallback_key_for(key: String) -> String:
@@ -550,12 +590,12 @@ func toggle_music() -> bool:
 func play_unit_select(unit_kind: String) -> void:
 	match unit_kind:
 		"Villager": play_sfx("SelectVillager")
-		"Scout", "Cavalry", "Chariot", "ChariotArcher", "HorseArcher": play_sfx("SelectCavalry")
-		"WarElephant": play_sfx("SelectElephant")
+		"Scout", "Cavalry", "CamelRider", "Chariot", "ChariotArcher", "HorseArcher": play_sfx("SelectCavalry")
+		"WarElephant", "ElephantArcher": play_sfx("SelectElephant")
 		"Priest", "SaintFrancis": play_sfx("SelectPriest")
 		"Catapult": play_sfx("SelectCatapult")
 		"Ballista": play_sfx("SelectBallista")
-		"FishingBoat", "TradeBoat", "WarGalley", "Trireme", "TransportShip": play_sfx("SelectShip")
+		"FishingBoat", "TradeBoat", "WarGalley", "Trireme", "TransportShip", "CatapultTrireme": play_sfx("SelectShip")
 		"Artifact": play_sfx("SelectArtifact")
 		"BigDaddy", "BigMomma": play_sfx("SelectBigDaddy")
 		_: play_sfx("SelectMilitary")
@@ -565,10 +605,10 @@ func play_unit_select(unit_kind: String) -> void:
 func play_unit_move(unit_kind: String) -> void:
 	match unit_kind:
 		"Villager": play_sfx("MoveVillager")
-		"Scout", "Cavalry", "Chariot", "ChariotArcher", "HorseArcher": play_sfx("MoveCavalry")
-		"WarElephant": play_sfx("MoveElephant")
+		"Scout", "Cavalry", "CamelRider", "Chariot", "ChariotArcher", "HorseArcher": play_sfx("MoveCavalry")
+		"WarElephant", "ElephantArcher": play_sfx("MoveElephant")
 		"Catapult", "Ballista": play_sfx("MoveSiege")
-		"FishingBoat", "TradeBoat", "WarGalley", "Trireme", "TransportShip": play_sfx("MoveShip")
+		"FishingBoat", "TradeBoat", "WarGalley", "Trireme", "TransportShip", "CatapultTrireme": play_sfx("MoveShip")
 		"Artifact": play_sfx("MoveArtifact")
 		"BigDaddy", "BigMomma": play_sfx("MoveBigDaddy")
 		"Priest", "SaintFrancis": play_sfx("MoveVillager")

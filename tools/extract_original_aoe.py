@@ -513,12 +513,15 @@ def save_fx_strip(
     out_path: Path,
     skip_empty_first: bool = False,
     encode_pcol_alpha: bool = False,
+    max_frames: int = 0,
 ) -> dict[str, Any]:
     """Saves a hotspot-aligned horizontal animation strip for Fire, Smoke, Rally Flag, Move Click, etc."""
     blob = drs.get(slp_id)
     if blob is None:
         return {}
-    all_frames = decode_slp_frames(blob, palette, encode_pcol_alpha=encode_pcol_alpha)
+    total = slp_frame_count(blob)
+    f_indices = list(range(min(total, max_frames))) if max_frames > 0 else None
+    all_frames = decode_slp_frames(blob, palette, frame_indices=f_indices, encode_pcol_alpha=encode_pcol_alpha)
     frames = [
         (im, hx, hy)
         for idx, (im, hx, hy) in enumerate(all_frames)
@@ -1043,6 +1046,7 @@ def main() -> None:
         "sheets": {},
         "sprites": {},
         "age_buildings": {},
+        "arch_buildings": {},
         "terrain_atlases": {},
         "terrain_anim_atlases": {},
         "border_atlases": {},
@@ -1195,6 +1199,96 @@ def main() -> None:
                 graphics, slp_id, pal_game, out_p, frame_idx=fi, overlay_slp_id=ov_id
             )
 
+    # 3b. ALL 4 Original 1997 Civilization Architecture Sets (Egyptian, Greek, Asian, Babylonian)!
+    print("==> Extracting all 4 Original 1997 Architecture Sets (Egyptian, Greek, Asian, Babylonian)...")
+    # Each style maps building stem -> (bronze_slp, bronze_fi, bronze_ov, iron_slp, iron_fi, iron_ov)
+    arch_sets: dict[str, dict[str, tuple[int, int, int | None, int, int, int | None]]] = {
+        "egyptian": {
+            "building_dock": (15, 0, 37, 15, 1, 37),
+            "building_academy": (16, 0, 34, 16, 0, 34),
+            "building_barracks": (17, 0, 35, 17, 1, 35),
+            "building_town_center": (18, 1, 36, 18, 2, 36),
+            "building_siege_workshop": (19, 0, 38, 19, 0, 38),
+            "building_granary": (20, 0, 39, 20, 1, 39),
+            "building_house": (21, 1, 40, 21, 2, 40),
+            "building_government_center": (22, 0, 41, 22, 0, 41),
+            "building_stone_wall": (25, 0, 44, 23, 0, 42),
+            "building_market": (24, 0, 43, 24, 1, 43),
+            "building_storage_pit": (26, 0, 45, 26, 1, 45),
+            "building_archery_range": (27, 0, 46, 27, 0, 46),
+            "building_stable": (28, 0, 47, 28, 0, 47),
+            "building_temple": (29, 0, 48, 29, 1, 48),
+            "building_watch_tower": (31, 0, 50, 31, 0, 50),
+            "building_wonder": (33, 0, None, 33, 0, None),
+        },
+        "greek": {
+            "building_dock": (59, 0, 81, 59, 1, 81),
+            "building_academy": (60, 0, 78, 60, 0, 78),
+            "building_barracks": (61, 0, 79, 61, 1, 79),
+            "building_town_center": (62, 1, 80, 62, 2, 80),
+            "building_siege_workshop": (63, 0, 82, 63, 0, 82),
+            "building_granary": (64, 0, 83, 64, 1, 83),
+            "building_house": (65, 1, 84, 65, 2, 84),
+            "building_government_center": (66, 0, 85, 66, 0, 85),
+            "building_stone_wall": (69, 0, 88, 67, 0, 86),
+            "building_market": (68, 0, 87, 68, 1, 87),
+            "building_storage_pit": (70, 0, 89, 70, 1, 89),
+            "building_archery_range": (71, 0, 90, 71, 0, 90),
+            "building_stable": (72, 0, 91, 72, 0, 91),
+            "building_temple": (73, 0, 92, 73, 1, 92),
+            "building_watch_tower": (75, 0, 94, 75, 0, 94),
+            "building_wonder": (77, 0, None, 77, 0, None),
+        },
+        "asian": {
+            "building_dock": (103, 0, 125, 103, 1, 125),
+            "building_academy": (104, 0, 122, 104, 0, 122),
+            "building_barracks": (105, 0, 123, 105, 1, 123),
+            "building_town_center": (106, 1, 124, 106, 2, 124),
+            "building_siege_workshop": (107, 0, 126, 107, 0, 126),
+            "building_granary": (108, 0, 127, 108, 1, 127),
+            "building_house": (109, 1, 128, 109, 2, 128),
+            "building_government_center": (110, 0, 129, 110, 0, 129),
+            "building_stone_wall": (113, 0, 132, 111, 0, 130),
+            "building_market": (112, 0, 131, 112, 1, 131),
+            "building_storage_pit": (114, 0, 133, 114, 1, 133),
+            "building_archery_range": (115, 0, 134, 115, 0, 134),
+            "building_stable": (116, 0, 135, 116, 0, 135),
+            "building_temple": (117, 0, 136, 117, 1, 136),
+            "building_watch_tower": (119, 0, 138, 119, 0, 138),
+            "building_wonder": (121, 0, None, 121, 0, None),
+        },
+        "babylonian": {
+            "building_dock": (159, 0, 181, 159, 1, 181),
+            "building_academy": (160, 0, 178, 160, 0, 178),
+            "building_barracks": (161, 0, 179, 161, 1, 179),
+            "building_town_center": (162, 1, 180, 162, 2, 180),
+            "building_siege_workshop": (163, 0, 182, 163, 0, 182),
+            "building_granary": (164, 0, 183, 164, 1, 183),
+            "building_house": (165, 1, 184, 165, 2, 184),
+            "building_government_center": (166, 0, 185, 166, 0, 185),
+            "building_stone_wall": (169, 0, 188, 167, 0, 186),
+            "building_market": (168, 0, 187, 168, 1, 187),
+            "building_storage_pit": (170, 0, 189, 170, 1, 189),
+            "building_archery_range": (171, 0, 190, 171, 0, 190),
+            "building_stable": (172, 0, 191, 172, 0, 191),
+            "building_temple": (173, 0, 192, 173, 1, 192),
+            "building_watch_tower": (175, 0, 194, 175, 0, 194),
+            "building_wonder": (177, 0, None, 177, 0, None),
+        },
+    }
+    for style, bmap in arch_sets.items():
+        style_dir = OUT_THEME / "arch" / style
+        style_dir.mkdir(parents=True, exist_ok=True)
+        manifest["arch_buildings"][style] = {}
+        for stem, (b_slp, b_fi, b_ov, i_slp, i_fi, i_ov) in bmap.items():
+            m_bronze = save_building_slp(
+                graphics, b_slp, pal_game, style_dir / f"{stem}_age2.png", frame_idx=b_fi, overlay_slp_id=b_ov
+            )
+            m_iron = save_building_slp(
+                graphics, i_slp, pal_game, style_dir / f"{stem}_age3.png", frame_idx=i_fi, overlay_slp_id=i_ov
+            )
+            manifest["arch_buildings"][style][stem] = {"2": m_bronze, "3": m_iron}
+
     # 4. Resources, Tree Stumps, Tree Variants, Wildlife & Map Artifact!
     print("==> Extracting resources, tree stumps, tree variants, wildlife & artifact (GRAPHICS.DRS)...")
     gold_glint = {i: GOLD_GLINT_RGB for i in range(248, 255)}
@@ -1204,10 +1298,20 @@ def main() -> None:
         "resource_tree_oak1": (503, 0, None),
         "resource_tree_oak2": (504, 0, None),
         "resource_tree_oak3": (505, 0, None),
+        "resource_tree_oak4": (506, 0, None),
+        "resource_tree_oak5": (507, 0, None),
         "resource_tree_pine1": (522, 0, None),
         "resource_tree_pine2": (523, 0, None),
+        "resource_tree_pine3": (524, 0, None),
+        "resource_tree_pine4": (525, 0, None),
         "resource_tree_palm1": (512, 0, None),
         "resource_tree_palm2": (513, 0, None),
+        "resource_tree_palm3": (514, 0, None),
+        "resource_tree_palm4": (515, 0, None),
+        "cliff_1": (283, 0, None),
+        "cliff_2": (284, 0, None),
+        "cliff_3": (285, 0, None),
+        "cliff_4": (286, 0, None),
         "resource_tree_stump": (623, 0, None),
         "resource_tree_stump_1": (623, 1, None),
         "resource_tree_stump_2": (623, 2, None),
@@ -1217,6 +1321,7 @@ def main() -> None:
         "resource_gazelle": (478, 0, None),
         "resource_elephant": (428, 0, None),
         "resource_fish": (594, 0, None),
+        "resource_whale": (689, 0, None),
         "map_artifact": (244, 1, None),
         "map_artifact_gaia": (245, 1, None),
         "map_ruin": (248, 0, None),
@@ -1224,6 +1329,7 @@ def main() -> None:
         "resource_gazelle_dead": (392, 0, None),
         "resource_elephant_dead": (386, 0, None),
         "resource_lion_dead": (397, 0, None),
+        "resource_crocodile_dead": (391, 0, None),
     }
     for stem, (slp_id, fi, w_repl) in resource_map.items():
         if graphics.get(slp_id) is None:
@@ -1241,21 +1347,26 @@ def main() -> None:
     print("==> Extracting original 1997 Fire, Smoke, Rally Flag, Move Click & Projectile strips...")
     fx_dir = OUT_THEME / "fx"
     fx_dir.mkdir(parents=True, exist_ok=True)
-    fx_specs: list[tuple[str, DrsArchive, int, bool, bool]] = [
-        ("fire_small", graphics, 454, False, False),
-        ("fire_med", graphics, 452, False, False),
-        ("fire_large", graphics, 450, False, False),
-        ("fire_xl", graphics, 456, False, False),
-        ("smoke", graphics, 600, False, False),
-        ("rally_flag", interfac, 50404, False, False),
-        ("move_click", interfac, 50405, True, False),
-        ("flag_a", graphics, 459, False, True),
-        ("flag_b", graphics, 460, False, True),
-        ("proj_boulder", graphics, 360, False, False),
-        ("proj_boulder_flame", graphics, 461, False, False),
+    fx_specs: list[tuple[str, DrsArchive, int, bool, bool, int]] = [
+        ("fire_small", graphics, 454, False, False, 0),
+        ("fire_med", graphics, 452, False, False, 0),
+        ("fire_large", graphics, 450, False, False, 0),
+        ("fire_xl", graphics, 456, False, False, 0),
+        ("smoke", graphics, 600, False, False, 0),
+        ("rally_flag", interfac, 50404, False, False, 0),
+        ("move_click", interfac, 50405, True, False, 0),
+        ("flag_a", graphics, 459, False, True, 0),
+        ("flag_b", graphics, 460, False, True, 0),
+        ("proj_boulder", graphics, 360, False, False, 0),
+        ("proj_boulder_flame", graphics, 461, False, False, 0),
+        ("eagle", graphics, 404, False, False, 12),
+        ("whale_swim", graphics, 689, False, False, 16),
     ]
-    for fx_key, drs_src, slp_id, skip0, enc_pc in fx_specs:
-        meta_fx = save_fx_strip(drs_src, slp_id, pal_game, fx_dir / f"fx_{fx_key}.png", skip_empty_first=skip0, encode_pcol_alpha=enc_pc)
+    for fx_key, drs_src, slp_id, skip0, enc_pc, mframes in fx_specs:
+        meta_fx = save_fx_strip(
+            drs_src, slp_id, pal_game, fx_dir / f"fx_{fx_key}.png",
+            skip_empty_first=skip0, encode_pcol_alpha=enc_pc, max_frames=mframes,
+        )
         if meta_fx:
             meta_fx["file"] = f"fx/fx_{fx_key}.png"
             manifest["fx"][fx_key] = meta_fx
@@ -1324,6 +1435,7 @@ def main() -> None:
         "resource_gazelle":          (479, 480, 331, 392, None),
         "resource_elephant":         (428, 667, 408, 386, None),
         "resource_lion":             (497, 528, 222, 336, None),
+        "resource_crocodile":        (433, 673, 217, 330, None),
     }
     for stem, (idle_s, walk_s, act_s, die_s, tint) in unit_sheets.items():
         meta = build_unit_sheet(
@@ -1354,6 +1466,26 @@ def main() -> None:
                 convert_wav_bytes_to_ogg(wav_p.read_bytes(), out_t)
             taunt_count += 1
     manifest["taunt_count"] = taunt_count
+
+    # 8b. Extract ALL 21 Original Nature Ambient Soundscape WAVs from GAME/SOUND/ -> OGG!
+    print("==> Extracting original 1997 nature ambient soundscapes (GAME/SOUND/*.WAV -> OGG)...")
+    ambient_wavs = [
+        "BIRD.WAV", "BIRDS1.WAV",
+        "DESERT1.WAV", "DESERT2.WAV", "DESERT3.WAV", "DESERT4.WAV",
+        "FOREST1.WAV", "FOREST2.WAV", "FOREST3.WAV", "FOREST4.WAV",
+        "GRASS2.WAV", "GRASS3.WAV",
+        "LAKE1.WAV", "OCEAN1.WAV", "OCEAN2.WAV", "OCEAN3.WAV", "OCEAN4.WAV", "OCEAN5.WAV",
+        "STREAM2.WAV", "WIND1.WAV", "WIND2.WAV",
+    ]
+    ambient_count = 0
+    for wname in ambient_wavs:
+        wp = sound_dir / wname
+        if wp.exists():
+            out_a = OUT_AUDIO / f"ambient_{wname[:-4].lower()}.ogg"
+            if not out_a.exists():
+                convert_wav_bytes_to_ogg(wp.read_bytes(), out_a)
+            ambient_count += 1
+    manifest["ambient_count"] = ambient_count
 
     # 9. Rip Original Red Book CD Audio Music Tracks from AOE.bin / AOE.cue
     print("==> Verifying original Red Book CD Audio soundtrack (AOE.bin / AOE.cue -> OGG)...")

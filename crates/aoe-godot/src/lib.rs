@@ -1138,6 +1138,8 @@ impl AoeGameBridge {
             310 => SpriteId::ResourceTreeStump,
             311 => SpriteId::MapRuin,
             312 => SpriteId::Rubble,
+            313 => SpriteId::ResourceCrocodile,
+            314 => SpriteId::ResourceWhale,
             _ => SpriteId::UnitVillager,
         };
         let team = Some([r as u8, g as u8, b as u8]);

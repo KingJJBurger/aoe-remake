@@ -1924,4 +1924,67 @@ mod tests {
         assert_eq!(sw_snap.display_name, "Legionär");
         assert_eq!(sw_snap.upgrade_tier, 3);
     }
+
+    #[test]
+    fn phase_p2_wildlife_cliffs_and_civ_ai_personalities() {
+        let mut init = sample_8_player_init(77_002, MapSize::Medium);
+        init.map_type = MapType::Coastal;
+        init.players.truncate(2);
+        init.players[0].civ = CivilizationId::Egyptian;
+        init.players[0].is_ai = true;
+        init.players[0].ai_difficulty = AiDifficulty::Hard;
+        init.players[1].civ = CivilizationId::Greek;
+        init.players[1].is_ai = true;
+        init.players[1].ai_difficulty = AiDifficulty::Hard;
+        let mut world = SimWorld::new(&init);
+        // 1. Impassable cliffs generated & marked blocked
+        assert!(
+            !world.map.cliffs.is_empty(),
+            "Map should generate impassable tactical cliff formations"
+        );
+        for &ct in &world.map.cliffs {
+            assert!(
+                !world.map.is_walkable(ct),
+                "Cliff tile {ct:?} must be impassable!"
+            );
+        }
+
+        // 2. Crocodile predator aggros nearby unit & deals damage
+        let u0_id = world.units.values().find(|u| u.owner == 0).unwrap().id;
+        let u0_tile = world.units[&u0_id].pos.to_tile();
+        let croc_tile = world
+            .map
+            .nearest_walkable(TileCoord::new(u0_tile.x + 2, u0_tile.y), 6)
+            .unwrap();
+        let croc_id = world
+            .spawn_resource(
+                ResourceKind::Food,
+                crate::ids::SpriteId::ResourceCrocodile,
+                croc_tile,
+                0,
+                true,
+                None,
+            )
+            .expect("spawn crocodile");
+        assert_eq!(world.resources[&croc_id].max_hp, 25);
+        assert!(world.resources[&croc_id].alive);
+        let hp_before = world.units[&u0_id].hp;
+        for _ in 0..45 {
+            world.apply_turn(&[]);
+        }
+        let injured_or_killed = world
+            .units
+            .get(&u0_id)
+            .is_none_or(|u| u.hp < hp_before);
+        assert!(
+            injured_or_killed,
+            "Coastal Crocodile must proactively hunt & bite nearby units!"
+        );
+
+        // 3. Snapshot exposes cliffs & distinct civs (for 4 architecture styles)
+        let snap = world.render_snapshot();
+        assert!(!snap.cliffs.is_empty());
+        assert_eq!(snap.players[0].civ, CivilizationId::Egyptian);
+        assert_eq!(snap.players[1].civ, CivilizationId::Greek);
+    }
 }

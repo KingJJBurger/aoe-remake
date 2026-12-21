@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BinaryHeap};
 use aoe_protocol::lobby::{MapGeneratorStyle, MapSize, MapType};
 use aoe_protocol::sim_types::TileCoord;
 use rand_chacha::ChaCha8Rng;
-use rand_core::RngCore;
+use rand_core::{RngCore, SeedableRng};
 use serde::{Deserialize, Serialize};
 
 use crate::ids::TileTypeId;
@@ -188,6 +188,9 @@ pub struct IsoMap {
     /// Precomputed organic, fair, max-min spaced candidate spawns (up to 8 players).
     #[serde(default)]
     pub spawn_candidates: Vec<TileCoord>,
+    /// Impassable natural rock cliff formations (authentic AoE 1 tactical ridges!).
+    #[serde(default)]
+    pub cliffs: Vec<TileCoord>,
 }
 
 impl IsoMap {
@@ -359,6 +362,7 @@ impl IsoMap {
             forest_density,
             elevation,
             spawn_candidates: Vec::new(),
+            cliffs: Vec::new(),
         };
 
         // Paint classic 2-tile sandy beach rim along every water coastline so BORDER 20000 waves look 1997-perfect!
@@ -421,6 +425,7 @@ impl IsoMap {
         for sp in spawns_copy {
             map.flatten_terrace(sp, 4);
         }
+        map.generate_cliffs();
         map
     }
 
@@ -748,6 +753,7 @@ impl IsoMap {
             forest_density,
             elevation,
             spawn_candidates: Vec::new(),
+            cliffs: Vec::new(),
         };
 
         // Compute fair, organic, well-spaced spawns using Max-Min Best-Candidate sampling!
@@ -757,7 +763,74 @@ impl IsoMap {
         for sp in spawns_copy {
             map.flatten_terrace(sp, 4);
         }
+        map.generate_cliffs();
         map
+    }
+
+    /// Generates short scenic impassable rock cliff ridges (`3..=4` tiles) well away from spawns
+    /// so maps have authentic AoE 1 tactical terrain without ever walling off players.
+    fn generate_cliffs(&mut self) {
+        let mut seed_acc: u64 = 0xC11F_5EED_2026_0001
+            ^ (u64::from(self.width) << 32)
+            ^ u64::from(self.height);
+        for (i, &t) in self.tiles.iter().enumerate().step_by(17) {
+            seed_acc = seed_acc
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add((t as u64) ^ (i as u64));
+        }
+        let mut cliff_rng = ChaCha8Rng::seed_from_u64(seed_acc);
+        let rng = &mut cliff_rng;
+        let w = i32::from(self.width);
+        let h = i32::from(self.height);
+        let ridge_goal = ((usize::from(self.width) * usize::from(self.height)) / 2200).clamp(2, 6);
+        let dirs: [(i32, i32); 4] = [(1, 0), (0, 1), (1, 1), (1, -1)];
+        let mut ridges_placed = 0usize;
+
+        for _ in 0..(ridge_goal * 40) {
+            if ridges_placed >= ridge_goal {
+                break;
+            }
+            let cx = 10 + (rng.next_u32() % ((w - 20).max(1) as u32)) as i32;
+            let cy = 10 + (rng.next_u32() % ((h - 20).max(1) as u32)) as i32;
+            let (dx, dy) = dirs[(rng.next_u32() as usize) % dirs.len()];
+            let len = 3 + (rng.next_u32() % 2) as i32;
+
+            let mut seg: Vec<TileCoord> = Vec::with_capacity(len as usize);
+            let mut ok = true;
+            for step in 0..len {
+                let t = TileCoord::new(cx + dx * step, cy + dy * step);
+                if !self.is_walkable(t) {
+                    ok = false;
+                    break;
+                }
+                if self.tile_at(t) == Some(TileTypeId::ForestFloor) {
+                    ok = false;
+                    break;
+                }
+                let far_spawn = self.spawn_candidates.iter().all(|sp| {
+                    let sdx = t.x - sp.x;
+                    let sdy = t.y - sp.y;
+                    sdx * sdx + sdy * sdy >= 14 * 14
+                });
+                let far_cliff = self.cliffs.iter().all(|cl| {
+                    let cdx = t.x - cl.x;
+                    let cdy = t.y - cl.y;
+                    cdx * cdx + cdy * cdy >= 9 * 9
+                });
+                if !far_spawn || !far_cliff {
+                    ok = false;
+                    break;
+                }
+                seg.push(t);
+            }
+            if ok && !seg.is_empty() {
+                for t in seg {
+                    self.set_blocked(t, true);
+                    self.cliffs.push(t);
+                }
+                ridges_placed += 1;
+            }
+        }
     }
 
     /// Picks up to `count` organic, fair, well-spaced walkable spawn positions using

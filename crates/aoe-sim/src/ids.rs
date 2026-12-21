@@ -153,6 +153,8 @@ pub enum SpriteId {
     ResourceTreeStump = 310,
     MapRuin = 311,
     Rubble = 312,
+    ResourceCrocodile = 313,
+    ResourceWhale = 314,
 }
 
 impl From<UnitKind> for SpriteId {

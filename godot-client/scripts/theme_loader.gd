@@ -106,6 +106,8 @@ const SPRITE_STEMS := {
 	310: "resource_tree_stump",
 	311: "map_ruin",
 	312: "rubble_2x2",
+	313: "resource_crocodile",
+	314: "resource_whale",
 }
 
 
@@ -718,14 +720,53 @@ func _load_named_sheet(stem: String, sprite_id: int) -> Dictionary:
 	return entry
 
 
-## Returns an Age-specific building texture (`_age0.._age3`) if available in the active theme, else falls back cleanly.
-func get_building_texture(bridge: AoeGameBridge, sprite_id: int, owner_age: int, color_rgb: Array) -> Dictionary:
+## Maps any of the 16 CivilizationId names to one of the 4 authentic 1997 architecture sets!
+static func civ_arch_style(civ_name: String) -> String:
+	match civ_name:
+		"Egyptian", "Assyrian", "Sumerian", "Palmyran":
+			return "egyptian"
+		"Shang", "Yamato", "Choson":
+			return "asian"
+		"Babylonian", "Hittite", "Persian":
+			return "babylonian"
+		_:
+			return "greek"
+
+
+## Returns a Civ- & Age-specific building texture (`arch/<style>/<stem>_age2|3.png` or `<stem>_age0..3.png`)!
+func get_building_texture(bridge: AoeGameBridge, sprite_id: int, owner_age: int, color_rgb: Array, owner_civ: String = "") -> Dictionary:
 	var age_clamped := clampi(owner_age, 0, 3)
 	if active_theme != THEME_PIXEL_CLASSIC and SPRITE_STEMS.has(sprite_id):
+		var style := civ_arch_style(owner_civ) if not owner_civ.is_empty() else "greek"
+		var stem: String = str(SPRITE_STEMS[sprite_id])
+		# Authentic 1997 4-Architecture sets (Egyptian, Greek, Asian, Babylonian) in Bronze/Iron Age
+		# and for Bronze/Iron-specific structures (Range, Stable, Tower, Temple, Academy, Siege, GovCenter, Wonder)!
+		var use_arch := active_theme == THEME_ORIGINAL and not original_assets_root.is_empty() and (
+			age_clamped >= 2 or sprite_id in [205, 206, 207, 211, 212, 213, 214, 215]
+		)
+		if use_arch:
+			var arch_age := 3 if age_clamped >= 3 else 2
+			var akey := "%s:arch:%s:%d:a%d" % [active_theme, style, sprite_id, arch_age]
+			if _sprite_cache.has(akey):
+				return _sprite_cache[akey]
+			var arch_path := "%sarch/%s/%s_age%d.png" % [original_assets_root, style, stem, arch_age]
+			var atex := _load_png_texture_raw(arch_path)
+			if atex != null:
+				var orig_m: Dictionary = _manifests.get(THEME_ORIGINAL, {})
+				var ameta: Dictionary = orig_m.get("arch_buildings", {}).get(style, {}).get(stem, {}).get(str(arch_age), {})
+				var sz := atex.get_size()
+				var px := float(ameta.get("pivot_x", 0.5))
+				var py := float(ameta.get("pivot_y", _pivot_y(sprite_id)))
+				var aentry := {
+					"texture": atex,
+					"draw_size": sz,
+					"pivot": Vector2(sz.x * px, sz.y * py),
+				}
+				_sprite_cache[akey] = aentry
+				return aentry
 		var key := "%s:b:%d:a%d" % [active_theme, sprite_id, age_clamped]
 		if _sprite_cache.has(key):
 			return _sprite_cache[key]
-		var stem: String = str(SPRITE_STEMS[sprite_id])
 		var age_fname := "%s_age%d.png" % [stem, age_clamped]
 		var primary_dir := _theme_dirs()[0] if not _theme_dirs().is_empty() else ""
 		if not primary_dir.is_empty():
@@ -823,7 +864,7 @@ func _original_sheet_scale(sprite_id: int) -> float:
 		122: return 1.12  # BigDaddy sports car!
 		123, 124: return 1.20  # Photon Man / Nuke Trooper
 		116, 305: return 1.08  # War Elephant & Wild Elephant
-		304, 309: return 1.06  # Wild Gazelle & Lion
+		304, 309, 313: return 1.06  # Wild Gazelle, Lion & Crocodile
 		_: return 1.14
 
 
