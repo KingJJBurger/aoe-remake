@@ -27,12 +27,13 @@ use serde::{Deserialize, Serialize};
 use crate::ai::compute_ai_commands;
 use crate::data::{
     accepts_dropoff, bonus_damage_vs_building, bonus_damage_vs_unit, building_stats, can_train,
-    civ_attack_cooldown, civ_building_cost, civ_unit_cost, civ_unit_max_hp, civ_unit_speed,
-    next_age, tech_stats, unit_stats,
+    civ_allows_tech, civ_allows_unit, civ_attack_cooldown, civ_building_cost, civ_unit_cost,
+    civ_unit_max_hp, civ_unit_speed, next_age, tech_stats, unit_display_name, unit_stats,
+    unit_upgrade_bonuses,
 };
 use crate::entity::{
-    Artifact, Building, Corpse, PlayerState, Projectile, ResourceNode, SimEvent, TrainQueueItem,
-    Unit, UnitOrder,
+    Artifact, Building, Corpse, PlayerState, Projectile, ResourceNode, RubbleMarker, Ruin,
+    SimEvent, TrainQueueItem, Unit, UnitOrder,
 };
 use crate::fixed::{Fixed, FixedVec2};
 use crate::fog::{FOG_EXPLORED, FOG_VISIBLE, FogOfWar};
@@ -116,6 +117,12 @@ pub struct RenderUnit {
     pub is_idle: bool,
     #[serde(default)]
     pub is_returning: bool,
+    #[serde(default)]
+    pub display_name: String,
+    #[serde(default)]
+    pub upgrade_tier: u8,
+    #[serde(default)]
+    pub faith: u16,
 }
 
 /// Read-only render record for a fading fallen unit playing its death animation.
@@ -149,6 +156,8 @@ pub struct RenderBuilding {
     pub train_queue: Vec<UnitKind>,
     pub rally_point: Option<TileCoord>,
     pub owner_age: u8,
+    #[serde(default)]
+    pub upgrade_tier: u8,
 }
 
 /// Read-only render record for a resource node (berries, trees, gold, stone, hunt, fish, farm).
@@ -201,6 +210,24 @@ pub struct RenderArtifact {
     pub moving: bool,
     #[serde(default)]
     pub aboard_transport_id: Option<EntityId>,
+}
+
+/// Read-only render record for a capturable Ancient Ruin objective.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenderRuin {
+    pub id: EntityId,
+    pub tile: TileCoord,
+    #[serde(default)]
+    pub owner: Option<PlayerId>,
+    pub controller_team: Option<u8>,
+}
+
+/// Read-only render record for walkable building debris (`Rubble_1x1/2x2/3x3`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenderRubble {
+    pub id: EntityId,
+    pub tile: TileCoord,
+    pub footprint: u8,
 }
 
 /// Read-only player HUD summary.
@@ -272,6 +299,14 @@ pub struct RenderSnapshot {
     pub artifact_held_by_leader: u8,
     #[serde(default)]
     pub artifact_leader_team: Option<u8>,
+    #[serde(default)]
+    pub ruins_victory_team: Option<u8>,
+    #[serde(default)]
+    pub ruins_remaining_secs: u64,
+    #[serde(default)]
+    pub ruins_total: u8,
+    #[serde(default)]
+    pub full_tech_tree: bool,
     pub players: Vec<RenderPlayerHud>,
     pub units: Vec<RenderUnit>,
     pub corpses: Vec<RenderCorpse>,
@@ -279,6 +314,10 @@ pub struct RenderSnapshot {
     pub resources: Vec<RenderResource>,
     pub projectiles: Vec<RenderProjectile>,
     pub artifacts: Vec<RenderArtifact>,
+    #[serde(default)]
+    pub ruins: Vec<RenderRuin>,
+    #[serde(default)]
+    pub rubble: Vec<RenderRubble>,
     pub events: Vec<SimEvent>,
     pub cheat_log: Vec<CheatAuditEntry>,
     pub chat_feed: Vec<String>,
@@ -317,11 +356,19 @@ pub struct SimWorld {
     pub resources: BTreeMap<EntityId, ResourceNode>,
     pub projectiles: BTreeMap<EntityId, Projectile>,
     pub artifacts: BTreeMap<EntityId, Artifact>,
+    #[serde(default)]
+    pub ruins: BTreeMap<EntityId, Ruin>,
+    #[serde(default)]
+    pub rubble: Vec<RubbleMarker>,
     pub wonder_timers: BTreeMap<EntityId, u64>,
     #[serde(default)]
     pub artifact_victory_team: Option<u8>,
     #[serde(default)]
     pub artifact_victory_ticks: u64,
+    #[serde(default)]
+    pub ruins_victory_team: Option<u8>,
+    #[serde(default)]
+    pub ruins_victory_ticks: u64,
     #[serde(default)]
     pub timeline: Vec<StatsSample>,
     pub recent_events: Vec<SimEvent>,
@@ -376,9 +423,13 @@ impl SimWorld {
             resources: BTreeMap::new(),
             projectiles: BTreeMap::new(),
             artifacts: BTreeMap::new(),
+            ruins: BTreeMap::new(),
+            rubble: Vec::new(),
             wonder_timers: BTreeMap::new(),
             artifact_victory_team: None,
             artifact_victory_ticks: 0,
+            ruins_victory_team: None,
+            ruins_victory_ticks: 0,
             timeline: Vec::new(),
             recent_events: Vec::new(),
             cheat_log: Vec::new(),
@@ -1011,6 +1062,46 @@ impl SimWorld {
                     },
                 );
             }
+
+            // 4b. Spawn 3 Ancient Ruins (AoE 1 Ruins 2000-year Victory!)
+            let mut ruin_tiles: Vec<TileCoord> = Vec::new();
+            for _ in 0..120 {
+                if ruin_tiles.len() >= 3 {
+                    break;
+                }
+                let rx = 8 + (self.rng.next_u32() % ((w - 16).max(1) as u32)) as i32;
+                let ry = 8 + (self.rng.next_u32() % ((h - 16).max(1) as u32)) as i32;
+                let cand = TileCoord::new(rx, ry);
+                if !self.map.is_walkable(cand) {
+                    continue;
+                }
+                let far_tc = tc_centers.iter().all(|tc| {
+                    let dx = cand.x - tc.x;
+                    let dy = cand.y - tc.y;
+                    dx * dx + dy * dy >= 14 * 14
+                });
+                let far_ruin = ruin_tiles.iter().all(|rt| {
+                    let dx = cand.x - rt.x;
+                    let dy = cand.y - rt.y;
+                    dx * dx + dy * dy >= 12 * 12
+                });
+                if far_tc && far_ruin {
+                    ruin_tiles.push(cand);
+                }
+            }
+            for tile in ruin_tiles {
+                let rid = self.alloc_id();
+                self.ruins.insert(
+                    rid,
+                    Ruin {
+                        id: rid,
+                        tile,
+                        owner: None,
+                        controller_team: None,
+                        hold_ticks: 0,
+                    },
+                );
+            }
         }
     }
 
@@ -1019,7 +1110,21 @@ impl SimWorld {
         let Some(p) = self.players.get(&owner) else {
             return base;
         };
-        let mut hp = civ_unit_max_hp(p.civ, kind, base);
+        let upg = unit_upgrade_bonuses(kind, &p.techs);
+        let mut hp = civ_unit_max_hp(p.civ, kind, base + upg.hp_bonus);
+        if p.has_tech(TechId::Nobility)
+            && matches!(
+                kind,
+                UnitKind::Scout
+                    | UnitKind::Cavalry
+                    | UnitKind::CamelRider
+                    | UnitKind::Chariot
+                    | UnitKind::ChariotArcher
+                    | UnitKind::HorseArcher
+            )
+        {
+            hp = (hp * 115) / 100;
+        }
         if kind == UnitKind::Priest {
             if p.has_tech(TechId::Mysticism) {
                 hp *= 2;
@@ -1036,9 +1141,20 @@ impl SimWorld {
         let Some(p) = self.players.get(&owner) else {
             return base;
         };
-        let mut spd = civ_unit_speed(p.civ, kind, base);
+        let upg = unit_upgrade_bonuses(kind, &p.techs);
+        let with_upg = Fixed::from_milli(base.raw() + upg.speed_milli_bonus);
+        let mut spd = civ_unit_speed(p.civ, kind, with_upg);
         if kind == UnitKind::Villager && p.has_tech(TechId::Wheel) {
             spd = Fixed::from_milli((spd.raw() * 130) / 100);
+        }
+        if kind == UnitKind::Villager && p.has_tech(TechId::Jihad) {
+            spd = Fixed::from_milli((spd.raw() * 125) / 100);
+        }
+        if kind == UnitKind::Hoplite && p.has_tech(TechId::Aristocracy) {
+            spd = Fixed::from_milli((spd.raw() * 125) / 100);
+        }
+        if kind == UnitKind::Priest && p.has_tech(TechId::Polytheism) {
+            spd = Fixed::from_milli((spd.raw() * 140) / 100);
         }
         if kind == UnitKind::Priest && p.hoyohoyo_active {
             spd = Fixed::from_milli((spd.raw() * 300) / 100);
@@ -1055,10 +1171,39 @@ impl SimWorld {
             return base;
         };
         let mut cd = civ_attack_cooldown(p.civ, kind, base).max(8);
+        if kind == UnitKind::Ballista && p.has_tech(TechId::Helepolis) {
+            cd = ((u32::from(cd) * 65) / 100).max(12) as u16;
+        }
         if kind == UnitKind::ChariotArcher && p.upsidflintmobile_active {
             cd = (cd / 2).max(4);
         }
         cd
+    }
+
+    fn effective_transport_capacity(&self, owner: PlayerId, kind: UnitKind) -> usize {
+        let base = unit_stats(kind).transport_capacity;
+        let bonus = self
+            .players
+            .get(&owner)
+            .map_or(0, |p| unit_upgrade_bonuses(kind, &p.techs).transport_bonus);
+        usize::from(base.saturating_add(bonus))
+    }
+
+    fn effective_carry_capacity(&self, owner: PlayerId, kind: UnitKind) -> u16 {
+        let base = unit_stats(kind).carry_capacity;
+        let Some(p) = self.players.get(&owner) else {
+            return base;
+        };
+        let mut cap = base.saturating_add(unit_upgrade_bonuses(kind, &p.techs).carry_bonus);
+        if kind == UnitKind::Villager {
+            if p.has_tech(TechId::Craftsmanship) {
+                cap = cap.saturating_add(2);
+            }
+            if p.has_tech(TechId::Jihad) {
+                cap = cap.saturating_sub(3).max(5);
+            }
+        }
+        cap
     }
 
     fn effective_unit_los(&self, owner: PlayerId, kind: UnitKind) -> u8 {
@@ -1105,6 +1250,7 @@ impl SimWorld {
                 queued_orders: Vec::new(),
                 passengers: Vec::new(),
                 medusa_stage: 0,
+                faith: 1_000,
             },
         );
         id
@@ -1114,6 +1260,9 @@ impl SimWorld {
         let mut hp = building_stats(kind).max_hp;
         if let Some(p) = self.players.get(&owner) {
             if kind == BuildingKind::WatchTower {
+                if p.has_tech(TechId::SentryTower) {
+                    hp += 60;
+                }
                 if p.has_tech(TechId::GuardTower) {
                     hp += 120;
                 }
@@ -1344,21 +1493,82 @@ impl SimWorld {
     }
 
     /// Population currently used by `player_id` (including units embarked inside transports).
+    /// With `TechId::Logistics`, Barracks units each occupy only 0.5 population (authentic RoR!).
     #[must_use]
     pub fn player_population(&self, player_id: PlayerId) -> u16 {
-        let existing: u16 = self
-            .units
-            .values()
-            .filter(|u| u.owner == player_id)
-            .map(|u| 1 + (u.passengers.len() as u16))
-            .sum();
-        let queued: u16 = self
+        let has_logistics = self
+            .players
+            .get(&player_id)
+            .is_some_and(|p| p.has_tech(TechId::Logistics));
+        let pop_units = |k: UnitKind| -> u16 {
+            if has_logistics
+                && matches!(
+                    k,
+                    UnitKind::Clubman | UnitKind::Axeman | UnitKind::Slinger | UnitKind::Swordsman
+                )
+            {
+                1 // 0.5 pop in half-pop units
+            } else {
+                2 // 1.0 pop in half-pop units
+            }
+        };
+        let mut half_pop: u32 = 0;
+        for u in self.units.values().filter(|u| u.owner == player_id) {
+            half_pop += u32::from(pop_units(u.kind));
+            for pass in &u.passengers {
+                half_pop += u32::from(pop_units(pass.kind));
+            }
+        }
+        for b in self.buildings.values().filter(|b| b.owner == player_id) {
+            for item in &b.train_queue {
+                half_pop += u32::from(pop_units(item.kind));
+            }
+        }
+        half_pop.div_ceil(2) as u16
+    }
+
+    /// Checks authentic AoE 1 2-building prerequisite for advancing to the next Age.
+    #[must_use]
+    pub fn has_age_prereq_buildings(&self, player_id: PlayerId, current_age: Age) -> bool {
+        if self
+            .players
+            .get(&player_id)
+            .is_some_and(|p| p.steroids_mode)
+        {
+            return true;
+        }
+        let matching = |k: BuildingKind| -> bool {
+            match current_age {
+                Age::Stone => matches!(
+                    k,
+                    BuildingKind::Barracks
+                        | BuildingKind::Granary
+                        | BuildingKind::StoragePit
+                        | BuildingKind::Dock
+                ),
+                Age::Tool => matches!(
+                    k,
+                    BuildingKind::Market
+                        | BuildingKind::ArcheryRange
+                        | BuildingKind::Stable
+                        | BuildingKind::WatchTower
+                ),
+                Age::Bronze => matches!(
+                    k,
+                    BuildingKind::Temple
+                        | BuildingKind::Academy
+                        | BuildingKind::SiegeWorkshop
+                        | BuildingKind::GovernmentCenter
+                ),
+                Age::Iron => false,
+            }
+        };
+        let count = self
             .buildings
             .values()
-            .filter(|b| b.owner == player_id)
-            .map(|b| b.train_queue.len() as u16)
-            .sum();
-        existing.saturating_add(queued)
+            .filter(|b| b.owner == player_id && b.is_complete() && matching(b.kind))
+            .count();
+        count >= 2
     }
 
     /// Housing capacity currently provided by completed buildings for `player_id`, capped at `pop_limit`.
@@ -1853,6 +2063,9 @@ impl SimWorld {
                 if player.age < u_stats.required_age {
                     return;
                 }
+                if !self.full_tech_tree && !civ_allows_unit(player.civ, *unit_kind) {
+                    return;
+                }
                 if let Some(req_tech) = u_stats.required_tech
                     && !player.has_tech(req_tech)
                 {
@@ -1997,6 +2210,7 @@ impl SimWorld {
                 let btile = b.tile;
                 let researched = if let Some(player) = self.players.get_mut(&player_id)
                     && !player.has_tech(*tech)
+                    && (self.full_tech_tree || civ_allows_tech(player.civ, *tech))
                     && player.age >= tstats.required_age
                     && player.deduct(tstats.cost)
                 {
@@ -2168,6 +2382,10 @@ impl SimWorld {
                     return;
                 };
                 if b.owner != player_id || !b.is_complete() || b.kind != BuildingKind::TownCenter {
+                    return;
+                }
+                let cur_age = self.players.get(&player_id).map_or(Age::Iron, |p| p.age);
+                if !self.has_age_prereq_buildings(player_id, cur_age) {
                     return;
                 }
                 let btile = b.tile;
@@ -2938,6 +3156,8 @@ impl SimWorld {
         let Some(p) = self.players.get(&owner) else {
             return atk;
         };
+        let upg = unit_upgrade_bonuses(kind, &p.techs);
+        atk += upg.attack_bonus;
         let is_melee = unit_stats(kind).projectile.is_none() && kind != UnitKind::Priest;
         if is_melee {
             if p.has_tech(TechId::Toolworking) {
@@ -2950,6 +3170,23 @@ impl SimWorld {
                 atk += 3;
             }
         }
+        if kind == UnitKind::Villager {
+            if p.has_tech(TechId::Jihad) {
+                atk += 4;
+            }
+            if p.has_tech(TechId::Siegecraft) {
+                atk += 1;
+            }
+        }
+        if p.has_tech(TechId::Alchemy)
+            && (unit_stats(kind).projectile.is_some()
+                || matches!(
+                    kind,
+                    UnitKind::WarGalley | UnitKind::Trireme | UnitKind::CatapultTrireme
+                ))
+        {
+            atk += 1;
+        }
         if p.civ == CivilizationId::Hittite
             && matches!(
                 kind,
@@ -2957,12 +3194,16 @@ impl SimWorld {
                     | UnitKind::CompositeBowman
                     | UnitKind::ChariotArcher
                     | UnitKind::HorseArcher
+                    | UnitKind::ElephantArcher
             )
         {
             atk += 1;
         }
         if p.has_tech(TechId::Engineering)
-            && matches!(kind, UnitKind::Catapult | UnitKind::Ballista)
+            && matches!(
+                kind,
+                UnitKind::Catapult | UnitKind::Ballista | UnitKind::CatapultTrireme
+            )
         {
             atk = (atk * 120) / 100;
         }
@@ -2981,6 +3222,7 @@ impl SimWorld {
     fn effective_unit_armor(&self, owner: PlayerId, kind: UnitKind) -> i32 {
         let mut arm = unit_stats(kind).armor;
         if let Some(p) = self.players.get(&owner) {
+            arm += unit_upgrade_bonuses(kind, &p.techs).armor_bonus;
             if p.has_tech(TechId::LeatherArmor) {
                 arm += 2;
             }
@@ -2996,6 +3238,20 @@ impl SimWorld {
             if p.has_tech(TechId::IronShield) {
                 arm += 2;
             }
+            if p.has_tech(TechId::TowerShield)
+                && matches!(
+                    kind,
+                    UnitKind::Clubman
+                        | UnitKind::Axeman
+                        | UnitKind::Slinger
+                        | UnitKind::Swordsman
+                        | UnitKind::Hoplite
+                        | UnitKind::Bowman
+                        | UnitKind::CompositeBowman
+                )
+            {
+                arm += 1;
+            }
             if p.civ == CivilizationId::Palmyran && kind == UnitKind::Villager {
                 arm += 1;
             }
@@ -3008,12 +3264,15 @@ impl SimWorld {
         let Some(p) = self.players.get(&owner) else {
             return r;
         };
+        let upg = unit_upgrade_bonuses(kind, &p.techs);
+        r += Fixed::from_milli(upg.range_milli_bonus);
         let is_archer = matches!(
             kind,
             UnitKind::Bowman
                 | UnitKind::CompositeBowman
                 | UnitKind::ChariotArcher
                 | UnitKind::HorseArcher
+                | UnitKind::ElephantArcher
         );
         if is_archer {
             if p.has_tech(TechId::Woodworking) {
@@ -3022,20 +3281,34 @@ impl SimWorld {
             if p.has_tech(TechId::Artisanship) {
                 r += Fixed::ONE;
             }
+            if p.has_tech(TechId::Craftsmanship) {
+                r += Fixed::ONE;
+            }
             if p.civ == CivilizationId::Minoan && kind == UnitKind::CompositeBowman {
                 r += Fixed::from_int(2);
             }
         }
-        if p.civ == CivilizationId::Egyptian && kind == UnitKind::Priest {
-            r += Fixed::from_int(3);
+        if kind == UnitKind::Priest {
+            if p.civ == CivilizationId::Egyptian {
+                r += Fixed::from_int(3);
+            }
+            if p.has_tech(TechId::Afterlife) {
+                r += Fixed::from_int(3);
+            }
         }
         if p.civ == CivilizationId::Hittite
-            && matches!(kind, UnitKind::WarGalley | UnitKind::Trireme)
+            && matches!(
+                kind,
+                UnitKind::WarGalley | UnitKind::Trireme | UnitKind::CatapultTrireme
+            )
         {
             r += Fixed::from_int(2);
         }
         if p.has_tech(TechId::Engineering)
-            && matches!(kind, UnitKind::Catapult | UnitKind::Ballista)
+            && matches!(
+                kind,
+                UnitKind::Catapult | UnitKind::Ballista | UnitKind::CatapultTrireme
+            )
         {
             r += Fixed::from_int(2);
         }
@@ -3302,6 +3575,19 @@ impl SimWorld {
             if next_unit.action_timer > 0 {
                 next_unit.action_timer -= 1;
             }
+            // Authentic Priest Faith regeneration (0..=1000; Fanaticism boosts recharge by +50%)
+            if next_unit.kind == UnitKind::Priest && next_unit.faith < 1_000 {
+                let regen: u16 = if self
+                    .players
+                    .get(&next_unit.owner)
+                    .is_some_and(|p| p.has_tech(TechId::Fanaticism))
+                {
+                    18
+                } else {
+                    12
+                };
+                next_unit.faith = next_unit.faith.saturating_add(regen).min(1_000);
+            }
 
             // Auto-heal for idle Priests; Stance-aware Auto-aggro for idle military
             if matches!(next_unit.order, UnitOrder::Idle) {
@@ -3510,7 +3796,7 @@ impl SimWorld {
                             t.pos,
                             t.kind == UnitKind::TransportShip
                                 && t.passengers.len()
-                                    < usize::from(unit_stats(t.kind).transport_capacity),
+                                    < self.effective_transport_capacity(t.owner, t.kind),
                         )
                     }) else {
                         next_unit.order = UnitOrder::Idle;
@@ -3773,7 +4059,8 @@ impl SimWorld {
                             };
 
                             if let Some(kind) = gathered_kind
-                                && next_unit.carry_amount >= stats.carry_capacity
+                                && next_unit.carry_amount
+                                    >= self.effective_carry_capacity(next_unit.owner, next_unit.kind)
                                 && let Some(dropoff_id) = self.nearest_dropoff(
                                     next_unit.owner,
                                     kind,
@@ -4066,38 +4353,51 @@ impl SimWorld {
                         next_unit.path.clear();
                         Self::face_toward(&mut next_unit, tpos);
                         next_unit.anim_state = UnitAnimState::Convert;
-                        if progress == 0 || progress % 30 == 0 {
-                            sound_events.push((
-                                SoundId::PriestConvert,
-                                next_unit.pos.to_tile(),
-                                Some(next_unit.owner),
-                            ));
-                        }
-                        progress += 1;
-                        let mut threshold: u16 = if self
-                            .players
-                            .get(&next_unit.owner)
-                            .is_some_and(|p| p.has_tech(TechId::Medicine))
-                        {
-                            55
-                        } else {
-                            80
-                        };
-                        if is_building {
-                            threshold += 50;
-                        }
-                        if macedonian_resist {
-                            threshold *= 2;
-                        }
-                        if progress >= threshold {
-                            convert_events.push((target_id, next_unit.owner, tpos.to_tile()));
-                            next_unit.order = UnitOrder::Idle;
+                        if next_unit.faith < 1_000 {
+                            // Priest must recharge Faith to 100% before completing a new conversion
                             next_unit.anim_state = UnitAnimState::Idle;
                         } else {
-                            next_unit.order = UnitOrder::Convert {
-                                target_id,
-                                progress,
+                            if progress == 0 || progress % 30 == 0 {
+                                sound_events.push((
+                                    SoundId::PriestConvert,
+                                    next_unit.pos.to_tile(),
+                                    Some(next_unit.owner),
+                                ));
+                            }
+                            progress += 1;
+                            let mut threshold: u16 = if self
+                                .players
+                                .get(&next_unit.owner)
+                                .is_some_and(|p| p.has_tech(TechId::Medicine))
+                            {
+                                55
+                            } else {
+                                80
                             };
+                            if self
+                                .players
+                                .get(&next_unit.owner)
+                                .is_some_and(|p| p.has_tech(TechId::Astrology))
+                            {
+                                threshold = (u32::from(threshold) * 70 / 100).max(20) as u16;
+                            }
+                            if is_building {
+                                threshold += 50;
+                            }
+                            if macedonian_resist {
+                                threshold *= 2;
+                            }
+                            if progress >= threshold {
+                                convert_events.push((target_id, next_unit.owner, tpos.to_tile()));
+                                next_unit.faith = 0;
+                                next_unit.order = UnitOrder::Idle;
+                                next_unit.anim_state = UnitAnimState::Idle;
+                            } else {
+                                next_unit.order = UnitOrder::Convert {
+                                    target_id,
+                                    progress,
+                                };
+                            }
                         }
                     } else {
                         if next_unit.path.is_empty() || self.tick.is_multiple_of(12) {
@@ -4135,8 +4435,12 @@ impl SimWorld {
                             } else if att_elev < def_elev {
                                 atk = ((atk * 85) / 100).max(1);
                             }
-                            let mut splash_raw = stats.splash_radius.raw();
-                            if next_unit.kind == UnitKind::Catapult
+                            let upg_splash = self
+                                .players
+                                .get(&next_unit.owner)
+                                .map_or(0, |p| unit_upgrade_bonuses(next_unit.kind, &p.techs).splash_milli_bonus);
+                            let mut splash_raw = stats.splash_radius.raw() + upg_splash;
+                            if matches!(next_unit.kind, UnitKind::Catapult | UnitKind::CatapultTrireme)
                                 && self
                                     .players
                                     .get(&next_unit.owner)
@@ -4219,7 +4523,8 @@ impl SimWorld {
                 .filter(|a| a.aboard_transport_id == Some(transport_id))
                 .count();
             if let Some(t) = self.units.get(&transport_id)
-                && t.passengers.len() + aboard_arts < usize::from(unit_stats(t.kind).transport_capacity)
+                && t.passengers.len() + aboard_arts
+                    < self.effective_transport_capacity(t.owner, t.kind)
                 && let Some(mut passenger) = self.units.remove(&uid)
             {
                 passenger.order = UnitOrder::Idle;
@@ -4303,6 +4608,9 @@ impl SimWorld {
                     Some(p) if p.has_tech(TechId::GuardTower) => {
                         (WATCH_TOWER_BASE_DAMAGE + 4, ProjectileKind::Arrow)
                     }
+                    Some(p) if p.has_tech(TechId::SentryTower) => {
+                        (WATCH_TOWER_BASE_DAMAGE + 2, ProjectileKind::Arrow)
+                    }
                     _ => (WATCH_TOWER_BASE_DAMAGE, ProjectileKind::Arrow),
                 };
                 projectile_spawns.push((
@@ -4319,10 +4627,21 @@ impl SimWorld {
             }
         }
 
-        // 3. Spawn projectiles
+        // 3. Spawn projectiles (with authentic AoE 1 Ballistics aiming vs non-Ballistics fixed-point aim!)
         for (owner, attacker_kind, kind, start, target_id, target_pos, damage, splash_radius) in
             projectile_spawns
         {
+            let has_ballistics = self
+                .players
+                .get(&owner)
+                .is_some_and(|p| p.has_tech(TechId::Ballistics));
+            let target_is_building = self.buildings.contains_key(&target_id);
+            let ballistic_aim = has_ballistics
+                || target_is_building
+                || matches!(
+                    kind,
+                    ProjectileKind::Laser | ProjectileKind::Rocket | ProjectileKind::Nuke
+                );
             let pid = self.alloc_id();
             self.projectiles.insert(
                 pid,
@@ -4337,11 +4656,12 @@ impl SimWorld {
                     target_pos,
                     damage,
                     splash_radius,
+                    ballistic_aim,
                 },
             );
         }
 
-        // 4. Advance flying projectiles & apply impact / splash damage
+        // 4. Advance flying projectiles & apply impact / splash damage (incl. Ballistics dodging & Catapult Friendly Fire!)
         let proj_ids: Vec<EntityId> = self.projectiles.keys().copied().collect();
         let mut proj_hits: Vec<(EntityId, PlayerId, UnitKind, i32, TileCoord)> = Vec::new();
         let mut finished_projs: Vec<EntityId> = Vec::new();
@@ -4349,7 +4669,11 @@ impl SimWorld {
             let Some(mut proj) = self.projectiles.get(&pid).cloned() else {
                 continue;
             };
-            if let Some(live_pos) = self.entity_pos(proj.target_id) {
+            // With Ballistics (or static buildings/lasers), projectile tracks/leads target;
+            // without Ballistics, arrows/boulders fly to the fired spot so fast moving units can dodge!
+            if proj.ballistic_aim
+                && let Some(live_pos) = self.entity_pos(proj.target_id)
+            {
                 proj.target_pos = live_pos;
             }
             let (next_pos, arrived) = proj
@@ -4363,8 +4687,10 @@ impl SimWorld {
                 }
                 if proj.splash_radius > 0 {
                     let radius = Fixed::from_milli(proj.splash_radius);
+                    // Authentic AoE 1 Catapult Friendly Fire: boulder splash damages ALL units in blast radius!
+                    let friendly_fire = proj.kind == ProjectileKind::Boulder;
                     for u in self.units.values() {
-                        if self.are_enemies(proj.owner, u.owner)
+                        if (friendly_fire || self.are_enemies(proj.owner, u.owner))
                             && u.pos.distance(proj.target_pos) <= radius
                         {
                             proj_hits.push((
@@ -4391,13 +4717,20 @@ impl SimWorld {
                         }
                     }
                 } else {
-                    proj_hits.push((
-                        proj.target_id,
-                        proj.owner,
-                        proj.attacker_kind,
-                        proj.damage,
-                        impact_tile,
-                    ));
+                    // Non-ballistic shots miss if the target moved > 1.25 tiles away from impact point
+                    let hit_ok = proj.ballistic_aim
+                        || self.entity_pos(proj.target_id).is_none_or(|cur_p| {
+                            cur_p.distance(proj.target_pos) <= Fixed::from_milli(1_250)
+                        });
+                    if hit_ok {
+                        proj_hits.push((
+                            proj.target_id,
+                            proj.owner,
+                            proj.attacker_kind,
+                            proj.damage,
+                            impact_tile,
+                        ));
+                    }
                 }
                 finished_projs.push(pid);
             } else {
@@ -4548,6 +4881,9 @@ impl SimWorld {
                 if p.has_tech(TechId::Plow) {
                     farm_food += 150;
                 }
+                if p.has_tech(TechId::Irrigation) {
+                    farm_food += 125;
+                }
                 if p.civ == CivilizationId::Minoan {
                     farm_food = (farm_food * 125) / 100;
                 } else if p.civ == CivilizationId::Sumerian {
@@ -4645,17 +4981,51 @@ impl SimWorld {
                 let armor = self.effective_unit_armor(victim_owner, victim_kind);
                 let bonus = bonus_damage_vs_unit(attacker_kind, victim_kind);
                 let dmg = (raw_damage + bonus - armor).max(1);
+                let mut vil_retaliate_pos: Option<FixedVec2> = None;
                 let killed = if let Some(target_u) = self.units.get_mut(&target_id) {
                     target_u.hp -= dmg;
-                    target_u.hp <= 0
+                    let dead = target_u.hp <= 0;
+                    if !dead
+                        && target_u.kind == UnitKind::Villager
+                        && matches!(target_u.order, UnitOrder::Idle | UnitOrder::Gather { .. })
+                        && attacker_owner != target_u.owner
+                    {
+                        vil_retaliate_pos = Some(target_u.pos);
+                    }
+                    dead
                 } else {
                     false
                 };
+                if let Some(vpos) = vil_retaliate_pos
+                    && let Some(att_uid) = self
+                        .units
+                        .values()
+                        .filter(|u| u.owner == attacker_owner)
+                        .min_by_key(|u| u.pos.distance(vpos))
+                        .map(|u| u.id)
+                    && let Some(v_mut) = self.units.get_mut(&target_id)
+                {
+                    v_mut.order = UnitOrder::Attack { target_id: att_uid };
+                }
                 if killed && let Some(dead_u) = self.units.remove(&target_id) {
                     let dead_owner = dead_u.owner;
                     let dead_kind = dead_u.kind;
                     let dead_stage = dead_u.medusa_stage;
                     let dead_tile = dead_u.pos.to_tile();
+                    // Authentic RoR Martyrdom: Priest killed mid-conversion converts the target instantly!
+                    if dead_kind == UnitKind::Priest
+                        && let UnitOrder::Convert { target_id: ctid, .. } = dead_u.order
+                        && self
+                            .players
+                            .get(&dead_owner)
+                            .is_some_and(|p| p.has_tech(TechId::Martyrdom))
+                        && let Some(cu) = self.units.get_mut(&ctid)
+                    {
+                        cu.owner = dead_owner;
+                        cu.order = UnitOrder::Idle;
+                        cu.path.clear();
+                        sound_events.push((SoundId::ConvertDone, cu.pos.to_tile(), Some(dead_owner)));
+                    }
                     self.spawn_corpse(&dead_u);
                     let die_sfx = if dead_kind.is_naval() {
                         SoundId::ShipSink
@@ -4691,7 +5061,21 @@ impl SimWorld {
                 if self.players.get(&b_owner).is_some_and(|p| p.god_mode) {
                     continue;
                 }
-                let bonus = bonus_damage_vs_building(attacker_kind);
+                let mut bonus = bonus_damage_vs_building(attacker_kind);
+                if self
+                    .players
+                    .get(&attacker_owner)
+                    .is_some_and(|p| p.has_tech(TechId::Siegecraft))
+                    && matches!(
+                        attacker_kind,
+                        UnitKind::Villager
+                            | UnitKind::Catapult
+                            | UnitKind::Ballista
+                            | UnitKind::CatapultTrireme
+                    )
+                {
+                    bonus = bonus + ((raw_damage + bonus) / 4).max(2);
+                }
                 let razed = if let Some(target_b) = self.buildings.get_mut(&target_id) {
                     target_b.hp -= (raw_damage + bonus).max(1);
                     target_b.hp <= 0
@@ -4708,6 +5092,16 @@ impl SimWorld {
                         };
                         sound_events.push((raze_sfx, hit_tile, Some(b.owner)));
                         self.unblock_building(&b);
+                        // Spawn authentic 1997 walkable Rubble debris (`Rubble_1x1/2x2/3x3`)!
+                        if b.kind != BuildingKind::Farm {
+                            let rid = self.alloc_id();
+                            self.rubble.push(RubbleMarker {
+                                id: rid,
+                                tile: b.tile,
+                                footprint: b.footprint,
+                                remaining_ticks: 1_800, // 90s visual decay
+                            });
+                        }
                         if let Some(a) = self.players.get_mut(&attacker_owner) {
                             a.buildings_razed = a.buildings_razed.saturating_add(1);
                         }
@@ -4877,7 +5271,7 @@ impl SimWorld {
                 let ship_info = self.units.get(&tid).and_then(|t| {
                     if t.kind == UnitKind::TransportShip && Some(t.owner) == art.owner {
                         let cap_ok = t.passengers.len() + aboard_arts
-                            < usize::from(unit_stats(t.kind).transport_capacity);
+                            < self.effective_transport_capacity(t.owner, t.kind);
                         Some((t.pos, t.pos.to_tile(), cap_ok))
                     } else {
                         None
@@ -4971,7 +5365,47 @@ impl SimWorld {
             self.artifacts.insert(aid, art);
         }
 
-        // 11. Tick Wonder & Artifact Victory timers (Standard victory mode)
+        // 10c. Tick Ancient Ruins capture & decay Rubble markers
+        let ruin_ids: Vec<EntityId> = self.ruins.keys().copied().collect();
+        for rid in ruin_ids {
+            let Some(mut ruin) = self.ruins.get(&rid).cloned() else {
+                continue;
+            };
+            let rpos = FixedVec2::tile_center(ruin.tile);
+            let mut nearby_teams: BTreeSet<u8> = BTreeSet::new();
+            let mut closest: Option<(Fixed, PlayerId, u8)> = None;
+            for u in self.units.values() {
+                let d = u.pos.distance(rpos);
+                if d <= Fixed::from_int(3)
+                    && let Some(team) = self.players.get(&u.owner).map(|p| p.team)
+                {
+                    nearby_teams.insert(team);
+                    if closest.is_none_or(|(bd, _, _)| d < bd) {
+                        closest = Some((d, u.owner, team));
+                    }
+                }
+            }
+            if nearby_teams.len() == 1
+                && let Some((_, cap_pid, cap_team)) = closest
+            {
+                if ruin.controller_team != Some(cap_team) || ruin.owner.is_none() {
+                    ruin.owner = Some(cap_pid);
+                    ruin.controller_team = Some(cap_team);
+                    ruin.hold_ticks = 0;
+                    sound_events.push((SoundId::ArtifactHeld, ruin.tile, Some(cap_pid)));
+                }
+            } else if nearby_teams.len() > 1 {
+                ruin.controller_team = None;
+                ruin.hold_ticks = 0;
+            }
+            self.ruins.insert(rid, ruin);
+        }
+        for rb in &mut self.rubble {
+            rb.remaining_ticks = rb.remaining_ticks.saturating_sub(1);
+        }
+        self.rubble.retain(|rb| rb.remaining_ticks > 0);
+
+        // 11. Tick Wonder, Artifact & Ruins Victory timers (Standard victory mode)
         let mut special_winner: Option<u8> = None;
         if self.victory == VictoryCondition::Standard {
             let w_ids: Vec<EntityId> = self.wonder_timers.keys().copied().collect();
@@ -5016,6 +5450,31 @@ impl SimWorld {
                 } else {
                     self.artifact_victory_team = None;
                     self.artifact_victory_ticks = 0;
+                }
+            }
+
+            // Authentic AoE 1 Ruins Victory: ONE team controls ALL Ancient Ruins simultaneously!
+            let total_ruins = self.ruins.len();
+            if total_ruins > 0 {
+                let first_rteam = self.ruins.values().next().and_then(|r| r.controller_team);
+                let all_same_rteam = first_rteam.is_some()
+                    && self
+                        .ruins
+                        .values()
+                        .all(|r| r.controller_team == first_rteam);
+                if all_same_rteam {
+                    if self.ruins_victory_team == first_rteam {
+                        self.ruins_victory_ticks += 1;
+                    } else {
+                        self.ruins_victory_team = first_rteam;
+                        self.ruins_victory_ticks = 1;
+                    }
+                    if self.ruins_victory_ticks >= ARTIFACT_VICTORY_TICKS {
+                        special_winner = first_rteam;
+                    }
+                } else {
+                    self.ruins_victory_team = None;
+                    self.ruins_victory_ticks = 0;
                 }
             }
         } else if self.victory == VictoryCondition::Score {
@@ -5620,6 +6079,18 @@ impl SimWorld {
                         .count()) as u8,
                 is_idle: matches!(u.order, UnitOrder::Idle),
                 is_returning: matches!(u.order, UnitOrder::ReturnResource { .. }),
+                display_name: self
+                    .players
+                    .get(&u.owner)
+                    .map_or_else(
+                        || format!("{:?}", u.kind),
+                        |p| unit_display_name(u.kind, &p.techs).to_string(),
+                    ),
+                upgrade_tier: self
+                    .players
+                    .get(&u.owner)
+                    .map_or(0, |p| unit_upgrade_bonuses(u.kind, &p.techs).tier),
+                faith: u.faith,
             })
             .collect();
 
@@ -5680,6 +6151,29 @@ impl SimWorld {
                     train_queue: b.train_queue.iter().map(|it| it.kind).collect(),
                     rally_point: b.rally_point,
                     owner_age: self.players.get(&b.owner).map_or(0, |p| p.age as u8),
+                    upgrade_tier: self.players.get(&b.owner).map_or(0, |p| match b.kind {
+                        BuildingKind::WatchTower => {
+                            if p.has_tech(TechId::BallistaTower) {
+                                3
+                            } else if p.has_tech(TechId::GuardTower) {
+                                2
+                            } else if p.has_tech(TechId::SentryTower) {
+                                1
+                            } else {
+                                0
+                            }
+                        }
+                        BuildingKind::StoneWall => {
+                            if p.has_tech(TechId::FortifiedWall) {
+                                2
+                            } else if p.has_tech(TechId::MediumWall) {
+                                1
+                            } else {
+                                0
+                            }
+                        }
+                        _ => 0,
+                    }),
                 }
             })
             .collect();
@@ -5826,6 +6320,40 @@ impl SimWorld {
             .cloned()
             .collect();
 
+        let ruins = self
+            .ruins
+            .values()
+            .filter(|r| {
+                viewer_team.is_none_or(|vt| self.fog.visibility_at(vt, r.tile) >= FOG_EXPLORED)
+            })
+            .map(|r| RenderRuin {
+                id: r.id,
+                tile: r.tile,
+                owner: r.owner,
+                controller_team: r.controller_team,
+            })
+            .collect();
+
+        let rubble = self
+            .rubble
+            .iter()
+            .filter(|rb| {
+                viewer_team.is_none_or(|vt| self.fog.visibility_at(vt, rb.tile) >= FOG_EXPLORED)
+            })
+            .map(|rb| RenderRubble {
+                id: rb.id,
+                tile: rb.tile,
+                footprint: rb.footprint,
+            })
+            .collect();
+
+        let ruins_total = self.ruins.len().min(255) as u8;
+        let ruins_remaining_secs = if self.ruins_victory_team.is_some() {
+            ARTIFACT_VICTORY_TICKS.saturating_sub(self.ruins_victory_ticks) / SIM_TICKS_PER_SECOND
+        } else {
+            ARTIFACT_VICTORY_TICKS / SIM_TICKS_PER_SECOND
+        };
+
         let summary = if self.finished {
             Some(self.match_summary())
         } else {
@@ -5856,6 +6384,10 @@ impl SimWorld {
             artifact_total,
             artifact_held_by_leader,
             artifact_leader_team,
+            ruins_victory_team: self.ruins_victory_team,
+            ruins_remaining_secs,
+            ruins_total,
+            full_tech_tree: self.full_tech_tree,
             players,
             units,
             corpses,
@@ -5863,6 +6395,8 @@ impl SimWorld {
             resources,
             projectiles,
             artifacts,
+            ruins,
+            rubble,
             events,
             cheat_log: self.cheat_log.clone(),
             chat_feed: self.chat_feed.clone(),

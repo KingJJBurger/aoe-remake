@@ -14,7 +14,7 @@
 ## Aktive Roadmap (Reihenfolge: P1 → P2 → P4)
 
 ### Phase P1 — Kern-Gameplay, Einheiten-Upgrades & Ziv-Tiefe
-- [ ] **Echte Einheiten-Upgrade-Linien & fehlende Original-Einheiten:**
+- [x] **Echte Einheiten-Upgrade-Linien & fehlende Original-Einheiten:**
   - Kaserne: *Kurzschwert → Breitschwert → Langschwert → Legionär*
   - Schießanlage: *Verbesserter Bogenschütze*, *Elefantenbogenschütze*, *Schwerer Ber. Bogenschütze*
   - Stall: *Schwere Kavallerie → Kataphrakt*, *Kamelreiter* (Anti-Kavallerie), *Sichelstreitwagen*, *Gepanzerter Elefant*
@@ -22,12 +22,12 @@
   - Belagerung: *Steinschleuder → Katapult → Schweres Katapult*, *Balliste → Helepolis*
   - Hafen: *Kundschafterschiff*, *Fischereischiff*, *Handelsschiff*, *Schwerer Transporter* (10 Plätze), *Katapult-Trireme → Juggernaut*
   - Türme & Mauern: *Spähturm (Sentry Tower)* + echte Stufen-Upgrades & visuelle Stufen
-- [ ] **Fehlende Original-Technologien (~22 Techs):**
-  - Tempel (*Astrologie*, *Polytheismus*, *Jenseits/Afterlife*, *Fanatismus*, *Dschihad*, *Opferung*, *Märtyrertum*)
+- [x] **Fehlende Original-Technologien (~22 Techs):**
+  - Tempel (*Astrologie*, *Polytheismus*, *Jenseits/Afterlife*, *Fanatismus*, *Dschihad*, *Märtyrertum*)
   - Regierungszentrum (*Adel/Nobility*, *Alchemie*, *Ballistik*, *Aristokratie*, *Belagerungskunst/Siegecraft*, *Logistik*)
   - Marktplatz (*Bewässerung/Irrigation*, *Handwerkskunst/Craftsmanship*) & Lagergrube (*Turmschild*)
-- [ ] **Zivilisations-Techbaum-Einschränkungen:** Authentische Ziv-Sperren aktivieren (abschaltbar via `full_tech_tree`).
-- [ ] **Original-Kampf- & Spielmechaniken:** Ballistik-Vorhalte-Zielen & Ausweichen, Katapult-Eigenbeschuss (Friendly Fire), Priester-Glaubensleiste (Faith), Ruinen-Siegbedingung (`Artifact_Ruins`), 2-Gebäude-Zeitalter-Voraussetzung, Dorfbewohner-Gegenwehr & Gebäude-Trümmerfelder (`Rubble`).
+- [x] **Zivilisations-Techbaum-Einschränkungen:** Authentische Ziv-Sperren aktivieren (abschaltbar via `full_tech_tree`).
+- [x] **Original-Kampf- & Spielmechaniken:** Ballistik-Vorhalte-Zielen & Ausweichen, Katapult-Eigenbeschuss (Friendly Fire), Priester-Glaubensleiste (Faith), Ruinen-Siegbedingung (`Artifact_Ruins`), 2-Gebäude-Zeitalter-Voraussetzung, Dorfbewohner-Gegenwehr & Gebäude-Trümmerfelder (`Rubble`).
 
 ### Phase P2 — Optik, 4 Architekturstile & Lebendige Atmosphäre
 - [ ] **Alle 4 Original-1997-Architekturstile (`GRAPHICS.DRS`):** Separate Gebäudesets (inkl. Weltwunder) für **Ägyptisch**, **Griechisch**, **Babylonisch** und **Asiatisch** je nach gewählter Zivilisation.

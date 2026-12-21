@@ -1155,6 +1155,10 @@ func _update_hud(snap: Dictionary) -> void:
 		obj_parts.append("MODUS: %s (Linksklick Ziel / Rechtsklick Abbruch)" % _command_mode.to_upper())
 	if int(snap.get("speed_cheat_mult", 1)) > 1:
 		obj_parts.append("⚡ SPEEDX%d AKTIV" % int(snap.get("speed_cheat_mult", 1)))
+	if snap.get("ruins_victory_team") != null:
+		var r_secs := int(snap.get("ruins_remaining_secs", 0))
+		var r_years := int(ceil(float(r_secs) * 2000.0 / 600.0))
+		obj_parts.append("RUINEN-SIEG (Team %d): %d Jahre (%02d:%02d)" % [int(snap["ruins_victory_team"]), r_years, r_secs / 60, r_secs % 60])
 	if snap.get("wonder_countdown_team") != null:
 		var w_secs := int(snap.get("wonder_remaining_secs", 0))
 		var w_years := int(ceil(float(w_secs) * 2000.0 / 600.0))
@@ -1320,7 +1324,10 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 				extra += " | Passagiere: %d/5" % int(u["passengers"])
 			if u.get("carrying") != null and int(u.get("carry_amount", 0)) > 0:
 				extra += " | Trägt %d %s" % [int(u["carry_amount"]), str(u["carrying"])]
-			return "%s (HP %d/%d | %s)%s%s" % [str(u["kind"]), int(u["hp"]), int(u["max_hp"]), str(u.get("stance", "Aggressive")), extra, suffix]
+			if str(u["kind"]) == "Priest":
+				extra += " | Glaube: %d%%" % int(round(float(u.get("faith", 1000)) / 10.0))
+			var uname := str(u.get("display_name", str(u["kind"])))
+			return "%s (HP %d/%d | %s)%s%s" % [uname, int(u["hp"]), int(u["max_hp"]), str(u.get("stance", "Aggressive")), extra, suffix]
 
 	var tile := renderer.iso_to_tile_elevated(world_pos)
 	# Never leak terrain, hills, or entities inside unexplored black shroud!
@@ -2602,33 +2609,59 @@ func _rebuild_action_panel(force: bool) -> void:
 				_add_action_button("Axtkämpfer\n50N", func() -> void: bridge.issue_train_unit(bid, 2), "unit_axeman", "Axtkämpfer (50 Nahrung, Werkzeugzeit)")
 				_add_action_button("Schleuderer\n30N 30H", func() -> void: bridge.issue_train_unit(bid, 7), "unit_slinger", "Steinschleuderer (30N 30H, Werkzeugzeit — gut gegen Bogenschützen)")
 				_add_action_button("Schwert\n35N 15G", func() -> void: bridge.issue_train_unit(bid, 5), "unit_swordsman", "Schwertkämpfer (35N 15G, Bronzezeit)")
+				_add_tech_button(bid, 29, "BroadSwordsman", "Breitschw.\n140N 50G", my_techs, "unit_swordsman")
+				_add_tech_button(bid, 30, "LongSwordsman", "Langschw.\n160N 50G", my_techs, "unit_swordsman")
+				_add_tech_button(bid, 31, "Legion", "Legionär\n1400N 600G", my_techs, "unit_swordsman")
 			"ArcheryRange":
 				_add_action_button("Bogen\n40N 20H", func() -> void: bridge.issue_train_unit(bid, 3), "unit_bowman", "Bogenschütze (40N 20H, Werkzeugzeit)")
 				_add_action_button("Komposit\n40N 20H 15G", func() -> void: bridge.issue_train_unit(bid, 12), "unit_composite_bowman", "Kompositbogen (40N 20H 15G, Bronzezeit)")
 				_add_action_button("Wagen-Bog.\n40N 70H", func() -> void: bridge.issue_train_unit(bid, 14), "unit_chariot_archer", "Streitwagen-Bogenschütze (40N 70H, benötigt Rad)")
 				_add_action_button("Ber. Bogen\n50N 70G", func() -> void: bridge.issue_train_unit(bid, 15), "unit_horse_archer", "Berittener Bogenschütze (50N 70G, Eisenzeit)")
+				_add_action_button("Elef.-Bog.\n180N 60G", func() -> void: bridge.issue_train_unit(bid, 23), "unit_war_elephant", "Elefantenbogenschütze (180N 60G, Eisenzeit — 600 HP!)")
+				_add_tech_button(bid, 28, "ImprovedBowman", "Verb. Bog.\n140N 80H", my_techs, "unit_bowman")
+				_add_tech_button(bid, 40, "HeavyHorseArcher", "Schw. Ber.\n1750N 800G", my_techs, "unit_horse_archer")
 			"Stable":
 				_add_action_button("Späher\n80N", func() -> void: bridge.issue_train_unit(bid, 4), "unit_scout", "Späher (80 Nahrung, Werkzeugzeit — schnell & hohe Sicht)")
 				_add_action_button("Streitwagen\n40N 60H", func() -> void: bridge.issue_train_unit(bid, 13), "unit_chariot", "Streitwagen (40N 60H, benötigt Rad)")
 				_add_action_button("Kavallerie\n70N 80G", func() -> void: bridge.issue_train_unit(bid, 6), "unit_cavalry", "Kavallerie (70N 80G, Bronzezeit)")
+				_add_action_button("Kamelreiter\n70N 60G", func() -> void: bridge.issue_train_unit(bid, 22), "unit_cavalry", "Kamelreiter (70N 60G, Bronzezeit — +8 Bonus gegen Kavallerie!)")
 				_add_action_button("Elefant\n170N 40G", func() -> void: bridge.issue_train_unit(bid, 16), "unit_war_elephant", "Kriegselefant (170N 40G, Eisenzeit — Flächenschaden!)")
+				_add_tech_button(bid, 32, "HeavyCavalry", "Schw. Kav.\n350N 125G", my_techs, "unit_cavalry")
+				_add_tech_button(bid, 33, "Cataphract", "Kataphrakt\n1600N 750G", my_techs, "unit_cavalry")
+				_add_tech_button(bid, 34, "ScytheChariot", "Sichelwagen\n400N 400G", my_techs, "unit_chariot")
+				_add_tech_button(bid, 35, "ArmoredElephant", "Gep. Elef.\n1000N 1200G", my_techs, "unit_war_elephant")
 			"Dock":
-				hint_label.text = "Hafen: Fischerboote, Handelsboote & Kriegsschiffe!"
+				hint_label.text = "Hafen: Fischerboote, Handelsboote, Kriegs- & Katapultschiffe!"
 				_add_action_button("Fischerboot\n50H", func() -> void: bridge.issue_train_unit(bid, 17), "unit_fishing_boat", "Fischerboot (50 Holz, Steinzeit)")
 				_add_action_button("Handelsboot\n100H", func() -> void: bridge.issue_train_unit(bid, 18), "unit_trade_boat", "Handelsboot (100 Holz, Werkzeugzeit — Goldhandel zwischen Häfen)")
 				_add_action_button("Galeere\n135H", func() -> void: bridge.issue_train_unit(bid, 19), "unit_war_galley", "Kriegsgaleere (135 Holz, Werkzeugzeit)")
 				_add_action_button("Trireme\n135H 50G", func() -> void: bridge.issue_train_unit(bid, 20), "unit_trireme", "Trireme (135H 50G, Bronzezeit)")
-				_add_action_button("Transport\n150H", func() -> void: bridge.issue_train_unit(bid, 21), "unit_transport_ship", "Transportschiff (150 Holz — fasst 5 Landeinheiten)")
+				_add_action_button("Kat.-Trireme\n135H 75G", func() -> void: bridge.issue_train_unit(bid, 24), "unit_trireme", "Katapult-Trireme (135H 75G, Eisenzeit — See-Belagerung!)")
+				_add_action_button("Transport\n150H", func() -> void: bridge.issue_train_unit(bid, 21), "unit_transport_ship", "Transportschiff (150 Holz — fasst 5 / 10 Landeinheiten)")
+				_add_tech_button(bid, 41, "FishingShip", "Fischschiff\n100N 50H", my_techs, "unit_fishing_boat")
+				_add_tech_button(bid, 42, "MerchantShip", "Handelssch.\n175N 100H", my_techs, "unit_trade_boat")
+				_add_tech_button(bid, 43, "HeavyTransport", "Schw. Trans.\n150N 100H", my_techs, "unit_transport_ship")
+				_add_tech_button(bid, 44, "Juggernaut", "Juggernaut\n2000N 900H", my_techs, "unit_trireme")
 			"Academy":
 				_add_action_button("Hoplit\n35N 30G", func() -> void: bridge.issue_train_unit(bid, 8), "unit_hoplite", "Hoplit-Phalanx (35N 30G, Bronzezeit — stark gegen Kavallerie)")
+				_add_tech_button(bid, 36, "Phalanx", "Phalanx\n300N 100G", my_techs, "unit_hoplite")
+				_add_tech_button(bid, 37, "Centurion", "Zenturio\n1800N 700G", my_techs, "unit_hoplite")
 			"Temple":
 				_add_action_button("Priester\n125G", func() -> void: bridge.issue_train_unit(bid, 9), "unit_priest", "Priester (125 Gold — Heilen & Wololo-Bekehrung)")
 				_add_tech_button(bid, 11, "Medicine", "Medizin\n150G", my_techs, "cmd_heal")
 				_add_tech_button(bid, 25, "Mysticism", "Mystik\n120G", my_techs, "unit_priest")
+				_add_tech_button(bid, 45, "Astrology", "Astrologie\n150G", my_techs, "bldg_temple")
+				_add_tech_button(bid, 46, "Polytheism", "Polytheism.\n120G", my_techs, "unit_priest")
 				_add_tech_button(bid, 26, "Monotheism", "Monotheism.\n350G", my_techs, "bldg_temple")
+				_add_tech_button(bid, 47, "Afterlife", "Jenseits\n275G", my_techs, "unit_priest")
+				_add_tech_button(bid, 48, "Fanaticism", "Fanatismus\n150G", my_techs, "unit_priest")
+				_add_tech_button(bid, 49, "Jihad", "Dschihad\n120G", my_techs, "unit_villager")
+				_add_tech_button(bid, 50, "Martyrdom", "Märtyrer\n600G", my_techs, "bldg_temple")
 			"SiegeWorkshop":
-				_add_action_button("Katapult\n180H 80G", func() -> void: bridge.issue_train_unit(bid, 10), "unit_catapult", "Katapult (180H 80G — Flächenschaden gegen Gebäude & Gruppen)")
+				_add_action_button("Katapult\n180H 80G", func() -> void: bridge.issue_train_unit(bid, 10), "unit_catapult", "Katapult (180H 80G — Flächenschaden inkl. Eigenbeschuss!)")
 				_add_action_button("Ballista\n150H 80G", func() -> void: bridge.issue_train_unit(bid, 11), "unit_ballista", "Ballista (150H 80G — schnelle Bolzen)")
+				_add_tech_button(bid, 38, "HeavyCatapult", "Schw. Katap.\n1800N 900H", my_techs, "unit_catapult")
+				_add_tech_button(bid, 39, "Helepolis", "Helepolis\n1500N 1000H", my_techs, "unit_ballista")
 			"StoragePit":
 				_add_tech_button(bid, 3, "HuntingDogs", "Jagdhunde\n75N", my_techs, "res_gazelle")
 				_add_tech_button(bid, 0, "Toolworking", "Werkzeug +2\n120N", my_techs, "stat_attack")
@@ -2639,6 +2672,7 @@ func _rebuild_action_panel(force: bool) -> void:
 				_add_tech_button(bid, 15, "ChainMail", "Kette +2\n220N 140G", my_techs, "stat_armor")
 				_add_tech_button(bid, 2, "BronzeShield", "Br.-Schild\n150N 80G", my_techs, "stat_shield")
 				_add_tech_button(bid, 16, "IronShield", "Ei.-Schild\n220N 160G", my_techs, "stat_shield")
+				_add_tech_button(bid, 59, "TowerShield", "Turmschild\n200N 180G", my_techs, "stat_shield")
 			"Market":
 				hint_label.text = "Marktplatz: Handeln & Wirtschafts-/Rad-Techs."
 				_add_action_button("100H→Gold", func() -> void: bridge.issue_market_trade(1, 2, 100), "res_wood", "Verkauft 100 Holz für Gold")
@@ -2647,13 +2681,16 @@ func _rebuild_action_panel(force: bool) -> void:
 				_add_action_button("Kaufe 100H", func() -> void: bridge.issue_market_trade(2, 1, 100), "res_gold", "Kauft 100 Holz mit Gold")
 				_add_tech_button(bid, 4, "Woodworking", "Holzfäll.\n120N 75H", my_techs, "res_wood")
 				_add_tech_button(bid, 19, "Artisanship", "Handwerk\n170N 150H", my_techs, "res_wood")
+				_add_tech_button(bid, 58, "Craftsmanship", "Meisterw.\n240N 200H", my_techs, "res_wood")
 				_add_tech_button(bid, 5, "Domestication", "Domestik.\n200N 50H", my_techs, "bldg_farm")
 				_add_tech_button(bid, 18, "Plow", "Pflug\n250N 75H", my_techs, "bldg_farm")
+				_add_tech_button(bid, 57, "Irrigation", "Bewässer.\n300N 110H", my_techs, "bldg_farm")
 				_add_tech_button(bid, 6, "GoldMining", "Goldabbau\n120N 100H", my_techs, "res_gold")
 				_add_tech_button(bid, 7, "StoneMining", "Steinabbau\n120N 100H", my_techs, "res_stone")
 				_add_tech_button(bid, 17, "Wheel", "Rad (+30%)\n175N 75H", my_techs, "unit_chariot")
 				_add_tech_button(bid, 20, "Coinage", "Münzwesen\n100N 100G", my_techs, "res_gold")
 			"Granary":
+				_add_tech_button(bid, 27, "SentryTower", "Spähturm\n120N 50S", my_techs, "bldg_watch_tower")
 				_add_tech_button(bid, 8, "GuardTower", "Wachturm+\n200N 100S", my_techs, "bldg_watch_tower")
 				_add_tech_button(bid, 21, "BallistaTower", "Ballistaturm\n300N 200S", my_techs, "bldg_watch_tower")
 				_add_tech_button(bid, 9, "MediumWall", "Mittl. Mauer\n180N 100S", my_techs, "bldg_stone_wall")
@@ -2661,7 +2698,13 @@ func _rebuild_action_panel(force: bool) -> void:
 			"GovernmentCenter":
 				_add_tech_button(bid, 10, "Architecture", "Architektur\n150N 175H", my_techs, "bldg_government_center")
 				_add_tech_button(bid, 24, "Writing", "Schrift\n200N", my_techs, "bldg_government_center")
+				_add_tech_button(bid, 51, "Nobility", "Adel (+15%)\n175N 120G", my_techs, "unit_cavalry")
+				_add_tech_button(bid, 56, "Logistics", "Logistik\n180N 120H", my_techs, "bldg_barracks")
 				_add_tech_button(bid, 23, "Engineering", "Ingenieur\n200N 120H", my_techs, "unit_catapult")
+				_add_tech_button(bid, 52, "Alchemy", "Alchemie\n250N 200G", my_techs, "stat_attack")
+				_add_tech_button(bid, 53, "Ballistics", "Ballistik\n200N 100G", my_techs, "unit_bowman")
+				_add_tech_button(bid, 54, "Aristocracy", "Aristokr.\n175N 150G", my_techs, "unit_hoplite")
+				_add_tech_button(bid, 55, "Siegecraft", "Belag.-K.\n240N 160H", my_techs, "unit_catapult")
 			"WatchTower":
 				hint_label.text = "Wachturm: Verteidigt automatisch gegen Gegner in Reichweite."
 			"Wonder":

@@ -121,6 +121,12 @@ pub enum UnitKind {
     DragonBird = 29,
     /// Iconic Rise of Rome `GRANTLINKSPENCE` cheat laser bear / animal king.
     LaserBear = 30,
+    /// Authentic AoE 1 anti-cavalry Camel Rider (`Soldier-Cavalry4`, Stable, Bronze Age).
+    CamelRider = 31,
+    /// Authentic AoE 1 armored Elephant Archer (`Soldier-El_Archer`, Archery Range, Iron Age).
+    ElephantArcher = 32,
+    /// Authentic AoE 1 naval siege Catapult Trireme / Juggernaut (`Boat-War4/5`, Dock, Iron Age).
+    CatapultTrireme = 33,
 }
 
 impl UnitKind {
@@ -134,6 +140,7 @@ impl UnitKind {
                 | Self::WarGalley
                 | Self::Trireme
                 | Self::TransportShip
+                | Self::CatapultTrireme
         )
     }
 
@@ -178,7 +185,7 @@ pub enum BuildingKind {
     Dock = 16,
 }
 
-/// Complete researchable technology tree faithful to AoE 1 (27 Technologies across Stone -> Iron).
+/// Complete researchable technology & unit-upgrade tree faithful to AoE 1 + Rise of Rome (60 Technologies).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum TechId {
@@ -209,10 +216,45 @@ pub enum TechId {
     Writing = 24,
     Mysticism = 25,
     Monotheism = 26,
+    // --- Phase P1: Authentic Unit Upgrade Lines ---
+    SentryTower = 27,
+    ImprovedBowman = 28,
+    BroadSwordsman = 29,
+    LongSwordsman = 30,
+    Legion = 31,
+    HeavyCavalry = 32,
+    Cataphract = 33,
+    ScytheChariot = 34,
+    ArmoredElephant = 35,
+    Phalanx = 36,
+    Centurion = 37,
+    HeavyCatapult = 38,
+    Helepolis = 39,
+    HeavyHorseArcher = 40,
+    FishingShip = 41,
+    MerchantShip = 42,
+    HeavyTransport = 43,
+    Juggernaut = 44,
+    // --- Phase P1: Missing Original Temple, GovCenter, Market & Shield Techs ---
+    Astrology = 45,
+    Polytheism = 46,
+    Afterlife = 47,
+    Fanaticism = 48,
+    Jihad = 49,
+    Martyrdom = 50,
+    Nobility = 51,
+    Alchemy = 52,
+    Ballistics = 53,
+    Aristocracy = 54,
+    Siegecraft = 55,
+    Logistics = 56,
+    Irrigation = 57,
+    Craftsmanship = 58,
+    TowerShield = 59,
 }
 
 impl TechId {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 60] = [
         Self::Toolworking,
         Self::LeatherArmor,
         Self::BronzeShield,
@@ -240,6 +282,39 @@ impl TechId {
         Self::Writing,
         Self::Mysticism,
         Self::Monotheism,
+        Self::SentryTower,
+        Self::ImprovedBowman,
+        Self::BroadSwordsman,
+        Self::LongSwordsman,
+        Self::Legion,
+        Self::HeavyCavalry,
+        Self::Cataphract,
+        Self::ScytheChariot,
+        Self::ArmoredElephant,
+        Self::Phalanx,
+        Self::Centurion,
+        Self::HeavyCatapult,
+        Self::Helepolis,
+        Self::HeavyHorseArcher,
+        Self::FishingShip,
+        Self::MerchantShip,
+        Self::HeavyTransport,
+        Self::Juggernaut,
+        Self::Astrology,
+        Self::Polytheism,
+        Self::Afterlife,
+        Self::Fanaticism,
+        Self::Jihad,
+        Self::Martyrdom,
+        Self::Nobility,
+        Self::Alchemy,
+        Self::Ballistics,
+        Self::Aristocracy,
+        Self::Siegecraft,
+        Self::Logistics,
+        Self::Irrigation,
+        Self::Craftsmanship,
+        Self::TowerShield,
     ];
 }
 

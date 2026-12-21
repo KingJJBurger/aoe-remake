@@ -1789,4 +1789,139 @@ mod tests {
             "An AI team must be crowned winner when the human is defeated"
         );
     }
+
+    #[test]
+    fn phase_p1_unit_upgrades_civ_tech_tree_logistics_ruins_and_rubble() {
+        let mut init = sample_8_player_init(1997, MapSize::Small);
+        init.players.truncate(2);
+        init.players[0].civ = CivilizationId::Macedonian;
+        init.players[1].civ = CivilizationId::Roman;
+        init.full_tech_tree = false;
+        let mut world = SimWorld::new(&init);
+
+        // 1. Ruins spawned on Standard map
+        assert!(
+            !world.ruins.is_empty(),
+            "Standard map must spawn capturable Ancient Ruins"
+        );
+
+        // 2. Authentic 2-building Age-Up prerequisite: 0 Stone buildings -> AdvanceAge rejected!
+        let tc0 = world
+            .buildings
+            .values()
+            .find(|b| b.owner == 0 && b.kind == BuildingKind::TownCenter)
+            .unwrap()
+            .id;
+        world.players.get_mut(&0).unwrap().food = 5000;
+        world.players.get_mut(&0).unwrap().wood = 5000;
+        world.players.get_mut(&0).unwrap().gold = 5000;
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::AdvanceAge { building_id: tc0 },
+        }]);
+        assert_eq!(
+            world.players[&0].age,
+            Age::Stone,
+            "Advancing to Tool Age must require 2 completed Stone Age buildings!"
+        );
+
+        // 3. Civ tech-tree restriction: Macedonians cannot research Temple techs when full_tech_tree=false
+        world.players.get_mut(&0).unwrap().age = Age::Iron;
+        let p0_tile = world.buildings[&tc0].tile;
+        let temple_id = 999_801;
+        let mut temple = world.buildings[&tc0].clone();
+        temple.id = temple_id;
+        temple.kind = BuildingKind::Temple;
+        temple.tile = TileCoord::new(p0_tile.x + 4, p0_tile.y);
+        world.buildings.insert(temple_id, temple);
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::ResearchTech {
+                building_id: temple_id,
+                tech: TechId::Monotheism,
+            },
+        }]);
+        assert!(
+            !world.players[&0].has_tech(TechId::Monotheism),
+            "Macedonians must be blocked from Temple techs when full_tech_tree=false!"
+        );
+
+        // 4. Unit Upgrade Line: Roman Swordsman -> Broad -> Long -> Legion retroactively boosts HP & display name!
+        let p1 = world.players.get_mut(&1).unwrap();
+        p1.age = Age::Iron;
+        p1.food = 5000;
+        p1.gold = 5000;
+        p1.wood = 5000;
+        let tc1 = world
+            .buildings
+            .values()
+            .find(|b| b.owner == 1 && b.kind == BuildingKind::TownCenter)
+            .unwrap()
+            .clone();
+        let mut bar1 = tc1.clone();
+        bar1.id = 999_802;
+        bar1.kind = BuildingKind::Barracks;
+        bar1.tile = TileCoord::new(tc1.tile.x + 4, tc1.tile.y);
+        world.buildings.insert(bar1.id, bar1.clone());
+        let mut gov1 = tc1.clone();
+        gov1.id = 999_803;
+        gov1.kind = BuildingKind::GovernmentCenter;
+        gov1.tile = TileCoord::new(tc1.tile.x - 4, tc1.tile.y);
+        world.buildings.insert(gov1.id, gov1.clone());
+
+        let base_pop = world.player_population(1);
+        world.apply_turn(&[
+            TurnCommand {
+                player_id: 1,
+                command: PlayerCommand::TrainUnit {
+                    building_id: bar1.id,
+                    unit_kind: UnitKind::Swordsman,
+                },
+            },
+            TurnCommand {
+                player_id: 1,
+                command: PlayerCommand::TrainUnit {
+                    building_id: bar1.id,
+                    unit_kind: UnitKind::Swordsman,
+                },
+            },
+        ]);
+        // Research Logistics -> 2 barracks units should only cost 1 pop!
+        world.apply_turn(&[TurnCommand {
+            player_id: 1,
+            command: PlayerCommand::ResearchTech {
+                building_id: gov1.id,
+                tech: TechId::Logistics,
+            },
+        }]);
+        assert_eq!(
+            world.player_population(1),
+            base_pop + 1,
+            "Logistics must make 2 Barracks units occupy only 1 population!"
+        );
+
+        // Research Legion -> Swordsman upgrades retroactively to Legion (160 HP, display_name = Legionär)!
+        let sw_id = 999_805;
+        let mut sw = world.units.values().find(|u| u.owner == 1).unwrap().clone();
+        sw.id = sw_id;
+        sw.kind = UnitKind::Swordsman;
+        sw.hp = 75;
+        sw.max_hp = 75;
+        world.units.insert(sw_id, sw);
+        world.apply_turn(&[TurnCommand {
+            player_id: 1,
+            command: PlayerCommand::ResearchTech {
+                building_id: bar1.id,
+                tech: TechId::Legion,
+            },
+        }]);
+        assert!(
+            world.units[&sw_id].max_hp >= 160,
+            "Researching Legion must retroactively upgrade Swordsman max_hp to 160!"
+        );
+        let snap = world.render_snapshot();
+        let sw_snap = snap.units.iter().find(|u| u.id == sw_id).unwrap();
+        assert_eq!(sw_snap.display_name, "Legionär");
+        assert_eq!(sw_snap.upgrade_tier, 3);
+    }
 }

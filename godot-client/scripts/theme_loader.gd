@@ -70,6 +70,9 @@ const SPRITE_STEMS := {
 	128: "unit_saint_francis",
 	129: "unit_dragon_bird",
 	130: "unit_laser_bear",
+	131: "unit_camel_rider",
+	132: "unit_elephant_archer",
+	133: "unit_catapult_trireme",
 	# Buildings (200..216 + 299 foundation)
 	200: "building_town_center",
 	201: "building_house",
@@ -101,6 +104,8 @@ const SPRITE_STEMS := {
 	308: "map_artifact",
 	309: "resource_lion",
 	310: "resource_tree_stump",
+	311: "map_ruin",
+	312: "rubble_2x2",
 }
 
 

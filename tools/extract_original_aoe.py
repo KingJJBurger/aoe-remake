@@ -1219,6 +1219,8 @@ def main() -> None:
         "resource_fish": (594, 0, None),
         "map_artifact": (244, 1, None),
         "map_artifact_gaia": (245, 1, None),
+        "map_ruin": (248, 0, None),
+        "map_ruin_gaia": (249, 0, None),
         "resource_gazelle_dead": (392, 0, None),
         "resource_elephant_dead": (386, 0, None),
         "resource_lion_dead": (397, 0, None),
@@ -1299,12 +1301,15 @@ def main() -> None:
         "unit_chariot_archer":       (412, 650, 202, 322, None),
         "unit_horse_archer":         (422, 661, 209, 318, None),
         "unit_war_elephant":         (446, 666, 228, 324, None),
-        # 5 Naval Ships (multi-direction sailing!)
+        "unit_camel_rider":          (423, 662, 210, 319, (1.16, 1.04, 0.80)),
+        "unit_elephant_archer":      (427, 666, 214, 323, None),
+        # 6 Naval Ships (multi-direction sailing!)
         "unit_fishing_boat":         (474, 474, 697, 474, None),
         "unit_trade_boat":           (640, 640, 640, 640, None),
         "unit_war_galley":           (692, 692, 692, 692, None),
         "unit_trireme":              (693, 693, 693, 693, None),
         "unit_transport_ship":       (648, 648, 648, 648, None),
+        "unit_catapult_trireme":     (693, 693, 693, 693, (1.14, 0.96, 0.84)),
         # Iconic 1997 & Rise of Rome Cheat Units (5 directions!)
         "unit_bigdaddy":             (715, 713, 713, 496, None),
         "unit_big_momma":            (715, 713, 713, 496, (1.16, 1.16, 1.24)),

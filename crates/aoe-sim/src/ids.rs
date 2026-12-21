@@ -116,6 +116,9 @@ pub enum SpriteId {
     UnitSaintFrancis = 128,
     UnitDragonBird = 129,
     UnitLaserBear = 130,
+    UnitCamelRider = 131,
+    UnitElephantArcher = 132,
+    UnitCatapultTrireme = 133,
 
     // Buildings (200..216)
     BuildingTownCenter = 200,
@@ -148,6 +151,8 @@ pub enum SpriteId {
     MapArtifact = 308,
     ResourceLion = 309,
     ResourceTreeStump = 310,
+    MapRuin = 311,
+    Rubble = 312,
 }
 
 impl From<UnitKind> for SpriteId {
@@ -184,6 +189,9 @@ impl From<UnitKind> for SpriteId {
             UnitKind::SaintFrancis => Self::UnitSaintFrancis,
             UnitKind::DragonBird => Self::UnitDragonBird,
             UnitKind::LaserBear => Self::UnitLaserBear,
+            UnitKind::CamelRider => Self::UnitCamelRider,
+            UnitKind::ElephantArcher => Self::UnitElephantArcher,
+            UnitKind::CatapultTrireme => Self::UnitCatapultTrireme,
         }
     }
 }

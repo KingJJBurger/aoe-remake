@@ -108,7 +108,9 @@ impl AssetProvider for DummyPixelProvider {
             | SpriteId::UnitChariot
             | SpriteId::UnitChariotArcher
             | SpriteId::UnitHorseArcher
-            | SpriteId::UnitWarElephant => {
+            | SpriteId::UnitWarElephant
+            | SpriteId::UnitCamelRider
+            | SpriteId::UnitElephantArcher => {
                 let mut s = SpriteSurface::new(24, 32, 12, 28);
                 Self::draw_rect(&mut s, 6, 26, 12, 4, [0, 0, 0, 96]);
                 Self::draw_rect(&mut s, 8, 20, 3, 7, [90, 65, 45, 255]);
@@ -169,7 +171,8 @@ impl AssetProvider for DummyPixelProvider {
             | SpriteId::UnitTradeBoat
             | SpriteId::UnitWarGalley
             | SpriteId::UnitTrireme
-            | SpriteId::UnitTransportShip => {
+            | SpriteId::UnitTransportShip
+            | SpriteId::UnitCatapultTrireme => {
                 let mut s = SpriteSurface::new(40, 36, 20, 28);
                 Self::draw_rect(&mut s, 4, 22, 32, 9, outline);
                 Self::draw_rect(&mut s, 6, 23, 28, 7, [132, 86, 44, 255]);
@@ -274,10 +277,15 @@ impl AssetProvider for DummyPixelProvider {
                 Self::draw_rect(&mut s, 10, 10, 12, 4, [215, 238, 250, 255]);
                 s
             }
-            SpriteId::MapArtifact => {
+            SpriteId::MapArtifact | SpriteId::MapRuin | SpriteId::Rubble => {
                 let mut s = SpriteSurface::new(32, 32, 16, 26);
-                Self::draw_rect(&mut s, 8, 10, 16, 14, [235, 192, 42, 255]);
-                Self::draw_rect(&mut s, 12, 6, 8, 4, [255, 236, 140, 255]);
+                let col = match sprite {
+                    SpriteId::MapRuin => [186, 178, 160, 255],
+                    SpriteId::Rubble => [124, 114, 98, 255],
+                    _ => [235, 192, 42, 255],
+                };
+                Self::draw_rect(&mut s, 8, 10, 16, 14, col);
+                Self::draw_rect(&mut s, 12, 6, 8, 4, [230, 224, 200, 255]);
                 s
             }
         };

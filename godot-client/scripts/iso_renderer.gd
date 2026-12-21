@@ -964,6 +964,25 @@ func _draw() -> void:
 			"data": r,
 		})
 
+	# 2b. Walkable Building Rubble debris (`Rubble_1x1/2x2/3x3`) rendered flat on terrain
+	for rb in snapshot.get("rubble", []):
+		var rt: Dictionary = rb["tile"]
+		var fp := int(rb.get("footprint", 2))
+		var rx := float(rt["x"]) + float(fp) * 0.5
+		var ry := float(rt["y"]) + float(fp) * 0.5
+		if rx < min_x - 3 or rx > max_x + 3 or ry < min_y - 3 or ry > max_y + 3:
+			continue
+		var rstem := "rubble_1x1" if fp <= 1 else ("rubble_3x3" if fp >= 3 else "rubble_2x2")
+		var rdict := theme_loader.get_named_original_sprite(rstem, 312)
+		var rp := tile_to_iso_elevated(rx, ry)
+		if not rdict.is_empty() and rdict.get("texture") != null:
+			var rtex: Texture2D = rdict["texture"]
+			var rhx := float(rdict.get("anchor_x", float(rtex.get_width()) * 0.5))
+			var rhy := float(rdict.get("anchor_y", float(rtex.get_height()) * 0.65))
+			draw_texture(rtex, rp - Vector2(rhx, rhy), Color(0.90, 0.88, 0.84, 0.92))
+		else:
+			draw_circle(rp, float(fp) * 9.0, Color(0.38, 0.34, 0.28, 0.72))
+
 	for a in snapshot.get("artifacts", []):
 		var ax: float = float(a.get("pos_x_milli", int(a["tile"]["x"]) * 1000 + 500)) / 1000.0
 		var ay: float = float(a.get("pos_y_milli", int(a["tile"]["y"]) * 1000 + 500)) / 1000.0
@@ -974,6 +993,19 @@ func _draw() -> void:
 			"depth": ax + ay,
 			"fog": maxi(_fog_at(int(floor(ax)), int(floor(ay))), 1),
 			"data": a,
+		})
+
+	for rn in snapshot.get("ruins", []):
+		var rt: Dictionary = rn["tile"]
+		var rx := float(rt["x"]) + 0.5
+		var ry := float(rt["y"]) + 0.5
+		if rx < min_x - 2 or rx > max_x + 2 or ry < min_y - 2 or ry > max_y + 2:
+			continue
+		draw_items.append({
+			"kind": "ruin",
+			"depth": rx + ry,
+			"fog": maxi(_fog_at(int(rt["x"]), int(rt["y"])), 1),
+			"data": rn,
 		})
 
 	for b in snapshot.get("buildings", []):
@@ -1016,6 +1048,8 @@ func _draw() -> void:
 				_draw_resource(item["data"], fog_tint)
 			"artifact":
 				_draw_artifact(item["data"], player_colors, player_color_slots, fog_tint)
+			"ruin":
+				_draw_ruin(item["data"], player_colors, fog_tint)
 			"building":
 				_draw_building(item["data"], player_colors, player_color_slots, fog_tint)
 			"unit":
@@ -1253,6 +1287,30 @@ func _draw_resource(r: Dictionary, tint: Color) -> void:
 			var ratio := clampf(float(hp) / float(max_hp), 0.0, 1.0)
 			var bar_col := (Color(0.14, 0.66, 1.0) if ratio > 0.5 else Color(0.98, 0.48, 0.08)) if colorblind_mode else (Color(0.28, 0.88, 0.34) if ratio > 0.5 else Color(0.95, 0.30, 0.22))
 			_draw_bar(world_p + Vector2(-bar_w * 0.5, -pivot.y - 6.0), bar_w, ratio, bar_col)
+
+
+func _draw_ruin(rn: Dictionary, player_colors: Dictionary, tint: Color) -> void:
+	var rt: Dictionary = rn["tile"]
+	var world_p := tile_to_iso_elevated(float(rt["x"]) + 0.5, float(rt["y"]) + 0.5)
+	var owner_val = rn.get("owner", null)
+	var is_owned := owner_val != null
+	var owner_id: int = int(owner_val) if is_owned else -1
+	var team_col := Color(0.86, 0.80, 0.66)
+	if is_owned:
+		var col_arr: Array = player_colors.get(owner_id, [220, 195, 95])
+		team_col = Color(float(col_arr[0]) / 255.0, float(col_arr[1]) / 255.0, float(col_arr[2]) / 255.0)
+	draw_set_transform(world_p + Vector2(0, 2), 0.0, Vector2(1.0, 0.5))
+	draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 20, Color(team_col.r, team_col.g, team_col.b, 0.88 if is_owned else 0.48), 2.4)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var stem := "map_ruin" if is_owned else "map_ruin_gaia"
+	var rdict := theme_loader.get_named_original_sprite(stem, 311)
+	if not rdict.is_empty() and rdict.get("texture") != null:
+		var tex: Texture2D = rdict["texture"]
+		var hx := float(rdict.get("anchor_x", float(tex.get_width()) * 0.5))
+		var hy := float(rdict.get("anchor_y", float(tex.get_height()) * 0.72))
+		draw_texture(tex, world_p - Vector2(hx, hy), tint)
+	else:
+		draw_rect(Rect2(world_p - Vector2(12, 20), Vector2(24, 22)), team_col * tint)
 
 
 func _draw_artifact(a: Dictionary, player_colors: Dictionary, player_color_slots: Dictionary, tint: Color) -> void:

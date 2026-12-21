@@ -90,10 +90,17 @@ pub struct Unit {
     /// Queued follow-up orders (Shift-click builder queue / Arbeiterkette!).
     #[serde(default)]
     pub queued_orders: Vec<UnitOrder>,
-    /// Land units embarked aboard a `TransportShip` (max 5).
+    /// Land units embarked aboard a `TransportShip` (max 5, or 10 with HeavyTransport).
     pub passengers: Vec<Unit>,
     #[serde(default)]
     pub medusa_stage: u8,
+    /// Priest Faith meter (`0..=1000`, 1000 = ready to convert; recharges faster with Fanaticism).
+    #[serde(default = "default_priest_faith")]
+    pub faith: u16,
+}
+
+const fn default_priest_faith() -> u16 {
+    1_000
 }
 
 /// Fading fallen unit playing its 0 A.D. death animation before decaying.
@@ -160,6 +167,13 @@ pub struct Projectile {
     pub target_pos: FixedVec2,
     pub damage: i32,
     pub splash_radius: i64,
+    /// True if fired with Ballistics leading aim or against a building/static target.
+    #[serde(default = "default_true_bool")]
+    pub ballistic_aim: bool,
+}
+
+const fn default_true_bool() -> bool {
+    true
 }
 
 /// One-shot audio/visual event emitted during simulation ticks for the renderer.
@@ -218,6 +232,26 @@ pub struct Artifact {
     pub facing_dir: u8,
     #[serde(default)]
     pub moving: bool,
+}
+
+/// Capturable Ancient Ruin objective on the map (AoE 1 Ruins 2000-year Victory).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ruin {
+    pub id: EntityId,
+    pub tile: TileCoord,
+    #[serde(default)]
+    pub owner: Option<PlayerId>,
+    pub controller_team: Option<u8>,
+    pub hold_ticks: u64,
+}
+
+/// Walkable debris left behind when a building is destroyed (`Rubble_1x1/2x2/3x3`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RubbleMarker {
+    pub id: EntityId,
+    pub tile: TileCoord,
+    pub footprint: u8,
+    pub remaining_ticks: u16,
 }
 
 /// Per-player economy, age, researched techs, diplomacy, AI config, stats, and match status.

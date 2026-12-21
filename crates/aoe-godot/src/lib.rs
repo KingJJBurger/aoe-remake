@@ -1105,6 +1105,9 @@ impl AoeGameBridge {
             128 => SpriteId::UnitSaintFrancis,
             129 => SpriteId::UnitDragonBird,
             130 => SpriteId::UnitLaserBear,
+            131 => SpriteId::UnitCamelRider,
+            132 => SpriteId::UnitElephantArcher,
+            133 => SpriteId::UnitCatapultTrireme,
             200 => SpriteId::BuildingTownCenter,
             201 => SpriteId::BuildingHouse,
             202 => SpriteId::BuildingGranary,
@@ -1133,6 +1136,8 @@ impl AoeGameBridge {
             308 => SpriteId::MapArtifact,
             309 => SpriteId::ResourceLion,
             310 => SpriteId::ResourceTreeStump,
+            311 => SpriteId::MapRuin,
+            312 => SpriteId::Rubble,
             _ => SpriteId::UnitVillager,
         };
         let team = Some([r as u8, g as u8, b as u8]);
@@ -1272,6 +1277,9 @@ fn unit_kind_from_index(idx: i32) -> UnitKind {
         19 => UnitKind::WarGalley,
         20 => UnitKind::Trireme,
         21 => UnitKind::TransportShip,
+        22 => UnitKind::CamelRider,
+        23 => UnitKind::ElephantArcher,
+        24 => UnitKind::CatapultTrireme,
         _ => UnitKind::Villager,
     }
 }

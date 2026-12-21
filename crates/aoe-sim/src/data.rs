@@ -638,6 +638,57 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             transport_capacity: 0,
             line_of_sight: 12,
         },
+        UnitKind::CamelRider => UnitStats {
+            cost: ResourceCost::new(70, 0, 60, 0),
+            max_hp: 125,
+            attack: 6,
+            armor: 0,
+            range: Fixed::from_milli(1_300),
+            splash_radius: Fixed::ZERO,
+            projectile: None,
+            speed_per_tick: Fixed::from_milli(125), // EMPIRES.DAT Soldier-Cavalry4: 2.50 tiles/s
+            attack_cooldown_ticks: 24,
+            train_ticks: 140,
+            required_age: Age::Bronze,
+            required_tech: None,
+            carry_capacity: 0,
+            transport_capacity: 0,
+            line_of_sight: 6,
+        },
+        UnitKind::ElephantArcher => UnitStats {
+            cost: ResourceCost::new(180, 0, 60, 0),
+            max_hp: 600,
+            attack: 5,
+            armor: 0,
+            range: Fixed::from_milli(7_000),
+            splash_radius: Fixed::ZERO,
+            projectile: Some(ProjectileKind::Arrow),
+            speed_per_tick: Fixed::from_milli(45), // EMPIRES.DAT Soldier-El_Archer: 0.90 tiles/s
+            attack_cooldown_ticks: 28,
+            train_ticks: 185,
+            required_age: Age::Iron,
+            required_tech: None,
+            carry_capacity: 0,
+            transport_capacity: 0,
+            line_of_sight: 8,
+        },
+        UnitKind::CatapultTrireme => UnitStats {
+            cost: ResourceCost::new(0, 135, 75, 0),
+            max_hp: 120,
+            attack: 35,
+            armor: 0,
+            range: Fixed::from_milli(9_000),
+            splash_radius: Fixed::from_milli(1_600),
+            projectile: Some(ProjectileKind::Boulder),
+            speed_per_tick: Fixed::from_milli(68), // EMPIRES.DAT Boat-War4: 1.35 tiles/s
+            attack_cooldown_ticks: 65,
+            train_ticks: 210,
+            required_age: Age::Iron,
+            required_tech: None,
+            carry_capacity: 0,
+            transport_capacity: 0,
+            line_of_sight: 10,
+        },
     }
 }
 
@@ -750,8 +801,19 @@ pub const fn bonus_damage_vs_unit(attacker: UnitKind, defender: UnitKind) -> i32
         (UnitKind::Ballista, UnitKind::Hoplite | UnitKind::Swordsman | UnitKind::Axeman) => 8,
         (
             UnitKind::Trireme,
-            UnitKind::WarGalley | UnitKind::FishingBoat | UnitKind::TransportShip,
+            UnitKind::WarGalley
+                | UnitKind::FishingBoat
+                | UnitKind::TransportShip
+                | UnitKind::CatapultTrireme,
         ) => 6,
+        (
+            UnitKind::CamelRider,
+            UnitKind::Scout
+                | UnitKind::Cavalry
+                | UnitKind::Chariot
+                | UnitKind::ChariotArcher
+                | UnitKind::HorseArcher,
+        ) => 8,
         _ => 0,
     }
 }
@@ -761,6 +823,7 @@ pub const fn bonus_damage_vs_unit(attacker: UnitKind, defender: UnitKind) -> i32
 pub const fn bonus_damage_vs_building(attacker: UnitKind) -> i32 {
     match attacker {
         UnitKind::Catapult => 40,
+        UnitKind::CatapultTrireme => 30,
         UnitKind::Ballista => 14,
         UnitKind::WarElephant => 25,
         UnitKind::Trireme => 12,
@@ -1101,6 +1164,173 @@ pub const fn tech_stats(tech: TechId) -> TechStats {
             required_age: Age::Iron,
             building: BuildingKind::Temple,
         },
+        // --- Phase P1: Unit & Defense Upgrade Lines ---
+        TechId::SentryTower => TechStats {
+            cost: ResourceCost::new(120, 0, 0, 50),
+            required_age: Age::Tool,
+            building: BuildingKind::Granary,
+        },
+        TechId::ImprovedBowman => TechStats {
+            cost: ResourceCost::new(140, 80, 0, 0),
+            required_age: Age::Bronze,
+            building: BuildingKind::ArcheryRange,
+        },
+        TechId::BroadSwordsman => TechStats {
+            cost: ResourceCost::new(140, 0, 50, 0),
+            required_age: Age::Bronze,
+            building: BuildingKind::Barracks,
+        },
+        TechId::LongSwordsman => TechStats {
+            cost: ResourceCost::new(160, 0, 50, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::Barracks,
+        },
+        TechId::Legion => TechStats {
+            cost: ResourceCost::new(1400, 0, 600, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::Barracks,
+        },
+        TechId::HeavyCavalry => TechStats {
+            cost: ResourceCost::new(350, 0, 125, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::Stable,
+        },
+        TechId::Cataphract => TechStats {
+            cost: ResourceCost::new(1600, 0, 750, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::Stable,
+        },
+        TechId::ScytheChariot => TechStats {
+            cost: ResourceCost::new(400, 0, 400, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::Stable,
+        },
+        TechId::ArmoredElephant => TechStats {
+            cost: ResourceCost::new(1000, 0, 1200, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::Stable,
+        },
+        TechId::Phalanx => TechStats {
+            cost: ResourceCost::new(300, 0, 100, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::Academy,
+        },
+        TechId::Centurion => TechStats {
+            cost: ResourceCost::new(1800, 0, 700, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::Academy,
+        },
+        TechId::HeavyCatapult => TechStats {
+            cost: ResourceCost::new(1800, 900, 0, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::SiegeWorkshop,
+        },
+        TechId::Helepolis => TechStats {
+            cost: ResourceCost::new(1500, 1000, 0, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::SiegeWorkshop,
+        },
+        TechId::HeavyHorseArcher => TechStats {
+            cost: ResourceCost::new(1750, 0, 800, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::ArcheryRange,
+        },
+        TechId::FishingShip => TechStats {
+            cost: ResourceCost::new(100, 50, 0, 0),
+            required_age: Age::Bronze,
+            building: BuildingKind::Dock,
+        },
+        TechId::MerchantShip => TechStats {
+            cost: ResourceCost::new(175, 100, 0, 0),
+            required_age: Age::Bronze,
+            building: BuildingKind::Dock,
+        },
+        TechId::HeavyTransport => TechStats {
+            cost: ResourceCost::new(150, 100, 0, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::Dock,
+        },
+        TechId::Juggernaut => TechStats {
+            cost: ResourceCost::new(2000, 900, 0, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::Dock,
+        },
+        // --- Phase P1: Missing Original Temple, GovCenter, Market & Shield Techs ---
+        TechId::Astrology => TechStats {
+            cost: ResourceCost::new(0, 0, 150, 0),
+            required_age: Age::Bronze,
+            building: BuildingKind::Temple,
+        },
+        TechId::Polytheism => TechStats {
+            cost: ResourceCost::new(0, 0, 120, 0),
+            required_age: Age::Bronze,
+            building: BuildingKind::Temple,
+        },
+        TechId::Afterlife => TechStats {
+            cost: ResourceCost::new(0, 0, 275, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::Temple,
+        },
+        TechId::Fanaticism => TechStats {
+            cost: ResourceCost::new(0, 0, 150, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::Temple,
+        },
+        TechId::Jihad => TechStats {
+            cost: ResourceCost::new(0, 0, 120, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::Temple,
+        },
+        TechId::Martyrdom => TechStats {
+            cost: ResourceCost::new(0, 0, 600, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::Temple,
+        },
+        TechId::Nobility => TechStats {
+            cost: ResourceCost::new(175, 0, 120, 0),
+            required_age: Age::Bronze,
+            building: BuildingKind::GovernmentCenter,
+        },
+        TechId::Alchemy => TechStats {
+            cost: ResourceCost::new(250, 0, 200, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::GovernmentCenter,
+        },
+        TechId::Ballistics => TechStats {
+            cost: ResourceCost::new(200, 0, 100, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::GovernmentCenter,
+        },
+        TechId::Aristocracy => TechStats {
+            cost: ResourceCost::new(175, 0, 150, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::GovernmentCenter,
+        },
+        TechId::Siegecraft => TechStats {
+            cost: ResourceCost::new(240, 160, 0, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::GovernmentCenter,
+        },
+        TechId::Logistics => TechStats {
+            cost: ResourceCost::new(180, 120, 0, 0),
+            required_age: Age::Bronze,
+            building: BuildingKind::GovernmentCenter,
+        },
+        TechId::Irrigation => TechStats {
+            cost: ResourceCost::new(300, 110, 0, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::Market,
+        },
+        TechId::Craftsmanship => TechStats {
+            cost: ResourceCost::new(240, 200, 0, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::Market,
+        },
+        TechId::TowerShield => TechStats {
+            cost: ResourceCost::new(200, 0, 180, 0),
+            required_age: Age::Iron,
+            building: BuildingKind::StoragePit,
+        },
     }
 }
 
@@ -1132,10 +1362,15 @@ pub const fn can_train(building: BuildingKind, unit: UnitKind) -> bool {
                     | UnitKind::CompositeBowman
                     | UnitKind::ChariotArcher
                     | UnitKind::HorseArcher
+                    | UnitKind::ElephantArcher
             )
             | (
                 BuildingKind::Stable,
-                UnitKind::Scout | UnitKind::Cavalry | UnitKind::Chariot | UnitKind::WarElephant
+                UnitKind::Scout
+                    | UnitKind::Cavalry
+                    | UnitKind::CamelRider
+                    | UnitKind::Chariot
+                    | UnitKind::WarElephant
             )
             | (BuildingKind::Academy, UnitKind::Hoplite)
             | (BuildingKind::Temple, UnitKind::Priest)
@@ -1150,8 +1385,476 @@ pub const fn can_train(building: BuildingKind, unit: UnitKind) -> bool {
                     | UnitKind::WarGalley
                     | UnitKind::Trireme
                     | UnitKind::TransportShip
+                    | UnitKind::CatapultTrireme
             )
     )
+}
+
+/// Authentic AoE 1 + Rise of Rome Civilization unit availability (when `full_tech_tree == false`).
+#[must_use]
+pub const fn civ_allows_unit(civ: CivilizationId, unit: UnitKind) -> bool {
+    if unit.is_cheat_unit() {
+        return true;
+    }
+    match (civ, unit) {
+        // Greeks: no Chariots, no Elephants, no CamelRider
+        (
+            CivilizationId::Greek,
+            UnitKind::Chariot
+            | UnitKind::ChariotArcher
+            | UnitKind::WarElephant
+            | UnitKind::ElephantArcher
+            | UnitKind::CamelRider,
+        )
+        // Egyptians: no Hoplites, no HorseArcher
+        | (CivilizationId::Egyptian, UnitKind::Hoplite | UnitKind::HorseArcher)
+        // Babylonians: no Elephants, no Hoplites
+        | (
+            CivilizationId::Babylonian,
+            UnitKind::WarElephant | UnitKind::ElephantArcher | UnitKind::Hoplite,
+        )
+        // Assyrians: no Elephants, no Hoplites, no Swordsman
+        | (
+            CivilizationId::Assyrian,
+            UnitKind::WarElephant | UnitKind::ElephantArcher | UnitKind::Hoplite,
+        )
+        // Minoans: no Chariots, no Elephants, no HorseArcher, no CamelRider
+        | (
+            CivilizationId::Minoan,
+            UnitKind::Chariot
+            | UnitKind::ChariotArcher
+            | UnitKind::WarElephant
+            | UnitKind::ElephantArcher
+            | UnitKind::HorseArcher
+            | UnitKind::CamelRider,
+        )
+        // Hittites: no Hoplites, no CamelRider
+        | (CivilizationId::Hittite, UnitKind::Hoplite | UnitKind::CamelRider)
+        // Phoenicians: no Chariots, no HorseArcher, no CamelRider
+        | (
+            CivilizationId::Phoenician,
+            UnitKind::Chariot | UnitKind::ChariotArcher | UnitKind::HorseArcher | UnitKind::CamelRider,
+        )
+        // Sumerians: no Elephants, no HorseArcher
+        | (
+            CivilizationId::Sumerian,
+            UnitKind::WarElephant | UnitKind::ElephantArcher | UnitKind::HorseArcher,
+        )
+        // Persians: no Chariots, no Ballista, no Hoplites
+        | (
+            CivilizationId::Persian,
+            UnitKind::Chariot | UnitKind::ChariotArcher | UnitKind::Ballista | UnitKind::Hoplite,
+        )
+        // Shang: no Elephants, no Hoplites
+        | (
+            CivilizationId::Shang,
+            UnitKind::WarElephant | UnitKind::ElephantArcher | UnitKind::Hoplite,
+        )
+        // Yamato: no Chariots, no Elephants, no CamelRider
+        | (
+            CivilizationId::Yamato,
+            UnitKind::Chariot
+            | UnitKind::ChariotArcher
+            | UnitKind::WarElephant
+            | UnitKind::ElephantArcher
+            | UnitKind::CamelRider,
+        )
+        // Choson: no Chariots, no Elephants, no HorseArcher, no CamelRider
+        | (
+            CivilizationId::Choson,
+            UnitKind::Chariot
+            | UnitKind::ChariotArcher
+            | UnitKind::WarElephant
+            | UnitKind::ElephantArcher
+            | UnitKind::HorseArcher
+            | UnitKind::CamelRider,
+        )
+        // Romans: no Elephants, no HorseArcher, no CamelRider
+        | (
+            CivilizationId::Roman,
+            UnitKind::WarElephant | UnitKind::ElephantArcher | UnitKind::HorseArcher | UnitKind::CamelRider,
+        )
+        // Carthaginians: no Chariots, no HorseArcher
+        | (
+            CivilizationId::Carthaginian,
+            UnitKind::Chariot | UnitKind::ChariotArcher | UnitKind::HorseArcher,
+        )
+        // Palmyrans: no Hoplites, no Elephants
+        | (
+            CivilizationId::Palmyran,
+            UnitKind::Hoplite | UnitKind::WarElephant | UnitKind::ElephantArcher,
+        )
+        // Macedonians: famously NO Priests (and no Chariots / Elephants)
+        | (
+            CivilizationId::Macedonian,
+            UnitKind::Priest
+            | UnitKind::Chariot
+            | UnitKind::ChariotArcher
+            | UnitKind::ElephantArcher,
+        ) => false,
+        _ => true,
+    }
+}
+
+/// Authentic AoE 1 + Rise of Rome Civilization technology restrictions (when `full_tech_tree == false`).
+#[must_use]
+pub const fn civ_allows_tech(civ: CivilizationId, tech: TechId) -> bool {
+    match (civ, tech) {
+        // Macedonians: no Temple technologies!
+        (
+            CivilizationId::Macedonian,
+            TechId::Medicine
+            | TechId::Mysticism
+            | TechId::Monotheism
+            | TechId::Astrology
+            | TechId::Polytheism
+            | TechId::Afterlife
+            | TechId::Fanaticism
+            | TechId::Jihad
+            | TechId::Martyrdom,
+        )
+        // Greeks: no Scythe Chariot, Armored Elephant, Monotheism
+        | (
+            CivilizationId::Greek,
+            TechId::ScytheChariot | TechId::ArmoredElephant | TechId::Monotheism | TechId::Jihad,
+        )
+        // Egyptians: no Phalanx, Centurion, Cataphract, Metallurgy
+        | (
+            CivilizationId::Egyptian,
+            TechId::Phalanx | TechId::Centurion | TechId::Cataphract | TechId::ArmoredElephant,
+        )
+        // Persians: no LongSwordsman, Legion, Helepolis, BallistaTower, Centurion
+        | (
+            CivilizationId::Persian,
+            TechId::LongSwordsman
+            | TechId::Legion
+            | TechId::Helepolis
+            | TechId::BallistaTower
+            | TechId::Centurion
+            | TechId::ScytheChariot,
+        )
+        // Shang: no Centurion, Helepolis, ArmoredElephant, HeavyCatapult
+        | (
+            CivilizationId::Shang,
+            TechId::Centurion | TechId::Helepolis | TechId::ArmoredElephant | TechId::HeavyCatapult,
+        )
+        // Yamato: no HeavyCatapult, Helepolis, ScytheChariot, ArmoredElephant, Monotheism
+        | (
+            CivilizationId::Yamato,
+            TechId::HeavyCatapult
+            | TechId::Helepolis
+            | TechId::ScytheChariot
+            | TechId::ArmoredElephant
+            | TechId::Monotheism,
+        )
+        // Assyrians: no Centurion, Cataphract, HeavyCatapult, ArmoredElephant
+        | (
+            CivilizationId::Assyrian,
+            TechId::Centurion | TechId::Cataphract | TechId::HeavyCatapult | TechId::ArmoredElephant,
+        )
+        // Romans: no Cataphract, ArmoredElephant, HeavyHorseArcher, Juggernaut
+        | (
+            CivilizationId::Roman,
+            TechId::Cataphract
+            | TechId::ArmoredElephant
+            | TechId::HeavyHorseArcher
+            | TechId::Juggernaut,
+        )
+        // Choson: no Cataphract, ScytheChariot, ArmoredElephant, HeavyHorseArcher, Metallurgy
+        | (
+            CivilizationId::Choson,
+            TechId::Cataphract
+            | TechId::ScytheChariot
+            | TechId::ArmoredElephant
+            | TechId::HeavyHorseArcher,
+        ) => false,
+        _ => true,
+    }
+}
+
+/// Stat deltas unlocked by AoE 1 unit-upgrade lines (`TechId`).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct UnitUpgradeBonus {
+    pub hp_bonus: i32,
+    pub attack_bonus: i32,
+    pub armor_bonus: i32,
+    pub range_milli_bonus: i64,
+    pub speed_milli_bonus: i64,
+    pub splash_milli_bonus: i64,
+    pub carry_bonus: u16,
+    pub transport_bonus: u8,
+    pub tier: u8,
+}
+
+/// Computes cumulative unit-upgrade bonuses from researched upgrade technologies.
+#[must_use]
+pub fn unit_upgrade_bonuses(
+    kind: UnitKind,
+    techs: &std::collections::BTreeSet<TechId>,
+) -> UnitUpgradeBonus {
+    let mut b = UnitUpgradeBonus::default();
+    match kind {
+        UnitKind::Swordsman => {
+            if techs.contains(&TechId::Legion) {
+                b.hp_bonus = 85;
+                b.attack_bonus = 5;
+                b.armor_bonus = 3;
+                b.tier = 3;
+            } else if techs.contains(&TechId::LongSwordsman) {
+                b.hp_bonus = 30;
+                b.attack_bonus = 3;
+                b.armor_bonus = 2;
+                b.tier = 2;
+            } else if techs.contains(&TechId::BroadSwordsman) {
+                b.hp_bonus = 10;
+                b.attack_bonus = 1;
+                b.armor_bonus = 1;
+                b.tier = 1;
+            }
+        }
+        UnitKind::Bowman => {
+            if techs.contains(&TechId::ImprovedBowman) {
+                b.hp_bonus = 5;
+                b.attack_bonus = 1;
+                b.range_milli_bonus = 1_000;
+                b.tier = 1;
+            }
+        }
+        UnitKind::Cavalry => {
+            if techs.contains(&TechId::Cataphract) {
+                b.hp_bonus = 60;
+                b.attack_bonus = 4;
+                b.armor_bonus = 3;
+                b.tier = 2;
+            } else if techs.contains(&TechId::HeavyCavalry) {
+                b.hp_bonus = 30;
+                b.attack_bonus = 2;
+                b.armor_bonus = 2;
+                b.tier = 1;
+            }
+        }
+        UnitKind::Chariot => {
+            if techs.contains(&TechId::ScytheChariot) {
+                b.hp_bonus = 20;
+                b.attack_bonus = 2;
+                b.armor_bonus = 1;
+                b.splash_milli_bonus = 400;
+                b.tier = 1;
+            }
+        }
+        UnitKind::WarElephant => {
+            if techs.contains(&TechId::ArmoredElephant) {
+                b.hp_bonus = 100;
+                b.attack_bonus = 2;
+                b.armor_bonus = 2;
+                b.tier = 1;
+            }
+        }
+        UnitKind::Hoplite => {
+            if techs.contains(&TechId::Centurion) {
+                b.hp_bonus = 45;
+                b.attack_bonus = 5;
+                b.armor_bonus = 4;
+                b.tier = 2;
+            } else if techs.contains(&TechId::Phalanx) {
+                b.hp_bonus = 20;
+                b.attack_bonus = 2;
+                b.armor_bonus = 2;
+                b.tier = 1;
+            }
+        }
+        UnitKind::Catapult => {
+            if techs.contains(&TechId::HeavyCatapult) {
+                b.hp_bonus = 75;
+                b.attack_bonus = 15;
+                b.range_milli_bonus = 1_000;
+                b.splash_milli_bonus = 400;
+                b.tier = 1;
+            }
+        }
+        UnitKind::Ballista => {
+            if techs.contains(&TechId::Helepolis) {
+                b.hp_bonus = 20;
+                b.attack_bonus = 14;
+                b.range_milli_bonus = 1_000;
+                b.tier = 1;
+            }
+        }
+        UnitKind::HorseArcher => {
+            if techs.contains(&TechId::HeavyHorseArcher) {
+                b.hp_bonus = 20;
+                b.attack_bonus = 1;
+                b.armor_bonus = 1;
+                b.range_milli_bonus = 1_000;
+                b.tier = 1;
+            }
+        }
+        UnitKind::FishingBoat => {
+            if techs.contains(&TechId::FishingShip) {
+                b.hp_bonus = 30;
+                b.speed_milli_bonus = 30; // 1.40 -> 2.00 tiles/s (EMPIRES.DAT Boat-Fishing2!)
+                b.carry_bonus = 10;
+                b.tier = 1;
+            }
+        }
+        UnitKind::TradeBoat => {
+            if techs.contains(&TechId::MerchantShip) {
+                b.hp_bonus = 50;
+                b.speed_milli_bonus = 25; // 2.00 -> 2.50 tiles/s (EMPIRES.DAT Boat-Trade2!)
+                b.carry_bonus = 15;
+                b.tier = 1;
+            }
+        }
+        UnitKind::TransportShip => {
+            if techs.contains(&TechId::HeavyTransport) {
+                b.hp_bonus = 100;
+                b.speed_milli_bonus = 18; // 1.40 -> 1.75 tiles/s (EMPIRES.DAT Boat-Transport2!)
+                b.transport_bonus = 5; // 5 -> 10 passengers!
+                b.tier = 1;
+            }
+        }
+        UnitKind::CatapultTrireme => {
+            if techs.contains(&TechId::Juggernaut) {
+                b.hp_bonus = 80;
+                b.attack_bonus = 10;
+                b.range_milli_bonus = 1_000;
+                b.splash_milli_bonus = 400;
+                b.tier = 1;
+            }
+        }
+        _ => {}
+    }
+    b
+}
+
+/// Returns the authentic German/AoE1 upgraded display name for a unit given its owner's researched techs.
+#[must_use]
+pub fn unit_display_name(
+    kind: UnitKind,
+    techs: &std::collections::BTreeSet<TechId>,
+) -> &'static str {
+    match kind {
+        UnitKind::Swordsman => {
+            if techs.contains(&TechId::Legion) {
+                "Legionär"
+            } else if techs.contains(&TechId::LongSwordsman) {
+                "Langschwertkämpfer"
+            } else if techs.contains(&TechId::BroadSwordsman) {
+                "Breitschwertkämpfer"
+            } else {
+                "Kurzschwertkämpfer"
+            }
+        }
+        UnitKind::Bowman => {
+            if techs.contains(&TechId::ImprovedBowman) {
+                "Verb. Bogenschütze"
+            } else {
+                "Bogenschütze"
+            }
+        }
+        UnitKind::Cavalry => {
+            if techs.contains(&TechId::Cataphract) {
+                "Kataphrakt"
+            } else if techs.contains(&TechId::HeavyCavalry) {
+                "Schwere Kavallerie"
+            } else {
+                "Kavallerie"
+            }
+        }
+        UnitKind::Chariot => {
+            if techs.contains(&TechId::ScytheChariot) {
+                "Sichelstreitwagen"
+            } else {
+                "Streitwagen"
+            }
+        }
+        UnitKind::WarElephant => {
+            if techs.contains(&TechId::ArmoredElephant) {
+                "Gepanzerter Elefant"
+            } else {
+                "Kriegselefant"
+            }
+        }
+        UnitKind::Hoplite => {
+            if techs.contains(&TechId::Centurion) {
+                "Zenturio"
+            } else if techs.contains(&TechId::Phalanx) {
+                "Phalanx"
+            } else {
+                "Hoplit"
+            }
+        }
+        UnitKind::Catapult => {
+            if techs.contains(&TechId::HeavyCatapult) {
+                "Schweres Katapult"
+            } else {
+                "Katapult"
+            }
+        }
+        UnitKind::Ballista => {
+            if techs.contains(&TechId::Helepolis) {
+                "Helepolis"
+            } else {
+                "Balliste"
+            }
+        }
+        UnitKind::HorseArcher => {
+            if techs.contains(&TechId::HeavyHorseArcher) {
+                "Schw. Ber. Bogenschütze"
+            } else {
+                "Ber. Bogenschütze"
+            }
+        }
+        UnitKind::FishingBoat => {
+            if techs.contains(&TechId::FishingShip) {
+                "Fischereischiff"
+            } else {
+                "Fischerboot"
+            }
+        }
+        UnitKind::TradeBoat => {
+            if techs.contains(&TechId::MerchantShip) {
+                "Handelsschiff"
+            } else {
+                "Handelsboot"
+            }
+        }
+        UnitKind::TransportShip => {
+            if techs.contains(&TechId::HeavyTransport) {
+                "Schwerer Transporter"
+            } else {
+                "Transportschiff"
+            }
+        }
+        UnitKind::CatapultTrireme => {
+            if techs.contains(&TechId::Juggernaut) {
+                "Juggernaut"
+            } else {
+                "Katapult-Trireme"
+            }
+        }
+        UnitKind::CamelRider => "Kamelreiter",
+        UnitKind::ElephantArcher => "Elefantenbogenschütze",
+        UnitKind::Villager => "Dorfbewohner",
+        UnitKind::Clubman => "Keulenträger",
+        UnitKind::Axeman => "Axtkämpfer",
+        UnitKind::Slinger => "Schleuderer",
+        UnitKind::CompositeBowman => "Kompositbogenschütze",
+        UnitKind::Scout => "Kundschafter",
+        UnitKind::ChariotArcher => "Streitwagen-Bog.",
+        UnitKind::Priest => "Priester",
+        UnitKind::WarGalley => "Kriegsgaleere",
+        UnitKind::Trireme => "Trireme",
+        UnitKind::BigDaddy => "Big Daddy",
+        UnitKind::BigMomma => "Big Momma",
+        UnitKind::PhotonMan => "Photon Man",
+        UnitKind::NukeTrooper => "E=MC2 Trooper",
+        UnitKind::Stormbilly => "Stormbilly",
+        UnitKind::Pow => "POW",
+        UnitKind::SaintFrancis => "Saint Francis",
+        UnitKind::DragonBird => "Feuer-Drachenvogel",
+        UnitKind::LaserBear => "Tierkönig",
+    }
 }
 
 /// Original AoE 1 Age advancement costs.
