@@ -126,7 +126,7 @@ async fn process_client_message(
         }
         ClientMessage::ResumeSession { session_token } => {
             match state.db.resolve_session(&session_token).await {
-                Ok(profile) => {
+                Ok((profile, must_change_password)) => {
                     state
                         .set_identity(
                             conn_id,
@@ -139,6 +139,7 @@ async fn process_client_message(
                     let _ = tx.send(ServerMessage::AuthOk(aoe_protocol::auth::AuthSuccess {
                         session_token,
                         profile,
+                        must_change_password,
                     }));
                     let _ = tx.send(ServerMessage::LobbyList(state.list_lobbies().await));
                 }
@@ -194,6 +195,66 @@ async fn process_client_message(
             {
                 send_error(tx, "UPDATE_SLOT_FAILED", e);
             }
+        }
+        ClientMessage::AddLobbyBot {
+            difficulty,
+            civ,
+            team,
+        } => {
+            if let Err(e) = state.add_lobby_bot(conn_id, difficulty, civ, team).await {
+                send_error(tx, "ADD_BOT_FAILED", e);
+            }
+        }
+        ClientMessage::RemoveLobbyBot { slot_index } => {
+            if let Err(e) = state.remove_lobby_bot(conn_id, slot_index).await {
+                send_error(tx, "REMOVE_BOT_FAILED", e);
+            }
+        }
+        ClientMessage::ChangePassword {
+            current_password,
+            new_password,
+        } => {
+            if let Some(id) = state.get_identity(conn_id).await {
+                match state
+                    .db
+                    .change_password(id.user_id, &current_password, &new_password)
+                    .await
+                {
+                    Ok(()) => {
+                        let _ = tx.send(ServerMessage::PasswordChanged);
+                    }
+                    Err(e) => send_error(tx, "PASSWORD_CHANGE_FAILED", e.to_string()),
+                }
+            } else {
+                send_error(tx, "UNAUTHORIZED", "Anmeldung erforderlich");
+            }
+        }
+        ClientMessage::GetMatchHistory { limit } => {
+            let uid_filter = state.get_identity(conn_id).await.map(|i| i.user_id);
+            match state.db.get_match_history(uid_filter, limit).await {
+                Ok(rows) => {
+                    let _ = tx.send(ServerMessage::MatchHistory(rows));
+                }
+                Err(e) => send_error(tx, "HISTORY_ERROR", e.to_string()),
+            }
+        }
+        ClientMessage::SyncOfflineStats(mig) => {
+            if let Some(id) = state.get_identity(conn_id).await {
+                match state.db.sync_offline_stats(id.user_id, &mig).await {
+                    Ok(updated_profile) => {
+                        let _ = tx.send(ServerMessage::OfflineStatsSynced(updated_profile));
+                    }
+                    Err(e) => send_error(tx, "MIGRATION_ERROR", e.to_string()),
+                }
+            }
+        }
+        ClientMessage::ReportPlaytime { delta_secs } => {
+            if let Some(id) = state.get_identity(conn_id).await {
+                let _ = state.db.add_playtime(id.user_id, delta_secs).await;
+            }
+        }
+        ClientMessage::ReturnToLobby => {
+            state.return_to_lobby(conn_id).await;
         }
         ClientMessage::StartMatch => {
             if let Err(e) = state.start_match(conn_id).await {

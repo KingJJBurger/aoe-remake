@@ -34,6 +34,7 @@ async fn four_player_lockstep_match_persists_stats_and_replay() {
         db_path: tmp_dir.join("aoe.db"),
         replay_dir: tmp_dir.join("replays"),
         turn_interval_ms: 25,
+        admin_token: "test-admin-token".to_string(),
     };
 
     let (listener, router) = prepare_server(config.clone())
@@ -202,6 +203,7 @@ async fn lobby_live_broadcasts_self_join_guard_solo_guard_and_zombie_cleanup() {
         db_path: tmp_dir.join("aoe.db"),
         replay_dir: tmp_dir.join("replays"),
         turn_interval_ms: 20,
+        admin_token: "test-admin-token".to_string(),
     };
 
     let (listener, router) = prepare_server(config).await.expect("prepare server");
@@ -363,6 +365,7 @@ async fn two_player_multiplayer_build_gather_cheats_and_audit_summary() {
         db_path: tmp_dir.join("aoe.db"),
         replay_dir: tmp_dir.join("replays"),
         turn_interval_ms: 20,
+        admin_token: "test-admin-token".to_string(),
     };
 
     let (listener, router) = prepare_server(config.clone())
@@ -494,6 +497,7 @@ async fn two_player_multiplayer_build_gather_cheats_and_audit_summary() {
                 builder_ids: vec![alice_vil],
                 kind: BuildingKind::House,
                 tile: house_tile,
+                append: false,
             },
         })
         .unwrap();
@@ -579,6 +583,289 @@ async fn two_player_multiplayer_build_gather_cheats_and_audit_summary() {
             .iter()
             .any(|c| c.player_name == "Bob" && c.code == "AGEUP")
     );
+
+    let _ = tokio::fs::remove_dir_all(&tmp_dir).await;
+}
+
+async fn http_req(
+    addr: std::net::SocketAddr,
+    method: &str,
+    path: &str,
+    bearer: Option<&str>,
+    json_body: Option<&str>,
+) -> (u16, String) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let body = json_body.unwrap_or("");
+    let auth_hdr = bearer.map_or_default(|t| format!("Authorization: Bearer {t}\r\n"));
+    let ct_hdr = if json_body.is_some() {
+        format!(
+            "Content-Type: application/json\r\nContent-Length: {}\r\n",
+            body.len()
+        )
+    } else {
+        String::new()
+    };
+    let req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n{auth_hdr}{ct_hdr}\r\n{body}"
+    );
+    stream.write_all(req.as_bytes()).await.unwrap();
+    let mut resp = String::new();
+    stream.read_to_string(&mut resp).await.unwrap();
+    let status = resp
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(0);
+    let body_out = resp
+        .split_once("\r\n\r\n")
+        .map_or_default(|(_, b)| b.to_string());
+    (status, body_out)
+}
+
+#[tokio::test]
+async fn v050_bots_lobby_persistence_offline_migration_and_admin_panel() {
+    use aoe_protocol::auth::{LoginRequest, OfflineStatsMigration};
+    use aoe_protocol::lobby::AiDifficulty;
+
+    let tmp_dir = std::env::temp_dir().join(format!("aoe_v050_{}", uuid::Uuid::new_v4()));
+    let config = ServerConfig {
+        bind_addr: "127.0.0.1:0".to_string(),
+        db_path: tmp_dir.join("aoe.db"),
+        replay_dir: tmp_dir.join("replays"),
+        turn_interval_ms: 20,
+        admin_token: "secret-admin-050".to_string(),
+    };
+    let (listener, router) = prepare_server(config).await.expect("prepare server");
+    let addr = listener.local_addr().expect("local addr");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+    let ws_url = format!("ws://{addr}/ws");
+
+    // 1. /admin page responds 200 HTML; unauthorized /api/v1/admin/overview is 401
+    let (st_page, body_page) = http_req(addr, "GET", "/admin", None, None).await;
+    assert_eq!(st_page, 200);
+    assert!(body_page.contains("AoE 1 Remake"));
+    let (st_unauth, _) = http_req(addr, "GET", "/api/v1/admin/overview", None, None).await;
+    assert_eq!(st_unauth, 401);
+
+    // 2. Register Host + migrate offline stats idempotently + report playtime
+    let mut host = AsyncNetClient::connect(&ws_url)
+        .await
+        .expect("host connect");
+    host.send(ClientMessage::Register(RegisterRequest {
+        username: "Host050".to_string(),
+        password: "password123".to_string(),
+    }))
+    .unwrap();
+    let host_auth = loop {
+        if let ServerMessage::AuthOk(a) = recv_msg(&mut host).await {
+            break a;
+        }
+    };
+    let host_id = host_auth.profile.user_id;
+
+    let mig = OfflineStatsMigration {
+        migration_id: "mig-host050-1".to_string(),
+        offline_playtime_secs: 600,
+        offline_matches: 3,
+        offline_wins: 2,
+        offline_resources: 4500,
+        offline_kills: 25,
+    };
+    host.send(ClientMessage::SyncOfflineStats(mig.clone()))
+        .unwrap();
+    let stats_after = loop {
+        if let ServerMessage::OfflineStatsSynced(s) = recv_msg(&mut host).await {
+            break s;
+        }
+    };
+    assert_eq!(stats_after.matches_played, 3);
+    assert_eq!(stats_after.wins, 2);
+    assert_eq!(stats_after.total_playtime_secs, 600);
+
+    // Second migration attempt with same migration_id must be idempotent
+    host.send(ClientMessage::SyncOfflineStats(mig)).unwrap();
+    let stats_again = loop {
+        if let ServerMessage::OfflineStatsSynced(s) = recv_msg(&mut host).await {
+            break s;
+        }
+    };
+    assert_eq!(stats_again.matches_played, 3);
+    assert_eq!(stats_again.total_playtime_secs, 600);
+    host.send(ClientMessage::ReportPlaytime { delta_secs: 45 })
+        .unwrap();
+
+    // 3. Create lobby, add & remove per-slot bot, start vs bot, resign, ReturnToLobby!
+    host.send(ClientMessage::CreateLobby {
+        config: LobbyConfig {
+            name: "Bot Lobby".to_string(),
+            max_players: 4,
+            ..LobbyConfig::default()
+        },
+    })
+    .unwrap();
+    let _ = loop {
+        if let ServerMessage::LobbyUpdated(l) = recv_msg(&mut host).await {
+            break l;
+        }
+    };
+    host.send(ClientMessage::AddLobbyBot {
+        difficulty: AiDifficulty::Easiest,
+        civ: None,
+        team: Some(2),
+    })
+    .unwrap();
+    let l_with_bot = loop {
+        if let ServerMessage::LobbyUpdated(l) = recv_msg(&mut host).await
+            && l.slots.len() == 2
+        {
+            break l;
+        }
+    };
+    assert!(l_with_bot.slots[1].is_ai);
+    host.send(ClientMessage::RemoveLobbyBot { slot_index: 1 })
+        .unwrap();
+    let _ = loop {
+        if let ServerMessage::LobbyUpdated(l) = recv_msg(&mut host).await
+            && l.slots.len() == 1
+        {
+            break l;
+        }
+    };
+    host.send(ClientMessage::AddLobbyBot {
+        difficulty: AiDifficulty::Easiest,
+        civ: None,
+        team: Some(2),
+    })
+    .unwrap();
+    let _ = loop {
+        if let ServerMessage::LobbyUpdated(l) = recv_msg(&mut host).await
+            && l.slots.len() == 2
+        {
+            break l;
+        }
+    };
+    host.send(ClientMessage::StartMatch).unwrap();
+    loop {
+        if let ServerMessage::MatchStarted(_) = recv_msg(&mut host).await {
+            break;
+        }
+    }
+    host.send(ClientMessage::SubmitCommand {
+        target_turn: 1,
+        command: PlayerCommand::Resign,
+    })
+    .unwrap();
+    loop {
+        if let ServerMessage::MatchEnded(_) = recv_msg(&mut host).await {
+            break;
+        }
+    }
+    host.send(ClientMessage::ReturnToLobby).unwrap();
+    let returned = loop {
+        if let ServerMessage::LobbyUpdated(l) = recv_msg(&mut host).await
+            && !l.in_progress
+        {
+            break l;
+        }
+    };
+    assert_eq!(returned.slots.len(), 2);
+
+    host.send(ClientMessage::GetMatchHistory { limit: 10 })
+        .unwrap();
+    let history = loop {
+        if let ServerMessage::MatchHistory(h) = recv_msg(&mut host).await {
+            break h;
+        }
+    };
+    assert_ne!(history, []);
+
+    // 4. Admin overview, reset-password (+ must_change_password + ChangePassword), ban & delete
+    let (st_ov, body_ov) = http_req(
+        addr,
+        "GET",
+        "/api/v1/admin/overview",
+        Some("secret-admin-050"),
+        None,
+    )
+    .await;
+    assert_eq!(st_ov, 200);
+    assert!(body_ov.contains("lobbies"));
+
+    let (st_rp, _) = http_req(
+        addr,
+        "POST",
+        &format!("/api/v1/admin/users/{host_id}/reset-password"),
+        Some("secret-admin-050"),
+        Some(r#"{"new_password":"tempPassword9"}"#),
+    )
+    .await;
+    assert_eq!(st_rp, 200);
+
+    let mut host2 = AsyncNetClient::connect(&ws_url)
+        .await
+        .expect("host2 connect");
+    host2
+        .send(ClientMessage::Login(LoginRequest {
+            username: "Host050".to_string(),
+            password: "tempPassword9".to_string(),
+        }))
+        .unwrap();
+    let mcp = loop {
+        if let ServerMessage::AuthOk(a) = recv_msg(&mut host2).await {
+            break a.must_change_password;
+        }
+    };
+    assert!(mcp);
+    host2
+        .send(ClientMessage::ChangePassword {
+            current_password: "tempPassword9".to_string(),
+            new_password: "finalPassword99".to_string(),
+        })
+        .unwrap();
+    loop {
+        if matches!(recv_msg(&mut host2).await, ServerMessage::PasswordChanged) {
+            break;
+        }
+    }
+
+    let (st_ban, _) = http_req(
+        addr,
+        "POST",
+        &format!("/api/v1/admin/users/{host_id}/ban"),
+        Some("secret-admin-050"),
+        Some(r#"{"banned":true,"reason":"Testban"}"#),
+    )
+    .await;
+    assert_eq!(st_ban, 200);
+    let mut host3 = AsyncNetClient::connect(&ws_url)
+        .await
+        .expect("host3 connect");
+    host3
+        .send(ClientMessage::Login(LoginRequest {
+            username: "Host050".to_string(),
+            password: "finalPassword99".to_string(),
+        }))
+        .unwrap();
+    let err_msg = loop {
+        if let ServerMessage::Error { message, .. } = recv_msg(&mut host3).await {
+            break message;
+        }
+    };
+    assert!(err_msg.to_lowercase().contains("sperr") || err_msg.to_lowercase().contains("ban"));
+
+    let (st_del, _) = http_req(
+        addr,
+        "DELETE",
+        &format!("/api/v1/admin/users/{host_id}"),
+        Some("secret-admin-050"),
+        None,
+    )
+    .await;
+    assert_eq!(st_del, 200);
 
     let _ = tokio::fs::remove_dir_all(&tmp_dir).await;
 }

@@ -239,12 +239,12 @@ impl AssetProvider for DummyPixelProvider {
                 Self::draw_rect(&mut s, 9, 14, 14, 8, [168, 174, 182, 255]);
                 s
             }
-            SpriteId::ResourceGazelle | SpriteId::ResourceElephant => {
+            SpriteId::ResourceGazelle | SpriteId::ResourceElephant | SpriteId::ResourceLion => {
                 let mut s = SpriteSurface::new(32, 32, 16, 26);
-                let col = if matches!(sprite, SpriteId::ResourceElephant) {
-                    [126, 124, 130, 255]
-                } else {
-                    [188, 138, 86, 255]
+                let col = match sprite {
+                    SpriteId::ResourceElephant => [126, 124, 130, 255],
+                    SpriteId::ResourceLion => [206, 152, 58, 255],
+                    _ => [188, 138, 86, 255],
                 };
                 Self::draw_rect(&mut s, 6, 12, 20, 12, col);
                 Self::draw_rect(&mut s, 22, 8, 6, 8, col);

@@ -513,7 +513,7 @@ impl LobbyConfig {
     }
 }
 
-/// Player slot inside a waiting room.
+/// Player slot inside a waiting room (can be a human player or a per-slot AI bot!).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LobbySlot {
     pub slot_index: u8,
@@ -524,6 +524,10 @@ pub struct LobbySlot {
     pub civ: CivilizationId,
     pub ready: bool,
     pub is_host: bool,
+    #[serde(default)]
+    pub is_ai: bool,
+    #[serde(default)]
+    pub ai_difficulty: AiDifficulty,
 }
 
 /// Summary row shown in the lobby browser.

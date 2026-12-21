@@ -447,6 +447,78 @@ impl AoeGameBridge {
     }
 
     #[func]
+    fn add_lobby_bot(&self, diff_idx: i32, civ_idx: i32, team: i32) -> bool {
+        let civ = if civ_idx >= 0 {
+            Some(civ_from_index(civ_idx))
+        } else {
+            None
+        };
+        let team_opt = if (1..=8).contains(&team) {
+            Some(team as u8)
+        } else {
+            None
+        };
+        self.send_net(ClientMessage::AddLobbyBot {
+            difficulty: ai_difficulty_from_index(diff_idx),
+            civ,
+            team: team_opt,
+        })
+    }
+
+    #[func]
+    fn remove_lobby_bot(&self, slot_index: i32) -> bool {
+        self.send_net(ClientMessage::RemoveLobbyBot {
+            slot_index: slot_index.clamp(0, 7) as u8,
+        })
+    }
+
+    #[func]
+    fn change_password(&self, current_pwd: GString, new_pwd: GString) -> bool {
+        self.send_net(ClientMessage::ChangePassword {
+            current_password: current_pwd.to_string(),
+            new_password: new_pwd.to_string(),
+        })
+    }
+
+    #[func]
+    fn request_match_history(&self, limit: i32) -> bool {
+        self.send_net(ClientMessage::GetMatchHistory {
+            limit: limit.clamp(1, 50) as u32,
+        })
+    }
+
+    #[func]
+    fn sync_offline_stats_json(&self, json: GString) -> bool {
+        let Ok(mig) =
+            serde_json::from_str::<aoe_protocol::auth::OfflineStatsMigration>(&json.to_string())
+        else {
+            return false;
+        };
+        self.send_net(ClientMessage::SyncOfflineStats(mig))
+    }
+
+    #[func]
+    fn report_playtime(&self, delta_secs: i64) -> bool {
+        if delta_secs <= 0 {
+            return false;
+        }
+        self.send_net(ClientMessage::ReportPlaytime {
+            delta_secs: delta_secs.min(600) as u64,
+        })
+    }
+
+    #[func]
+    fn return_to_lobby(&mut self) -> bool {
+        self.is_multiplayer = false;
+        self.send_net(ClientMessage::ReturnToLobby)
+    }
+
+    #[func]
+    fn is_multiplayer_active(&self) -> bool {
+        self.is_multiplayer
+    }
+
+    #[func]
     fn start_match(&self) -> bool {
         self.send_net(ClientMessage::StartMatch)
     }
@@ -615,20 +687,44 @@ impl AoeGameBridge {
         tile_x: i32,
         tile_y: i32,
     ) {
+        self.issue_construct_building_queued(builder_ids, building_kind_idx, tile_x, tile_y, false);
+    }
+
+    #[func]
+    fn issue_construct_building_queued(
+        &mut self,
+        builder_ids: PackedInt32Array,
+        building_kind_idx: i32,
+        tile_x: i32,
+        tile_y: i32,
+        append: bool,
+    ) {
         let ids: Vec<u32> = builder_ids.as_slice().iter().map(|&v| v as u32).collect();
         self.dispatch_command(PlayerCommand::ConstructBuilding {
             builder_ids: ids,
             kind: building_kind_from_index(building_kind_idx),
             tile: TileCoord::new(tile_x, tile_y),
+            append,
         });
     }
 
     #[func]
     fn issue_repair_building(&mut self, builder_ids: PackedInt32Array, building_id: i32) {
+        self.issue_repair_building_queued(builder_ids, building_id, false);
+    }
+
+    #[func]
+    fn issue_repair_building_queued(
+        &mut self,
+        builder_ids: PackedInt32Array,
+        building_id: i32,
+        append: bool,
+    ) {
         let ids: Vec<u32> = builder_ids.as_slice().iter().map(|&v| v as u32).collect();
         self.dispatch_command(PlayerCommand::RepairBuilding {
             builder_ids: ids,
             building_id: building_id as u32,
+            append,
         });
     }
 
@@ -786,6 +882,46 @@ impl AoeGameBridge {
     #[func]
     fn issue_set_auto_reseed_farms(&mut self, enabled: bool) {
         self.dispatch_command(PlayerCommand::SetAutoReseedFarms { enabled });
+    }
+
+    #[func]
+    fn issue_chat_message(&mut self, text: GString) {
+        self.dispatch_command(PlayerCommand::ChatMessage {
+            text: text.to_string(),
+        });
+    }
+
+    #[func]
+    fn save_local_game(&self, abs_path: GString) -> bool {
+        if self.is_multiplayer {
+            return false;
+        }
+        let Some(world) = &self.world else {
+            return false;
+        };
+        let Ok(json) = serde_json::to_vec(world) else {
+            return false;
+        };
+        let p = std::path::PathBuf::from(abs_path.to_string());
+        if let Some(parent) = p.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        std::fs::write(p, json).is_ok()
+    }
+
+    #[func]
+    fn load_local_game(&mut self, abs_path: GString) -> bool {
+        let Ok(bytes) = std::fs::read(abs_path.to_string()) else {
+            return false;
+        };
+        let Ok(world) = serde_json::from_slice::<SimWorld>(&bytes) else {
+            return false;
+        };
+        self.world = Some(world);
+        self.local_player_id = 0;
+        self.is_multiplayer = false;
+        self.lockstep = LockstepBuffer::new();
+        true
     }
 
     #[func]

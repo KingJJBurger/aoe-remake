@@ -890,6 +890,7 @@ def main() -> None:
         "map_artifact": (244, 0),
         "resource_gazelle_dead": (392, 0),
         "resource_elephant_dead": (386, 0),
+        "resource_lion_dead": (397, 0),
     }
     for stem, (slp_id, fi) in resource_map.items():
         manifest["sprites"][stem] = save_single_slp(
@@ -939,6 +940,7 @@ def main() -> None:
         # Animated Wildlife (Idle/Graze, Walk/Flee, Attack/Die, Dead Carcass!)
         "resource_gazelle":       (479, 480, 331, 392, None),
         "resource_elephant":      (428, 667, 408, 386, None),
+        "resource_lion":          (497, 528, 222, 336, None),
     }
     for stem, (idle_s, walk_s, act_s, die_s, tint) in unit_sheets.items():
         meta = build_unit_sheet(

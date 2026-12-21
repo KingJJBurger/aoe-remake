@@ -5,6 +5,43 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-21
+
+### Added & Fixed (Full Originality + Modernization Overhaul)
+- **Water Black-Triangle Artifact Fix & Animated Waves (`iso_renderer.gd`)**: Fixed slope-frame indexing on flat water/shallows tiles and added frustum-culled animated water shimmer waves.
+- **Authentic 1997 Building Timers & 2000-Year Victory Rules (`aoe-sim`)**:
+  - Updated all building `build_ticks` to authentic 1997 proportions (incl. `Wonder` = 15,000 ticks / 750s solo).
+  - Both Wonder & Artifact victory now use the authentic 2000-year countdown (12,000 ticks / 10 min) and require controlling **all 5 artifacts** simultaneously.
+- **Arbeiterkette, Multi-Builder Speed, Weiterbau & Trapped-Builder Fix (`aoe-sim`, `main.gd`)**:
+  - Shift-click chains multiple building orders sequentially (`queued_orders`).
+  - Multiple builders speed up construction (+50% per extra builder).
+  - Unfinished buildings always resume to 100% completion instead of stalling at full HP.
+  - Placing a building foundation now ejects land units standing inside it so villagers never get permanently trapped.
+- **Lumberjack Continuous Forest Chopping (`aoe-sim`)**: Automatically scans up to 14 tiles for the next tree in contiguous forests.
+- **Natural Unit Separation (`aoe-sim`)**: O(N) soft spatial-grid separation prevents invisible unit stacking; walking units slide laterally only and never deadlock.
+- **Lions (`ResourceLion = 309`)**: Extracted authentic 1997 SLPs from `EMPIRES.DAT` (`497, 528, 222, 336, 397`) with proactive predator aggro AI.
+- **Dock Placement & Naval Spawning (`aoe-sim`, `main.gd`)**: Accepts coastal land or water clicks, sends builders to beach-adjacent land, and spawns ships on adjacent water with helpful placement toast.
+- **Authentic Granary vs Storage Pit & Prerequisites (`aoe-sim`)**: Split dropoffs authentically; `Market`/`WatchTower`/`StoneWall` require completed `Granary`, `Farm` requires `Market`.
+- **Organic 5-Sector Starting Resources & Hidden Full-HP Wildlife Bars (`aoe-sim`, `iso_renderer.gd`)**: Randomized angular resource sectors and HP bars only shown when damaged.
+- **HQ Intro Video & App Icon (`intro_hq.ogv`, `icon.png`)**: Integrated user-provided enhanced HQ intro video (automatically selected by active theme) and 256×256 icon.
+- **UI, Modal Scrim, Chat & TopBar Polish (`main.gd`, `theme_loader.gd`, `audio_manager.gd`)**:
+  - Darkened scrim + hidden main menu card eliminate all modal overlap; removed `(LAN / Dedicated Server)` and `↻ Aktualisieren` clutter.
+  - Independent Grafik / SFX / Musik / HUD dropdown (`▾`) next to Theme button with `⏮`/`⏯`/`⏭` track controls.
+  - Single-click color-coded German Diplomacy buttons (`Verbündet`/`Neutral`/`Feindlich`).
+  - Chat removes cheat hints & `?` button, adds Taunt 1–25 live preview + text, auto-hides after 8s, expands to scrollable history on `[Enter]`.
+  - Grouped Training Queue chips (`3x Bewohner (64%)`).
+  - Hidden `Setup`/`MP` buttons during active MP matches; dedicated SP/MP actions in `Menü ⚙`.
+- **Save/Load, Encrypted Persistence & Rich Statistics (`aoe-sim`, `aoe-godot`, `stats_chart.gd`, `main.gd`)**:
+  - Local singleplayer Save/Load (`user://saves/*.aoesave`).
+  - Encrypted local settings, credentials (optional remember-me), and offline profile stats (`FileAccess.open_encrypted_with_pass`).
+  - 3-Tab Post-Game Summary (`Verlaufskurven` interactive chart, `Detaillierte Tabelle` with 4-category scores & Age-up times, `Cheat-Protokoll`) + Server Match History viewer + offline→online idempotent migration & playtime tracking.
+- **Multiplayer Bots, Post-Match Lobby Persistence & Admin Web Panel (`aoe-protocol`, `aoe-server`)**:
+  - Protocol bumped to `3`; lobbies persist post-match (`ReturnToLobby`) and support host per-slot AI bots (`AddLobbyBot`/`RemoveLobbyBot`).
+  - Added `/admin` token-protected SPA + `/api/v1/admin/*` API for kick, ban/unban, password reset (forces change on next login via `must_change_password`), user delete, lobby close, broadcast notice, and match history.
+- **Installers & Documentation**:
+  - Added Linux installer (`installer/install-linux.sh`), Windows GUI installer (`installer/Install-AoE-Remake.{bat,ps1}`), Inno Setup script (`installer/aoe-remake.iss`).
+  - Added `docs/NANO_BANANA_PROMPTS.md` and `docs/ORIGINAL_VS_REMAKE.md`.
+
 ## [0.4.1] - 2026-12-20
 
 ### Fixed & Improved

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use aoe_protocol::lobby::{
-    CivilizationId, LobbyConfig, LobbySlot, LobbyState, LobbySummary, PlayerColor,
+    AiDifficulty, CivilizationId, LobbyConfig, LobbySlot, LobbyState, LobbySummary, PlayerColor,
 };
 use aoe_protocol::messages::ServerMessage;
 use aoe_protocol::sim_types::{MatchInit, MatchPlayerConfig, PlayerCommand, TurnNumber};
@@ -220,6 +220,8 @@ impl AppState {
             civ: CivilizationId::Greek,
             ready: true,
             is_host: true,
+            is_ai: false,
+            ai_difficulty: config.ai_difficulty,
         };
 
         let state = LobbyState {
@@ -336,6 +338,8 @@ impl AppState {
             civ: CivilizationId::Roman,
             ready: false,
             is_host: false,
+            is_ai: false,
+            ai_difficulty: room.state.config.ai_difficulty,
         });
         room.members.insert(identity.user_id, conn_id);
 
@@ -360,6 +364,249 @@ impl AppState {
         let mut g = self.coord.lock().await;
         Self::remove_from_lobby_locked(&mut g, conn_id);
         Self::broadcast_lobby_list_locked(&g);
+    }
+
+    /// Adds an AI bot into a dedicated lobby slot (host only).
+    pub async fn add_lobby_bot(
+        &self,
+        conn_id: ConnectionId,
+        difficulty: AiDifficulty,
+        civ: Option<CivilizationId>,
+        team: Option<u8>,
+    ) -> Result<(), String> {
+        let mut g = self.coord.lock().await;
+        let (user_id, lobby_id) = {
+            let c = g
+                .connections
+                .get(&conn_id)
+                .ok_or_else(|| "Verbindung nicht gefunden".to_string())?;
+            let id = c
+                .identity
+                .as_ref()
+                .ok_or_else(|| "Anmeldung erforderlich".to_string())?
+                .user_id;
+            let lid = c
+                .lobby_id
+                .clone()
+                .ok_or_else(|| "Nicht in einer Lobby".to_string())?;
+            (id, lid)
+        };
+        let room = g
+            .lobbies
+            .get_mut(&lobby_id)
+            .ok_or_else(|| "Lobby existiert nicht mehr".to_string())?;
+        if room.state.host_user_id != user_id {
+            return Err("Nur der Host darf Bots hinzufügen.".to_string());
+        }
+        if room.state.in_progress {
+            return Err("Match läuft bereits.".to_string());
+        }
+        if room.state.slots.len() >= usize::from(room.state.config.max_players) {
+            return Err("Lobby ist bereits voll.".to_string());
+        }
+        let used_colors: Vec<PlayerColor> = room.state.slots.iter().map(|s| s.color).collect();
+        let color = PlayerColor::ALL
+            .into_iter()
+            .find(|c| !used_colors.contains(c))
+            .unwrap_or(PlayerColor::Red);
+        let slot_index = room.state.slots.len() as u8;
+        let bot_num = room.state.slots.iter().filter(|s| s.is_ai).count() + 1;
+        let bot_civ = civ.unwrap_or(CivilizationId::ALL[(bot_num + 2) % CivilizationId::ALL.len()]);
+        let min_uid = room
+            .state
+            .slots
+            .iter()
+            .map(|s| s.user_id)
+            .min()
+            .unwrap_or(0)
+            .min(0);
+        room.state.slots.push(LobbySlot {
+            slot_index,
+            user_id: min_uid - 1,
+            username: format!("KI-Bot {bot_num} ({})", difficulty.label()),
+            color,
+            team: team.unwrap_or(slot_index + 1).clamp(1, 8),
+            civ: bot_civ,
+            ready: true,
+            is_host: false,
+            is_ai: true,
+            ai_difficulty: difficulty,
+        });
+        let updated = room.state.clone();
+        let recipients: Vec<ConnectionId> = room.members.values().copied().collect();
+        for cid in recipients {
+            if let Some(c) = g.connections.get(&cid) {
+                let _ = c.tx.send(ServerMessage::LobbyUpdated(updated.clone()));
+            }
+        }
+        Self::broadcast_lobby_list_locked(&g);
+        Ok(())
+    }
+
+    /// Removes an AI bot slot from the lobby (host only).
+    pub async fn remove_lobby_bot(
+        &self,
+        conn_id: ConnectionId,
+        slot_index: u8,
+    ) -> Result<(), String> {
+        let mut g = self.coord.lock().await;
+        let (user_id, lobby_id) = {
+            let c = g
+                .connections
+                .get(&conn_id)
+                .ok_or_else(|| "Verbindung nicht gefunden".to_string())?;
+            let id = c
+                .identity
+                .as_ref()
+                .ok_or_else(|| "Anmeldung erforderlich".to_string())?
+                .user_id;
+            let lid = c
+                .lobby_id
+                .clone()
+                .ok_or_else(|| "Nicht in einer Lobby".to_string())?;
+            (id, lid)
+        };
+        let room = g
+            .lobbies
+            .get_mut(&lobby_id)
+            .ok_or_else(|| "Lobby existiert nicht mehr".to_string())?;
+        if room.state.host_user_id != user_id {
+            return Err("Nur der Host darf Bots entfernen.".to_string());
+        }
+        if room.state.in_progress {
+            return Err("Match läuft bereits.".to_string());
+        }
+        let idx = usize::from(slot_index);
+        if idx >= room.state.slots.len() || !room.state.slots[idx].is_ai {
+            return Err("Ungültiger Bot-Platz.".to_string());
+        }
+        room.state.slots.remove(idx);
+        for (i, s) in room.state.slots.iter_mut().enumerate() {
+            s.slot_index = i as u8;
+        }
+        let updated = room.state.clone();
+        let recipients: Vec<ConnectionId> = room.members.values().copied().collect();
+        for cid in recipients {
+            if let Some(c) = g.connections.get(&cid) {
+                let _ = c.tx.send(ServerMessage::LobbyUpdated(updated.clone()));
+            }
+        }
+        Self::broadcast_lobby_list_locked(&g);
+        Ok(())
+    }
+
+    /// Re-sends the current lobby state to a player returning from a completed match.
+    pub async fn return_to_lobby(&self, conn_id: ConnectionId) {
+        let g = self.coord.lock().await;
+        if let Some(c) = g.connections.get(&conn_id)
+            && let Some(lid) = &c.lobby_id
+            && let Some(room) = g.lobbies.get(lid)
+        {
+            let _ = c.tx.send(ServerMessage::LobbyUpdated(room.state.clone()));
+        } else if let Some(c) = g.connections.get(&conn_id) {
+            let _ =
+                c.tx.send(ServerMessage::LobbyList(Self::open_lobbies_locked(&g)));
+        }
+    }
+
+    pub async fn admin_kick_user(&self, user_id: i64, reason: &str) -> usize {
+        let mut g = self.coord.lock().await;
+        let targets: Vec<ConnectionId> = g
+            .connections
+            .iter()
+            .filter(|(_, c)| c.identity.as_ref().is_some_and(|id| id.user_id == user_id))
+            .map(|(&cid, _)| cid)
+            .collect();
+        for cid in &targets {
+            if let Some(c) = g.connections.get(cid) {
+                let _ = c.tx.send(ServerMessage::Kicked {
+                    reason: reason.to_string(),
+                });
+            }
+            Self::detach_from_active_match_locked(&mut g, *cid);
+            Self::remove_from_lobby_locked(&mut g, *cid);
+            g.connections.remove(cid);
+        }
+        if !targets.is_empty() {
+            Self::broadcast_lobby_list_locked(&g);
+        }
+        targets.len()
+    }
+
+    pub async fn admin_close_lobby(&self, lobby_id: &str) -> bool {
+        let mut g = self.coord.lock().await;
+        let Some(room) = g.lobbies.remove(lobby_id) else {
+            return false;
+        };
+        for cid in room.members.values() {
+            if let Some(c) = g.connections.get_mut(cid) {
+                c.lobby_id = None;
+                let _ = c.tx.send(ServerMessage::LobbyLeft);
+                let _ = c.tx.send(ServerMessage::ServerNotice {
+                    message: "Die Lobby wurde von einem Administrator geschlossen.".to_string(),
+                });
+            }
+        }
+        Self::broadcast_lobby_list_locked(&g);
+        true
+    }
+
+    pub async fn admin_broadcast_notice(&self, message: &str) -> usize {
+        let g = self.coord.lock().await;
+        let mut sent = 0usize;
+        for c in g.connections.values() {
+            if c.tx
+                .send(ServerMessage::ServerNotice {
+                    message: message.to_string(),
+                })
+                .is_ok()
+            {
+                sent += 1;
+            }
+        }
+        sent
+    }
+
+    pub async fn admin_overview_json(&self) -> serde_json::Value {
+        let g = self.coord.lock().await;
+        let online_users: Vec<serde_json::Value> = g
+            .connections
+            .iter()
+            .filter_map(|(&cid, c)| {
+                c.identity.as_ref().map(|id| {
+                    serde_json::json!({
+                        "conn_id": cid,
+                        "user_id": id.user_id,
+                        "username": id.username,
+                        "lobby_id": c.lobby_id,
+                        "in_match": c.match_id.is_some(),
+                    })
+                })
+            })
+            .collect();
+        let lobbies: Vec<serde_json::Value> = g
+            .lobbies
+            .values()
+            .map(|r| {
+                serde_json::json!({
+                    "lobby_id": r.state.lobby_id,
+                    "name": r.state.config.name,
+                    "players": r.state.slots.len(),
+                    "max_players": r.state.config.max_players,
+                    "in_progress": r.state.in_progress,
+                    "map_size": r.state.config.map_size.label(),
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "protocol_version": aoe_protocol::PROTOCOL_VERSION,
+            "uptime_secs": self.started_at.elapsed().as_secs(),
+            "online_connections": g.connections.len(),
+            "active_matches": g.matches.len(),
+            "online_users": online_users,
+            "lobbies": lobbies,
+        })
     }
 
     pub async fn update_lobby_slot(
@@ -478,8 +725,12 @@ impl AppState {
                 color: slot.color,
                 team: slot.team,
                 civ: slot.civ,
-                is_ai: false,
-                ai_difficulty: room.state.config.ai_difficulty,
+                is_ai: slot.is_ai,
+                ai_difficulty: if slot.is_ai {
+                    slot.ai_difficulty
+                } else {
+                    room.state.config.ai_difficulty
+                },
             })
             .collect();
 
@@ -581,20 +832,69 @@ impl AppState {
         g.matches.insert(match_id, handle);
         Self::broadcast_lobby_list_locked(&g);
 
-        // Clean up finished match entry & lobby once match ends
+        // Post-match lobby persistence: keep remaining connected players INSIDE the lobby
+        // so the host can immediately adjust settings & start the next match!
         let coord_clone = Arc::clone(&self.coord);
         let finished_lobby_id = lobby_id.clone();
         tokio::spawn(async move {
             if let Ok(ended_id) = done_rx.await {
                 let mut g = coord_clone.lock().await;
                 g.matches.remove(&ended_id);
-                g.lobbies.remove(&finished_lobby_id);
                 for c in g.connections.values_mut() {
                     if c.match_id.as_deref() == Some(ended_id.as_str()) {
                         c.match_id = None;
                     }
-                    if c.lobby_id.as_deref() == Some(finished_lobby_id.as_str()) {
-                        c.lobby_id = None;
+                }
+                let mut remove_empty = false;
+                let mut notify_state: Option<(LobbyState, Vec<ConnectionId>)> = None;
+                let alive_conns: Vec<ConnectionId> = g.connections.keys().copied().collect();
+                if let Some(room) = g.lobbies.get_mut(&finished_lobby_id) {
+                    room.state.in_progress = false;
+                    // Drop disconnected humans while preserving AI bot slots
+                    let dropped_uids: Vec<i64> = room
+                        .members
+                        .iter()
+                        .filter(|(_, cid)| !alive_conns.contains(cid))
+                        .map(|(&uid, _)| uid)
+                        .collect();
+                    for uid in dropped_uids {
+                        room.members.remove(&uid);
+                        room.state.slots.retain(|s| s.user_id != uid);
+                    }
+                    if room.members.is_empty() {
+                        remove_empty = true;
+                    } else {
+                        // Ensure a connected human is host
+                        if !room
+                            .state
+                            .slots
+                            .iter()
+                            .any(|s| !s.is_ai && s.user_id == room.state.host_user_id)
+                            && let Some(first_human) = room
+                                .state
+                                .slots
+                                .iter()
+                                .find(|s| !s.is_ai)
+                                .map(|s| s.user_id)
+                        {
+                            room.state.host_user_id = first_human;
+                        }
+                        for (i, s) in room.state.slots.iter_mut().enumerate() {
+                            s.slot_index = i as u8;
+                            s.is_host = !s.is_ai && s.user_id == room.state.host_user_id;
+                            s.ready = s.is_ai || s.is_host;
+                        }
+                        let conns: Vec<ConnectionId> = room.members.values().copied().collect();
+                        notify_state = Some((room.state.clone(), conns));
+                    }
+                }
+                if remove_empty {
+                    g.lobbies.remove(&finished_lobby_id);
+                } else if let Some((st, conns)) = notify_state {
+                    for cid in conns {
+                        if let Some(c) = g.connections.get(&cid) {
+                            let _ = c.tx.send(ServerMessage::LobbyUpdated(st.clone()));
+                        }
                     }
                 }
                 Self::broadcast_lobby_list_locked(&g);

@@ -87,6 +87,9 @@ pub struct Unit {
     pub anim_state: UnitAnimState,
     #[serde(default)]
     pub villager_role: VillagerRole,
+    /// Queued follow-up orders (Shift-click builder queue / Arbeiterkette!).
+    #[serde(default)]
+    pub queued_orders: Vec<UnitOrder>,
     /// Land units embarked aboard a `TransportShip` (max 5).
     pub passengers: Vec<Unit>,
 }
@@ -235,6 +238,20 @@ pub struct PlayerState {
     #[serde(default)]
     pub buildings_razed: u32,
     #[serde(default)]
+    pub units_converted: u32,
+    #[serde(default)]
+    pub peak_villagers: u16,
+    #[serde(default)]
+    pub peak_army: u16,
+    #[serde(default)]
+    pub tribute_sent: u64,
+    #[serde(default)]
+    pub tool_age_secs: Option<u32>,
+    #[serde(default)]
+    pub bronze_age_secs: Option<u32>,
+    #[serde(default)]
+    pub iron_age_secs: Option<u32>,
+    #[serde(default)]
     pub cheats_count: u32,
     #[serde(default)]
     pub auto_reseed_farms: bool,
@@ -324,10 +341,29 @@ impl PlayerState {
     }
 
     #[must_use]
-    pub fn score(&self) -> u64 {
+    pub fn economy_score(&self) -> u64 {
         (self.resources_gathered / 10)
-            + (u64::from(self.units_killed) * 50)
-            + ((self.age as u64) * 200)
-            + (self.techs.len() as u64 * 100)
+            + (self.tribute_sent / 10)
+            + (u64::from(self.buildings_constructed) * 25)
+    }
+
+    #[must_use]
+    pub fn military_score(&self) -> u64 {
+        (u64::from(self.units_killed) * 50) + (u64::from(self.buildings_razed) * 75)
+    }
+
+    #[must_use]
+    pub fn tech_score(&self) -> u64 {
+        ((self.age as u64) * 200) + (self.techs.len() as u64 * 100)
+    }
+
+    #[must_use]
+    pub fn religion_score(&self) -> u64 {
+        u64::from(self.units_converted) * 80
+    }
+
+    #[must_use]
+    pub fn score(&self) -> u64 {
+        self.economy_score() + self.military_score() + self.tech_score() + self.religion_score()
     }
 }

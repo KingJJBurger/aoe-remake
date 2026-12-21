@@ -140,6 +140,7 @@ pub enum SpriteId {
     ResourceFish = 306,
     ResourceFarmPlot = 307,
     MapArtifact = 308,
+    ResourceLion = 309,
 }
 
 impl From<UnitKind> for SpriteId {

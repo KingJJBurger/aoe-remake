@@ -13,6 +13,7 @@ services:
       AOE_DB_PATH: "/data/aoe.db"
       AOE_REPLAY_DIR: "/data/replays"
       AOE_TURN_INTERVAL_MS: "${AOE_TURN_INTERVAL_MS:-100}"
+      AOE_ADMIN_TOKEN: "${AOE_ADMIN_TOKEN:-}"
       RUST_LOG: "${RUST_LOG:-aoe_server=info,tower_http=info}"
     volumes:
       - aoe_data:/data

@@ -678,7 +678,7 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
             walkable: false,
             coastal: false,
             pop_provided: 4,
-            build_ticks: 220,
+            build_ticks: 1200, // 60s solo (authentic AoE 1)
             required_age: Age::Stone,
             line_of_sight: 7,
             dropoff_food: true,
@@ -693,7 +693,7 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
             walkable: false,
             coastal: false,
             pop_provided: 4,
-            build_ticks: 70,
+            build_ticks: 400, // 20s solo (authentic AoE 1)
             required_age: Age::Stone,
             line_of_sight: 4,
             dropoff_food: false,
@@ -708,7 +708,7 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
             walkable: false,
             coastal: false,
             pop_provided: 0,
-            build_ticks: 120,
+            build_ticks: 600, // 30s solo (authentic AoE 1)
             required_age: Age::Stone,
             line_of_sight: 5,
             dropoff_food: true,
@@ -723,7 +723,7 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
             walkable: false,
             coastal: false,
             pop_provided: 0,
-            build_ticks: 120,
+            build_ticks: 600, // 30s solo (authentic AoE 1)
             required_age: Age::Stone,
             line_of_sight: 5,
             dropoff_food: true,
@@ -738,7 +738,7 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
             walkable: false,
             coastal: false,
             pop_provided: 0,
-            build_ticks: 120,
+            build_ticks: 600, // 30s solo (authentic AoE 1)
             required_age: Age::Stone,
             line_of_sight: 5,
             dropoff_food: false,
@@ -753,7 +753,7 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
             walkable: false,
             coastal: true,
             pop_provided: 0,
-            build_ticks: 130,
+            build_ticks: 1000, // 50s solo (authentic AoE 1)
             required_age: Age::Stone,
             line_of_sight: 7,
             dropoff_food: true,
@@ -768,7 +768,7 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
             walkable: false,
             coastal: false,
             pop_provided: 0,
-            build_ticks: 140,
+            build_ticks: 800, // 40s solo (authentic AoE 1)
             required_age: Age::Tool,
             line_of_sight: 5,
             dropoff_food: false,
@@ -783,8 +783,8 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
             walkable: true,
             coastal: false,
             pop_provided: 0,
-            build_ticks: 55,
-            required_age: Age::Stone,
+            build_ticks: 300, // 15s solo (authentic AoE 1)
+            required_age: Age::Tool,
             line_of_sight: 3,
             dropoff_food: false,
             dropoff_wood: false,
@@ -798,7 +798,7 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
             walkable: false,
             coastal: false,
             pop_provided: 0,
-            build_ticks: 35,
+            build_ticks: 140, // 7s solo (authentic AoE 1)
             required_age: Age::Tool,
             line_of_sight: 3,
             dropoff_food: false,
@@ -813,7 +813,7 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
             walkable: false,
             coastal: false,
             pop_provided: 0,
-            build_ticks: 150,
+            build_ticks: 1200, // 60s solo (authentic AoE 1)
             required_age: Age::Tool,
             line_of_sight: 8,
             dropoff_food: false,
@@ -829,7 +829,7 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
                 walkable: false,
                 coastal: false,
                 pop_provided: 0,
-                build_ticks: 160,
+                build_ticks: 800, // 40s solo (authentic AoE 1)
                 required_age: Age::Bronze,
                 line_of_sight: 5,
                 dropoff_food: false,
@@ -845,7 +845,7 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
             walkable: false,
             coastal: false,
             pop_provided: 0,
-            build_ticks: 160,
+            build_ticks: 800, // 40s solo (authentic AoE 1)
             required_age: Age::Bronze,
             line_of_sight: 6,
             dropoff_food: false,
@@ -860,7 +860,7 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
             walkable: false,
             coastal: false,
             pop_provided: 0,
-            build_ticks: 400,
+            build_ticks: 15_000, // 750s solo / ~200s with 8 builders (authentic AoE 1 monumental Wonder!)
             required_age: Age::Iron,
             line_of_sight: 9,
             dropoff_food: false,

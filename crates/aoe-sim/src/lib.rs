@@ -423,8 +423,51 @@ mod tests {
             .expect("tc")
             .tile;
         let vil_id = world.units.values().find(|u| u.owner == 0).expect("vil").id;
+        world.players.get_mut(&0).unwrap().wood += 300;
+        let find_near = |w: &SimWorld, kind: BuildingKind| -> TileCoord {
+            for r in 2..14 {
+                for dy in -r..=r {
+                    for dx in -r..=r {
+                        let t = TileCoord::new(tc.x + dx, tc.y + dy);
+                        if w.can_place_building(0, kind, t) {
+                            return t;
+                        }
+                    }
+                }
+            }
+            panic!("no build tile near TC for {kind:?}");
+        };
 
-        let farm_spot = TileCoord::new(tc.x + 4, tc.y + 1);
+        // Authentic 1997 prerequisite: Farm requires Tool Age + completed Granary + Market.
+        world.players.get_mut(&0).unwrap().age = Age::Tool;
+        let gran_spot = find_near(&world, BuildingKind::Granary);
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::ConstructBuilding {
+                builder_ids: vec![vil_id],
+                kind: BuildingKind::Granary,
+                tile: gran_spot,
+                append: false,
+            },
+        }]);
+        for _ in 0..400 {
+            world.apply_turn(&[]);
+        }
+        let mkt_spot = find_near(&world, BuildingKind::Market);
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::ConstructBuilding {
+                builder_ids: vec![vil_id],
+                kind: BuildingKind::Market,
+                tile: mkt_spot,
+                append: false,
+            },
+        }]);
+        for _ in 0..500 {
+            world.apply_turn(&[]);
+        }
+
+        let farm_spot = find_near(&world, BuildingKind::Farm);
         assert!(world.can_place_building(0, BuildingKind::Farm, farm_spot));
         world.apply_turn(&[TurnCommand {
             player_id: 0,
@@ -432,11 +475,12 @@ mod tests {
                 builder_ids: vec![vil_id],
                 kind: BuildingKind::Farm,
                 tile: farm_spot,
+                append: false,
             },
         }]);
 
         let food_before = world.players[&0].food;
-        for _ in 0..220 {
+        for _ in 0..350 {
             world.apply_turn(&[]);
         }
         assert!(
@@ -686,6 +730,7 @@ mod tests {
                     builder_ids: vec![vils0[2]],
                     kind: BuildingKind::House,
                     tile: house_tile,
+                    append: false,
                 },
             },
         ]);
@@ -713,7 +758,63 @@ mod tests {
             "HUD worker-per-resource counters must track active workers"
         );
 
-        // Phase 2: Build a Farm with Villager 2 & verify Auto-Reseed works when Farm depletes!
+        // Phase 2: Build Granary + Market in Tool Age, then a Farm with Villager 2 & verify Auto-Reseed!
+        world.players.get_mut(&0).unwrap().age = Age::Tool;
+        world.players.get_mut(&0).unwrap().wood += 500;
+        let gran_tile = find_build_tile(&world, BuildingKind::Granary);
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::ConstructBuilding {
+                builder_ids: vec![vils0[2]],
+                kind: BuildingKind::Granary,
+                tile: gran_tile,
+                append: false,
+            },
+        }]);
+        for _ in 0..900 {
+            world.apply_turn(&[]);
+            if world
+                .buildings
+                .values()
+                .any(|b| b.owner == 0 && b.kind == BuildingKind::Granary && b.is_complete())
+            {
+                break;
+            }
+        }
+        assert!(
+            world
+                .buildings
+                .values()
+                .any(|b| b.owner == 0 && b.kind == BuildingKind::Granary && b.is_complete()),
+            "Granary must complete"
+        );
+        let market_tile = find_build_tile(&world, BuildingKind::Market);
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::ConstructBuilding {
+                builder_ids: vec![vils0[2]],
+                kind: BuildingKind::Market,
+                tile: market_tile,
+                append: false,
+            },
+        }]);
+        for _ in 0..1000 {
+            world.apply_turn(&[]);
+            if world
+                .buildings
+                .values()
+                .any(|b| b.owner == 0 && b.kind == BuildingKind::Market && b.is_complete())
+            {
+                break;
+            }
+        }
+        assert!(
+            world
+                .buildings
+                .values()
+                .any(|b| b.owner == 0 && b.kind == BuildingKind::Market && b.is_complete()),
+            "Market must complete"
+        );
         let farm_tile = find_build_tile(&world, BuildingKind::Farm);
         world.players.get_mut(&0).unwrap().wood += 200; // ensure wood for auto-reseed
         world.apply_turn(&[TurnCommand {
@@ -722,10 +823,18 @@ mod tests {
                 builder_ids: vec![vils0[2]],
                 kind: BuildingKind::Farm,
                 tile: farm_tile,
+                append: false,
             },
         }]);
-        for _ in 0..250 {
+        for _ in 0..700 {
             world.apply_turn(&[]);
+            if world
+                .resources
+                .values()
+                .any(|r| r.owner == Some(0) && r.kind == ResourceKind::Food)
+            {
+                break;
+            }
         }
         let farm_res = world
             .resources
@@ -755,6 +864,7 @@ mod tests {
         );
 
         // Phase 3: Train Villager, build Barracks & StoragePit, advance to Tool Age naturally!
+        world.players.get_mut(&0).unwrap().age = Age::Stone;
         world.players.get_mut(&0).unwrap().food += 700;
         world.players.get_mut(&0).unwrap().wood += 400;
         let barracks_tile = find_build_tile(&world, BuildingKind::Barracks);
@@ -772,6 +882,7 @@ mod tests {
                     builder_ids: vec![vils0[0]],
                     kind: BuildingKind::Barracks,
                     tile: barracks_tile,
+                    append: false,
                 },
             },
         ]);
@@ -782,9 +893,10 @@ mod tests {
                 builder_ids: vec![vils0[1]],
                 kind: BuildingKind::StoragePit,
                 tile: sp_tile,
+                append: false,
             },
         }]);
-        for _ in 0..350 {
+        for _ in 0..450 {
             world.apply_turn(&[]);
         }
         // Advance TC to Tool Age & train Clubman
@@ -1129,5 +1241,212 @@ mod tests {
         );
         // Should still have gathered resources peacefully
         assert!(world.players[&1].resources_gathered > 0);
+    }
+
+    #[test]
+    fn five_artifacts_required_for_countdown() {
+        let mut init = sample_8_player_init(5050, MapSize::Small);
+        init.players.truncate(2);
+        init.victory = VictoryCondition::Standard;
+        let mut world = SimWorld::new(&init);
+
+        assert_eq!(
+            world.artifacts.len(),
+            5,
+            "Standard map must spawn 5 authentic AoE 1 artifacts"
+        );
+        let p0_unit = world
+            .units
+            .values()
+            .find(|u| u.owner == 0 && u.kind == UnitKind::Villager)
+            .map(|u| TileCoord::new(u.pos.x.floor_int(), u.pos.y.floor_int()))
+            .expect("p0 vil");
+        let art_ids: Vec<u32> = world.artifacts.keys().copied().collect();
+        // Give team 1 only ONE artifact: countdown must NOT start.
+        world.artifacts.get_mut(&art_ids[0]).unwrap().tile = p0_unit;
+        for _ in 0..5 {
+            world.apply_turn(&[]);
+        }
+        assert_eq!(world.artifact_victory_team, None);
+        assert_eq!(world.artifact_victory_ticks, 0);
+        assert!(!world.finished);
+
+        // Give team 1 ALL FIVE artifacts: 2000-year countdown starts!
+        for aid in &art_ids {
+            world.artifacts.get_mut(aid).unwrap().tile = p0_unit;
+        }
+        for _ in 0..5 {
+            world.apply_turn(&[]);
+        }
+        assert_eq!(world.artifact_victory_team, Some(1));
+        assert!(world.artifact_victory_ticks > 0);
+        assert!(!world.finished);
+    }
+
+    #[test]
+    fn builder_queue_and_weiterbau_complete_buildings() {
+        let mut init = sample_8_player_init(6060, MapSize::Tiny);
+        init.players.truncate(2);
+        let mut world = SimWorld::new(&init);
+        world.players.get_mut(&0).unwrap().wood += 400;
+        let tc = world
+            .buildings
+            .values()
+            .find(|b| b.owner == 0 && b.kind == BuildingKind::TownCenter)
+            .expect("tc")
+            .tile;
+        let vils: Vec<u32> = world
+            .units
+            .values()
+            .filter(|u| u.owner == 0 && u.kind == UnitKind::Villager)
+            .map(|u| u.id)
+            .collect();
+        let find_near = |w: &SimWorld, kind: BuildingKind| -> TileCoord {
+            for r in 2..14 {
+                for dy in -r..=r {
+                    for dx in -r..=r {
+                        let t = TileCoord::new(tc.x + dx, tc.y + dy);
+                        if w.can_place_building(0, kind, t) {
+                            return t;
+                        }
+                    }
+                }
+            }
+            panic!("no build tile");
+        };
+        let h1 = find_near(&world, BuildingKind::House);
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::ConstructBuilding {
+                builder_ids: vec![vils[0]],
+                kind: BuildingKind::House,
+                tile: h1,
+                append: false,
+            },
+        }]);
+        let h2 = find_near(&world, BuildingKind::House);
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::ConstructBuilding {
+                builder_ids: vec![vils[0]],
+                kind: BuildingKind::House,
+                tile: h2,
+                append: true,
+            },
+        }]);
+        // Stop partway through h1, then resume with RepairBuilding (Weiterbau-Bug check!)
+        for _ in 0..80 {
+            world.apply_turn(&[]);
+        }
+        let h1_id = *world
+            .buildings
+            .iter()
+            .find(|(_, b)| b.owner == 0 && b.kind == BuildingKind::House && b.tile == h1)
+            .unwrap()
+            .0;
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::StopUnits {
+                unit_ids: vec![vils[0]],
+            },
+        }]);
+        let h2_id = *world
+            .buildings
+            .iter()
+            .find(|(_, b)| b.owner == 0 && b.kind == BuildingKind::House && b.tile == h2)
+            .unwrap()
+            .0;
+        assert!(!world.buildings[&h1_id].is_complete());
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::RepairBuilding {
+                builder_ids: vec![vils[0]],
+                building_id: h1_id,
+                append: false,
+            },
+        }]);
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::RepairBuilding {
+                builder_ids: vec![vils[0]],
+                building_id: h2_id,
+                append: true,
+            },
+        }]);
+        for _ in 0..900 {
+            world.apply_turn(&[]);
+            if world.buildings[&h1_id].is_complete() && world.buildings[&h2_id].is_complete() {
+                break;
+            }
+        }
+        assert!(
+            world.buildings[&h1_id].is_complete(),
+            "Weiterbau must finish paused building (not stop at full HP)"
+        );
+        assert!(
+            world.buildings[&h2_id].is_complete(),
+            "Queued Arbeiterkette second building must also complete"
+        );
+    }
+
+    #[test]
+    fn lumberjack_chops_adjacent_trees_and_save_load_roundtrips() {
+        let mut init = sample_8_player_init(7070, MapSize::Tiny);
+        init.players.truncate(2);
+        let mut world = SimWorld::new(&init);
+
+        // Find two adjacent trees and place villager next to them
+        let tree_pair: Vec<u32> = world
+            .resources
+            .values()
+            .filter(|r| r.kind == ResourceKind::Wood && r.remaining > 0)
+            .take(1)
+            .map(|r| r.id)
+            .collect();
+        let t1_id = tree_pair[0];
+        let t1_tile = world.resources[&t1_id].tile;
+        // Spawn a guaranteed adjacent second tree
+        let t2_tile = TileCoord::new(t1_tile.x + 1, t1_tile.y);
+        let mut t2_res = world.resources[&t1_id].clone();
+        t2_res.id = 999_001;
+        t2_res.tile = t2_tile;
+        t2_res.remaining = 40;
+        world.resources.insert(t2_res.id, t2_res);
+        world.resources.get_mut(&t1_id).unwrap().remaining = 2;
+
+        let vil_id = world
+            .units
+            .values()
+            .find(|u| u.owner == 0 && u.kind == UnitKind::Villager)
+            .unwrap()
+            .id;
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::GatherResource {
+                unit_ids: vec![vil_id],
+                resource_id: t1_id,
+            },
+        }]);
+        for _ in 0..400 {
+            world.apply_turn(&[]);
+        }
+        assert!(
+            !world.resources.contains_key(&t1_id) || world.resources[&t1_id].remaining == 0,
+            "first tree should be chopped"
+        );
+        assert!(
+            world
+                .resources
+                .get(&999_001)
+                .is_none_or(|r| r.remaining < 40),
+            "lumberjack must automatically continue chopping adjacent tree"
+        );
+
+        // Verify local Save/Load JSON roundtrip preserves exact world state
+        let json = serde_json::to_vec(&world).expect("serialize SimWorld");
+        let loaded: SimWorld = serde_json::from_slice(&json).expect("deserialize SimWorld");
+        assert_eq!(loaded.tick, world.tick);
+        assert_eq!(loaded.buildings.len(), world.buildings.len());
+        assert_eq!(loaded.units.len(), world.units.len());
     }
 }

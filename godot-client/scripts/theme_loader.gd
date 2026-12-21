@@ -13,6 +13,7 @@ const THEME_HQ := "hq_generated"
 const THEME_PIXEL_CLASSIC := "pixel_classic"
 
 var active_theme: String = THEME_0AD
+var hud_style: String = "auto"  # "auto", "original_1997", "modern_dark"
 var _tile_cache: Dictionary = {}
 var _tile_image_cache: Dictionary = {}
 var _sprite_cache: Dictionary = {}
@@ -90,6 +91,7 @@ const SPRITE_STEMS := {
 	306: "resource_fish",
 	307: "building_farm",
 	308: "map_artifact",
+	309: "resource_lion",
 }
 
 
@@ -181,6 +183,32 @@ func get_original_intro_video_path() -> String:
 	if ResourceLoader.exists(EMBEDDED_VIDEO) or FileAccess.file_exists(EMBEDDED_VIDEO):
 		return EMBEDDED_VIDEO
 	return ""
+
+
+func get_hq_intro_video_path() -> String:
+	const HQ_VIDEO := "res://assets/video/intro_hq.ogv"
+	if ResourceLoader.exists(HQ_VIDEO) or FileAccess.file_exists(HQ_VIDEO):
+		return HQ_VIDEO
+	return ""
+
+
+func get_intro_video_path() -> String:
+	if active_theme == THEME_ORIGINAL:
+		var orig := get_original_intro_video_path()
+		if not orig.is_empty():
+			return orig
+	var hq := get_hq_intro_video_path()
+	if not hq.is_empty():
+		return hq
+	return get_original_intro_video_path()
+
+
+func is_sandstone_hud() -> bool:
+	if hud_style == "original_1997":
+		return true
+	if hud_style == "modern_dark":
+		return false
+	return active_theme == THEME_ORIGINAL
 
 
 func original_assets_source_label() -> String:
@@ -598,7 +626,7 @@ func _original_sheet_scale(sprite_id: int) -> float:
 		122: return 1.12  # BigDaddy sports car!
 		123, 124: return 1.20  # Photon Man / Nuke Trooper
 		116, 305: return 1.08  # War Elephant & Wild Elephant
-		304: return 1.06  # Wild Gazelle
+		304, 309: return 1.06  # Wild Gazelle & Lion
 		_: return 1.14
 
 
@@ -640,7 +668,7 @@ func _display_scale(sprite_id: int) -> float:
 		return 0.66
 	if sprite_id == 305:
 		return 0.68
-	if sprite_id == 304 or sprite_id == 306 or sprite_id == 308:
+	if sprite_id == 304 or sprite_id == 306 or sprite_id == 308 or sprite_id == 309:
 		return 0.64
 	return 0.62
 

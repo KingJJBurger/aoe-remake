@@ -284,15 +284,20 @@ pub enum PlayerCommand {
         queue_index: u8,
     },
     /// Place a new building foundation (or Farm/Wall/Dock) and assign builder villagers.
+    /// When `append` is true (Shift-queue), appends to each builder's `queued_orders`.
     ConstructBuilding {
         builder_ids: Vec<EntityId>,
         kind: BuildingKind,
         tile: TileCoord,
+        #[serde(default)]
+        append: bool,
     },
-    /// Order villagers to repair a damaged friendly building.
+    /// Order villagers to repair a damaged (or continue an unfinished) friendly building.
     RepairBuilding {
         builder_ids: Vec<EntityId>,
         building_id: EntityId,
+        #[serde(default)]
+        append: bool,
     },
     /// Research a technology at a tech building.
     ResearchTech { building_id: EntityId, tech: TechId },
@@ -328,6 +333,8 @@ pub enum PlayerCommand {
     TriggerCheat { code: String },
     /// Toggle modern QoL Auto-Reseed Farms for this player.
     SetAutoReseedFarms { enabled: bool },
+    /// Send a normal player chat message (broadcast to match chat log).
+    ChatMessage { text: String },
     /// Broadcast a classic AoE 1 voice taunt (`1..=25`).
     SendTaunt { taunt_id: u8 },
     /// Voluntarily resign from the match.
@@ -419,6 +426,27 @@ pub struct CheatAuditEntry {
     pub effect: String,
 }
 
+/// Per-player telemetry snapshot sampled periodically for Post-Game Score Curves.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct PlayerTimelinePoint {
+    pub player_id: PlayerId,
+    pub score: u64,
+    pub economy_score: u64,
+    pub military_score: u64,
+    pub tech_score: u64,
+    pub population: u16,
+    pub villagers: u16,
+    pub military_units: u16,
+    pub resources_total: u64,
+}
+
+/// Time-stamped sample across all players in a match.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct StatsSample {
+    pub time_secs: u32,
+    pub players: Vec<PlayerTimelinePoint>,
+}
+
 /// Per-player statistics computed at the end of a match.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MatchPlayerSummary {
@@ -432,6 +460,28 @@ pub struct MatchPlayerSummary {
     pub units_lost: u32,
     pub resources_gathered: u64,
     pub score: u64,
+    #[serde(default)]
+    pub economy_score: u64,
+    #[serde(default)]
+    pub military_score: u64,
+    #[serde(default)]
+    pub tech_score: u64,
+    #[serde(default)]
+    pub religion_score: u64,
+    #[serde(default)]
+    pub units_converted: u32,
+    #[serde(default)]
+    pub peak_villagers: u16,
+    #[serde(default)]
+    pub peak_army: u16,
+    #[serde(default)]
+    pub tribute_sent: u64,
+    #[serde(default)]
+    pub tool_age_secs: Option<u32>,
+    #[serde(default)]
+    pub bronze_age_secs: Option<u32>,
+    #[serde(default)]
+    pub iron_age_secs: Option<u32>,
     #[serde(default)]
     pub food_gathered: u64,
     #[serde(default)]
@@ -457,9 +507,15 @@ pub struct MatchPlayerSummary {
 pub struct MatchSummary {
     pub match_id: String,
     pub map_size: MapSize,
+    #[serde(default)]
+    pub map_type: MapType,
+    #[serde(default)]
+    pub victory: VictoryCondition,
     pub duration_secs: u64,
     pub winner_team: Option<u8>,
     pub players: Vec<MatchPlayerSummary>,
     #[serde(default)]
     pub cheats_used: Vec<CheatAuditEntry>,
+    #[serde(default)]
+    pub timeline: Vec<StatsSample>,
 }

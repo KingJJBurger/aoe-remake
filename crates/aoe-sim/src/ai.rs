@@ -221,12 +221,19 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
         } else if count_b(BuildingKind::Barracks) == 0 && elapsed_secs >= profile.min_barracks_secs
         {
             Some(BuildingKind::Barracks)
-        } else if count_b(BuildingKind::Farm) < profile.max_farms && player.wood >= 130 {
-            Some(BuildingKind::Farm)
         } else if is_water_map && count_b(BuildingKind::Dock) == 0 && player.wood >= 100 {
             Some(BuildingKind::Dock)
         } else if player.age >= Age::Tool && count_b(BuildingKind::Market) == 0 {
             Some(BuildingKind::Market)
+        } else if count_b(BuildingKind::Farm) < profile.max_farms
+            && player.age >= Age::Tool
+            && world
+                .buildings
+                .values()
+                .any(|b| b.owner == ai_player && b.kind == BuildingKind::Market && b.is_complete())
+            && player.wood >= 130
+        {
+            Some(BuildingKind::Farm)
         } else if player.age >= Age::Tool && count_b(BuildingKind::ArcheryRange) == 0 {
             Some(BuildingKind::ArcheryRange)
         } else if player.age >= Age::Tool && count_b(BuildingKind::Stable) == 0 {
@@ -272,6 +279,7 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
             if player.age >= stats.required_age
                 && player.can_afford(cost)
                 && let Some(tile) = spot
+                && world.can_place_building(ai_player, kind, tile)
             {
                 cmds.push(TurnCommand {
                     player_id: ai_player,
@@ -279,6 +287,7 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
                         builder_ids: vec![builder],
                         kind,
                         tile,
+                        append: false,
                     },
                 });
             }

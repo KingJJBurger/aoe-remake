@@ -325,7 +325,7 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 			var tx := x0 + lx
 			var ty := y0 + ly
 			var tid := tile_type_at(tx, ty)
-			var elev := elevation_at(tx, ty)
+			var elev := 0 if (tid == 3 or tid == 5) else elevation_at(tx, ty)
 			var e_s := elevation_at(tx, ty + 1)
 			var e_e := elevation_at(tx + 1, ty)
 
@@ -369,7 +369,10 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 						var tcols: int = tatlas["cols"]
 						var tcw: int = tatlas["cell_w"]
 						var tch: int = tatlas["cell_h"]
-						var fidx := (tx % 3) + (ty % 3) * 3
+						# Water (3) and Shallows (5) atlases only have 4 flat 65x33 frames (2x2);
+						# frames 4..8 are sloped half-tiles (65x17 / 65x49) which caused black triangles!
+						var flat_side := 2 if (tid == 3 or tid == 5) else 3
+						var fidx := (tx % flat_side) + (ty % flat_side) * flat_side
 						if fidx >= int(tatlas["count"]):
 							fidx = 0
 						src_img = tatlas["image"]
@@ -603,6 +606,29 @@ func _draw() -> void:
 			draw_texture(fog_entry["tex"], fog_entry["origin"])
 
 	perf_chunks_cached = _terrain_chunks.size()
+
+	# 1b. Gentle animated water wave crests & shimmer (frustum-culled, very cheap)
+	var wave_stride := 2 if (camera != null and camera.zoom.x < 0.6) else 1
+	var wave_col_a := Color(0.62, 0.80, 0.98, 0.20)
+	var wave_col_b := Color(0.75, 0.90, 1.0, 0.14)
+	var wt := _anim_time
+	var wy := min_y
+	while wy <= max_y:
+		var wx := min_x
+		while wx <= max_x:
+			var wtid := tile_type_at(wx, wy)
+			if (wtid == 3 or wtid == 5) and _fog_at(wx, wy) > 0:
+				var phase := wt * 1.85 + float(wx) * 0.72 + float(wy) * 0.51
+				var s_val := sin(phase)
+				if s_val > 0.18:
+					var wpos := tile_to_iso(float(wx), float(wy))
+					var drift := cos(phase * 0.8) * 5.0
+					var half_len := 7.0 + s_val * 5.0
+					var alpha := clampf((s_val - 0.18) * 0.26, 0.0, 0.24)
+					var wcol := Color(wave_col_a.r, wave_col_a.g, wave_col_a.b, alpha) if wtid == 3 else Color(wave_col_b.r, wave_col_b.g, wave_col_b.b, alpha * 1.15)
+					draw_line(wpos + Vector2(drift - half_len, -1.0 + s_val * 1.5), wpos + Vector2(drift + half_len, -1.0 + s_val * 1.5), wcol, 1.4)
+			wx += wave_stride
+		wy += wave_stride
 
 	if snapshot.is_empty():
 		perf_draw_ms = float(Time.get_ticks_usec() - t_start_us) / 1000.0
@@ -869,7 +895,7 @@ func _draw_resource(r: Dictionary, tint: Color) -> void:
 			draw_set_transform(world_p, 0.0, Vector2(flip_x, 1.0))
 			draw_texture_rect_region(wsheet["texture"], Rect2(-pivot, draw_size), src, tint)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-			if alive and max_hp > 0:
+			if alive and max_hp > 0 and hp < max_hp:
 				var bar_w := 30.0 if sprite_id == 305 else 22.0
 				var ratio := clampf(float(hp) / float(max_hp), 0.0, 1.0)
 				var bar_col := Color(0.28, 0.88, 0.34) if ratio > 0.5 else (Color(0.96, 0.74, 0.18) if ratio > 0.25 else Color(0.95, 0.25, 0.2))
@@ -896,7 +922,7 @@ func _draw_resource(r: Dictionary, tint: Color) -> void:
 		draw_set_transform(world_p + Vector2(0, bob), 0.0, Vector2(flip_h, 1.0))
 		draw_texture_rect(entry["texture"], Rect2(-pivot, draw_size), false, tint)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		if is_huntable and alive and max_hp > 0:
+		if is_huntable and alive and max_hp > 0 and hp < max_hp:
 			var bar_w := 30.0 if sprite_id == 305 else 22.0
 			var ratio := clampf(float(hp) / float(max_hp), 0.0, 1.0)
 			var bar_col := Color(0.28, 0.88, 0.34) if ratio > 0.5 else Color(0.95, 0.30, 0.22)
@@ -1212,4 +1238,5 @@ func _sprite_enum_to_id(name_str: String) -> int:
 		"ResourceFish": return 306
 		"ResourceFarmPlot": return 307
 		"MapArtifact": return 308
+		"ResourceLion": return 309
 		_: return 100

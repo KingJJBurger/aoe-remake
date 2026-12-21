@@ -927,6 +927,8 @@ impl IsoMap {
     }
 
     /// Checks whether a coastal Dock (`footprint x footprint`) can be built at `tile`.
+    /// Allows placing on the shoreline edge (either clicking shallow water OR adjacent sand/grass)
+    /// as long as there is navigable water AND walkable land inside or bordering the footprint.
     #[must_use]
     pub fn can_place_dock(&self, tile: TileCoord, footprint: u8) -> bool {
         let fp = i32::from(footprint);
@@ -949,16 +951,17 @@ impl IsoMap {
                 }
             }
         }
-        if !has_water {
-            return false;
-        }
-        if !has_land_near {
+        if !has_water || !has_land_near {
             for dy in -1..=fp {
                 for dx in -1..=fp {
                     let t = TileCoord::new(tile.x + dx, tile.y + dy);
-                    if self.tile_at(t).is_some_and(TileTypeId::is_walkable) {
-                        has_land_near = true;
-                        break;
+                    if let Some(tt) = self.tile_at(t) {
+                        if tt.is_navigable() {
+                            has_water = true;
+                        }
+                        if tt.is_walkable() {
+                            has_land_near = true;
+                        }
                     }
                 }
             }

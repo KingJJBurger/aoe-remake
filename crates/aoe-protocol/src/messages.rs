@@ -1,7 +1,12 @@
 use serde::{Deserialize, Serialize};
 
-use crate::auth::{AuthSuccess, LeaderboardEntry, LoginRequest, PlayerStats, RegisterRequest};
-use crate::lobby::{CivilizationId, LobbyConfig, LobbyState, LobbySummary, PlayerColor};
+use crate::auth::{
+    AuthSuccess, LeaderboardEntry, LoginRequest, MatchHistoryEntry, OfflineStatsMigration,
+    PlayerStats, RegisterRequest,
+};
+use crate::lobby::{
+    AiDifficulty, CivilizationId, LobbyConfig, LobbyState, LobbySummary, PlayerColor,
+};
 use crate::sim_types::{MatchInit, MatchSummary, PlayerCommand, TurnBundle, TurnNumber};
 
 /// Messages sent from a client to `aoe-server`.
@@ -33,6 +38,26 @@ pub enum ClientMessage {
         civ: Option<CivilizationId>,
         ready: Option<bool>,
     },
+    AddLobbyBot {
+        difficulty: AiDifficulty,
+        civ: Option<CivilizationId>,
+        team: Option<u8>,
+    },
+    RemoveLobbyBot {
+        slot_index: u8,
+    },
+    ChangePassword {
+        current_password: String,
+        new_password: String,
+    },
+    GetMatchHistory {
+        limit: u32,
+    },
+    SyncOfflineStats(OfflineStatsMigration),
+    ReportPlaytime {
+        delta_secs: u64,
+    },
+    ReturnToLobby,
     StartMatch,
     SubmitCommand {
         target_turn: TurnNumber,
@@ -69,4 +94,13 @@ pub enum ServerMessage {
         reported_hash: [u8; 32],
     },
     MatchEnded(MatchSummary),
+    PasswordChanged,
+    MatchHistory(Vec<MatchHistoryEntry>),
+    OfflineStatsSynced(PlayerStats),
+    Kicked {
+        reason: String,
+    },
+    ServerNotice {
+        message: String,
+    },
 }

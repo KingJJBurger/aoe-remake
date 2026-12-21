@@ -9,6 +9,8 @@ extends Node
 var music_enabled: bool = true
 var sfx_enabled: bool = true
 var audio_theme: String = "0ad_ancient"
+var sfx_theme: String = "0ad_ancient"
+var music_theme: String = "0ad_ancient"
 var original_assets_root: String = ""
 var music_volume_linear: float = 0.55
 var sfx_volume_linear: float = 0.80
@@ -19,6 +21,7 @@ var _streams: Dictionary = {}
 var _taunt_cache: Dictionary = {}
 var _last_play_ms: Dictionary = {}
 var _music_tracks: Array[AudioStream] = []
+var _music_track_names: Array[String] = []
 var _music_idx: int = 0
 
 const SFX_ORIG_REL_PATHS := {
@@ -118,21 +121,64 @@ func set_original_assets_root(root: String) -> void:
 		return
 	original_assets_root = norm
 	_taunt_cache.clear()
-	if audio_theme == "original_1997":
+	if sfx_theme == "original_1997":
 		_streams.clear()
-		_music_tracks.clear()
 		_load_audio_assets()
+	if music_theme == "original_1997":
+		_music_tracks.clear()
+		_music_track_names.clear()
 		_start_music()
 
 
 func set_audio_theme(theme_key: String) -> void:
-	if audio_theme == theme_key:
-		return
 	audio_theme = theme_key
+	set_sfx_theme(theme_key)
+	set_music_theme(theme_key)
+
+
+func set_sfx_theme(theme_key: String) -> void:
+	if sfx_theme == theme_key:
+		return
+	sfx_theme = theme_key
 	_streams.clear()
-	_music_tracks.clear()
 	_load_audio_assets()
+
+
+func set_music_theme(theme_key: String) -> void:
+	if music_theme == theme_key:
+		return
+	music_theme = theme_key
+	_music_tracks.clear()
+	_music_track_names.clear()
 	_start_music()
+
+
+func next_music_track() -> String:
+	if _music_tracks.is_empty() or _music_player == null:
+		return "-"
+	_music_idx = (_music_idx + 1) % _music_tracks.size()
+	_music_player.stream = _music_tracks[_music_idx]
+	if music_enabled:
+		_music_player.stream_paused = false
+		_music_player.play()
+	return current_track_label()
+
+
+func prev_music_track() -> String:
+	if _music_tracks.is_empty() or _music_player == null:
+		return "-"
+	_music_idx = (_music_idx - 1 + _music_tracks.size()) % _music_tracks.size()
+	_music_player.stream = _music_tracks[_music_idx]
+	if music_enabled:
+		_music_player.stream_paused = false
+		_music_player.play()
+	return current_track_label()
+
+
+func current_track_label() -> String:
+	if _music_track_names.is_empty() or _music_idx < 0 or _music_idx >= _music_track_names.size():
+		return "Kein Titel"
+	return _music_track_names[_music_idx]
 
 
 func set_0ad_mode(enabled: bool) -> void:
@@ -171,9 +217,9 @@ func _apply_volumes() -> void:
 func _load_audio_assets() -> void:
 	for key in SFX_FALLBACK_PATHS:
 		var stream: AudioStream = null
-		if audio_theme == "original_1997" and not original_assets_root.is_empty() and SFX_ORIG_REL_PATHS.has(key):
+		if sfx_theme == "original_1997" and not original_assets_root.is_empty() and SFX_ORIG_REL_PATHS.has(key):
 			stream = _load_audio_file(original_assets_root + SFX_ORIG_REL_PATHS[key])
-		if stream == null and (audio_theme == "0ad_ancient" or audio_theme == "original_1997") and SFX_0AD_PATHS.has(key):
+		if stream == null and (sfx_theme == "0ad_ancient" or sfx_theme == "original_1997") and SFX_0AD_PATHS.has(key):
 			stream = _load_audio_file(SFX_0AD_PATHS[key])
 		if stream == null:
 			stream = _load_audio_file(SFX_FALLBACK_PATHS[key])
@@ -183,25 +229,29 @@ func _load_audio_assets() -> void:
 
 func _start_music() -> void:
 	_music_tracks.clear()
-	if audio_theme == "original_1997" and not original_assets_root.is_empty():
-		# Original Stephen Rippy Red Book CD Audio tracks (loaded from external original_assets/ or embedded)!
+	_music_track_names.clear()
+	if music_theme == "original_1997" and not original_assets_root.is_empty():
+		# Original Stephen Rippy Red Book CD Audio tracks!
 		for tr in [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 2, 3, 4]:
 			var p := original_assets_root + ("audio/music_cd_%02d.ogg" % tr)
 			var s := _load_audio_file(p)
 			if s != null:
 				_music_tracks.append(s)
-	if _music_tracks.is_empty() and (audio_theme == "0ad_ancient" or audio_theme == "hq_generated"):
-		for p in [
-			"res://assets/themes/0ad/audio/music_mediterranean.ogg",
-			"res://assets/themes/0ad/audio/music_city_state.ogg",
+				_music_track_names.append("AoE 1997 CD Track %02d" % tr)
+	if _music_tracks.is_empty() and (music_theme == "0ad_ancient" or music_theme == "hq_generated" or music_theme == "original_1997"):
+		for pair in [
+			["res://assets/themes/0ad/audio/music_mediterranean.ogg", "0 A.D. — Mediterranean"],
+			["res://assets/themes/0ad/audio/music_city_state.ogg", "0 A.D. — City State"],
 		]:
-			var s := _load_audio_file(p)
+			var s := _load_audio_file(str(pair[0]))
 			if s != null:
 				_music_tracks.append(s)
+				_music_track_names.append(str(pair[1]))
 	if _music_tracks.is_empty():
 		var bgm := _load_audio_file("res://assets/audio/music_ambient.mp3")
 		if bgm != null:
 			_music_tracks.append(bgm)
+			_music_track_names.append("Classic Ambient")
 
 	if not _music_tracks.is_empty():
 		_music_idx = 0
