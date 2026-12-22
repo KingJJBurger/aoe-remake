@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2026-12-22
+
+### Visual, UX & Android/GrapheneOS Polish
+- **Clean Full-Screen Intros (`main.gd`)**: Removed the bottom HUD bar from all intro videos and hardened in-game HUD hiding.
+- **Universal HUD Zoom & ≥16 px Baseline Typography (`ui_theme_manager.gd`, `stats_chart.gd`, `classic_slider.gd`, `main.gd`)**:
+  - Raised baseline UI font size across all HUDs, modals, popups, and Startscreen to at least the size of *Spielstand laden* / *Letztes Replay*.
+  - Enlarged the Startscreen top-right bar by ~30%, widened center CTAs, and enlarged *EINZELSPIELER* / *MEHRSPIELER* by ~30%.
+  - Fixed HUD zoom coverage for Tech Tree (headers, age pills, building/tech cards & icons), Music Track labels, Multiplayer status/descriptions, Statistics charts (`StatsChart.set_ui_scale`), detailed 13-column table, and sliders.
+- **Uniform 1997 Bottom HUD Scaling (`main.gd`)**: Pharaoh relief tiles now scale uniformly at the exact same aspect-preserving scale factor (`s = bot_h / 126.0`) as the Minimap.
+- **Modular Text Toggles Everywhere (`ui_theme_manager.gd`, `main.gd`)**: Unified all Settings, Playlist, and Multiplayer toggles onto `UiThemeManager.create_toggle_button()` (`"AN"` / `"AUS"` text style across all themes).
+- **4-Zone Top Game HUD & Fixed-Width Buttons (`main.gd`)**: Visually separated Resources, Age, Clock/Score, and Action buttons across all themes, with deterministic max-width buttons and extra horizontal padding.
+- **Android & GrapheneOS Improvements (`project.godot`, `export_presets.cfg`, `main.gd`)**:
+  - Enabled +50% global app zoom on Android (`window/stretch/scale.android=1.5`) and wired `_hud_zoom` into Android top/bottom HUDs & touch rail.
+  - Upgraded the Original 1997 Assets Importer with native OS/Android SAF file picker (`DisplayServer.file_dialog_show`), storage permission request & GrapheneOS Storage Scopes guidance, and dynamic `.zip` scanning across Downloads and `user://`.
+
 ## [0.5.0] - 2026-12-21
 
 ### Added & Fixed (Full Originality + Modernization Overhaul)

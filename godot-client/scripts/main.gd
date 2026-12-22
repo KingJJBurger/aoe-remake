@@ -442,7 +442,7 @@ const SETTINGS_ENC_PATH := "user://settings.enc"
 const CREDS_ENC_PATH := "user://credentials.enc"
 const OFFLINE_ENC_PATH := "user://offline_profile.enc"
 const SAVES_DIR := "user://saves"
-const APP_VERSION := "0.5.0"
+const APP_VERSION := "0.5.1"
 const GITHUB_REPO := "KingJJBurger/aoe-remake"
 const GITHUB_RELEASES_API := "https://api.github.com/repos/KingJJBurger/aoe-remake/releases/latest"
 

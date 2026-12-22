@@ -34,7 +34,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "aoe-assets"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "aoe-protocol",
  "aoe-sim",
@@ -45,7 +45,7 @@ dependencies = [
 
 [[package]]
 name = "aoe-godot"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "aoe-assets",
  "aoe-net",
@@ -58,7 +58,7 @@ dependencies = [
 
 [[package]]
 name = "aoe-net"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "aoe-protocol",
  "aoe-sim",
@@ -72,7 +72,7 @@ dependencies = [
 
 [[package]]
 name = "aoe-protocol"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "postcard",
  "serde",
@@ -82,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "aoe-server"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "aoe-net",
@@ -106,7 +106,7 @@ dependencies = [
 
 [[package]]
 name = "aoe-sim"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "aoe-protocol",
  "blake3",
