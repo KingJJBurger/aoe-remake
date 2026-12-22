@@ -56,7 +56,8 @@ static func build_theme(is_sandstone: bool, hud_zoom: float, is_touch: bool, the
 
 static func _build_1997_sandstone_theme(hud_zoom: float, is_touch: bool, theme_loader: ThemeLoader) -> Dictionary:
 	var th := Theme.new()
-	var base_fs := int(round((20.0 if is_touch else 13.0) * hud_zoom))
+	# Unified baseline font size across ALL modals, popups, HUDs & startscreen (>= 16px on desktop, scaled by hud_zoom!)
+	var base_fs := int(round((17.0 if is_touch else 16.0) * hud_zoom))
 	th.default_font_size = base_fs
 
 	var font_col := Color(0.06, 0.03, 0.01)
@@ -100,6 +101,21 @@ static func _build_1997_sandstone_theme(hud_zoom: float, is_touch: bool, theme_l
 		th.set_color("font_focus_color", cls, font_col)
 		th.set_color("font_disabled_color", cls, font_dim)
 		th.set_font_size("font_size", cls, base_fs)
+	# Modular TextToggleButton variation: state is shown strictly via "AN"/"AUS" text (never permanently sunken!)
+	th.set_type_variation("TextToggleButton", "Button")
+	th.set_stylebox("normal", "TextToggleButton", btn_n)
+	th.set_stylebox("hover", "TextToggleButton", btn_h)
+	th.set_stylebox("pressed", "TextToggleButton", btn_n)
+	th.set_stylebox("hover_pressed", "TextToggleButton", btn_h)
+	th.set_stylebox("focus", "TextToggleButton", btn_f)
+	th.set_stylebox("disabled", "TextToggleButton", btn_dis)
+	th.set_color("font_color", "TextToggleButton", font_col)
+	th.set_color("font_hover_color", "TextToggleButton", font_col)
+	th.set_color("font_pressed_color", "TextToggleButton", font_col)
+	th.set_color("font_hover_pressed_color", "TextToggleButton", font_col)
+	th.set_color("font_focus_color", "TextToggleButton", font_col)
+	th.set_color("font_disabled_color", "TextToggleButton", font_dim)
+	th.set_font_size("font_size", "TextToggleButton", base_fs)
 	for cls in ["CheckButton", "CheckBox"]:
 		th.set_stylebox("normal", cls, btn_n)
 		th.set_stylebox("hover", cls, btn_h)
@@ -128,7 +144,7 @@ static func _build_1997_sandstone_theme(hud_zoom: float, is_touch: bool, theme_l
 	th.set_color("font_hover_color", "PopupMenu", Color(0.02, 0.01, 0.0))
 	th.set_color("font_disabled_color", "PopupMenu", font_dim)
 	th.set_color("font_accelerator_color", "PopupMenu", Color(0.36, 0.22, 0.08))
-	th.set_font_size("font_size", "PopupMenu", int(round((22.0 if is_touch else 14.0) * hud_zoom)))
+	th.set_font_size("font_size", "PopupMenu", int(round((18.0 if is_touch else 16.0) * hud_zoom)))
 
 	# Authentic 1997 Carved Sandstone Scrollbars (tactile 14px VScrollBar & HScrollBar!)
 	var vsb_track := make_flat(Color(0.46, 0.36, 0.23, 0.98), Color(0.22, 0.14, 0.06, 1.0), 2, 7, 2, 2)
@@ -188,13 +204,15 @@ static func _build_1997_sandstone_theme(hud_zoom: float, is_touch: bool, theme_l
 
 	th.set_stylebox("panel", "TooltipPanel", make_flat(Color(0.95, 0.89, 0.75, 0.99), Color(0.36, 0.24, 0.10, 1.0), 2, 10, 6, 4))
 	th.set_color("font_color", "TooltipLabel", font_col)
-	th.set_font_size("font_size", "TooltipLabel", int(round(13.0 * hud_zoom)))
+	th.set_font_size("font_size", "TooltipLabel", int(round(16.0 * hud_zoom)))
 
 	th.set_color("font_color", "Label", font_col)
 	th.set_color("default_color", "RichTextLabel", font_col)
 	th.set_font_size("font_size", "Label", base_fs)
 	th.set_font_size("font_size", "LineEdit", base_fs)
 	th.set_font_size("font_size", "ItemList", base_fs)
+	th.set_font_size("font_size", "TabContainer", base_fs)
+	th.set_font_size("font_size", "TabBar", base_fs)
 	th.set_font_size("normal_font_size", "RichTextLabel", base_fs)
 	th.set_font_size("bold_font_size", "RichTextLabel", base_fs)
 
@@ -203,7 +221,7 @@ static func _build_1997_sandstone_theme(hud_zoom: float, is_touch: bool, theme_l
 
 static func _build_modern_dark_theme(hud_zoom: float, is_touch: bool) -> Dictionary:
 	var th := Theme.new()
-	var base_fs := int(round((20.0 if is_touch else 13.0) * hud_zoom))
+	var base_fs := int(round((17.0 if is_touch else 16.0) * hud_zoom))
 	th.default_font_size = base_fs
 
 	var font_col := Color(0.96, 0.92, 0.84)
@@ -231,6 +249,20 @@ static func _build_modern_dark_theme(hud_zoom: float, is_touch: bool) -> Diction
 		th.set_color("font_focus_color", cls, font_col)
 		th.set_color("font_disabled_color", cls, font_dim)
 		th.set_font_size("font_size", cls, base_fs)
+	th.set_type_variation("TextToggleButton", "Button")
+	th.set_stylebox("normal", "TextToggleButton", btn_n)
+	th.set_stylebox("hover", "TextToggleButton", btn_h)
+	th.set_stylebox("pressed", "TextToggleButton", btn_n)
+	th.set_stylebox("hover_pressed", "TextToggleButton", btn_h)
+	th.set_stylebox("focus", "TextToggleButton", btn_h)
+	th.set_stylebox("disabled", "TextToggleButton", btn_dis)
+	th.set_color("font_color", "TextToggleButton", font_col)
+	th.set_color("font_hover_color", "TextToggleButton", Color(1.0, 0.98, 0.90))
+	th.set_color("font_pressed_color", "TextToggleButton", font_col)
+	th.set_color("font_hover_pressed_color", "TextToggleButton", Color(1.0, 0.98, 0.90))
+	th.set_color("font_focus_color", "TextToggleButton", font_col)
+	th.set_color("font_disabled_color", "TextToggleButton", font_dim)
+	th.set_font_size("font_size", "TextToggleButton", base_fs)
 
 	# PopupMenu (OptionButton dropdowns!) strictly matching Modern Dark
 	var pop_panel := make_flat(Color(0.11, 0.095, 0.078, 0.99), accent_col, 2, 6, 6, 4)
@@ -244,7 +276,7 @@ static func _build_modern_dark_theme(hud_zoom: float, is_touch: bool) -> Diction
 	th.set_color("font_color", "PopupMenu", font_col)
 	th.set_color("font_hover_color", "PopupMenu", Color(1.0, 0.96, 0.80))
 	th.set_color("font_disabled_color", "PopupMenu", font_dim)
-	th.set_font_size("font_size", "PopupMenu", int(round((22.0 if is_touch else 14.0) * hud_zoom)))
+	th.set_font_size("font_size", "PopupMenu", int(round((18.0 if is_touch else 16.0) * hud_zoom)))
 
 	# Modern Dark Scrollbars (VScrollBar & HScrollBar)
 	var sb_track := make_flat(Color(0.06, 0.055, 0.048, 0.95), Color(0.28, 0.22, 0.14, 0.90), 1, 2, 2, 3)
@@ -281,13 +313,15 @@ static func _build_modern_dark_theme(hud_zoom: float, is_touch: bool) -> Diction
 
 	th.set_stylebox("panel", "TooltipPanel", make_flat(Color(0.09, 0.08, 0.065, 0.97), accent_col, 2, 10, 6, 4))
 	th.set_color("font_color", "TooltipLabel", font_col)
-	th.set_font_size("font_size", "TooltipLabel", int(round(13.0 * hud_zoom)))
+	th.set_font_size("font_size", "TooltipLabel", int(round(16.0 * hud_zoom)))
 
 	th.set_color("font_color", "Label", font_col)
 	th.set_color("default_color", "RichTextLabel", font_col)
 	th.set_font_size("font_size", "Label", base_fs)
 	th.set_font_size("font_size", "LineEdit", base_fs)
 	th.set_font_size("font_size", "ItemList", base_fs)
+	th.set_font_size("font_size", "TabContainer", base_fs)
+	th.set_font_size("font_size", "TabBar", base_fs)
 	th.set_font_size("normal_font_size", "RichTextLabel", base_fs)
 	th.set_font_size("bold_font_size", "RichTextLabel", base_fs)
 
@@ -334,6 +368,49 @@ static func wire_button_click_sfx(node: Node, play_cb: Callable) -> void:
 		(node as ItemList).item_selected.connect(func(_idx: int) -> void: play_cb.call())
 	for ch in node.get_children():
 		wire_button_click_sfx(ch, play_cb)
+
+
+# ---------------------------------------------------------------------------
+# Unified Modular Text Toggle Buttons ("<Label>: AN" / "<Label>: AUS")
+# ---------------------------------------------------------------------------
+
+## Creates a theme-unified text toggle button (no legacy switch icon — always shows "AN" / "AUS" in text!).
+## Works identically across Settings, Multiplayer, Playlists, and both 1997 Sandstone & Modern Dark themes.
+static func create_toggle_button(prefix: String, initial_on: bool, on_changed: Callable = Callable(), tip: String = "") -> Button:
+	var btn := Button.new()
+	btn.toggle_mode = true
+	btn.theme_type_variation = &"TextToggleButton"
+	btn.set_meta("_toggle_prefix", prefix)
+	btn.set_pressed_no_signal(initial_on)
+	refresh_toggle_text(btn)
+	if not tip.is_empty():
+		btn.tooltip_text = tip
+	btn.toggled.connect(func(pressed: bool) -> void:
+		refresh_toggle_text(btn)
+		if on_changed.is_valid():
+			on_changed.call(pressed)
+	)
+	return btn
+
+
+static func set_toggle_state(btn: Button, is_on: bool, emit_signal: bool = false) -> void:
+	if btn == null:
+		return
+	if emit_signal:
+		btn.button_pressed = is_on
+	else:
+		btn.set_pressed_no_signal(is_on)
+	refresh_toggle_text(btn)
+
+
+static func refresh_toggle_text(btn: Button) -> void:
+	if btn == null:
+		return
+	var prefix := str(btn.get_meta("_toggle_prefix", ""))
+	if prefix.is_empty():
+		btn.text = "AN" if btn.button_pressed else "AUS"
+	else:
+		btn.text = "%s: %s" % [prefix, "AN" if btn.button_pressed else "AUS"]
 
 
 # ---------------------------------------------------------------------------

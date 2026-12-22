@@ -19,8 +19,10 @@ window/subwindows/embed_subwindows=true
 window/stretch/mode="disabled"
 window/stretch/mode.android="canvas_items"
 window/stretch/aspect.android="expand"
+window/stretch/scale.android=1.5
 window/stretch/mode.ios="canvas_items"
 window/stretch/aspect.ios="expand"
+window/stretch/scale.ios=1.5
 window/handheld/orientation=4
 
 [input_devices]
