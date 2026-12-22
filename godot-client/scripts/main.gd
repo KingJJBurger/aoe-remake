@@ -166,6 +166,7 @@ var _last_tap_screen: Vector2 = Vector2.ZERO
 var _last_tap_unit_kind: String = ""
 var _delete_confirm_until_ms: int = 0
 var _toast_hide_at_ms: int = 0
+var _android_back_quit_until_ms: int = 0
 
 # Mobile HUD widgets
 var _mobile_base_btn: Button
@@ -556,6 +557,7 @@ func _detect_touch_environment() -> bool:
 
 func _ready() -> void:
 	_is_touch_ui = _detect_touch_environment()
+	get_tree().set_quit_on_go_back(false)
 	camera.touch_mode = _is_touch_ui
 	renderer.bridge = bridge
 	renderer.theme_loader = theme_loader
@@ -764,6 +766,48 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
 		_window_focused = true
 		call_deferred("_update_mouse_confinement")
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_handle_android_back_button()
+
+
+func _handle_android_back_button() -> void:
+	if _app_screen == AppScreen.INTRO_VIDEO:
+		_finish_intro_video()
+		return
+	if _app_screen == AppScreen.LOADING and not _cli_show_loading:
+		_complete_loading_screen()
+		return
+	if _any_modal_open() or _is_chat_bar_open() or (_theme_quick_panel != null and _theme_quick_panel.visible):
+		_close_all_modals()
+		return
+	if _app_screen == AppScreen.IN_GAME:
+		if renderer.build_ghost_kind >= 0 or not _command_mode.is_empty():
+			_cancel_build_ghost()
+			_command_mode = ""
+			_update_touch_controls_ui()
+			return
+		if not renderer.selected_unit_ids.is_empty() or renderer.selected_building_id >= 0:
+			renderer.selected_unit_ids = []
+			renderer.selected_building_id = -1
+			_rebuild_action_panel(true)
+			_update_touch_controls_ui()
+			return
+		if bridge.is_replay_active():
+			_replay_paused = not _replay_paused
+			_update_replay_bar()
+			return
+		if _is_match_ended():
+			_open_summary_panel()
+			return
+		_on_toggle_mobile_menu()
+		return
+	# Main Menu: require double-back within 2.2s so accidental back gestures never exit the app!
+	var now_ms := Time.get_ticks_msec()
+	if now_ms <= _android_back_quit_until_ms:
+		get_tree().quit()
+	else:
+		_android_back_quit_until_ms = now_ms + 2200
+		_show_toast("Erneut Zurück tippen zum Beenden")
 
 
 func _update_mouse_confinement() -> void:
@@ -1144,6 +1188,9 @@ func _process(delta: float) -> void:
 			_update_build_ghost_hover()
 			_update_hover_tooltip()
 			_update_dynamic_cursor()
+			if _is_touch_ui:
+				_process_touch_timers()
+				_update_touch_controls_ui()
 			if _debug_overlay_visible:
 				_update_debug_insights(delta)
 
@@ -1154,10 +1201,6 @@ func _process(delta: float) -> void:
 			_update_progress.value = clampf(float(got_b) / float(total_b) * 100.0, 0.0, 100.0)
 		elif got_b > 0:
 			_update_progress.value = fmod(_update_progress.value + delta * 25.0, 95.0)
-
-		if _is_touch_ui:
-			_process_touch_timers()
-			_update_touch_controls_ui()
 
 	if not _screenshot_path.is_empty():
 		_screenshot_frames += 1
@@ -2748,7 +2791,7 @@ func _rebuild_action_panel(force: bool) -> void:
 					btn.add_theme_stylebox_override("hover", _make_button_style(Color(0.22, 0.19, 0.15, 0.95), Color(0.72, 0.58, 0.34, 0.95), 2, 4, 4))
 					btn.add_theme_color_override("font_color", Color(0.84, 0.80, 0.72))
 					btn.modulate = Color(0.82, 0.80, 0.76, 0.90)
-				_add_tile_corner_badge(btn, "🔒", Color(0.95, 0.88, 0.72))
+				_add_tile_corner_badge(btn, "✕", Color(0.95, 0.88, 0.72))
 			elif not affordable:
 				var u_bg := UiThemeManagerScript.unaffordable_bg(orig_hud, _colorblind_mode)
 				var u_bd := UiThemeManagerScript.unaffordable_border(orig_hud, _colorblind_mode)
@@ -3674,7 +3717,7 @@ func _refresh_tech_tree_panel() -> void:
 				str(it[2]),
 				str(it[1]),
 				str(it[3]),
-				"🔒 Gesperrt" if locked else "✓ Freigeschaltet",
+				"✕ Gesperrt" if locked else "✓ Freigeschaltet",
 				c_card_lock_bg if locked else c_card_ok_bg,
 				c_bd_norm if locked else c_ok,
 				c_lock if locked else c_title,
@@ -3845,7 +3888,7 @@ func _sync_pause_ui() -> void:
 		_paused = false
 	if pause_btn != null:
 		pause_btn.visible = (_app_screen == AppScreen.IN_GAME and not ended)
-		pause_btn.text = "▶" if _paused else "⏸"
+		pause_btn.text = "▶" if _paused else "||"
 		pause_btn.tooltip_text = "Spiel fortsetzen" if _paused else "Spiel pausieren"
 		if _paused:
 			pause_btn.add_theme_stylebox_override("normal", _make_button_style(Color(0.68, 0.44, 0.08, 0.98), Color(1.0, 0.86, 0.34, 1.0), 2, 10, 4))
@@ -3857,7 +3900,7 @@ func _sync_pause_ui() -> void:
 	if _pause_overlay_panel != null:
 		_pause_overlay_panel.visible = (_app_screen == AppScreen.IN_GAME and _paused and not ended and not _any_modal_open())
 	if _pause_overlay_lbl != null:
-		_pause_overlay_lbl.text = "⏸  SPIEL PAUSIERT"
+		_pause_overlay_lbl.text = "||  SPIEL PAUSIERT"
 
 
 func _build_postgame_bar() -> void:
@@ -3955,7 +3998,7 @@ func _build_pause_overlay() -> void:
 	m.add_child(v)
 
 	_pause_overlay_lbl = Label.new()
-	_pause_overlay_lbl.text = "⏸  SPIEL PAUSIERT"
+	_pause_overlay_lbl.text = "||  SPIEL PAUSIERT"
 	_pause_overlay_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pause_overlay_lbl.add_theme_font_size_override("font_size", 24)
 	v.add_child(_pause_overlay_lbl)
@@ -4101,19 +4144,19 @@ func _on_music_pressed() -> void:
 	var on := audio_mgr.toggle_music()
 	_sync_music_play_icons()
 	if _mobile_music_btn != null:
-		_mobile_music_btn.text = "Musik: AN ⏸" if on else "Musik: AUS ▶"
+		_mobile_music_btn.text = "Musik: AN ||" if on else "Musik: AUS ▶"
 	_refresh_track_labels()
 
 
 func _sync_music_play_icons() -> void:
 	var on := audio_mgr.music_enabled
 	if music_btn != null:
-		music_btn.text = "♪ ⏸" if on else "♪ ▶"
+		music_btn.text = "♪ ||" if on else "♪ ▶"
 		music_btn.tooltip_text = "Musik pausieren" if on else "Musik fortsetzen"
 	if _theme_quick_play_btn != null:
-		_theme_quick_play_btn.text = "⏸" if on else "▶"
+		_theme_quick_play_btn.text = "||" if on else "▶"
 	if _settings_play_btn != null:
-		_settings_play_btn.text = "⏸" if on else "▶"
+		_settings_play_btn.text = "||" if on else "▶"
 
 
 func _on_new_skirmish_pressed() -> void:
@@ -5111,23 +5154,31 @@ func _build_mobile_ui() -> void:
 	_mobile_menu_btn.pressed.connect(_on_toggle_mobile_menu)
 	top_bar.add_child(_mobile_menu_btn)
 
-	for b in [idle_btn, speed_btn, pause_btn]:
+	for b in [idle_btn, _mobile_base_btn, speed_btn, pause_btn, _mobile_menu_btn]:
 		b.custom_minimum_size = Vector2(92, 50)
+		b.add_theme_font_size_override("font_size", 18)
 	idle_btn.custom_minimum_size = Vector2(108, 50)
+	_mobile_menu_btn.custom_minimum_size = Vector2(96, 50)
+	for k in _res_val_labels:
+		var rlbl := _res_val_labels[k] as Label
+		if rlbl != null:
+			rlbl.add_theme_font_size_override("font_size", 17)
 	top_bar.add_theme_constant_override("separation", 8)
 	hud_label.clip_text = true
 
-	# 2. Build Mobile Menu Drawer Modal
-	_mobile_menu_panel = _make_modal_panel(340.0, 220.0)
+	# 2. Build Mobile Menu Drawer Modal (scrollable so it NEVER overflows on any phone height!)
+	_mobile_menu_panel = _make_modal_panel(360.0, 290.0)
 	var m_margin := MarginContainer.new()
-	m_margin.add_theme_constant_override("margin_left", 18)
-	m_margin.add_theme_constant_override("margin_right", 18)
-	m_margin.add_theme_constant_override("margin_top", 14)
-	m_margin.add_theme_constant_override("margin_bottom", 14)
+	m_margin.add_theme_constant_override("margin_left", 16)
+	m_margin.add_theme_constant_override("margin_right", 16)
+	m_margin.add_theme_constant_override("margin_top", 12)
+	m_margin.add_theme_constant_override("margin_bottom", 12)
 	_mobile_menu_panel.add_child(m_margin)
 
 	var m_vbox := VBoxContainer.new()
-	m_vbox.add_theme_constant_override("separation", 12)
+	m_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	m_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	m_vbox.add_theme_constant_override("separation", 10)
 	m_margin.add_child(m_vbox)
 
 	var m_title := Label.new()
@@ -5135,16 +5186,23 @@ func _build_mobile_ui() -> void:
 	m_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	m_vbox.add_child(m_title)
 
+	var m_scroll := ScrollContainer.new()
+	m_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	m_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	m_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	m_vbox.add_child(m_scroll)
+
 	var m_grid := GridContainer.new()
 	m_grid.columns = 2
-	m_grid.add_theme_constant_override("h_separation", 12)
-	m_grid.add_theme_constant_override("v_separation", 12)
-	m_vbox.add_child(m_grid)
+	m_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	m_grid.add_theme_constant_override("h_separation", 10)
+	m_grid.add_theme_constant_override("v_separation", 8)
+	m_scroll.add_child(m_grid)
 
 	var add_menu_btn := func(txt: String, cb: Callable) -> Button:
 		var btn := Button.new()
 		btn.text = txt
-		btn.custom_minimum_size = Vector2(0, 56)
+		btn.custom_minimum_size = Vector2(0, 48)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.pressed.connect(func() -> void:
 			audio_mgr.play_sfx("UiClick")
@@ -5172,7 +5230,7 @@ func _build_mobile_ui() -> void:
 	_mobile_theme_btn = add_menu_btn.call(theme_loader.theme_display_label(), func() -> void:
 		_on_theme_pressed()
 	)
-	_mobile_music_btn = add_menu_btn.call("Musik: AN ⏸" if audio_mgr.music_enabled else "Musik: AUS ▶", func() -> void:
+	_mobile_music_btn = add_menu_btn.call("Musik: AN ||" if audio_mgr.music_enabled else "Musik: AUS ▶", func() -> void:
 		_on_music_pressed()
 	)
 	add_menu_btn.call("Nächster Musiktitel", func() -> void:
@@ -5210,12 +5268,13 @@ func _build_mobile_ui() -> void:
 
 	var help_lbl := Label.new()
 	help_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD
-	help_lbl.text = "Touch-Steuerung: 1 Finger ziehen = Kamera | 2 Finger = Zoom | Tippen = Wählen & Befehle (Sammeln/Angriff/Marsch) | Doppel-Tippen auf Einheit = Alle gleichen Typs | Lange drücken = Befehl/Info | 'Rahmen' = Auswahlbox."
+	help_lbl.add_theme_font_size_override("font_size", 14)
+	help_lbl.text = "Touch: 1 Finger = Kamera | 2 Finger = Zoom | Tippen = Wählen/Befehl | Doppel-Tippen = Alle gleichen Typs | 'Rahmen' = Auswahlbox."
 	m_vbox.add_child(help_lbl)
 
 	var m_close := Button.new()
 	m_close.text = "Zurück zum Spiel"
-	m_close.custom_minimum_size = Vector2(0, 52)
+	m_close.custom_minimum_size = Vector2(0, 48)
 	m_close.pressed.connect(func() -> void: _mobile_menu_panel.visible = false)
 	m_vbox.add_child(m_close)
 
@@ -5483,7 +5542,7 @@ func _apply_responsive_layout() -> void:
 	# Responsive Modals sized inside Safe Area
 	var mod_hw := minf(safe_w * 0.45, 480.0)
 	var mod_hh := minf(safe_h * 0.44, 320.0)
-	for modal in [_setup_panel, _diplo_panel, _tech_panel, _cheat_panel, _settings_panel, _summary_panel, mp_panel, _save_panel, _history_panel, _pwd_panel, _assets_import_panel]:
+	for modal in [_setup_panel, _diplo_panel, _tech_panel, _cheat_panel, _settings_panel, _summary_panel, mp_panel, _save_panel, _history_panel, _pwd_panel, _assets_import_panel, _mobile_menu_panel]:
 		if modal != null:
 			modal.anchor_left = 0.5
 			modal.anchor_right = 0.5
@@ -7556,7 +7615,7 @@ func _build_settings_panel() -> void:
 	)
 	trk_row.add_child(prev_b)
 	var play_b := Button.new()
-	play_b.text = "⏸" if audio_mgr.music_enabled else "▶"
+	play_b.text = "||" if audio_mgr.music_enabled else "▶"
 	play_b.pressed.connect(_on_music_pressed)
 	_settings_play_btn = play_b
 	trk_row.add_child(play_b)
@@ -8190,7 +8249,7 @@ func _ensure_replay_bar() -> void:
 	hb.add_child(_replay_status_lbl)
 
 	_replay_play_btn = Button.new()
-	_replay_play_btn.text = "⏸ Pause"
+	_replay_play_btn.text = "|| Pause"
 	_replay_play_btn.pressed.connect(func() -> void:
 		audio_mgr.play_sfx("UiClick")
 		_replay_paused = not _replay_paused
@@ -8236,7 +8295,7 @@ func _update_replay_bar() -> void:
 	if _replay_status_lbl != null:
 		_replay_status_lbl.text = "REPLAY (Beobachter) · Runde %d / %d" % [cur, tot]
 	if _replay_play_btn != null:
-		_replay_play_btn.text = "▶ Weiter" if _replay_paused else "⏸ Pause"
+		_replay_play_btn.text = "▶ Weiter" if _replay_paused else "|| Pause"
 	if _replay_speed_btn != null:
 		_replay_speed_btn.text = "%dx" % _replay_speed_mult
 
@@ -8631,7 +8690,7 @@ func _build_theme_quick_panel() -> void:
 	var b_prev := Button.new(); b_prev.text = "⏮"; b_prev.tooltip_text = "Vorheriger Titel"; b_prev.clip_text = true; b_prev.custom_minimum_size = Vector2(0, 28); b_prev.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b_prev.pressed.connect(func() -> void: audio_mgr.prev_music_track(); _refresh_track_labels())
 	tr.add_child(b_prev)
-	var b_play := Button.new(); b_play.text = "⏸" if audio_mgr.music_enabled else "▶"; b_play.tooltip_text = "Musik pausieren / fortsetzen"; b_play.clip_text = true; b_play.custom_minimum_size = Vector2(0, 28); b_play.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var b_play := Button.new(); b_play.text = "||" if audio_mgr.music_enabled else "▶"; b_play.tooltip_text = "Musik pausieren / fortsetzen"; b_play.clip_text = true; b_play.custom_minimum_size = Vector2(0, 28); b_play.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b_play.pressed.connect(_on_music_pressed)
 	_theme_quick_play_btn = b_play
 	tr.add_child(b_play)
