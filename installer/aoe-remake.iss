@@ -1,7 +1,7 @@
 ; Inno Setup Script for AoE 1 Remake (Windows single-file Setup.exe builder)
 [Setup]
 AppName=AoE 1 Remake
-AppVersion=0.5.1
+AppVersion=0.6.0
 DefaultDirName={autopf}\AoE 1 Remake
 DefaultGroupName=AoE 1 Remake
 PrivilegesRequired=lowest

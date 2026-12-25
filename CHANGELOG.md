@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-25
+
+### Classic 1997 Gameplay Parity, Performance & UX Overhaul
+- **CD-Parity Research Tree, Scenarios & Scenario Editor (`aoe-sim`, `aoe-godot`, `scenario_editor.gd`, `tools/`)**:
+  - Added authentic 1997 timed research queues on buildings (full 71-entry CD verification via `tools/read_classic_research.py`), prerequisite checks (2 distinct buildings per age), full resource refund on cancel, and clear visual readiness/deficit indicators.
+  - Added support for all 24 classic multiplayer scenarios (`tools/extract_classic.py`), authentic German 1997 age names (*Nomade → Altsteinzeit → Jungsteinzeit → Bronzezeit → Eisenzeit → Nach-Eisenzeit*), Farthest-Point slot spreading when playing fewer players on 8-player maps, `fixed_positions`, and a built-in Scenario Editor (`scenario_editor.gd`).
+- **Nomad Start Mode (`aoe-sim`, `main.gd`)**:
+  - Added full `StartingAge::Nomad` and `StartingResources::Nomad` support: spawns 3 scattered villagers on walkable non-forest tiles, unlocks Town Center construction without Government Center, and lets AI players bootstrap their starting Town Center.
+- **Combat, Wildlife, Projectiles & Construction Polish (`aoe-sim`, `iso_renderer.gd`, `audio_manager.gd`)**:
+  - Watch Tower *Alchemy* +1 damage, flaming arrows/bolts/boulders, catapult impact explosions (`SLP 409`), catapult auto-aggro against buildings, and authentic Priest faith recharge cooldown (50 s / 25 s with *Fanaticism*).
+  - Authentic `BigDaddy` (*Winsett's_Z*: 3.0 s reload, 10 armor, 15 range, 2.5 splash), villager auto-retaliation against predators, military attacking/defending against wildlife, Lions/Crocodiles yielding 100 meat, authentic carcass-to-skeleton & soldier rotting-to-skeleton decay, `GatherButcher` sound, 5-angle soaring Eagles (`SLP 404`), centered building footprints, and 4-stage construction sites (`SLP 256/258/261/489/356`).
+- **Authentic Explored Fog-of-War Building Memory (`aoe-sim`)**:
+  - In `Explored` mode, enemy buildings remain hidden until scouted and freeze at their last-observed state when leaving line of sight, updating only when re-scouted.
+- **Major Performance Boost & Video Settings (`aoe-sim`, `iso_renderer.gd`, `main.gd`)**:
+  - Eliminated large-map frame drops (e.g. *Am Scheideweg*) via O(1) spatial static resource lookup (`find_nearest_static_resource()`), fog-independent static world caching, and configurable Video & Performance settings (VSync, FPS cap, water animation, soaring birds, fast slopes, chunk budget).
+- **HUD Zoom up to 200 %, Wall Line-Dragging & QoL (`main.gd`, `classic_slider.gd`, `stats_chart.gd`, `camera_controller.gd`)**:
+  - Re-baselined default HUD zoom (`150 %` → new `100 %`) and expanded the HUD & Cursor Zoom slider to **`60 % – 200 %`** with adaptive 2-row TopBar, uncapped ActionGrid/building tiles, scaled corner badges, sliders, tooltips, chat, debug overlay, and mouse cursors (including authentic white-cross artifact cursor `SLP 51000`).
+  - Added Clash-of-Clans-style continuous wall line dragging with corner clicks (stays active until `ESC`/right-click), 5-tab categorized Settings, edge-scroll speed & zoom-to-cursor options, instant loading screen, minimap scoreboard toggle with 4 s hover afterglow, dynamic chat placement above the bottom HUD, multiplayer auto-login, and full world settings in MP lobbies.
+- **Documentation & Reverse-Engineering**:
+  - Added generic Linux/Wine setup guide (`docs/LINUX_WINE_ORIGINAL_AOE.md`) and original CD reverse-engineering reference documentation (`docs/cd/`).
+
 ## [0.5.1] - 2026-12-22
 
 ### Visual, UX & Android/GrapheneOS Polish

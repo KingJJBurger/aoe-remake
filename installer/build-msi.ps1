@@ -1,7 +1,7 @@
 param(
     [string]$SourceDir = "dist\AoE-Remake-Windows-x64",
     [string]$OutMsi = "dist\AoE-Remake-Windows-x64.msi",
-    [string]$AppVersion = "0.5.1"
+    [string]$AppVersion = "0.6.0"
 )
 
 $ErrorActionPreference = "Stop"
