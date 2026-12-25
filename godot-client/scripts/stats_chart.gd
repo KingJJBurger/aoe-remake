@@ -22,7 +22,7 @@ var ui_scale: float = 1.0
 
 
 func set_ui_scale(new_scale: float) -> void:
-	var clamped := clampf(new_scale, 0.80, 1.80)
+	var clamped := clampf(new_scale, 0.80, 3.00)
 	if absf(clamped - ui_scale) > 0.01:
 		ui_scale = clamped
 		queue_redraw()
@@ -41,7 +41,7 @@ func _draw() -> void:
 	if w < 80.0 or h < 60.0:
 		return
 
-	var sc := clampf(ui_scale, 0.80, 1.80)
+	var sc := clampf(ui_scale, 0.80, 3.00)
 	var fsize := int(round(15.0 * sc))
 	var pad_l := roundf(62.0 * sc)
 	var pad_r := roundf(22.0 * sc)

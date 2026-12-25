@@ -34,7 +34,7 @@ func set_value_no_signal(v: float) -> void:
 
 func set_theme_style(sandstone: bool, ui_scale: float = 1.0) -> void:
 	is_sandstone = sandstone
-	var sc := clampf(ui_scale, 0.80, 1.50)
+	var sc := clampf(ui_scale, 0.80, 3.00)
 	custom_minimum_size = Vector2(180.0, roundf(34.0 * sc))
 	queue_redraw()
 
@@ -64,7 +64,7 @@ func _display_text() -> String:
 
 
 func _update_from_x(local_x: float) -> void:
-	var thumb_w := clampf(size.y * 0.48, 12.0, 20.0)
+	var thumb_w := clampf(size.y * 0.48, 12.0, 34.0)
 	var usable := maxf(size.x - thumb_w, 1.0)
 	var t := clampf((local_x - thumb_w * 0.5) / usable, 0.0, 1.0)
 	var nv := _snap(min_value + t * (max_value - min_value))
@@ -165,7 +165,7 @@ func _draw() -> void:
 	draw_rect(rect, track_border, false, 2.0)
 
 	# 2. Raised button-styled thumb grabber
-	var thumb_w := clampf(rect.size.y * 0.48, 12.0, 20.0)
+	var thumb_w := clampf(rect.size.y * 0.48, 12.0, 34.0)
 	var tx := _ratio() * maxf(rect.size.x - thumb_w, 0.0)
 	var trect := Rect2(tx, 0.0, thumb_w, rect.size.y)
 	draw_rect(trect, thumb_bg, true)

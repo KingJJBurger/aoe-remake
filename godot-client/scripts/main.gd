@@ -233,6 +233,8 @@ var _top_zone_res: PanelContainer
 var _top_zone_age: PanelContainer
 var _top_zone_clock: PanelContainer
 var _top_btns_sep: ColorRect
+var _top_btn_bar: HBoxContainer
+var _top_two_row_mode: bool = false
 var _res_val_labels: Dictionary = {}  # "wood","food","gold","stone","pop","age","clock" -> Label
 var _res_icon_rects: Dictionary = {}  # key -> TextureRect
 var _sel_portrait_row: HBoxContainer
@@ -345,7 +347,9 @@ var _settings_sp_box: HBoxContainer
 var _settings_mp_box: HBoxContainer
 var _settings_postgame_box: HBoxContainer
 var _settings_tabs: TabContainer
+const HUD_ZOOM_MIN := 0.90
 const HUD_ZOOM_BASE := 1.50
+const HUD_ZOOM_MAX := 3.00
 var _settings_hud_zoom_slider: Control
 var _hud_zoom: float = 1.50
 var _hover_rtl: RichTextLabel
@@ -680,7 +684,7 @@ func _ready() -> void:
 		elif arg.begins_with("--hud-zoom="):
 			var hz := arg.substr("--hud-zoom=".length())
 			if hz.is_valid_float():
-				_cli_hud_zoom = clampf(float(hz), 0.80, 1.95)
+				_cli_hud_zoom = clampf(float(hz), 0.80, HUD_ZOOM_MAX)
 		elif arg.begins_with("--cam-zoom="):
 			var cz := arg.substr("--cam-zoom=".length())
 			if cz.is_valid_float():
@@ -907,6 +911,8 @@ func _has_intro_video() -> bool:
 func _set_ingame_hud_visible(vis: bool) -> void:
 	top_bar_bg.visible = vis
 	top_bar.visible = vis
+	if _top_btn_bar != null:
+		_top_btn_bar.visible = vis and _top_two_row_mode
 	bottom_bar.visible = vis
 	var is_mp := bridge.is_multiplayer_active()
 	if new_game_btn != null:
@@ -1709,8 +1715,8 @@ func _update_hover_tooltip() -> void:
 	renderer.hovered_entity = {}
 	var z := _effective_hud_zoom()
 	var vp_h := get_viewport_rect().size.y
-	var top_h := 44.0 * z
-	var bot_h := 188.0 * z
+	var top_h := top_bar_bg.offset_bottom if top_bar_bg != null else roundf(44.0 * _hud_bar_zoom())
+	var bot_h := -bottom_bar.offset_top if bottom_bar != null else roundf(188.0 * _hud_bar_zoom())
 	var tip := ""
 	if over_action_btn:
 		if hovered.has_meta("production"):
@@ -1730,7 +1736,8 @@ func _update_hover_tooltip() -> void:
 			var fs := int(round(13.0 * z))
 			_hover_rtl.add_theme_font_size_override("normal_font_size", fs)
 			_hover_rtl.add_theme_font_size_override("bold_font_size", fs + 2)
-			_hover_rtl.custom_minimum_size = Vector2(clampf(roundf(235.0 * z), 210.0, 460.0), 0.0)
+			var max_hw := maxf(240.0, get_viewport_rect().size.x * 0.65)
+			_hover_rtl.custom_minimum_size = Vector2(clampf(roundf(235.0 * z), 210.0, minf(720.0, max_hw)), 0.0)
 			_hover_rtl.text = _format_hover_bbcode(tip)
 		hover_panel.visible = true
 		hover_panel.move_to_front()
@@ -3402,8 +3409,11 @@ func _action_tile_size() -> Vector2:
 		var z := _effective_hud_zoom()
 		return Vector2(roundf(114.0 * z), roundf(48.0 * z))
 	# Authentic 1997 proportions: large icon-first square tiles, STRICTLY max 2 rows inside BottomBar!
-	var bot_h := roundf(188.0 * _hud_zoom)
-	var s := clampf(floorf((bot_h - 28.0) * 0.5), 54.0, 114.0)
+	# Scales linearly with HUD zoom all the way up to 200% (3.00x) with no premature 114px cap!
+	var bar_z := _hud_bar_zoom()
+	var bot_h := -bottom_bar.offset_top if (bottom_bar != null and bottom_bar.offset_top < -100.0) else roundf(188.0 * bar_z)
+	var eff_z := bot_h / 188.0
+	var s := clampf(floorf((bot_h - roundf(28.0 * eff_z)) * 0.5), 54.0, 260.0)
 	return Vector2(s, s)
 
 
@@ -3424,22 +3434,24 @@ func _sync_action_grid_columns() -> void:
 func _add_tile_corner_badge(btn: Button, badge_text: String, badge_col: Color) -> void:
 	if _is_touch_ui or badge_text.is_empty():
 		return
+	var z := _effective_hud_zoom()
 	var b := Label.new()
 	b.text = badge_text
+	b.set_meta("_tile_badge", true)
 	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.anchor_left = 1.0
 	b.anchor_right = 1.0
 	b.anchor_top = 0.0
 	b.anchor_bottom = 0.0
-	b.offset_left = -28.0
-	b.offset_right = -3.0
-	b.offset_top = 2.0
-	b.offset_bottom = 22.0
+	b.offset_left = -roundf(28.0 * z)
+	b.offset_right = -roundf(3.0 * z)
+	b.offset_top = roundf(2.0 * z)
+	b.offset_bottom = roundf(22.0 * z)
 	b.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	b.add_theme_font_size_override("font_size", int(round(12.0 * _hud_zoom)))
+	b.add_theme_font_size_override("font_size", int(round(12.0 * z)))
 	b.add_theme_color_override("font_color", badge_col)
 	b.add_theme_color_override("font_outline_color", Color(0.05, 0.03, 0.01, 0.95))
-	b.add_theme_constant_override("outline_size", 3)
+	b.add_theme_constant_override("outline_size", maxi(2, int(round(2.5 * z))))
 	btn.add_child(b)
 
 
@@ -3470,7 +3482,7 @@ func _style_hud_action_button(btn: Button, icon_key: String, tip: String) -> voi
 	else:
 		btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	btn.add_theme_font_size_override("font_size", 15 if _is_touch_ui else int(round(12.0 * _hud_zoom)))
+	btn.add_theme_font_size_override("font_size", 15 if _is_touch_ui else int(round(12.0 * _effective_hud_zoom())))
 	if theme_loader.is_sandstone_hud():
 		# 1997 button design: identical brightness on hover, uniform +3px outward expansion on all 4 sides!
 		var st_n := UiThemeManagerScript.make_flat(Color(0.90, 0.82, 0.65, 0.99), Color(0.36, 0.24, 0.10, 1.0), 2, 4, 4, 4, 0.0)
@@ -6206,7 +6218,7 @@ func _apply_responsive_layout() -> void:
 	var ins_b: float = ins["bottom"]
 	var safe_w := maxf(vp.x - ins_l - ins_r, 480.0)
 	var safe_h := maxf(vp.y - ins_t - ins_b, 320.0)
-	var top_fit := minf(z, clampf(safe_w / 920.0, 0.72, 1.35))
+	var top_fit := minf(z, clampf(safe_w / 920.0, 0.72, 2.20))
 
 	# TopBar scaled smoothly with _hud_zoom!
 	var top_h := clampf(roundf(44.0 * z), 34.0, safe_h * 0.16)
@@ -7322,6 +7334,8 @@ func _apply_unified_ui_theme() -> void:
 		bottom_bar.theme = th
 	if top_bar != null:
 		top_bar.theme = th
+	if _top_btn_bar != null:
+		_top_btn_bar.theme = th
 	if _mp_slots_frame != null:
 		_mp_slots_frame.add_theme_stylebox_override("panel", inner_sb)
 
@@ -7363,9 +7377,9 @@ func _apply_unified_ui_theme() -> void:
 	if _touch_confirm_bar != null:
 		_touch_confirm_bar.theme = th
 		UiThemeManagerScript.wire_button_click_sfx(_touch_confirm_bar, click_cb)
-	for sl in [_settings_music_slider, _settings_sfx_slider, _settings_hud_zoom_slider]:
+	for sl in [_settings_music_slider, _settings_sfx_slider, _settings_hud_zoom_slider, _settings_chunk_budget_slider, _settings_edge_scroll_slider]:
 		if sl != null:
-			sl.set_theme_style(orig, _hud_zoom)
+			sl.set_theme_style(orig, _effective_hud_zoom())
 	_render_update_notes_markdown()
 
 
@@ -7638,8 +7652,9 @@ func _update_score_overlay() -> void:
 	_score_lbl.text = "\n".join(lines)
 	_score_panel.reset_size()
 	var z := _effective_hud_zoom()
-	var bot_h := roundf(188.0 * z)
-	var pw := clampf(roundf(250.0 * z), 210.0, 440.0)
+	var bot_h := -bottom_bar.offset_top if bottom_bar != null else roundf(188.0 * _hud_bar_zoom())
+	var max_sw := maxf(240.0, get_viewport_rect().size.x * 0.65)
+	var pw := clampf(roundf(250.0 * z), 210.0, minf(750.0, max_sw))
 	_score_panel.custom_minimum_size = Vector2(pw, 0.0)
 	var ph := maxf(_score_panel.size.y, 40.0)
 	_score_panel.offset_right = -10.0
@@ -7652,8 +7667,8 @@ func _sync_chat_feed_layout() -> void:
 	if _chat_feed_panel == null or _chat_feed_scroll == null or _chat_feed_lbl == null:
 		return
 	var z := _effective_hud_zoom()
-	var top_h := roundf(44.0 * z)
-	var bot_h := roundf(188.0 * z)
+	var top_h := top_bar_bg.offset_bottom if top_bar_bg != null else roundf(44.0 * _hud_bar_zoom())
+	var bot_h := -bottom_bar.offset_top if bottom_bar != null else roundf(188.0 * _hud_bar_zoom())
 	var chat_w := clampf(roundf(440.0 * z), 320.0, maxf(320.0, get_viewport_rect().size.x - 24.0))
 	var bar_h := roundf(58.0 * z)
 	_chat_feed_panel.offset_left = 12.0
@@ -8551,16 +8566,16 @@ func _build_settings_panel() -> void:
 	# --- TAB 2: HUD & Oberfläche ---
 	var hud_v: VBoxContainer = make_settings_tab.call("HUD & Oberfläche")
 
-	# HUD-Zoom slider: old 150% (1.50x) is now the 100% default baseline!
+	# HUD-Zoom slider: old 150% (1.50x) is now the 100% default baseline; range 60%..200% (0.90..3.00)!
 	_settings_hud_zoom_slider = ClassicSliderScript.new()
-	_settings_hud_zoom_slider.min_value = 0.90
-	_settings_hud_zoom_slider.max_value = 1.95
+	_settings_hud_zoom_slider.min_value = HUD_ZOOM_MIN
+	_settings_hud_zoom_slider.max_value = HUD_ZOOM_MAX
 	_settings_hud_zoom_slider.step = 0.075
 	_settings_hud_zoom_slider.label_prefix = "HUD- & Cursor-Zoom"
 	_settings_hud_zoom_slider.value_formatter = func(v: float) -> String: return "%d%%" % int(round((v / HUD_ZOOM_BASE) * 100.0))
 	_settings_hud_zoom_slider.set_value_no_signal(_hud_zoom)
 	_settings_hud_zoom_slider.drag_ended.connect(func(v: float) -> void:
-		_hud_zoom = clampf(v, 0.90, 1.95)
+		_hud_zoom = clampf(v, HUD_ZOOM_MIN, HUD_ZOOM_MAX)
 		_apply_unified_ui_theme()
 		_apply_hud_zoom()
 		_rebuild_action_panel(true)
@@ -10182,7 +10197,7 @@ func _load_encrypted_settings() -> void:
 	if parsed.has("colorblind_mode"):
 		_colorblind_mode = bool(parsed["colorblind_mode"])
 	if parsed.has("hud_zoom"):
-		_hud_zoom = clampf(float(parsed["hud_zoom"]), 0.90, 1.95)
+		_hud_zoom = clampf(float(parsed["hud_zoom"]), HUD_ZOOM_MIN, HUD_ZOOM_MAX)
 	if parsed.has("edge_scroll_speed") and camera != null:
 		camera.edge_scroll_speed = clampf(float(parsed["edge_scroll_speed"]), 0.0, 1600.0)
 	if parsed.has("zoom_to_cursor") and camera != null:
@@ -10709,16 +10724,62 @@ func _apply_video_settings() -> void:
 
 
 func _effective_hud_zoom() -> float:
-	var z := clampf(_hud_zoom, 0.90, 1.95)
+	return clampf(_hud_zoom, HUD_ZOOM_MIN, HUD_ZOOM_MAX)
+
+
+func _hud_bar_zoom() -> float:
+	var z := _effective_hud_zoom()
 	if get_viewport() != null:
 		var vp_h := get_viewport().get_visible_rect().size.y
 		if vp_h > 100.0:
-			z = minf(z, clampf(vp_h / 520.0, 0.90, 1.95))
+			# Allow full 200% (3.00x) on 1080p+, while preserving map playability on smaller windows.
+			z = minf(z, clampf((vp_h * 0.76) / 232.0, HUD_ZOOM_MIN, HUD_ZOOM_MAX))
 	return z
+
+
+func _top_bar_action_buttons() -> Array[Button]:
+	var out: Array[Button] = []
+	for b in [idle_btn, speed_btn, pause_btn, _autofarm_btn, tech_btn, diplo_btn, theme_btn, _theme_drop_btn, music_btn, new_game_btn, mp_toggle_btn, _settings_btn]:
+		if b != null:
+			out.append(b)
+	return out
+
+
+func _sync_top_bar_rows(two_row: bool) -> void:
+	if _is_touch_ui or top_bar == null:
+		return
+	if two_row and _top_btn_bar == null:
+		_top_btn_bar = HBoxContainer.new()
+		_top_btn_bar.name = "TopBtnBar"
+		_top_btn_bar.anchor_left = 0.0
+		_top_btn_bar.anchor_right = 1.0
+		_top_btn_bar.anchor_top = 0.0
+		_top_btn_bar.anchor_bottom = 0.0
+		_top_btn_bar.offset_left = 8.0
+		_top_btn_bar.offset_right = -8.0
+		_top_btn_bar.alignment = BoxContainer.ALIGNMENT_END
+		_top_btn_bar.add_theme_constant_override("separation", 6)
+		_top_btn_bar.theme = top_bar.theme
+		canvas_layer.add_child(_top_btn_bar)
+		canvas_layer.move_child(_top_btn_bar, top_bar.get_index() + 1)
+	if _top_two_row_mode == two_row:
+		if _top_btn_bar != null:
+			_top_btn_bar.visible = top_bar.visible and two_row
+		return
+	_top_two_row_mode = two_row
+	var target_parent: Node = _top_btn_bar if two_row else top_bar
+	for b in _top_bar_action_buttons():
+		if b.get_parent() != target_parent:
+			b.reparent(target_parent, false)
+	if _top_btns_sep != null:
+		_top_btns_sep.visible = not two_row
+	if _top_btn_bar != null:
+		_top_btn_bar.visible = top_bar.visible and two_row
 
 
 func _apply_hud_zoom() -> void:
 	var z := _effective_hud_zoom()
+	var bar_z := _hud_bar_zoom()
 	if _settings_hud_zoom_slider != null and absf(_settings_hud_zoom_slider.value - _hud_zoom) > 0.01:
 		_settings_hud_zoom_slider.set_value_no_signal(_hud_zoom)
 
@@ -10730,20 +10791,41 @@ func _apply_hud_zoom() -> void:
 		_apply_responsive_layout()
 		return
 
-	# Top bar & bottom HUD scale uniformly with HUD zoom (old 150% is now 100% baseline!)
-	var top_h := roundf(44.0 * z)
-	var bot_h := roundf(188.0 * z)
+	var vp_sz := get_viewport().get_visible_rect().size if get_viewport() != null else Vector2(1280.0, 720.0)
+	var vp_w_now := vp_sz.x
+	var vp_h_now := vp_sz.y
+
+	# Adaptive 1-row / 2-row TopBar so fonts, icons & buttons zoom smoothly up to 200% (3.00x) without clipping!
+	var two_row := (1240.0 * z > vp_w_now)
+	_sync_top_bar_rows(two_row)
+
+	var res_fit := z if not two_row else minf(z, clampf((vp_w_now - 36.0) / 580.0, 0.72, HUD_ZOOM_MAX))
+	var btn_fit := z if not two_row else minf(z, clampf((vp_w_now - 36.0) / 730.0, 0.72, HUD_ZOOM_MAX))
+
+	var row1_h := roundf(44.0 * bar_z) if not two_row else roundf(40.0 * res_fit)
+	var row2_h := 0.0 if not two_row else roundf(36.0 * btn_fit)
+	var top_h := row1_h if not two_row else (row1_h + row2_h + 6.0)
+	var bot_h := roundf(188.0 * bar_z)
+	if vp_h_now > 100.0 and (top_h + bot_h) > vp_h_now * 0.76:
+		var avail_bot := maxf(roundf(140.0), vp_h_now * 0.76 - top_h)
+		bot_h = minf(bot_h, avail_bot)
+
 	if top_bar_bg != null:
 		top_bar_bg.offset_bottom = top_h
 	if top_bar != null:
-		top_bar.offset_top = roundf(3.0 * z)
-		top_bar.offset_bottom = top_h - roundf(3.0 * z)
+		top_bar.offset_top = roundf(3.0 * minf(bar_z, res_fit))
+		top_bar.offset_bottom = row1_h - roundf(2.0 * minf(bar_z, res_fit))
+		top_bar.add_theme_constant_override("separation", maxi(4, int(round(5.0 * res_fit))))
+	if _top_btn_bar != null and two_row:
+		_top_btn_bar.offset_top = row1_h + 2.0
+		_top_btn_bar.offset_bottom = top_h - 3.0
+		_top_btn_bar.add_theme_constant_override("separation", maxi(3, int(round(4.0 * btn_fit))))
+		_top_btn_bar.visible = top_bar.visible
 	if _postgame_bar != null:
 		_postgame_bar.offset_top = top_h + 8.0
 		_postgame_bar.offset_bottom = top_h + 8.0 + roundf(44.0 * z)
 	if _theme_quick_panel != null:
-		var vp_w := get_viewport().get_visible_rect().size.x if get_viewport() != null else 1280.0
-		var qw := clampf(roundf(340.0 * z), 300.0, minf(480.0, maxf(260.0, vp_w - 24.0)))
+		var qw := clampf(roundf(340.0 * z), 300.0, maxf(260.0, vp_w_now - 24.0))
 		_theme_quick_panel.custom_minimum_size = Vector2(qw, 0.0)
 		_theme_quick_panel.offset_right = -12.0
 		_theme_quick_panel.offset_left = -(qw + 12.0)
@@ -10754,16 +10836,19 @@ func _apply_hud_zoom() -> void:
 	var orig_hud := theme_loader.is_sandstone_hud()
 	if bottom_bar != null:
 		bottom_bar.offset_top = -bot_h
+	var eff_bot_z := bot_h / 188.0
+	var max_left_w := roundf(vp_w_now * 0.25)
+	var max_mm_w := roundf(vp_w_now * 0.30)
 	if _bot_left_orig_wrap != null:
-		# Keep original 1997 left box generous & readable while cleanly zoomable with HUD zoom!
-		var left_w := roundf(256.0 * z) if orig_hud else roundf(265.0 * z)
+		# Keep original 1997 left box generous & readable while guaranteeing >=45% width for ActionGrid!
+		var left_w := minf(roundf(256.0 * eff_bot_z) if orig_hud else roundf(265.0 * eff_bot_z), max_left_w)
 		_bot_left_orig_wrap.custom_minimum_size = Vector2(left_w, 0.0)
 		if left_info != null:
 			left_info.custom_minimum_size = Vector2.ZERO
 	elif left_info != null:
-		left_info.custom_minimum_size = Vector2(roundf(265.0 * z), 0.0)
+		left_info.custom_minimum_size = Vector2(minf(roundf(265.0 * eff_bot_z), max_left_w), 0.0)
 	if _bot_mid_margin != null:
-		var m_pad := int(round(10.0 * z)) if orig_hud else 0
+		var m_pad := int(round(10.0 * eff_bot_z)) if orig_hud else 0
 		_bot_mid_margin.add_theme_constant_override("margin_left", m_pad)
 		_bot_mid_margin.add_theme_constant_override("margin_right", m_pad)
 		_bot_mid_margin.add_theme_constant_override("margin_top", m_pad)
@@ -10771,13 +10856,20 @@ func _apply_hud_zoom() -> void:
 	if _minimap_orig_frame != null:
 		if orig_hud and _orig_bot_right_tex != null:
 			# Exact 240:126 aspect ratio lock so the 2:1 diamond minimap fits the original 1997 cutout pixel-accurately at ANY zoom!
-			_minimap_orig_frame.custom_minimum_size = Vector2(roundf(240.0 * bot_h / 126.0), bot_h)
+			var mm_w := minf(roundf(240.0 * bot_h / 126.0), max_mm_w)
+			var mm_h := minf(bot_h, roundf(mm_w * 126.0 / 240.0))
+			_minimap_orig_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER if mm_h < bot_h - 1.0 else Control.SIZE_EXPAND_FILL
+			_minimap_orig_frame.custom_minimum_size = Vector2(mm_w, mm_h)
 		else:
-			_minimap_orig_frame.custom_minimum_size = Vector2(roundf(320.0 * z), roundf(168.0 * z))
+			var dk_mm_w := minf(roundf(320.0 * eff_bot_z), max_mm_w)
+			var dk_mm_h := minf(roundf(168.0 * eff_bot_z), roundf(dk_mm_w * 168.0 / 320.0))
+			_minimap_orig_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER if dk_mm_h < bot_h - 1.0 else Control.SIZE_EXPAND_FILL
+			_minimap_orig_frame.custom_minimum_size = Vector2(dk_mm_w, dk_mm_h)
 		if minimap != null:
 			minimap.custom_minimum_size = Vector2.ZERO
 	elif minimap != null:
-		minimap.custom_minimum_size = Vector2(roundf(320.0 * z), roundf(168.0 * z))
+		var fb_mm_w := minf(roundf(320.0 * eff_bot_z), max_mm_w)
+		minimap.custom_minimum_size = Vector2(fb_mm_w, roundf(fb_mm_w * 168.0 / 320.0))
 	if _bot_mid_orig_bg != null:
 		_bot_mid_orig_bg.queue_redraw()
 	if objective_label != null:
@@ -10785,49 +10877,46 @@ func _apply_hud_zoom() -> void:
 		objective_label.offset_bottom = top_h + 34.0 * z
 		objective_label.add_theme_font_size_override("font_size", int(round(16.0 * z)))
 
-	var vp_w_now := get_viewport().get_visible_rect().size.x if get_viewport() != null else 1280.0
-	var top_fit := minf(z, clampf(vp_w_now / 1500.0, 0.72, 1.50))
-	# Resource icons significantly larger relative to top bar height (~64% of bar height!)
-	var res_fs := int(round(15.0 * top_fit))
-	var ico_sz := roundf(27.0 * top_fit)
+	# Resource icons & text scale smoothly all the way to 200% (3.00x)!
+	var res_fs := int(round(15.0 * res_fit))
+	var ico_sz := roundf(27.0 * res_fit)
 	for k in _res_val_labels:
 		var lbl: Label = _res_val_labels[k]
 		if lbl != null:
 			lbl.add_theme_font_size_override("font_size", res_fs + (1 if k == "age" else (-1 if k == "clock" else 0)))
 	if _top_zone_clock != null:
-		_top_zone_clock.custom_minimum_size = Vector2(roundf(104.0 * top_fit), 0.0)
+		_top_zone_clock.custom_minimum_size = Vector2(roundf(104.0 * res_fit), 0.0)
 	for k in _res_icon_rects:
 		var tr: TextureRect = _res_icon_rects[k]
 		if tr != null:
 			tr.custom_minimum_size = Vector2(ico_sz, ico_sz)
-	# Deterministic fixed max-label widths + generous left/right horizontal padding so TopBar buttons NEVER shift and ALWAYS fit >= 1280px!
+	# TopBar action buttons scale smoothly with btn_fit (full 200% on 1440p+, up to ~170% on 1080p in 2-row mode!)
 	var fixed_btn_widths := {
-		idle_btn: roundf(94.0 * top_fit),
-		speed_btn: roundf(52.0 * top_fit),
-		pause_btn: roundf(38.0 * top_fit),
-		_autofarm_btn: roundf(80.0 * top_fit),
-		tech_btn: roundf(54.0 * top_fit),
-		diplo_btn: roundf(58.0 * top_fit),
-		theme_btn: roundf(62.0 * top_fit),
-		_theme_drop_btn: roundf(28.0 * top_fit),
-		music_btn: roundf(50.0 * top_fit),
-		new_game_btn: roundf(60.0 * top_fit),
-		mp_toggle_btn: roundf(44.0 * top_fit),
-		_settings_btn: roundf(78.0 * top_fit),
+		idle_btn: roundf(94.0 * btn_fit),
+		speed_btn: roundf(52.0 * btn_fit),
+		pause_btn: roundf(38.0 * btn_fit),
+		_autofarm_btn: roundf(80.0 * btn_fit),
+		tech_btn: roundf(54.0 * btn_fit),
+		diplo_btn: roundf(58.0 * btn_fit),
+		theme_btn: roundf(62.0 * btn_fit),
+		_theme_drop_btn: roundf(28.0 * btn_fit),
+		music_btn: roundf(50.0 * btn_fit),
+		new_game_btn: roundf(60.0 * btn_fit),
+		mp_toggle_btn: roundf(44.0 * btn_fit),
+		_settings_btn: roundf(78.0 * btn_fit),
 	}
-	for b in [idle_btn, speed_btn, pause_btn, _autofarm_btn, tech_btn, diplo_btn, theme_btn, _theme_drop_btn, music_btn, new_game_btn, mp_toggle_btn, _settings_btn]:
-		if b != null:
-			b.add_theme_font_size_override("font_size", int(round(13.5 * top_fit)))
-			b.custom_minimum_size = Vector2(float(fixed_btn_widths.get(b, 52.0 * top_fit)), 0.0)
+	for b in _top_bar_action_buttons():
+		b.add_theme_font_size_override("font_size", int(round(13.5 * btn_fit)))
+		b.custom_minimum_size = Vector2(float(fixed_btn_widths.get(b, 52.0 * btn_fit)), 0.0)
 
 	# Scale framed Left Selection Card portrait, HP bar & typography
 	if _sel_portrait != null and _sel_portrait.get_parent() is Control:
-		var ps := roundf(66.0 * z)
+		var ps := roundf(66.0 * eff_bot_z)
 		(_sel_portrait.get_parent() as Control).custom_minimum_size = Vector2(ps, ps)
 	if _sel_title_lbl != null:
 		_sel_title_lbl.add_theme_font_size_override("font_size", int(round(17.0 * z)))
 	if _sel_hp_bar != null and _sel_hp_bar.get_parent() is Control:
-		(_sel_hp_bar.get_parent() as Control).custom_minimum_size = Vector2(0.0, roundf(20.0 * z))
+		(_sel_hp_bar.get_parent() as Control).custom_minimum_size = Vector2(0.0, roundf(20.0 * eff_bot_z))
 	if _sel_hp_lbl != null:
 		_sel_hp_lbl.add_theme_font_size_override("font_size", int(round(13.0 * z)))
 	if selection_label != null:
@@ -10837,12 +10926,27 @@ func _apply_hud_zoom() -> void:
 	if _sel_stats_lbl != null:
 		_sel_stats_lbl.add_theme_font_size_override("font_size", int(round(14.0 * z)))
 
-	# Scale all existing ActionGrid tiles live with HUD zoom (max 2 rows!)
+	# Scale all existing ActionGrid tiles, labels & corner badges live with HUD zoom (max 2 rows!)
 	if action_grid != null:
+		var gsep := maxi(4, int(round(4.0 * eff_bot_z)))
+		action_grid.add_theme_constant_override("h_separation", gsep)
+		action_grid.add_theme_constant_override("v_separation", gsep)
 		var tsz := _action_tile_size()
+		var tile_fs := int(round(12.0 * z))
 		for ch in action_grid.get_children():
 			if ch is Button:
-				(ch as Button).custom_minimum_size = tsz
+				var ab := ch as Button
+				ab.custom_minimum_size = tsz
+				ab.add_theme_font_size_override("font_size", tile_fs)
+				for sub in ab.get_children():
+					if sub is Label and sub.has_meta("_tile_badge"):
+						var bl := sub as Label
+						bl.offset_left = -roundf(28.0 * z)
+						bl.offset_right = -roundf(3.0 * z)
+						bl.offset_top = roundf(2.0 * z)
+						bl.offset_bottom = roundf(22.0 * z)
+						bl.add_theme_font_size_override("font_size", tile_fs)
+						bl.add_theme_constant_override("outline_size", maxi(2, int(round(2.5 * z))))
 		_sync_action_grid_columns()
 	_refresh_selection_portrait()
 
@@ -10888,7 +10992,7 @@ func _apply_hud_zoom() -> void:
 
 
 func _get_scaled_cursor(cursor_key: String) -> Dictionary:
-	var scale_f := clampf(_effective_hud_zoom(), 0.90, 2.0)
+	var scale_f := clampf(_effective_hud_zoom(), HUD_ZOOM_MIN, HUD_ZOOM_MAX)
 	if absf(scale_f - _scaled_cursors_zoom) > 0.02:
 		_scaled_cursors.clear()
 		_scaled_cursors_zoom = scale_f
