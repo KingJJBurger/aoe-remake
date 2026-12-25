@@ -35,9 +35,15 @@ typedef struct {
 } Scenario;
 typedef struct { uint8_t terrain, height_candidate, UNKNOWN2; } Cell; // 0,1,2
 typedef struct {
-    float x,y,z; uint32_t instance; uint16_t type; // 0,4,8,12,16
+    float x,y,z; int32_t instance; uint16_t type; // 0,4,8,12,16
     uint8_t UNKNOWN18; float UNKNOWN19;            // 18,19
 } Placement;
+typedef struct {
+    uint16_t length; char name[10]; float UNKNOWN12,UNKNOWN16;
+    int16_t UNKNOWN20,UNKNOWN22; uint8_t UNKNOWN24; uint16_t count;
+    uint8_t UNKNOWN27[9]; int32_t UNKNOWN36[9]; float UNKNOWN72;
+    uint32_t extra;
+} ScenarioPlayer;
 #pragma pack(pop)
 
 #pragma pack(push,1)
@@ -63,7 +69,14 @@ typedef struct {
 typedef struct {
     uint8_t type; uint16_t len,id; int16_t text,text2,category; // 0,1,3,5,7,9
     uint8_t UNKNOWN11[7]; int16_t hp; float sight;              // 11,18,20
-    uint8_t UNKNOWN24[113], count;                             // 24,137
+    uint8_t UNKNOWN24; float UNKNOWN25,UNKNOWN29,UNKNOWN33;
+    int16_t UNKNOWN37,UNKNOWN39; uint8_t UNKNOWN41,UNKNOWN42;
+    int16_t UNKNOWN43; uint8_t UNKNOWN45; int16_t UNKNOWN46; uint8_t op2;
+    int16_t UNKNOWN49[4]; uint32_t UNKNOWN57[2]; uint8_t UNKNOWN65[2];
+    int16_t grid_index; uint8_t UNKNOWN69; int16_t capacity;
+    uint32_t UNKNOWN72; uint8_t UNKNOWN76[5]; uint32_t UNKNOWN81;
+    uint8_t UNKNOWN85; uint32_t UNKNOWN86[3]; uint8_t UNKNOWN98[6];
+    uint32_t UNKNOWN104[3]; uint8_t UNKNOWN116[3][7], count; // 116,137
 } ObjectPrefix;
 typedef struct {
     uint16_t id; float speed; uint8_t UNKNOWN6[17],UNKNOWN23[6]; // 0,2,6,23
@@ -91,8 +104,9 @@ typedef struct {
 #pragma pack(push,1)
 typedef uint32_t VA32;
 typedef struct {
-    uint8_t UNKNOWN0[0x10]; int16_t object_id,UNKNOWN12,category; uint8_t UNKNOWN16[0x10];
-    int16_t hp; uint8_t UNKNOWN28[0x3e];
+    uint8_t UNKNOWN0[0x10]; int16_t object_id,second_id,category; uint8_t UNKNOWN16[0x10];
+    int16_t hp; float sight; uint8_t UNKNOWN2c[4]; float UNKNOWN30,UNKNOWN34;
+    uint8_t UNKNOWN38[0x1a],op2,UNKNOWN53[0x13];
     int16_t grid_index; uint8_t UNKNOWN68[0x14];
     int16_t capacity; uint8_t UNKNOWN7e[0x3a];
     float speed; uint8_t UNKNOWNbc[8]; float UNKNOWNc4; uint8_t UNKNOWNc8[0x1c];

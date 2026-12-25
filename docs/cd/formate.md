@@ -51,6 +51,22 @@ INTERFAC.DRS enthält elf JASC-PAL-Texte mit Tag bina. Ab +0 steht JASC-PAL, ab 
 
 [Alle 60 SCN-Streams](szenarien.md). CPN 1.00 beginnt mit Campaign, dann Mission i bei 264+520i. Die SCN-Segmente liegen ab 264+520·count unmittelbar hintereinander. Alle 36 Grenzen wurden bis EOF geprüft.
 
-SCN 1.11 beginnt mit Scenario. Es folgen L Textbytes ab +20 und zwei u32 UNKNOWN bei +20+L und +24+L. header_size ist L+20. Raw DEFLATE beginnt bei +8+header_size. Alle 60 Decoder erreichen genau das Streamende. Die Offsets Karte, Rasterende und Rest ab gelten ab dem **entpackten** Byte 0.
+SCN 1.11 beginnt mit Scenario. Es folgen L Textbytes ab +20 und zwei u32 UNKNOWN bei +20+L und +24+L. header_size ist L+20. Raw DEFLATE beginnt bei +8+header_size. Alle 60 Decoder erreichen genau das Streamende. Die Offsets Karte, Rasterende und Schluss ab gelten ab dem **entpackten** Byte 0.
 
-[0,Karte) bleibt UNKNOWN. Der Scanner testet gleiche aufeinanderfolgende u32-Werte N zwischen 32 und 255. Ab Karte+8 folgen N² Cell-Tripel. Am Rasterende E muss u32 9 stehen, danach 128 Bytes UNKNOWN. Bei E+132 beginnen neun Folgen aus einem u32-Zähler und entsprechend vielen Placement-Sätzen von je 23 Bytes. Anschließend muss erneut u32 9 stehen. Die Kombination liefert für jeden Stream genau einen Treffer. [Rest ab,EOF) bleibt UNKNOWN. Die Lesarten der Koordinaten, Instanznummern und Zellfelder sind Strukturhypothesen. Die Suche ersetzt keinen vollständigen Präfixparser.
+u32 bei +0 ist für alle beobachteten vorzeichenbehafteten Instanznummern eine strikte Obergrenze. Bedeutung UNKNOWN. Bei +4 steht immer 0x3f933333, als float 1.149999976158142. [8,Karte) bleibt UNKNOWN. Der Scanner testet gleiche aufeinanderfolgende u32-Werte N zwischen 32 und 255. Ab Karte+8 folgen N² Cell-Tripel. Am Rasterende E muss u32 9 stehen, danach acht Gruppen zu vier float ab E+4, Bedeutung UNKNOWN. Bei E+132 beginnen neun Folgen aus einem u32-Zähler und entsprechend vielen Placement-Sätzen von je 23 Bytes. Anschließend muss erneut u32 9 stehen. Die Kombination liefert für jeden Stream genau einen Treffer. Alle 217783 gelesenen Sätze haben bei +16 einen u16-Wert < 374. Die int32-Lesart bei +12 ergibt 233 negative Werte. Alle ersten Rasterbytes pro Zelle sind kleiner als 23. Die Lesarten der Koordinaten, Instanznummern und Zellfelder sind Strukturhypothesen. Die Suche ersetzt keinen vollständigen Präfixparser.
+
+### 1.4.1 · Schlussblöcke bis EOF
+
+[480 Spielersätze](spieler.md). Bei Schluss ab steht u32 9, danach folgen **acht** Sätze. Jeder beginnt mit ScenarioPlayer, Länge 80. Das u16-Längenwort 10 wird von Spieler 1 bis Spieler 8 mit jeweils einem NUL abgeschlossen. Bei +25 steht u16 9, gefolgt von neun Bytes bei +27 und neun int32 bei +36. Bedeutung UNKNOWN. Der u32-Zähler bei +76 bestimmt die Satzlänge 89+44·extra. Für alle 60 Streams gilt ab +80 ein Abschnitt UNKNOWN der Länge 44·extra und dann neun Nullbytes. Die Unterteilung innerhalb des Abschnitts ist UNKNOWN. Insgesamt ergibt sich eine Summe der Zähler von 120. Der achte Satz endet jeweils exakt am entpackten EOF.
+
+## 1.5 · Abweichende LIST-Grenzen in SOUNDS.DRS
+
+Die folgenden Offsets gelten ab dem RIFF-Header. Der Scanner bricht bei unvereinbaren Größen ab. Beim Eintrag 5084 ist der rohe LIST-Header um ein Byte gegenüber dem ausgerichteten Cursor verschoben.
+
+| ID | LIST ab | u32 bei LIST+4 | Verfügbare Bytes nach Header |
+| --- | --- | --- | --- |
+| 5012 | 14500 | 4026531886 | 84 |
+| 5057 | 41026 | 2637180971 | 84 |
+| 5063 | 24998 | 2684354593 | 84 |
+| 5084 | 1773 | 24 | 24 |
+| 5112 | 42808 | 4026531874 | 24 |

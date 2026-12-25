@@ -349,7 +349,7 @@ Fortschritt(L,i,dt):                                 // 0x51a1a0
     return 0
 ```
 
-Der Aufrufer bei 0x4ac521 verwendet die ID I16(Aktion+40). Für O=P(Aktion+8) und W=P(P(O+c)+3c) setzt 0x4ac4ef den Wert dt auf F32(F(W+84)·F(P(O+8)+e4)). Der Sonderpfad 0x4ac4e5 setzt dt auf 1000.0. Bedeutung des Abschlussmerkers bei 0x51a88d und aller Folgeereignisse von 0x4ef9f0 UNKNOWN.
+Der Aufrufer bei 0x4ac521 verwendet die ID I16(Aktion+40). Für O=P(Aktion+8) und W=P(P(O+c)+3c) setzt 0x4ac4ef den Wert dt auf F32(F(W+84)·F(P(O+8)+e4)). Bei U32(P(0x564570)+9a8) ≠ 0 setzt 0x4ac4e5 dt auf 1000.0. Bedeutung des Abschlussmerkers bei 0x51a88d und aller Folgeereignisse von 0x4ef9f0 UNKNOWN.
 
 ### 3.9.2 · Finanzierbarkeit und Buchung
 
@@ -405,7 +405,7 @@ für op in G:                                         // 0x41ddf8 → 0x455b10
 | 4 | 0x455bf7 | 0x5180e0(A,B,D,C) |
 | 5 | 0x455c17 | 0x518200(A,B,D,C) |
 
-Die sechs Fälle und Op 102 decken alle 708 gespeicherten Befehle ab. Die vollständigen Seiteneffekte von 0,1,2,3,5 bleiben ab den Aufrufzielen UNKNOWN.
+Die sechs Fälle und Op 102 decken alle 708 gespeicherten Befehle ab. Bei Op 1 mit B=0 schreibt 0x51789a D nach R[A], falls 0 ≤ A < I16(Spieler+4c). Bei Op 2 und belegtem T=P(P(Spieler+24)+4·A) setzt 0x459fa4 U8(T+52)=u8(B). 38 dieser Befehle setzen 1, einer setzt 0. Bei Op 3 und belegten Prototypen A und B ruft 0x518370 auf allen Instanzen von A den Slot +58 mit dem Zeiger auf B auf. Danach ruft 0x518386 Slot +4 auf A mit B auf. Die Auflösung dieser beiden virtuellen Aufrufe, der alternative Ressourcenpfad bei 0x455bc6 sowie die vollständigen Wirkungen von Op 0 und 5 sind UNKNOWN.
 
 ```text
 Op4(Spieler,A,B,D,C):                                 // 0x5180e0
@@ -425,6 +425,11 @@ Bei Tabelle 0x54f038 (0x4a7e27) führt Slot +c nach 0x4a8bf0. Hier gilt die folg
 
 | Selektor | Änderung an T | VA |
 | --- | --- | --- |
+| 0 | int16 +26 addiere trunc(D) | 0x45912d |
+| 1 | float +28 addiere D | 0x45913e |
+| 2 | uint8 +2c addiere trunc(D) | 0x45914c |
+| 3 | float +30 addiere D | 0x45915c |
+| 4 | float +34 addiere D | 0x45916a |
 | 5 | float +b8 addiere D | 0x4f091b |
 | 6 | float +c4 addiere D | 0x4a8c21 |
 | 8,9 | Klassenwert gemäß 3.3.3 | 0x4a8c38, 0x4a8cad |
@@ -432,8 +437,26 @@ Bei Tabelle 0x54f038 (0x4a7e27) führt Slot +c nach 0x4a8bf0. Hier gilt die folg
 | 11 | int16 +126 addiere trunc(D) | 0x4a8d39 |
 | 12 | float +114 addiere D | 0x4a8d50 |
 | 13 | float +e4 addiere D | 0x46e28b |
+| 14 | int16 +7c addiere trunc(D) | 0x459178 |
 | 15 | uint8 +100 addiere trunc(D) | 0x4a8d67 |
 | 16 | int16 +124 addiere trunc(D) | 0x4a8d85 |
 | 18 | int16 +110 ersetze durch trunc(D) | 0x4a8d9c |
 
-Ganzzahlergebnisse werden auf die Feldbreite gekürzt. Die Serialisierung bei 0x4f0960 nach dem Aufruf von 0x4592b0 verbindet +b8 mit E+2 im DAT. 0x452956 ruft 0x4a8f30 und übergibt anschließend dreimal sechs Bytes ab +148, dann je zwei Bytes ab +15a und +15c. Dies entspricht Q+0, Q+18 und Q+20 dezimal. Die vollständige Behandlung weiterer Selektoren ab 0x459110 bleibt UNKNOWN.
+Ganzzahlergebnisse werden auf die Feldbreite gekürzt. Die Serialisierung bei 0x4f0960 nach dem Aufruf von 0x4592b0 verbindet +b8 mit E+2 im DAT. 0x452956 ruft 0x4a8f30 und übergibt anschließend dreimal sechs Bytes ab +148, dann je zwei Bytes ab +15a und +15c. Dies entspricht Q+0, Q+18 und Q+20 dezimal. Die Basisfunktion 0x459110 verwendet die zwei Tabellen 0x4591a8 und 0x45918c. Andere Selektoren erreichen dort das Ende bei 0x459185 ohne Änderung. Abweichungen für andere virtuelle Tabellen sind UNKNOWN.
+
+### 3.9.4 · Querverweise zum Objektkopf
+
+Die Schleifen bei 0x4592b0–0x4597ac erlauben folgende Zuordnung. P ist hier der Objektanfang in der Datei. T bezeichnet den Prototyp. Die [Basiswerte](basis.md) sind für alle 2399 Sätze ausgelesen.
+
+| P relativ dezimal | T relativ hex | Bytes | VA der Übergabe |
+| --- | --- | --- | --- |
+| 3, 5, 7, 9 | 10, c, e, 14 | je 2 | 0x45938b–0x4593b8 |
+| 18, 20 | 26, 28 | 2, 4 | 0x459406, 0x459415 |
+| 24, 25, 29, 33 | 2c, 30, 34, 38 | 1, 4, 4, 4 | 0x459424–0x459451 |
+| 48 | 52 | 1 | 0x4594ca |
+| 67, 70 | 66, 7c | je 2 | 0x459551, 0x45956f |
+| 116+7j, 118+7j, 122+7j für j=0..2 | 6a+2j, 70+4j, 88+j | 2, 4, 1 | 0x4596f1, 0x459704, 0x45971a |
+| 137 | 93 | 1 | 0x459732 |
+| E+0 nach dem Namen | 12 | 2 | 0x459812 |
+
+Die fünf Bytes pro Eintrag ab P+138 sind ungewöhnlich. Für q=P(T+94)+8·j wird zuerst ein Wort aus dem referenzierten Objekt bei P(q)+72 übergeben. Dann folgen ein Wort aus q+4 und ein Byte aus q+5. Diese beiden Speicherquellen überlappen sich bei 0x45977e und 0x459795. Die Bedeutung bleibt UNKNOWN.

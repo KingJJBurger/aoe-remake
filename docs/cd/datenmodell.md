@@ -36,7 +36,7 @@ u32 Anzahl 5, u32 UNKNOWN, Index ab 127984. Je 72 Bytes mit u32 ID bei +0, neun 
 
 ## 2.4 · Zivilisationen, Einheiten und Gebäude
 
-[2399 Objekte](objekte.md) · [2823 Aktionen](aktionen.md) · [Kampfwerte](kampf.md)
+[2399 Objekte](objekte.md) · [2823 Aktionen](aktionen.md) · [Kampfwerte](kampf.md) · [weitere Basisfelder](basis.md)
 
 Civ bei C, 56 float ab C+25, u8 bei C+249, u16 Slotzahl 374 bei C+250. Die u32 bei C+252+4i werden nur als Belegungsmerker benutzt. Die erste Objektposition ist C+1748. Jedes gelesene Objekt hat bei P+3 und E dieselbe ID wie der belegte Slot. Gaia enthält 299 Sätze, die anderen zwölf Zivilisationen je 175. Nächster Block direkt nach dem letzten Satz.
 

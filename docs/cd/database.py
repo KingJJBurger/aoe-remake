@@ -102,6 +102,7 @@ def effects(b,p):
 
 def units(b,p,groups):
     civs,rows,tasks,extras=[],[],[],[]
+    fields=[]
     count=get(b,p,'H')[0]
     p+=2
     for civ in range(count):
@@ -121,6 +122,10 @@ def units(b,p,groups):
             t,l,j,lang,lang2,cls=get(b,p,'BHH3h')
             assert i==j and t in (10,20,25,30,40,60,70,80,90),(i,p,t,j)
             u=p+144+5*b[p+137]
+            fields.append((civ,i,p,*get(b,p+11,'3h'),b[p+24],*get(b,p+25,'3f'),
+                           b[p+48],get(b,p+67,'h')[0],get(b,p+70,'h')[0],
+                           pairs(get(b,p+116+7*j,'hiB') for j in range(3)),
+                           pairs(get(b,p+138+5*j,'hhB') for j in range(b[p+137]))))
             obj=string(b[u:u+l])
             e=u+l
             assert b[e-1]==0 and get(b,e,'H')[0]==i
@@ -171,6 +176,9 @@ def units(b,p,groups):
           'Rohwerte vor Effekten. Klassen als Klasse/Wert, Kosten als Ressource/Betrag/Flag. P, E, K und Q sind DAT-Offsets gemäß [Schema](datenmodell.md).')
     table('aktionen','2.12 · Aktionssätze','Ziv|ID|Nr.|Offset|U0|U2|U4|U5|U7|U9|U11|U13|U15|U17|U19|F21|F25|F29',tasks)
     table('kampf','2.13 · Zweiter Wertesatz','Ziv|ID|K|R|R+40|R+42|R+44|R+48',extras)
+    table('basis','2.16 · Weitere Objektfelder','Ziv|ID|P|Ref11|Ref13|Ref15|U24|F25|F29|F33|Op2 bei 48|Raster 67|Kapazität 70|Tripel ab 116|Einträge ab 138',fields,
+          'Alle Feldnummern ab P dezimal. Tripel ab 116 als int16/int32/uint8, ab 138 als int16/int16/uint8. '
+          'Die mittleren 32 Bit ab 116 sind als Rohwort ausgegeben. [Serialisierung](engine.md).')
     assert p==955671
     print(len(rows),'objects',len(tasks),'actions',Counter(row[2] for row in rows))
     return p,civs

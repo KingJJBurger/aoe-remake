@@ -29,12 +29,47 @@ def scenario(b):
     r=inflate(b[8+h:])
     return (h+8,u,v,l,*get(b,20+l,'II'),len(r),*mapinfo(r),sha(r)),r
 
+def placements(r,end):
+    p=end+132
+    for group in range(9):
+        count=get(r,p)[0]
+        p+=4
+        for _ in range(count):
+            yield group,p,get(r,p,'fffiHBf')
+            p+=23
+    assert get(r,p)==(9,)
+
 def scenarios(d):
-    rows=[]
+    rows,players=[],[]
+    total=negative=0
+    def add(path,name,base,content):
+        nonlocal total,negative
+        info,r=scenario(content)
+        sid=len(rows)
+        _,_,_,_,_,_,_,a,n,end,counts,tail,_=info
+        limit=get(r,0)[0]
+        assert get(r,4)==(0x3f933333,)
+        assert max(r[a+8:end:3])<23
+        for group,offset,values in placements(r,end):
+            assert values[3]<limit and values[4]<374
+            total+=1
+            negative+=values[3]<0
+        rows.append((sid,path,name,base,len(content),*info,limit))
+        p=tail+4
+        for j in range(1,9):
+            assert r[p:p+12]==b'\x0a\0Spieler '+str(j).encode()+b'\0'
+            assert get(r,p+25,'H')==(9,)
+            count=get(r,p+76)[0]
+            nxt=p+89+44*count
+            assert r[nxt-9:nxt]==bytes(9)
+            players.append((sid,j,p,*get(r,end+4+16*(j-1),'4f'),*get(r,p+12,'ffhhB'),
+                            ','.join(map(str,r[p+27:p+36])),','.join(map(str,get(r,p+36,'9i'))),
+                            get(r,p+72,'f')[0],count,nxt))
+            p=nxt
+        assert p==len(r)
     for path in d.idx:
         if path.endswith('.SCN'):
-            b=d[path]
-            rows.append((path,'–',0,len(b),*scenario(b)[0]))
+            add(path,'–',0,d[path])
         if path.endswith('.CPN'):
             b=d[path]
             n=get(b,260)[0]
@@ -44,10 +79,14 @@ def scenarios(d):
                 p=264+i*520
                 size,a=get(b,p,'II')
                 assert a==pos
-                rows.append((path,string(b[p+263:p+518]),a,size,*scenario(b[a:a+size])[0]))
+                add(path,string(b[p+263:p+518]),a,b[a:a+size])
                 pos+=size
             assert pos==len(b)
-    table('szenarien','1.5 · SCN und CPN','Quelle|Name in CPN|SCN-Basis|Länge|Stream relativ|U8|U12|Textbytes|U20+L|U24+L|Entpackt|Karte|N|Rasterende|9 Anzahlen|Rest ab|SHA-256 entpackt',rows)
+    print(total,'placements,',negative,'negative IDs')
+    table('spieler','1.10 · SCN-Schlussblöcke','SCN|Spieler|Start|F0|F4|F8|F12|F12 im Satz|F16|I20|I22|U24|9 Bytes|9 int32|F72|Anzahl|Ende',players,
+          'SCN folgt dem [Index](szenarien.md). F0 bis F12 vor den Satzfeldern sind die vier float '
+          'bei Rasterende+4+16·(Spieler−1). Die Zuordnung nach Reihenfolge ist eine Hypothese.')
+    table('szenarien','1.5 · SCN und CPN','SCN|Quelle|Name in CPN|SCN-Basis|Länge|Stream relativ|U8|U12|Textbytes|U20+L|U24+L|Entpackt|Karte|N|Rasterende|9 Anzahlen|Schluss ab|SHA-256 entpackt|U0 entpackt',rows)
     print(len(rows),'SCN')
 
 def wave(b):
