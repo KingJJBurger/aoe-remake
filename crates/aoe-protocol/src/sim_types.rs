@@ -428,7 +428,10 @@ pub enum PlayerCommand {
         append: bool,
     },
     /// Research a technology at a tech building.
-    ResearchTech { building_id: EntityId, tech: TechId },
+    ResearchTech {
+        building_id: EntityId,
+        tech: TechId,
+    },
     /// Exchange resources at a completed Market.
     MarketTrade {
         sell: ResourceKind,
@@ -452,21 +455,37 @@ pub enum PlayerCommand {
         tile: TileCoord,
     },
     /// Research next Age at a Town Center.
-    AdvanceAge { building_id: EntityId },
+    AdvanceAge {
+        building_id: EntityId,
+    },
     /// Stop current orders for selected units.
-    StopUnits { unit_ids: Vec<EntityId> },
+    StopUnits {
+        unit_ids: Vec<EntityId>,
+    },
     /// Delete owned units or buildings (Del key).
-    DeleteEntities { entity_ids: Vec<EntityId> },
+    DeleteEntities {
+        entity_ids: Vec<EntityId>,
+    },
     /// Submit an original 1997 or modern cheat code (recorded in deterministic audit log).
-    TriggerCheat { code: String },
+    TriggerCheat {
+        code: String,
+    },
     /// Toggle modern QoL Auto-Reseed Farms for this player.
-    SetAutoReseedFarms { enabled: bool },
+    SetAutoReseedFarms {
+        enabled: bool,
+    },
     /// Send a normal player chat message (broadcast to match chat log).
-    ChatMessage { text: String },
+    ChatMessage {
+        text: String,
+    },
     /// Broadcast a classic AoE 1 voice taunt (`1..=25`).
-    SendTaunt { taunt_id: u8 },
+    SendTaunt {
+        taunt_id: u8,
+    },
     /// Broadcast a Minimap/World signal flare to teammates and diplomatic allies.
-    SendFlare { tile: TileCoord },
+    SendFlare {
+        tile: TileCoord,
+    },
     /// Voluntarily resign from the match.
     Resign,
     CancelResearch {
@@ -497,6 +516,7 @@ pub struct MatchPlayerConfig {
 }
 
 /// Deterministic match bootstrap payload sent by server to all clients on match start.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MatchInit {
     pub match_id: String,

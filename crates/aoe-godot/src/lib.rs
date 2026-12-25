@@ -193,7 +193,9 @@ impl AoeGameBridge {
             });
 
         use aoe_sim::skirmish::{AiController, LocalSetup, OrderCatalog, Scenario};
-        let template = serde_json::from_str::<Scenario>(&cfg.template_json).ok().filter(Scenario::valid);
+        let template = serde_json::from_str::<Scenario>(&cfg.template_json)
+            .ok()
+            .filter(Scenario::valid);
         let catalog = serde_json::from_str::<OrderCatalog>(&cfg.orders_json).unwrap_or_default();
         let limit = template.as_ref().map_or(8, Scenario::slots);
         let map_size = match template.as_ref().map(|m| m.side) {
@@ -288,13 +290,19 @@ impl AoeGameBridge {
             players,
         };
 
-        let mut local = LocalSetup { map: template, ..Default::default() };
+        let mut local = LocalSetup {
+            map: template,
+            ..Default::default()
+        };
         for player in init.players.iter().filter(|p| p.is_ai) {
             if let Some(orders) = catalog.get(&player.civ).filter(|v| !v.is_empty()) {
-                let index = init.seed.wrapping_add(u64::from(player.player_id)) % orders.len() as u64;
+                let index =
+                    init.seed.wrapping_add(u64::from(player.player_id)) % orders.len() as u64;
                 let mut order = orders[index as usize].clone();
                 order.personality.clone_from(&cfg.personality);
-                local.controllers.insert(player.player_id, AiController::Classic(order));
+                local
+                    .controllers
+                    .insert(player.player_id, AiController::Classic(order));
             }
         }
         let world = SimWorld::new_local(&init, &local);
@@ -316,7 +324,10 @@ impl AoeGameBridge {
         let civ = CivilizationId::ALL
             .iter()
             .copied()
-            .find(|c| format!("{c:?}").eq_ignore_ascii_case(&name_s) || c.label().eq_ignore_ascii_case(&name_s))
+            .find(|c| {
+                format!("{c:?}").eq_ignore_ascii_case(&name_s)
+                    || c.label().eq_ignore_ascii_case(&name_s)
+            })
             .unwrap_or(CivilizationId::Greek);
         let mut locked_units: Vec<String> = Vec::new();
         let mut locked_techs: Vec<String> = Vec::new();
@@ -1431,8 +1442,7 @@ impl AoeGameBridge {
         let mut h: u64 = 0xcbf29ce484222325;
         let mut count: u64 = 0;
         for r in w.resources.values() {
-            if r.is_huntable
-                || matches!(r.sprite, SpriteId::ResourceWhale | SpriteId::ResourceFish)
+            if r.is_huntable || matches!(r.sprite, SpriteId::ResourceWhale | SpriteId::ResourceFish)
             {
                 continue;
             }

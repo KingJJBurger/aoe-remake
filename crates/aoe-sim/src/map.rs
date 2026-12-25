@@ -790,9 +790,8 @@ impl IsoMap {
     /// Generates short scenic impassable rock cliff ridges (`3..=4` tiles) well away from spawns
     /// so maps have authentic AoE 1 tactical terrain without ever walling off players.
     fn generate_cliffs(&mut self) {
-        let mut seed_acc: u64 = 0xC11F_5EED_2026_0001
-            ^ (u64::from(self.width) << 32)
-            ^ u64::from(self.height);
+        let mut seed_acc: u64 =
+            0xC11F_5EED_2026_0001 ^ (u64::from(self.width) << 32) ^ u64::from(self.height);
         for (i, &t) in self.tiles.iter().enumerate().step_by(17) {
             seed_acc = seed_acc
                 .wrapping_mul(6_364_136_223_846_793_005)

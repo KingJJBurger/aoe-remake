@@ -489,7 +489,7 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             transport_capacity: 5,
             line_of_sight: 4,
         },
-        UnitKind::BigDaddy => UnitStats {
+        UnitKind::BigDaddy | UnitKind::BigMomma => UnitStats {
             cost: ResourceCost::new(0, 0, 0, 0),
             max_hp: 500,
             attack: 300,
@@ -539,23 +539,6 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             carry_capacity: 0,
             transport_capacity: 0,
             line_of_sight: 15,
-        },
-        UnitKind::BigMomma => UnitStats {
-            cost: ResourceCost::new(0, 0, 0, 0),
-            max_hp: 500,
-            attack: 300,
-            armor: 10,
-            range: Fixed::from_milli(15_000),
-            splash_radius: Fixed::from_milli(2_500),
-            projectile: Some(ProjectileKind::Rocket),
-            speed_per_tick: Fixed::from_milli(400),
-            attack_cooldown_ticks: 60, // Authentic 3.00s reload
-            train_ticks: 1,
-            required_age: Age::Stone,
-            required_tech: None,
-            carry_capacity: 0,
-            transport_capacity: 0,
-            line_of_sight: 17,
         },
         UnitKind::Stormbilly => UnitStats {
             cost: ResourceCost::new(0, 0, 0, 0),
@@ -703,8 +686,8 @@ pub const fn civ_unit_cost(civ: CivilizationId, kind: UnitKind) -> ResourceCost 
     match (civ, kind) {
         (CivilizationId::Shang, UnitKind::Villager) => base.scaled_pct(70),
         (CivilizationId::Choson, UnitKind::Priest) => base.scaled_pct(68),
-        (CivilizationId::Phoenician, UnitKind::WarElephant | UnitKind::ElephantArcher) => base.scaled_pct(75),
-        (CivilizationId::Yamato, UnitKind::Scout | UnitKind::Cavalry | UnitKind::HorseArcher) => {
+        (CivilizationId::Phoenician, UnitKind::WarElephant | UnitKind::ElephantArcher)
+        | (CivilizationId::Yamato, UnitKind::Scout | UnitKind::Cavalry | UnitKind::HorseArcher) => {
             base.scaled_pct(75)
         }
         (CivilizationId::Macedonian, UnitKind::Catapult | UnitKind::Ballista) => {
@@ -748,7 +731,10 @@ pub const fn civ_unit_max_hp(civ: CivilizationId, kind: UnitKind, base_hp: i32) 
 #[must_use]
 pub const fn civ_unit_speed(civ: CivilizationId, kind: UnitKind, base_speed: Fixed) -> Fixed {
     let bonus = match (civ, kind) {
-        (CivilizationId::Greek, UnitKind::Hoplite | UnitKind::WarGalley | UnitKind::Trireme | UnitKind::CatapultTrireme) => 15,
+        (
+            CivilizationId::Greek,
+            UnitKind::Hoplite | UnitKind::WarGalley | UnitKind::Trireme | UnitKind::CatapultTrireme,
+        ) => 15,
         (CivilizationId::Yamato | CivilizationId::Assyrian, UnitKind::Villager) => 20,
         (CivilizationId::Persian, UnitKind::WarElephant | UnitKind::ElephantArcher) => 25,
         (CivilizationId::Carthaginian, UnitKind::TransportShip) => base_speed.raw() * 30 / 100,
@@ -794,10 +780,10 @@ pub const fn bonus_damage_vs_unit(attacker: UnitKind, defender: UnitKind) -> i32
         (
             UnitKind::CamelRider,
             UnitKind::Scout
-                | UnitKind::Cavalry
-                | UnitKind::Chariot
-                | UnitKind::ChariotArcher
-                | UnitKind::HorseArcher,
+            | UnitKind::Cavalry
+            | UnitKind::Chariot
+            | UnitKind::ChariotArcher
+            | UnitKind::HorseArcher,
         ) => 8,
         _ => 0,
     }
@@ -806,7 +792,11 @@ pub const fn bonus_damage_vs_unit(attacker: UnitKind, defender: UnitKind) -> i32
 /// Class 6 (siege), 10 (siegecraft) and 3 (piercing) against structures.
 #[must_use]
 pub const fn damage_vs_building(
-    attacker: UnitKind, kind: BuildingKind, raw: i32, siegecraft: bool, upgraded: bool,
+    attacker: UnitKind,
+    kind: BuildingKind,
+    raw: i32,
+    siegecraft: bool,
+    upgraded: bool,
 ) -> i32 {
     let tower = matches!(kind, BuildingKind::WatchTower);
     let wall = matches!(kind, BuildingKind::StoneWall);
@@ -815,8 +805,9 @@ pub const fn damage_vs_building(
         UnitKind::Catapult | UnitKind::CatapultTrireme => raw + siege,
         UnitKind::Villager if siegecraft && tower => raw + 40,
         UnitKind::Villager if siegecraft && wall => raw + 80,
-        _ if unit_stats(attacker).projectile.is_some() && (wall || tower) =>
-            raw - if upgraded { 4 } else { 3 },
+        _ if unit_stats(attacker).projectile.is_some() && (wall || tower) => {
+            raw - if upgraded { 4 } else { 3 }
+        }
         _ => raw,
     };
     if damage < 1 { 1 } else { damage }
@@ -925,7 +916,11 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
             pop_provided: 0,
             build_ticks: 800, // 40s solo (authentic AoE 1)
             required_age: Age::Tool,
-            line_of_sight: if matches!(kind, BuildingKind::Market) { 5 } else { 4 },
+            line_of_sight: if matches!(kind, BuildingKind::Market) {
+                5
+            } else {
+                4
+            },
             dropoff_food: false,
             dropoff_wood: false,
             dropoff_gold: false,
@@ -986,7 +981,11 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
                 pop_provided: 0,
                 build_ticks: 60 * 20,
                 required_age: Age::Bronze,
-                line_of_sight: if matches!(kind, BuildingKind::Temple) { 4 } else { 6 },
+                line_of_sight: if matches!(kind, BuildingKind::Temple) {
+                    4
+                } else {
+                    6
+                },
                 dropoff_food: false,
                 dropoff_wood: false,
                 dropoff_gold: false,
@@ -1030,6 +1029,7 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
 /// game seconds, INTERFAC 50729 frame, prerequisite technologies and name.
 /// None marks extensions absent from the base CD, with estimated research times.
 #[must_use]
+#[allow(clippy::enum_glob_use)]
 #[rustfmt::skip]
 pub const fn tech_stats(tech: TechId) -> TechStats {
     use TechId::*;
@@ -1114,8 +1114,12 @@ pub const fn tech_stats(tech: TechId) -> TechStats {
     TechStats { name, seconds, building, required_age, icon, requires, cost: ResourceCost::new(f, w, g, s) }
 }
 
+#[must_use]
 pub const fn age_buildings(age: Age) -> &'static [BuildingKind] {
-    use BuildingKind::*;
+    use BuildingKind::{
+        Academy, ArcheryRange, Barracks, Dock, GovernmentCenter, Granary, Market, SiegeWorkshop,
+        Stable, StoragePit, Temple,
+    };
     match age {
         Age::Stone => &[Granary, StoragePit, Barracks, Dock],
         Age::Tool => &[Market, ArcheryRange, Stable],
@@ -1184,39 +1188,26 @@ pub const fn can_train(building: BuildingKind, unit: UnitKind) -> bool {
 #[must_use]
 pub const fn civ_allows_unit(civ: CivilizationId, unit: UnitKind) -> bool {
     let bit = 1 << (unit as u8);
-    if crate::classic::CD_UNITS & bit != 0 {
-        if let Some(tree) = crate::classic::restrictions(civ) {
-            return tree.1 & bit == 0;
-        }
+    if crate::classic::CD_UNITS & bit != 0
+        && let Some(tree) = crate::classic::restrictions(civ)
+    {
+        return tree.1 & bit == 0;
     }
     if unit.is_cheat_unit() {
         return true;
     }
     match (civ, unit) {
-        // Greeks: no Chariots, no Elephants, no CamelRider
+        // Greeks, Minoans, Yamato, Choson: no Chariots, no Elephants, no CamelRider (Minoans/Choson also no HorseArcher)
         (
-            CivilizationId::Greek,
+            CivilizationId::Greek | CivilizationId::Yamato,
             UnitKind::Chariot
             | UnitKind::ChariotArcher
             | UnitKind::WarElephant
             | UnitKind::ElephantArcher
             | UnitKind::CamelRider,
         )
-        // Egyptians: no Hoplites, no HorseArcher
-        | (CivilizationId::Egyptian, UnitKind::Hoplite | UnitKind::HorseArcher)
-        // Babylonians: no Elephants, no Hoplites
         | (
-            CivilizationId::Babylonian,
-            UnitKind::WarElephant | UnitKind::ElephantArcher | UnitKind::Hoplite,
-        )
-        // Assyrians: no Elephants, no Hoplites, no Swordsman
-        | (
-            CivilizationId::Assyrian,
-            UnitKind::WarElephant | UnitKind::ElephantArcher | UnitKind::Hoplite,
-        )
-        // Minoans: no Chariots, no Elephants, no HorseArcher, no CamelRider
-        | (
-            CivilizationId::Minoan,
+            CivilizationId::Minoan | CivilizationId::Choson,
             UnitKind::Chariot
             | UnitKind::ChariotArcher
             | UnitKind::WarElephant
@@ -1224,12 +1215,25 @@ pub const fn civ_allows_unit(civ: CivilizationId, unit: UnitKind) -> bool {
             | UnitKind::HorseArcher
             | UnitKind::CamelRider,
         )
+        // Egyptians: no Hoplites, no HorseArcher
+        | (CivilizationId::Egyptian, UnitKind::Hoplite | UnitKind::HorseArcher)
+        // Babylonians, Assyrians, Shang, Palmyrans: no Elephants, no Hoplites
+        | (
+            CivilizationId::Babylonian
+            | CivilizationId::Assyrian
+            | CivilizationId::Shang
+            | CivilizationId::Palmyran,
+            UnitKind::WarElephant | UnitKind::ElephantArcher | UnitKind::Hoplite,
+        )
         // Hittites: no Hoplites, no CamelRider
         | (CivilizationId::Hittite, UnitKind::Hoplite | UnitKind::CamelRider)
         // Phoenicians: no Chariots, no HorseArcher, no CamelRider
         | (
             CivilizationId::Phoenician,
-            UnitKind::Chariot | UnitKind::ChariotArcher | UnitKind::HorseArcher | UnitKind::CamelRider,
+            UnitKind::Chariot
+            | UnitKind::ChariotArcher
+            | UnitKind::HorseArcher
+            | UnitKind::CamelRider,
         )
         // Sumerians: no Elephants, no HorseArcher
         | (
@@ -1241,44 +1245,18 @@ pub const fn civ_allows_unit(civ: CivilizationId, unit: UnitKind) -> bool {
             CivilizationId::Persian,
             UnitKind::Chariot | UnitKind::ChariotArcher | UnitKind::Ballista | UnitKind::Hoplite,
         )
-        // Shang: no Elephants, no Hoplites
-        | (
-            CivilizationId::Shang,
-            UnitKind::WarElephant | UnitKind::ElephantArcher | UnitKind::Hoplite,
-        )
-        // Yamato: no Chariots, no Elephants, no CamelRider
-        | (
-            CivilizationId::Yamato,
-            UnitKind::Chariot
-            | UnitKind::ChariotArcher
-            | UnitKind::WarElephant
-            | UnitKind::ElephantArcher
-            | UnitKind::CamelRider,
-        )
-        // Choson: no Chariots, no Elephants, no HorseArcher, no CamelRider
-        | (
-            CivilizationId::Choson,
-            UnitKind::Chariot
-            | UnitKind::ChariotArcher
-            | UnitKind::WarElephant
-            | UnitKind::ElephantArcher
-            | UnitKind::HorseArcher
-            | UnitKind::CamelRider,
-        )
         // Romans: no Elephants, no HorseArcher, no CamelRider
         | (
             CivilizationId::Roman,
-            UnitKind::WarElephant | UnitKind::ElephantArcher | UnitKind::HorseArcher | UnitKind::CamelRider,
+            UnitKind::WarElephant
+            | UnitKind::ElephantArcher
+            | UnitKind::HorseArcher
+            | UnitKind::CamelRider,
         )
         // Carthaginians: no Chariots, no HorseArcher
         | (
             CivilizationId::Carthaginian,
             UnitKind::Chariot | UnitKind::ChariotArcher | UnitKind::HorseArcher,
-        )
-        // Palmyrans: no Hoplites, no Elephants
-        | (
-            CivilizationId::Palmyran,
-            UnitKind::Hoplite | UnitKind::WarElephant | UnitKind::ElephantArcher,
         )
         // Macedonians: famously NO Priests (and no Chariots / Elephants)
         | (
@@ -1296,10 +1274,10 @@ pub const fn civ_allows_unit(civ: CivilizationId, unit: UnitKind) -> bool {
 #[must_use]
 pub const fn civ_allows_tech(civ: CivilizationId, tech: TechId) -> bool {
     let bit = 1 << (tech as u8);
-    if crate::classic::CD_TECHS & bit != 0 {
-        if let Some(tree) = crate::classic::restrictions(civ) {
-            return tree.0 & bit == 0;
-        }
+    if crate::classic::CD_TECHS & bit != 0
+        && let Some(tree) = crate::classic::restrictions(civ)
+    {
+        return tree.0 & bit == 0;
     }
     match (civ, tech) {
         // Macedonians: no Temple technologies!
@@ -1375,6 +1353,7 @@ pub const fn civ_allows_tech(civ: CivilizationId, tech: TechId) -> bool {
 }
 
 /// Unit types superseded by an upgrade, including queued and embarked units.
+#[must_use]
 pub fn replaced_unit(
     kind: UnitKind,
     techs: &std::collections::BTreeSet<TechId>,

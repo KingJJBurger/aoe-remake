@@ -134,7 +134,7 @@ mod tests {
                 unit_kind: UnitKind::Villager,
             },
         }]);
-        assert!(w.buildings[&tc].train_queue.is_empty());
+        assert_eq!(w.buildings[&tc].train_queue, Vec::new());
         w.apply_turn(&[TurnCommand {
             player_id: 0,
             command: PlayerCommand::CancelResearch { building_id: tc },
@@ -224,7 +224,9 @@ mod tests {
 
     #[test]
     fn classic_upgrade_and_combat_classes_match_cd() {
-        use crate::data::{bonus_damage_vs_unit, damage_vs_building, unit_stats, unit_upgrade_bonuses};
+        use crate::data::{
+            bonus_damage_vs_unit, damage_vs_building, unit_stats, unit_upgrade_bonuses,
+        };
         use UnitKind::*;
         assert_eq!(unit_stats(Clubman).attack, 3);
         assert_eq!(unit_stats(Hoplite).armor, 5);
@@ -233,12 +235,23 @@ mod tests {
         assert_eq!(bonus_damage_vs_unit(ChariotArcher, Priest), 7);
         assert_eq!(bonus_damage_vs_unit(Cavalry, Swordsman), 5);
         assert_eq!(bonus_damage_vs_unit(Cavalry, Bowman), 0);
-        assert_eq!(damage_vs_building(Catapult, BuildingKind::House, 50, false, false), 190);
-        assert_eq!(damage_vs_building(Villager, BuildingKind::StoneWall, 3, true, false), 83);
-        let techs = [TechId::Helepolis, TechId::Legion, TechId::Cataphract].into_iter().collect();
+        assert_eq!(
+            damage_vs_building(Catapult, BuildingKind::House, 50, false, false),
+            190
+        );
+        assert_eq!(
+            damage_vs_building(Villager, BuildingKind::StoneWall, 3, true, false),
+            83
+        );
+        let techs = [TechId::Helepolis, TechId::Legion, TechId::Cataphract]
+            .into_iter()
+            .collect();
         assert_eq!(unit_upgrade_bonuses(Ballista, &techs).cooldown, Some(30));
         let legion = unit_upgrade_bonuses(Swordsman, &techs);
-        assert_eq!((legion.hp_bonus, legion.attack_bonus, legion.armor_bonus), (100, 6, 1));
+        assert_eq!(
+            (legion.hp_bonus, legion.attack_bonus, legion.armor_bonus),
+            (100, 6, 1)
+        );
         let mut world = research_world();
         world.players.get_mut(&0).unwrap().techs = techs;
         let hoplite = world.spawn_unit(0, Hoplite, TileCoord::new(8, 8));
@@ -274,13 +287,20 @@ mod tests {
         let mut world = research_world();
         let initial_hash = world.state_hash();
         let bonus = Trigger {
-            slot: 0, condition: Condition::Seconds, threshold: 1,
-            effect: Effect::Wood, amount: 123, fired: 0,
+            slot: 0,
+            condition: Condition::Seconds,
+            threshold: 1,
+            effect: Effect::Wood,
+            amount: 123,
+            fired: 0,
         };
         world.scenario_triggers.push(bonus);
         world.scenario_triggers.push(Trigger {
-            slot: 2, condition: Condition::Wood, threshold: 10,
-            effect: Effect::Victory, ..bonus
+            slot: 2,
+            condition: Condition::Wood,
+            threshold: 10,
+            effect: Effect::Victory,
+            ..bonus
         });
         assert_ne!(world.state_hash(), initial_hash);
         let start = world.players[&1].wood;
@@ -292,7 +312,8 @@ mod tests {
         assert_eq!(world.players[&0].wood, 5123);
         assert_eq!(world.scenario_triggers[0].fired, 3);
         assert!(!world.finished);
-        let mut saved: SimWorld = serde_json::from_slice(&serde_json::to_vec(&world).unwrap()).unwrap();
+        let mut saved: SimWorld =
+            serde_json::from_slice(&serde_json::to_vec(&world).unwrap()).unwrap();
         assert_eq!(saved.state_hash(), world.state_hash());
         saved.players.get_mut(&0).unwrap().wood_gathered = 10;
         saved.apply_turn(&[]);
@@ -310,7 +331,8 @@ mod tests {
         world.scenario_goal = Goal::Gold;
         assert_eq!(world.scenario_goal.winner(&world), None);
         world.players.get_mut(&1).unwrap().gold_gathered = 2000;
-        let mut restored: SimWorld = serde_json::from_slice(&serde_json::to_vec(&world).unwrap()).unwrap();
+        let mut restored: SimWorld =
+            serde_json::from_slice(&serde_json::to_vec(&world).unwrap()).unwrap();
         restored.apply_turn(&[]);
         assert!(restored.finished);
         assert_eq!(restored.winner_team, Some(2));
@@ -325,11 +347,18 @@ mod tests {
             name: "profile-test".into(),
             sites: vec![],
             personality: Some(Personality {
-                attack_groups: 2, attack_min: 4, attack_max: 7, separation: 30,
-                defend_groups: 1, defend_min: 3, ..Default::default()
+                attack_groups: 2,
+                attack_min: 4,
+                attack_max: 7,
+                separation: 30,
+                defend_groups: 1,
+                defend_min: 3,
+                ..Default::default()
             }),
             last_attack: None,
-            buildings: vec![], units: vec![], techs: vec![],
+            buildings: vec![],
+            units: vec![],
+            techs: vec![],
         };
         assert_eq!(order.raid_size(6, 0, 0, 4), 0);
         assert_eq!(order.raid_size(7, 0, 0, 4), 4);
@@ -367,8 +396,14 @@ mod tests {
             }
             let p = &world.players[&1];
             if minute % 5 == 0 {
-                println!("{minute} min: {:?}, food={}, wood={}, gold={}, pop={}",
-                    p.age, p.food, p.wood, p.gold, world.player_population(1));
+                println!(
+                    "{minute} min: {:?}, food={}, wood={}, gold={}, pop={}",
+                    p.age,
+                    p.food,
+                    p.wood,
+                    p.gold,
+                    world.player_population(1)
+                );
             }
         }
         assert_eq!(world.players[&1].age, Age::Iron);
@@ -383,11 +418,23 @@ mod tests {
         let repair = |world: &SimWorld| {
             crate::ai::compute_ai_commands(world, 0)
                 .into_iter()
-                .find(|cmd| matches!(cmd.command,
-                    PlayerCommand::RepairBuilding { building_id: 90004, .. }))
+                .find(|cmd| {
+                    matches!(
+                        cmd.command,
+                        PlayerCommand::RepairBuilding {
+                            building_id: 90004,
+                            ..
+                        }
+                    )
+                })
         };
         let command = repair(&world).expect("A villager must resume the abandoned house");
-        if let PlayerCommand::RepairBuilding { builder_ids, building_id, .. } = command.command {
+        if let PlayerCommand::RepairBuilding {
+            builder_ids,
+            building_id,
+            ..
+        } = command.command
+        {
             assert_eq!(builder_ids.len(), 1);
             world.units.get_mut(&builder_ids[0]).unwrap().order =
                 crate::entity::UnitOrder::Build { building_id };
@@ -411,19 +458,34 @@ mod tests {
         };
         add_host(&mut world, BuildingKind::Barracks, 90004);
         let before = world.state_hash();
-        world.controllers.insert(0, AiController::Classic(plan.clone()));
+        world
+            .controllers
+            .insert(0, AiController::Classic(plan.clone()));
         assert_ne!(before, world.state_hash());
         let commands = crate::ai::compute_ai_commands(&world, 0);
-        assert!(commands.iter().any(|c| matches!(c.command, PlayerCommand::TrainUnit {
-            building_id: 90004, unit_kind: UnitKind::Clubman
-        })));
+        assert!(commands.iter().any(|c| matches!(
+            c.command,
+            PlayerCommand::TrainUnit {
+                building_id: 90004,
+                unit_kind: UnitKind::Clubman
+            }
+        )));
         plan.units[0].0 = 3;
         world.controllers.insert(0, AiController::Classic(plan));
-        let loaded: SimWorld = serde_json::from_slice(&serde_json::to_vec(&world).unwrap()).unwrap();
+        let loaded: SimWorld =
+            serde_json::from_slice(&serde_json::to_vec(&world).unwrap()).unwrap();
         assert_eq!(world.state_hash(), loaded.state_hash());
-        assert!(!crate::ai::compute_ai_commands(&loaded, 0).iter().any(|c| matches!(
-            c.command, PlayerCommand::TrainUnit { building_id: 90004, .. }
-        )));
+        assert!(
+            !crate::ai::compute_ai_commands(&loaded, 0)
+                .iter()
+                .any(|c| matches!(
+                    c.command,
+                    PlayerCommand::TrainUnit {
+                        building_id: 90004,
+                        ..
+                    }
+                ))
+        );
     }
 
     #[test]
@@ -439,10 +501,7 @@ mod tests {
             assert_eq!((bonus.hp_bonus, bonus.attack_bonus, bonus.tier), (0, 0, 0));
         }
         let bonus = unit_upgrade_bonuses(UnitKind::Catapult, &techs);
-        assert_eq!(
-            (bonus.hp_bonus, bonus.attack_bonus, bonus.tier),
-            (0, 10, 1)
-        );
+        assert_eq!((bonus.hp_bonus, bonus.attack_bonus, bonus.tier), (0, 10, 1));
     }
 
     #[test]
@@ -627,7 +686,10 @@ mod tests {
             assert_eq!(world.players[&0].food, 20_000);
             for tech in TechId::ALL {
                 let player = &world.players[&0];
-                assert_eq!(player.has_tech(tech), init.full_tech_tree || crate::data::civ_allows_tech(player.civ, tech));
+                assert_eq!(
+                    player.has_tech(tech),
+                    init.full_tech_tree || crate::data::civ_allows_tech(player.civ, tech)
+                );
             }
         }
 
@@ -2055,13 +2117,9 @@ mod tests {
                     saw_walking_back_empty = true;
                 }
             }
-            if world
-                .resources
-                .get(&tree_id)
-                .is_some_and(|r| {
-                    r.sprite == crate::ids::SpriteId::ResourceTreeStump && r.remaining == 0
-                })
-            {
+            if world.resources.get(&tree_id).is_some_and(|r| {
+                r.sprite == crate::ids::SpriteId::ResourceTreeStump && r.remaining == 0
+            }) {
                 saw_stump = true;
                 break;
             }
@@ -2167,7 +2225,11 @@ mod tests {
             "Embarked artifact should not draw on ground while inside transport"
         );
         assert_eq!(
-            snap.units.iter().find(|u| u.id == ship_id).unwrap().passengers,
+            snap.units
+                .iter()
+                .find(|u| u.id == ship_id)
+                .unwrap()
+                .passengers,
             1
         );
 
@@ -2425,10 +2487,7 @@ mod tests {
         for _ in 0..45 {
             world.apply_turn(&[]);
         }
-        let injured_or_killed = world
-            .units
-            .get(&u0_id)
-            .is_none_or(|u| u.hp < hp_before);
+        let injured_or_killed = world.units.get(&u0_id).is_none_or(|u| u.hp < hp_before);
         assert!(
             injured_or_killed,
             "Coastal Crocodile must proactively hunt & bite nearby units!"
@@ -2436,7 +2495,7 @@ mod tests {
 
         // 3. Snapshot exposes cliffs & distinct civs (for 4 architecture styles)
         let snap = world.render_snapshot();
-        assert!(!snap.cliffs.is_empty());
+        assert_ne!(snap.cliffs, Vec::new());
         assert_eq!(snap.players[0].civ, CivilizationId::Egyptian);
         assert_eq!(snap.players[1].civ, CivilizationId::Greek);
     }
@@ -2480,7 +2539,12 @@ mod tests {
                 },
             },
         ]);
-        world.players.get_mut(&0).unwrap().techs.insert(TechId::Writing);
+        world
+            .players
+            .get_mut(&0)
+            .unwrap()
+            .techs
+            .insert(TechId::Writing);
         world.apply_turn(&[]);
         assert_eq!(
             world.fog.visibility_at(1, p1_tc_tile),
@@ -2498,8 +2562,15 @@ mod tests {
         let snap_p1 = world.render_snapshot_for(Some(1));
         let snap_p2 = world.render_snapshot_for(Some(2));
         assert_eq!(snap_p0.flares.len(), 1);
-        assert_eq!(snap_p1.flares.len(), 1, "Allied Player 1 must see Player 0's flare");
-        assert!(snap_p2.flares.is_empty(), "Enemy Player 2 must NOT see Player 0's flare");
+        assert_eq!(
+            snap_p1.flares.len(),
+            1,
+            "Allied Player 1 must see Player 0's flare"
+        );
+        assert!(
+            snap_p2.flares.is_empty(),
+            "Enemy Player 2 must NOT see Player 0's flare"
+        );
         assert!(
             snap_p0
                 .events
@@ -2509,12 +2580,7 @@ mod tests {
         );
 
         // 3. UnderAttack alarm emitted when enemy damages unit
-        let v0_id = world
-            .units
-            .values()
-            .find(|u| u.owner == 0)
-            .unwrap()
-            .id;
+        let v0_id = world.units.values().find(|u| u.owner == 0).unwrap().id;
         let v0_tile = world.units[&v0_id].pos.to_tile();
         let enemy_tile = world
             .map
@@ -2568,7 +2634,9 @@ mod tests {
             .unwrap()
             .tile;
         assert!(
-            !world.map.can_place_dock(TileCoord::new(tc0.x + 4, tc0.y), 2),
+            !world
+                .map
+                .can_place_dock(TileCoord::new(tc0.x + 4, tc0.y), 2),
             "Dock must NOT be placeable on inland grass/dirt!"
         );
 
@@ -2596,7 +2664,10 @@ mod tests {
                             }
                         }
                     }
-                    assert!(nav >= 3, "Dock must have at least 3 of 4 tiles in water/shallows!");
+                    assert!(
+                        nav >= 3,
+                        "Dock must have at least 3 of 4 tiles in water/shallows!"
+                    );
                     found_dock = Some(cand);
                     break;
                 }
@@ -2645,7 +2716,10 @@ mod tests {
         use aoe_protocol::lobby::MapGeneratorStyle;
 
         // 1. Both Original1997 and ModernNoise generators must produce Shallows fords on Rivers & Narrows
-        for style in [MapGeneratorStyle::Original1997, MapGeneratorStyle::ModernNoise] {
+        for style in [
+            MapGeneratorStyle::Original1997,
+            MapGeneratorStyle::ModernNoise,
+        ] {
             for mtype in [MapType::Rivers, MapType::Narrows] {
                 let mut init = sample_8_player_init(1997, MapSize::Small);
                 init.map_generator = style;
@@ -2669,7 +2743,9 @@ mod tests {
         init.players.truncate(2);
         let mut world = SimWorld::new(&init);
         let ford_tile = (0..world.map.height)
-            .flat_map(|y| (0..world.map.width).map(move |x| TileCoord::new(x as i32, y as i32)))
+            .flat_map(|y| {
+                (0..world.map.width).map(move |x| TileCoord::new(i32::from(x), i32::from(y)))
+            })
             .find(|&t| {
                 world.map.tile_at(t) == Some(TileTypeId::Shallows)
                     && world.map.tile_at(TileCoord::new(t.x + 1, t.y)) == Some(TileTypeId::Shallows)
@@ -2677,14 +2753,30 @@ mod tests {
             .expect("Rivers map must have adjacent Shallows tiles");
 
         let vil_id = world.spawn_unit(0, UnitKind::Villager, ford_tile);
-        let ship_id = world.spawn_unit(0, UnitKind::WarGalley, TileCoord::new(ford_tile.x + 1, ford_tile.y));
+        let ship_id = world.spawn_unit(
+            0,
+            UnitKind::WarGalley,
+            TileCoord::new(ford_tile.x + 1, ford_tile.y),
+        );
         let target_v = TileCoord::new(ford_tile.x + 1, ford_tile.y);
         let target_s = ford_tile;
         let v_before = world.units[&vil_id].pos;
         let s_before = world.units[&ship_id].pos;
         world.apply_turn(&[
-            TurnCommand { player_id: 0, command: PlayerCommand::MoveUnits { unit_ids: vec![vil_id], target: target_v } },
-            TurnCommand { player_id: 0, command: PlayerCommand::MoveUnits { unit_ids: vec![ship_id], target: target_s } },
+            TurnCommand {
+                player_id: 0,
+                command: PlayerCommand::MoveUnits {
+                    unit_ids: vec![vil_id],
+                    target: target_v,
+                },
+            },
+            TurnCommand {
+                player_id: 0,
+                command: PlayerCommand::MoveUnits {
+                    unit_ids: vec![ship_id],
+                    target: target_s,
+                },
+            },
         ]);
         for _ in 0..8 {
             world.apply_turn(&[]);
@@ -2704,7 +2796,7 @@ mod tests {
         use crate::entity::UnitOrder;
 
         // 1. Nomad start mode: 0 Town Centers, 3 Villagers, 400 Wood, buildable TC without GovCenter, AI builds TC
-        let mut init = sample_8_player_init(1997_01, MapSize::Small);
+        let mut init = sample_8_player_init(199_701, MapSize::Small);
         init.players.truncate(2);
         init.players[0].is_ai = false;
         init.players[1].is_ai = true;
@@ -2717,15 +2809,26 @@ mod tests {
             "Nomad player must start with zero buildings"
         );
         assert_eq!(
-            nomad.units.values().filter(|u| u.owner == 0 && u.kind == UnitKind::Villager).count(),
+            nomad
+                .units
+                .values()
+                .filter(|u| u.owner == 0 && u.kind == UnitKind::Villager)
+                .count(),
             3,
             "Nomad player must start with 3 villagers"
         );
         assert!(nomad.players[&0].wood >= 400);
-        let p0_vils: Vec<u32> = nomad.units.values().filter(|u| u.owner == 0).map(|u| u.id).collect();
+        let p0_vils: Vec<u32> = nomad
+            .units
+            .values()
+            .filter(|u| u.owner == 0)
+            .map(|u| u.id)
+            .collect();
         let anchor = nomad.units[&p0_vils[0]].pos.to_tile();
         let spot = (0..14)
-            .flat_map(|dy| (0..14).map(move |dx| TileCoord::new(anchor.x + dx - 7, anchor.y + dy - 7)))
+            .flat_map(|dy| {
+                (0..14).map(move |dx| TileCoord::new(anchor.x + dx - 7, anchor.y + dy - 7))
+            })
             .find(|&t| nomad.can_place_building(0, BuildingKind::TownCenter, t))
             .expect("valid 3x3 TC spot near nomad villager without Government Center");
         nomad.apply_turn(&[TurnCommand {
@@ -2738,30 +2841,51 @@ mod tests {
             },
         }]);
         assert!(
-            nomad.buildings.values().any(|b| b.owner == 0 && b.kind == BuildingKind::TownCenter),
+            nomad
+                .buildings
+                .values()
+                .any(|b| b.owner == 0 && b.kind == BuildingKind::TownCenter),
             "Nomad player must be able to place first Town Center"
         );
         for _ in 0..25 {
             nomad.apply_turn(&[]);
         }
         assert!(
-            nomad.buildings.values().any(|b| b.owner == 1 && b.kind == BuildingKind::TownCenter),
+            nomad
+                .buildings
+                .values()
+                .any(|b| b.owner == 1 && b.kind == BuildingKind::TownCenter),
             "Nomad AI must place its starting Town Center"
         );
 
         // 2. Alchemy: +1 tower damage & flaming projectiles
-        let mut std_init = sample_8_player_init(1997_02, MapSize::Small);
+        let mut std_init = sample_8_player_init(199_702, MapSize::Small);
         std_init.players.truncate(2);
         std_init.players[0].is_ai = false;
         std_init.players[1].is_ai = false;
         let mut world = SimWorld::new(&std_init);
-        world.players.get_mut(&0).unwrap().techs.insert(TechId::Alchemy);
-        let tc0 = world.buildings.values().find(|b| b.owner == 0).unwrap().tile;
+        world
+            .players
+            .get_mut(&0)
+            .unwrap()
+            .techs
+            .insert(TechId::Alchemy);
+        let tc0 = world
+            .buildings
+            .values()
+            .find(|b| b.owner == 0)
+            .unwrap()
+            .tile;
         let tw_tile = (0..12)
             .flat_map(|dy| (0..12).map(move |dx| TileCoord::new(tc0.x + dx - 6, tc0.y + dy - 6)))
             .find(|&t| world.can_place_building_footprint(t, 2))
             .expect("tower spot");
-        let mut tw = world.buildings.values().find(|b| b.owner == 0).unwrap().clone();
+        let mut tw = world
+            .buildings
+            .values()
+            .find(|b| b.owner == 0)
+            .unwrap()
+            .clone();
         tw.id = 990_000;
         tw.kind = BuildingKind::WatchTower;
         tw.tile = tw_tile;
@@ -2770,7 +2894,10 @@ mod tests {
         tw.max_hp = 100;
         tw.build_progress = tw.build_required;
         world.buildings.insert(tw.id, tw);
-        let target_tile = world.map.nearest_walkable(TileCoord::new(tw_tile.x + 3, tw_tile.y), 4).unwrap();
+        let target_tile = world
+            .map
+            .nearest_walkable(TileCoord::new(tw_tile.x + 3, tw_tile.y), 4)
+            .unwrap();
         let target_id = world.spawn_unit(1, UnitKind::Clubman, target_tile);
         let target_hp0 = world.units[&target_id].hp;
         let mut saw_flaming_arrow = false;
@@ -2788,19 +2915,35 @@ mod tests {
                 break;
             }
         }
-        assert!(saw_flaming_arrow, "Watch Tower with Alchemy must fire flaming arrow");
-        assert!(tower_dmg >= 4, "Watch Tower with Alchemy must deal >= 4 damage (base 3 + 1), got {tower_dmg}");
+        assert!(
+            saw_flaming_arrow,
+            "Watch Tower with Alchemy must fire flaming arrow"
+        );
+        assert!(
+            tower_dmg >= 4,
+            "Watch Tower with Alchemy must deal >= 4 damage (base 3 + 1), got {tower_dmg}"
+        );
         world.buildings.remove(&990_000);
         world.units.remove(&target_id);
 
         // 3. Idle catapult auto-aggros enemy building in range AND fires flaming boulder
-        let cata_tile = world.map.nearest_walkable(TileCoord::new(tc0.x + 5, tc0.y), 6).unwrap();
-        let _cata_id = world.spawn_unit(0, UnitKind::Catapult, cata_tile);
+        let cata_tile = world
+            .map
+            .nearest_walkable(TileCoord::new(tc0.x + 5, tc0.y), 6)
+            .unwrap();
+        let cata_id = world.spawn_unit(0, UnitKind::Catapult, cata_tile);
         let enemy_bldg_tile = (0..10)
-            .flat_map(|dy| (0..10).map(move |dx| TileCoord::new(cata_tile.x + 4 + dx, cata_tile.y + dy - 4)))
+            .flat_map(|dy| {
+                (0..10).map(move |dx| TileCoord::new(cata_tile.x + 4 + dx, cata_tile.y + dy - 4))
+            })
             .find(|&t| world.can_place_building_footprint(t, 2))
             .expect("enemy house spot in catapult range");
-        let mut enemy_house = world.buildings.values().find(|b| b.owner == 1).unwrap().clone();
+        let mut enemy_house = world
+            .buildings
+            .values()
+            .find(|b| b.owner == 1)
+            .unwrap()
+            .clone();
         enemy_house.id = 990_001;
         enemy_house.kind = BuildingKind::House;
         enemy_house.tile = enemy_bldg_tile;
@@ -2823,22 +2966,52 @@ mod tests {
                 break;
             }
         }
-        assert!(enemy_house_damaged, "Idle Catapult must auto-attack enemy building in range");
-        assert!(saw_flaming_boulder, "Catapult with Alchemy must launch flaming boulder projectile");
-        world.units.remove(&_cata_id);
+        assert!(
+            enemy_house_damaged,
+            "Idle Catapult must auto-attack enemy building in range"
+        );
+        assert!(
+            saw_flaming_boulder,
+            "Catapult with Alchemy must launch flaming boulder projectile"
+        );
+        world.units.remove(&cata_id);
 
         // 4. Map-spawned Lions have 100 meat (EMPIRES.DAT), attacked villager auto-retaliates, military can attack Lion
-        let map_lion = world.resources.values().find(|r| r.sprite == crate::ids::SpriteId::ResourceLion);
+        let map_lion = world
+            .resources
+            .values()
+            .find(|r| r.sprite == crate::ids::SpriteId::ResourceLion);
         if let Some(ml) = map_lion {
-            assert_eq!(ml.remaining, 100, "Map-spawned Lion must yield 100 meat per EMPIRES.DAT");
+            assert_eq!(
+                ml.remaining, 100,
+                "Map-spawned Lion must yield 100 meat per EMPIRES.DAT"
+            );
         }
-        let v0_id = world.units.values().find(|u| u.owner == 0 && u.kind == UnitKind::Villager).unwrap().id;
+        let v0_id = world
+            .units
+            .values()
+            .find(|u| u.owner == 0 && u.kind == UnitKind::Villager)
+            .unwrap()
+            .id;
         let v0_tile = world.units[&v0_id].pos.to_tile();
-        let lion_tile = world.map.nearest_walkable(TileCoord::new(v0_tile.x + 1, v0_tile.y), 3).unwrap();
+        let lion_tile = world
+            .map
+            .nearest_walkable(TileCoord::new(v0_tile.x + 1, v0_tile.y), 3)
+            .unwrap();
         let lion_id = world
-            .spawn_resource(ResourceKind::Food, crate::ids::SpriteId::ResourceLion, lion_tile, 100, true, None)
+            .spawn_resource(
+                ResourceKind::Food,
+                crate::ids::SpriteId::ResourceLion,
+                lion_tile,
+                100,
+                true,
+                None,
+            )
             .expect("spawn lion");
-        assert_eq!(world.resources[&lion_id].remaining, 100, "Lion must yield 100 meat per EMPIRES.DAT");
+        assert_eq!(
+            world.resources[&lion_id].remaining, 100,
+            "Lion must yield 100 meat per EMPIRES.DAT"
+        );
 
         let mut retaliated = false;
         for _ in 0..35 {
@@ -2852,42 +3025,71 @@ mod tests {
                 break;
             }
         }
-        assert!(retaliated, "Villager attacked by Lion must automatically retaliate!");
+        assert!(
+            retaliated,
+            "Villager attacked by Lion must automatically retaliate!"
+        );
 
         // Military unit right-click attacking living Lion
-        let lion2_tile = world.map.nearest_walkable(TileCoord::new(tc0.x - 5, tc0.y), 6).unwrap();
-        let lion2_id = world
-            .spawn_resource(ResourceKind::Food, crate::ids::SpriteId::ResourceLion, lion2_tile, 0, true, None)
-            .expect("spawn lion2");
-        let club_tile = world.map.nearest_walkable(TileCoord::new(lion2_tile.x + 2, lion2_tile.y), 4).unwrap();
+        let hunt_lion_tile = world
+            .map
+            .nearest_walkable(TileCoord::new(tc0.x - 5, tc0.y), 6)
+            .unwrap();
+        let hunt_lion_id = world
+            .spawn_resource(
+                ResourceKind::Food,
+                crate::ids::SpriteId::ResourceLion,
+                hunt_lion_tile,
+                0,
+                true,
+                None,
+            )
+            .expect("spawn hunt lion");
+        let club_tile = world
+            .map
+            .nearest_walkable(TileCoord::new(hunt_lion_tile.x + 2, hunt_lion_tile.y), 4)
+            .unwrap();
         let club_id = world.spawn_unit(0, UnitKind::Clubman, club_tile);
         world.apply_turn(&[TurnCommand {
             player_id: 0,
             command: PlayerCommand::AttackTarget {
                 unit_ids: vec![club_id],
-                target_id: lion2_id,
+                target_id: hunt_lion_id,
             },
         }]);
         for _ in 0..150 {
             world.apply_turn(&[]);
-            if !world.resources[&lion2_id].alive {
+            if !world.resources[&hunt_lion_id].alive {
                 break;
             }
         }
-        assert!(!world.resources[&lion2_id].alive, "Military Clubman must be able to attack and kill a Lion");
+        assert!(
+            !world.resources[&hunt_lion_id].alive,
+            "Military Clubman must be able to attack and kill a Lion"
+        );
 
         // 5. Priest faith cooldown: ~50s (1/tick), ~25s with Fanaticism (2/tick)
-        let priest_tile = world.map.nearest_walkable(TileCoord::new(tc0.x, tc0.y + 4), 5).unwrap();
+        let priest_tile = world
+            .map
+            .nearest_walkable(TileCoord::new(tc0.x, tc0.y + 4), 5)
+            .unwrap();
         let priest_id = world.spawn_unit(0, UnitKind::Priest, priest_tile);
         world.units.get_mut(&priest_id).unwrap().faith = 0;
         world.apply_turn(&[]); // 2 ticks
         let faith_after_turn = world.units[&priest_id].faith;
-        assert_eq!(faith_after_turn, 2, "Priest faith should recharge at 1/tick (~50s full cooldown)");
-        world.players.get_mut(&0).unwrap().techs.insert(TechId::Fanaticism);
+        assert_eq!(
+            faith_after_turn, 2,
+            "Priest faith should recharge at 1/tick (~50s full cooldown)"
+        );
+        world
+            .players
+            .get_mut(&0)
+            .unwrap()
+            .techs
+            .insert(TechId::Fanaticism);
         world.apply_turn(&[]); // 2 ticks with Fanaticism -> +4
         assert_eq!(
-            world.units[&priest_id].faith,
-            6,
+            world.units[&priest_id].faith, 6,
             "Fanaticism should double Priest faith recharge rate (2/tick, ~25s cooldown)"
         );
     }
@@ -2904,7 +3106,7 @@ mod tests {
 
         // 2. Explored map: enemy buildings are NOT visible until actually scouted (`vis == 2`),
         //    and remain frozen at their last-seen state once the scout leaves!
-        let mut init = sample_8_player_init(1997_77, MapSize::Small);
+        let mut init = sample_8_player_init(199_777, MapSize::Small);
         init.players.truncate(2);
         init.players[0].is_ai = false;
         init.players[1].is_ai = false;
@@ -2920,12 +3122,18 @@ mod tests {
         // Scout moves right next to enemy TC -> now P0 sees and remembers it
         let enemy_tc_id = world.buildings.values().find(|b| b.owner == 1).unwrap().id;
         let enemy_tc_tile = world.buildings[&enemy_tc_id].tile;
-        let scout_tile = world.map.nearest_walkable(TileCoord::new(enemy_tc_tile.x + 3, enemy_tc_tile.y), 6).unwrap();
+        let scout_tile = world
+            .map
+            .nearest_walkable(TileCoord::new(enemy_tc_tile.x + 3, enemy_tc_tile.y), 6)
+            .unwrap();
         let scout_id = world.spawn_unit(0, UnitKind::Scout, scout_tile);
         world.apply_turn(&[]);
         let snap1 = world.render_snapshot_for(Some(0));
         assert!(
-            snap1.buildings.iter().any(|b| b.id == enemy_tc_id && b.hp == 600),
+            snap1
+                .buildings
+                .iter()
+                .any(|b| b.id == enemy_tc_id && b.hp == 600),
             "Scouted enemy building must appear in snapshot"
         );
 
@@ -2939,10 +3147,13 @@ mod tests {
             .iter()
             .find(|b| b.id == enemy_tc_id)
             .expect("Previously scouted enemy building must stay visible in explored fog");
-        assert_eq!(mem_b.hp, 600, "Unobserved damage in fog must NOT leak into remembered building");
+        assert_eq!(
+            mem_b.hp, 600,
+            "Unobserved damage in fog must NOT leak into remembered building"
+        );
 
         // 3. Nomad mode (StartingAge::Nomad) scatters 3 villagers on open non-forest tiles
-        let mut ninit = sample_8_player_init(1997_88, MapSize::Small);
+        let mut ninit = sample_8_player_init(199_788, MapSize::Small);
         ninit.players.truncate(2);
         ninit.starting_age = StartingAge::Nomad;
         ninit.starting_resources = StartingResources::Default;
@@ -2951,7 +3162,10 @@ mod tests {
         assert_eq!(p0_vils.len(), 3);
         for v in &p0_vils {
             let t = v.pos.to_tile();
-            assert!(nworld.map.is_walkable(t), "Nomad villager must spawn on walkable tile");
+            assert!(
+                nworld.map.is_walkable(t),
+                "Nomad villager must spawn on walkable tile"
+            );
             assert!(
                 !nworld.resources.values().any(|r| r.tile == t),
                 "Nomad villager must never spawn inside a tree/resource!"

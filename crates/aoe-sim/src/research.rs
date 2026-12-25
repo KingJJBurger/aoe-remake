@@ -20,6 +20,7 @@ pub struct ResearchOrder {
 }
 
 impl Research {
+    #[must_use]
     pub fn stats(self) -> TechStats {
         let (required_age, seconds, icon, name) = match self {
             Self::Tech(id) => return tech_stats(id),
@@ -54,12 +55,14 @@ pub enum ResearchStatus {
 }
 
 impl SimWorld {
+    #[must_use]
     pub fn completed(&self, player: PlayerId, kind: BuildingKind) -> bool {
         self.buildings
             .values()
             .any(|b| b.owner == player && b.kind == kind && b.is_complete())
     }
 
+    #[must_use]
     pub fn has_age_prereq_buildings(&self, player: PlayerId, age: Age) -> bool {
         self.players.get(&player).is_some_and(|p| p.steroids_mode)
             || age_buildings(age)
@@ -69,15 +72,27 @@ impl SimWorld {
                 >= 2
     }
 
+    #[must_use]
     pub fn missing_build_requirement(
         &self,
         player: PlayerId,
         kind: BuildingKind,
     ) -> Option<&'static str> {
-        use BuildingKind::*;
+        use BuildingKind::{
+            Academy, ArcheryRange, Barracks, Farm, GovernmentCenter, Granary, Market,
+            SiegeWorkshop, Stable, StoneWall, Temple, TownCenter, WatchTower,
+        };
         let p = self.players.get(&player)?;
         match kind {
-            Academy if !self.full_tech_tree && !crate::data::civ_allows_unit(p.civ, aoe_protocol::sim_types::UnitKind::Hoplite) => Some("Für dieses Volk nicht verfügbar"),
+            Academy
+                if !self.full_tech_tree
+                    && !crate::data::civ_allows_unit(
+                        p.civ,
+                        aoe_protocol::sim_types::UnitKind::Hoplite,
+                    ) =>
+            {
+                Some("Für dieses Volk nicht verfügbar")
+            }
             Market if !self.completed(player, Granary) => Some("Kornspeicher"),
             WatchTower if !p.has_tech(TechId::WatchTower) => {
                 Some("Beobachtungsturm im Kornspeicher")
@@ -90,7 +105,10 @@ impl SimWorld {
             Academy if !self.completed(player, Stable) => Some("Stall"),
             SiegeWorkshop if !self.completed(player, ArcheryRange) => Some("Schießanlage"),
             TownCenter
-                if self.buildings.values().any(|b| b.owner == player && b.kind == TownCenter)
+                if self
+                    .buildings
+                    .values()
+                    .any(|b| b.owner == player && b.kind == TownCenter)
                     && !self.completed(player, GovernmentCenter) =>
             {
                 Some("Regierungszentrum")
@@ -99,13 +117,17 @@ impl SimWorld {
         }
     }
 
+    #[must_use]
     pub fn research_status(
         &self,
         player: PlayerId,
         host: Option<EntityId>,
         target: Research,
     ) -> ResearchStatus {
-        use ResearchStatus::*;
+        use ResearchStatus::{
+            Busy, Done, MissingAge, MissingBuildings, MissingTech, Ready, Running, Unaffordable,
+            Unavailable,
+        };
         let Some(p) = self.players.get(&player) else {
             return Unavailable;
         };

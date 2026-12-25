@@ -1,6 +1,10 @@
 //! Generated with tools/read_classic_rules.py --write (German VER 3.7).
-use aoe_protocol::{lobby::CivilizationId, sim_types::{TechId, UnitKind}};
+#![allow(clippy::unreadable_literal)]
 use crate::data::UnitUpgradeBonus;
+use aoe_protocol::{
+    lobby::CivilizationId,
+    sim_types::{TechId, UnitKind},
+};
 
 pub const fn restrictions(civ: CivilizationId) -> Option<(u128, u64)> {
     Some(match civ {

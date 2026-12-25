@@ -41,6 +41,7 @@ pub struct Personality {
 impl BuildOrder {
     /// Limit a raid to the configured group, keeping the minimum garrison
     /// available. A profile with no attack groups still defends its town.
+    #[must_use]
     pub fn raid_size(&self, idle: usize, active: usize, tick: u64, fallback: usize) -> usize {
         let Some(p) = &self.personality else {
             return if idle >= fallback { idle } else { 0 };
@@ -63,6 +64,7 @@ impl BuildOrder {
         available
     }
 
+    #[must_use]
     pub fn building_site(
         &self,
         world: &SimWorld,
@@ -120,6 +122,7 @@ pub enum Goal {
 }
 
 impl Goal {
+    #[must_use]
     pub fn winner(self, world: &SimWorld) -> Option<u8> {
         use aoe_protocol::sim_types::Age;
         if self == Self::Standard {
@@ -194,7 +197,9 @@ impl Trigger {
         seconds: u64,
     ) -> Option<String> {
         let id = player.player_id;
-        if player.defeated || id >= 8 || (self.slot != 0 && self.slot != id + 1)
+        if player.defeated
+            || id >= 8
+            || (self.slot != 0 && self.slot != id + 1)
             || self.fired & (1 << id) != 0
         {
             return None;
@@ -223,7 +228,11 @@ impl Trigger {
             Effect::Stone => (&mut player.stone, "Stein"),
         };
         *stock = stock.saturating_add(self.amount);
-        Some(format!("Spieler {} erhält {} {label}.", id + 1, self.amount))
+        Some(format!(
+            "Spieler {} erhält {} {label}.",
+            id + 1,
+            self.amount
+        ))
     }
 }
 
@@ -243,10 +252,12 @@ pub struct Scenario {
 }
 
 impl Scenario {
+    #[must_use]
     pub fn slots(&self) -> usize {
         self.players.len()
     }
 
+    #[must_use]
     pub fn valid(&self) -> bool {
         let n = usize::from(self.side).pow(2);
         matches!(self.side, 120 | 144 | 200)
@@ -269,7 +280,7 @@ impl Scenario {
     }
 
     pub(crate) fn terrain_map(&self, map_type: MapType) -> IsoMap {
-        use TileTypeId::*;
+        use TileTypeId::{Dirt, ForestFloor, Grass, Sand, Shallows, Water};
         let tiles: Vec<_> = self
             .terrain
             .iter()
@@ -300,8 +311,11 @@ impl Scenario {
     }
 
     pub(crate) fn populate(&self, world: &mut SimWorld, owners: impl Iterator<Item = PlayerId>) {
-        use ResourceKind::*;
-        use SpriteId::*;
+        use ResourceKind::{Food, Gold, Stone, Wood};
+        use SpriteId::{
+            ResourceBerryBush, ResourceElephant, ResourceFish, ResourceGazelle, ResourceGoldMine,
+            ResourceLion, ResourceStoneMine, ResourceTree, ResourceWhale,
+        };
         let owner_list: Vec<PlayerId> = owners.collect();
         let num_players = owner_list.len().min(self.players.len());
 

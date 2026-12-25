@@ -224,7 +224,10 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
     // 1. Send idle villagers to gather Food, Wood, Gold, Stone balanced by age
     for (idx, &vid) in idle_villagers.iter().enumerate() {
         // Single idle workers should retain their place in the distribution.
-        let slot = own_villagers.iter().position(|&id| id == vid).unwrap_or(idx);
+        let slot = own_villagers
+            .iter()
+            .position(|&id| id == vid)
+            .unwrap_or(idx);
         let want_kind = match slot % 6 {
             0 | 1 => ResourceKind::Food,
             2 | 3 => ResourceKind::Wood,
@@ -277,7 +280,8 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
             u.owner == ai_player
                 && matches!(u.order, UnitOrder::Build { building_id } if building_id == site.id)
         })
-        && let Some(&builder) = own_villagers.iter()
+        && let Some(&builder) = own_villagers
+            .iter()
             .min_by_key(|id| world.units[id].pos.distance(site.center()))
     {
         cmds.push(TurnCommand {
@@ -299,7 +303,9 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
     };
 
     // 2. Progressive AoE 1 Build Order (Houses -> Eco -> Military -> Bronze/Iron -> Coastal Dock)
-    if unfinished.is_none() && let Some(&builder) = own_villagers.first() {
+    if unfinished.is_none()
+        && let Some(&builder) = own_villagers.first()
+    {
         let is_water_map = matches!(
             world.map.map_type,
             MapType::Islands
@@ -312,11 +318,16 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
         let elapsed_secs = world.tick / crate::world::SIM_TICKS_PER_SECOND;
         let planned = plan.and_then(|order| {
             order.buildings.iter().find_map(|&(phase, kind, target)| {
-                (phase <= age && count_b(kind) < usize::from(target)
+                (phase <= age
+                    && count_b(kind) < usize::from(target)
                     && building_stats(kind).required_age <= player.age
                     && world.missing_build_requirement(ai_player, kind).is_none()
-                    && (kind != BuildingKind::Barracks || elapsed_secs >= profile.min_barracks_secs)
-                    && (kind != BuildingKind::Dock || (is_water_map && find_dock_spot(world, tc_tile, building_stats(kind).footprint).is_some()))
+                    && (kind != BuildingKind::Barracks
+                        || elapsed_secs >= profile.min_barracks_secs)
+                    && (kind != BuildingKind::Dock
+                        || (is_water_map
+                            && find_dock_spot(world, tc_tile, building_stats(kind).footprint)
+                                .is_some()))
                     && (kind != BuildingKind::Farm || count_b(kind) < profile.max_farms)
                     && (kind != BuildingKind::WatchTower || profile.builds_towers))
                     .then_some(kind)
@@ -333,8 +344,11 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
         } else if count_b(BuildingKind::Barracks) == 0 && elapsed_secs >= profile.min_barracks_secs
         {
             Some(BuildingKind::Barracks)
-        } else if is_water_map && count_b(BuildingKind::Dock) == 0 && player.wood >= 100
-            && find_dock_spot(world, tc_tile, building_stats(BuildingKind::Dock).footprint).is_some()
+        } else if is_water_map
+            && count_b(BuildingKind::Dock) == 0
+            && player.wood >= 100
+            && find_dock_spot(world, tc_tile, building_stats(BuildingKind::Dock).footprint)
+                .is_some()
         {
             Some(BuildingKind::Dock)
         } else if player.age >= Age::Tool && count_b(BuildingKind::Market) == 0 {
@@ -362,7 +376,9 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
         } else if profile.builds_advanced_military
             && player.age >= Age::Bronze
             && count_b(BuildingKind::Academy) == 0
-            && world.missing_build_requirement(ai_player, BuildingKind::Academy).is_none()
+            && world
+                .missing_build_requirement(ai_player, BuildingKind::Academy)
+                .is_none()
         {
             Some(BuildingKind::Academy)
         } else if profile.builds_advanced_military
@@ -390,8 +406,10 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
             let spot = if stats.coastal {
                 find_dock_spot(world, tc_tile, stats.footprint)
             } else {
-                plan.and_then(|order| order.building_site(world, tc_center.to_tile(), kind, stats.footprint))
-                    .or_else(|| find_build_spot(world, tc_tile, stats.footprint))
+                plan.and_then(|order| {
+                    order.building_site(world, tc_center.to_tile(), kind, stats.footprint)
+                })
+                .or_else(|| find_build_spot(world, tc_tile, stats.footprint))
             };
             if player.age >= stats.required_age
                 && player.can_afford(cost)
@@ -412,8 +430,11 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
     }
 
     // 3. Research Technologies across Storage Pit, Market, Granary, Government Center, Temple
-    let scripted_techs: Vec<_> = plan.into_iter().flat_map(|p| &p.techs)
-        .filter_map(|&(phase, tech)| (phase <= age).then_some(tech)).collect();
+    let scripted_techs: Vec<_> = plan
+        .into_iter()
+        .flat_map(|p| &p.techs)
+        .filter_map(|&(phase, tech)| (phase <= age).then_some(tech))
+        .collect();
     let tech_list: &[TechId] = if plan.is_some() {
         &scripted_techs
     } else if profile.researches_full_techs {
@@ -495,10 +516,16 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
     }
 
     // 5. Train Villagers up to difficulty cap
-    let villager_cap = plan.and_then(|p| p.units.iter()
-        .filter(|&&(phase, _, kind, _)| phase <= age && kind == UnitKind::Villager)
-        .map(|&(_, _, _, count)| usize::from(count)).max())
-        .unwrap_or(profile.villager_cap).clamp(4, profile.villager_cap);
+    let villager_cap = plan
+        .and_then(|p| {
+            p.units
+                .iter()
+                .filter(|&&(phase, _, kind, _)| phase <= age && kind == UnitKind::Villager)
+                .map(|&(_, _, _, count)| usize::from(count))
+                .max()
+        })
+        .unwrap_or(profile.villager_cap)
+        .clamp(4, profile.villager_cap);
     if own_villagers.len() < villager_cap
         && pop_now < pop_cap
         && tc.research.is_none()
@@ -561,7 +588,11 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
             if !crate::data::can_train(building, kind) {
                 continue;
             }
-            let count = world.units.values().filter(|u| u.owner == ai_player && u.kind == kind).count();
+            let count = world
+                .units
+                .values()
+                .filter(|u| u.owner == ai_player && u.kind == kind)
+                .count();
             if count < usize::from(target) {
                 let before = cmds.len();
                 try_train(&mut cmds, building, kind);
@@ -580,11 +611,9 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
                     TechId::Legion,
                     TechId::Logistics,
                 ],
-                AiStrategy::HoplitePhalanx => &[
-                    TechId::Phalanx,
-                    TechId::Centurion,
-                    TechId::Aristocracy,
-                ],
+                AiStrategy::HoplitePhalanx => {
+                    &[TechId::Phalanx, TechId::Centurion, TechId::Aristocracy]
+                }
                 AiStrategy::CavalryRaid => &[
                     TechId::HeavyCavalry,
                     TechId::Cataphract,
@@ -607,12 +636,16 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
             for &tech in strat_techs {
                 if !player.has_tech(tech) && (world.full_tech_tree || civ_allows_tech(civ, tech)) {
                     let ts = tech_stats(tech);
-                    if player.age >= ts.required_age && player.can_afford(ts.cost)
+                    if player.age >= ts.required_age
+                        && player.can_afford(ts.cost)
                         && let Some(tb) = world.buildings.values().find(|b| {
                             b.owner == ai_player
                                 && b.kind == ts.building
-                                && world.research_status(ai_player, Some(b.id), Research::Tech(tech))
-                                    == ResearchStatus::Ready
+                                && world.research_status(
+                                    ai_player,
+                                    Some(b.id),
+                                    Research::Tech(tech),
+                                ) == ResearchStatus::Ready
                         })
                     {
                         cmds.push(TurnCommand {
@@ -705,7 +738,6 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
             UnitKind::FishingBoat
         };
         try_train(&mut cmds, BuildingKind::Dock, boat_kind);
-
     }
 
     // 7. Defend base immediately if an enemy intrudes; launch offensive raids only after difficulty grace period!
@@ -731,7 +763,8 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
             .values()
             .filter(|u| {
                 world.are_enemies(ai_player, u.owner)
-                    && tc_center.distance(u.pos) <= crate::fixed::Fixed::from_int(i32::from(sentry_range))
+                    && tc_center.distance(u.pos)
+                        <= crate::fixed::Fixed::from_int(i32::from(sentry_range))
             })
             .min_by_key(|u| (tc_center.distance(u.pos), u.id))
             .map(|u| u.id);
@@ -753,7 +786,12 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
             if let Some(order) = plan {
                 let active = world.units.values().filter(|u| u.owner == ai_player &&
                     matches!(u.order, UnitOrder::Attack { target_id } if world.buildings.contains_key(&target_id))).count();
-                raiders.truncate(order.raid_size(raiders.len(), active, world.tick, profile.raid_squad_size));
+                raiders.truncate(order.raid_size(
+                    raiders.len(),
+                    active,
+                    world.tick,
+                    profile.raid_squad_size,
+                ));
             } else if raiders.len() < profile.raid_squad_size {
                 return cmds;
             }
