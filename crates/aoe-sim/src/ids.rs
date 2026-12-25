@@ -275,4 +275,5 @@ pub enum SoundId {
     Defeat = 36,
     UnderAttack = 37,
     Flare = 38,
+    GatherButcher = 39,
 }

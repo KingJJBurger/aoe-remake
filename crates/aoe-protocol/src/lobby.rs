@@ -109,17 +109,20 @@ pub enum StartingAge {
     Iron = 3,
     /// Starts in Iron Age with all technologies already researched!
     PostIron = 4,
+    /// Original 1997 Nomad start: Altsteinzeit, no Town Center, 3 scattered villagers.
+    Nomad = 5,
 }
 
 impl StartingAge {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Stone => "Steinzeit (Standard)",
-            Self::Tool => "Werkzeugzeit",
+            Self::Stone => "Altsteinzeit (Standard)",
+            Self::Tool => "Jungsteinzeit",
             Self::Bronze => "Bronzezeit",
             Self::Iron => "Eisenzeit",
-            Self::PostIron => "Post-Eisenzeit (Alle Techs)",
+            Self::PostIron => "Nach-Eisenzeit (Alle Techs)",
+            Self::Nomad => "Nomade (Altsteinzeit, kein DZ)",
         }
     }
 }
@@ -139,6 +142,8 @@ pub enum StartingResources {
     High = 2,
     /// Classic Deathmatch: 20000F / 20000W / 10000G / 5000S
     Deathmatch = 3,
+    /// Classic Nomad Start: no starting Town Center, 3 Villagers & 400 Wood to settle anywhere!
+    Nomad = 4,
 }
 
 impl StartingResources {
@@ -149,6 +154,7 @@ impl StartingResources {
             Self::Medium => (500, 500, 250, 250),
             Self::High => (1000, 1000, 750, 500),
             Self::Deathmatch => (20_000, 20_000, 10_000, 5_000),
+            Self::Nomad => (200, 400, 0, 150),
         }
     }
 
@@ -159,6 +165,7 @@ impl StartingResources {
             Self::Medium => "Mittel (500N/500H/250G/250S)",
             Self::High => "Hoch (1000N/1000H/750G/500S)",
             Self::Deathmatch => "Deathmatch (20k/20k/10k/5k)",
+            Self::Nomad => "Nomaden (kein DZ, 3 Arbeiter, 400H)",
         }
     }
 }
@@ -403,20 +410,20 @@ impl CivilizationId {
     #[must_use]
     pub const fn bonus_summary(self) -> &'static str {
         match self {
-            Self::Greek => "Hopliten & Kriegsschiffe +30% Tempo",
+            Self::Greek => "Hopliten & Kriegsschiffe +0,3 Felder/s",
             Self::Egyptian => "+20% Goldabbau, Streitwagen +33% HP, Priester +3 Reichweite",
-            Self::Babylonian => "+30% Steinabbau, Mauern & Türme 2x HP",
-            Self::Assyrian => "Dorfbewohner +40% Tempo, Bogenschützen +33% Feuerrate",
-            Self::Minoan => "Schiffe -30% Kosten, Kompositbogen +2 Reichweite, Felder +25% Nahrung",
+            Self::Babylonian => "+0,2 Stein/s, Mauern & Türme 2x HP",
+            Self::Assyrian => "Dorfbewohner +0,4 Felder/s, Bogenschützen schießen alle 1,1 s",
+            Self::Minoan => "Schiffe -30% Kosten, Kompositbogen +2 Reichweite, Felder +60 Nahrung",
             Self::Hittite => {
-                "Bogenschützen +1 Angriff, Belagerung +50% HP, Kriegsschiffe +2 Reichweite"
+                "Bogenschützen +1 Angriff, Belagerung 2× HP, Kriegsschiffe +4 Reichweite"
             }
-            Self::Phoenician => "+30% Holzfällen, Elefanten -25% Kosten",
-            Self::Sumerian => "Dorfbewohner +15 HP, Felder +50% Nahrung, Katapulte +50% Feuerrate",
-            Self::Persian => "+30% Jagd-Tempo, Kriegselefanten +50% Tempo",
+            Self::Phoenician => "+30% Holzfällen, Elefanten -25% Kosten, Katapult-Triremen schießen alle 2,9 s",
+            Self::Sumerian => "Dorfbewohner +15 HP, Felder +250 Nahrung, Belagerung alle 3,5 s",
+            Self::Persian => "+30% Jagd-Tempo, Elefanten +0,5 Felder/s, Felder −75 Nahrung",
             Self::Shang => "Dorfbewohner -30% Kosten (35N), Mauern 2x HP",
-            Self::Yamato => "Dorfbewohner +30% Tempo, Kavallerie & Ber. Bogenschützen -25% Kosten",
-            Self::Choson => "Schwertkämpfer +60 HP, Priester -30% Kosten, Türme +2 Reichweite",
+            Self::Yamato => "Dorfbewohner +0,4 Felder/s, Reiter −25% Kosten, Schiffe +30–33% HP",
+            Self::Choson => "Langschwertkämpfer und Legionäre +80 HP, Priester -32% Kosten, Türme +2 Reichweite",
             Self::Roman => "Gebäude -15% Kosten, Schwertkämpfer +33% Angriffsgeschwindigkeit",
             Self::Carthaginian => "Kriegselefanten & Akademie +25% HP, Transportschiffe +30% Tempo",
             Self::Palmyran => "Dorfbewohner +25% Sammeltempo & +1 Rüstung, Handel +20% Gold",
@@ -464,6 +471,9 @@ pub struct LobbyConfig {
     /// When enabled, unfilled slots up to `max_players` are populated with AI players at match start.
     #[serde(default)]
     pub fill_with_ai: bool,
+    /// Original AoE 1 "Feste Positionen": when true, players spawn in fixed slot order instead of shuffled.
+    #[serde(default)]
+    pub fixed_positions: bool,
 }
 
 const fn default_cheats_enabled() -> bool {
@@ -494,6 +504,7 @@ impl Default for LobbyConfig {
             auto_reseed_allowed: true,
             map_generator: MapGeneratorStyle::ModernNoise,
             fill_with_ai: false,
+            fixed_positions: false,
         }
     }
 }

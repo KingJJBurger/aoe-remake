@@ -35,6 +35,6 @@ Vollständiger Überblick darüber, **was originalgetreu nachgebildet wurde**, *
 
 ## 3. Bewusste Vision (Spätere Ausbaustufe — P3)
 
-1. **Einzelspieler-Kampagnen & `.CPN`/`.SCN`-Parser:** Alle 4 Original-1997-Kampagnen (36 Missionen), 24 Einzel-Szenarien, Kampagnen-Cutscenes (`*.AVI`) & Helden-Einheiten (siehe [ROADMAP.md](ROADMAP.md)).
-2. **Eingebauter Szenario-Editor:** Isometrischer Karten-, Trigger- und Missions-Editor mit `.SCN`-Export.
+1. **Einzelspieler-Kampagnen** bleiben vorerst ausgeklammert. Die 24 Mehrspieler-Karten der deutschen Basis-CD stehen als Vorlagen für lokale Gefechte zur Verfügung.
+2. **Szenario-Editor** unterstützt die Bearbeitung dieser Vorlagen, versetzbare Startobjekte, fünf zusätzliche Siegziele, eigene Regeln, lokale Kopien und den SCN-Export. Ein frei programmierbarer Trigger-Editor und die vollständige Kompatibilitätsprüfung stehen noch aus. Siehe [CD-Abgleich](CLASSIC_PARITY.md).
 3. **Enhanced-HQ-Ergänzungen & Android Release-Signing:** Optionale zusätzliche HQ-Gebäude-Sprites ([NANO_BANANA_PROMPTS.md](NANO_BANANA_PROMPTS.md)) & produktives Android-Store-Signing.

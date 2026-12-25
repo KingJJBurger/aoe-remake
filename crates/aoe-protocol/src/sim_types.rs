@@ -185,7 +185,7 @@ pub enum BuildingKind {
     Dock = 16,
 }
 
-/// Complete researchable technology & unit-upgrade tree faithful to AoE 1 + Rise of Rome (60 Technologies).
+/// Complete researchable technology & unit-upgrade tree faithful to AoE 1 + Rise of Rome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum TechId {
@@ -251,10 +251,25 @@ pub enum TechId {
     Irrigation = 57,
     Craftsmanship = 58,
     TowerShield = 59,
+    SmallWall = 60,
+    WatchTower = 61,
+    LeatherArcher = 62,
+    LeatherCavalry = 63,
+    ScaleArcher = 64,
+    ScaleCavalry = 65,
+    ChainArcher = 66,
+    ChainCavalry = 67,
+    Axe = 68,
+    ShortSword = 69,
+    CompositeBow = 70,
+    CatapultUpgrade = 71,
+    WarGalleyUpgrade = 72,
+    TriremeUpgrade = 73,
+    CatapultTriremeUpgrade = 74,
 }
 
 impl TechId {
-    pub const ALL: [Self; 60] = [
+    pub const ALL: [Self; 75] = [
         Self::Toolworking,
         Self::LeatherArmor,
         Self::BronzeShield,
@@ -315,6 +330,21 @@ impl TechId {
         Self::Irrigation,
         Self::Craftsmanship,
         Self::TowerShield,
+        Self::SmallWall,
+        Self::WatchTower,
+        Self::LeatherArcher,
+        Self::LeatherCavalry,
+        Self::ScaleArcher,
+        Self::ScaleCavalry,
+        Self::ChainArcher,
+        Self::ChainCavalry,
+        Self::Axe,
+        Self::ShortSword,
+        Self::CompositeBow,
+        Self::CatapultUpgrade,
+        Self::WarGalleyUpgrade,
+        Self::TriremeUpgrade,
+        Self::CatapultTriremeUpgrade,
     ];
 }
 
@@ -439,6 +469,9 @@ pub enum PlayerCommand {
     SendFlare { tile: TileCoord },
     /// Voluntarily resign from the match.
     Resign,
+    CancelResearch {
+        building_id: EntityId,
+    },
 }
 
 /// A player command tagged with its authoritative owner.
@@ -490,6 +523,8 @@ pub struct MatchInit {
     pub auto_reseed_allowed: bool,
     #[serde(default)]
     pub map_generator: MapGeneratorStyle,
+    #[serde(default)]
+    pub fixed_positions: bool,
     /// Number of simulation ticks per lockstep turn (e.g., 2 ticks @ 20Hz = 10 turns/sec).
     pub ticks_per_turn: u8,
     /// Lockstep command delay in turns (e.g., 2 turns = 200ms).

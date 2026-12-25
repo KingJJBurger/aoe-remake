@@ -51,6 +51,11 @@
 ## Vision (Spätere Ausbaustufe)
 
 ### Vision P3 — Einzelspieler-Kampagnen & Szenario-Editor
-- [ ] **`.CPN`/`.SCN`-Binärparser:** Alle 4 Original-1997-Kampagnen (36 Missionen: *Der Aufstieg Ägyptens*, *Der Glanz Griechenlands*, *Stimmen aus Babylon*, *Yamato-Königreich*) + 24 Einzel-Szenarien + 8 Kampagnen-Cutscenes (`*.AVI`) + Helden-Einheiten.
-- [ ] **Eingebauter Szenario-Editor:** Isometrischer Karten-, Trigger- und Missions-Editor mit `.SCN`-Export.
+- [x] Die 24 Mehrspieler-Szenarien der Basis-CD sind als Vorlagen für freie lokale Gefechte verfügbar.
+- [x] Isometrischer Karteneditor mit Geländepinseln, Rohstoffen, Rückgängig-Funktion, lokalen Kopien, fünf zusätzlichen Siegzielen und SCN-Export. [Prüfumfang](CLASSIC_PARITY.md)
+- [x] Startobjekte versetzen und beim Export erhalten. Lokale SCN-Dateien der Version 1.11 in drei Kartengrößen per Werkzeug importieren.
+- [x] 20 Baupläne, sieben Verhaltensprofile und Stadtgrundriss der Basis-CD für die vorhandene Gegnersteuerung einlesen.
+- [x] Eigene Szenarioregeln mit Spielerwahl, zehn Bedingungen, Schwellenwerten, Rohstoffbonus oder Teamsieg und Speicherung in Spielständen und Replays.
+- [ ] Verkettete Ereignisse, weitere Szenarioformate, vollständige Auswertung der KI-Vorgaben und Kompatibilitätstests mit der Original-EXE.
+- [ ] Kampagnen, Missionsfilme und Helden bleiben vorerst ausgeklammert.
 - [ ] **Enhanced Cinematic Intro Video:** KI-generiertes modernes Gegenstück zum originalen 1997-Intro.

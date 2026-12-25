@@ -6,12 +6,15 @@
 //! - Canonical Blake3 `state_hash()` for lockstep cross-architecture parity (x86_64 <-> ARM64).
 
 pub mod ai;
+mod classic;
 pub mod data;
 pub mod entity;
 pub mod fixed;
 pub mod fog;
 pub mod ids;
 pub mod map;
+pub mod research;
+pub mod skirmish;
 pub mod world;
 
 pub use world::{
@@ -63,10 +66,438 @@ mod tests {
             cheats_enabled: true,
             auto_reseed_allowed: true,
             map_generator: MapGeneratorStyle::ModernNoise,
+            fixed_positions: false,
             ticks_per_turn: 2,
             turn_delay: 2,
             players,
         }
+    }
+
+    fn research_world() -> SimWorld {
+        let mut init = sample_8_player_init(1997, MapSize::Tiny);
+        init.players.truncate(2);
+        init.ticks_per_turn = 1;
+        init.full_tech_tree = true;
+        let mut world = SimWorld::new(&init);
+        let player = world.players.get_mut(&0).unwrap();
+        player.food = 5000;
+        player.gold = 5000;
+        player.wood = 5000;
+        player.stone = 5000;
+        world
+    }
+
+    fn add_host(w: &mut SimWorld, kind: BuildingKind, id: u32) {
+        let mut host = w.buildings.values().find(|b| b.owner == 0).unwrap().clone();
+        host.id = id;
+        host.kind = kind;
+        host.research = None;
+        host.tile = TileCoord::new(8, 8);
+        w.buildings.insert(id, host);
+    }
+
+    #[test]
+    fn age_requires_distinct_completed_types_and_finishes_on_last_tick() {
+        use crate::ids::SoundId;
+        use crate::research::{Research, ResearchStatus};
+        let mut w = research_world();
+        let tc = w.buildings.values().find(|b| b.owner == 0).unwrap().id;
+        add_host(&mut w, BuildingKind::Granary, 90001);
+        add_host(&mut w, BuildingKind::Granary, 90002);
+        let advance = TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::AdvanceAge { building_id: tc },
+        };
+        w.apply_turn(std::slice::from_ref(&advance));
+        assert_eq!(w.players[&0].food, 5000);
+        let second = w.buildings.get_mut(&90002).unwrap();
+        second.kind = BuildingKind::Dock;
+        second.build_progress = 0;
+        assert!(!w.has_age_prereq_buildings(0, Age::Stone));
+        let dock = w.buildings.get_mut(&90002).unwrap();
+        dock.build_progress = dock.build_required;
+        add_host(&mut w, BuildingKind::TownCenter, 90003);
+        w.apply_turn(&[
+            advance.clone(),
+            TurnCommand {
+                player_id: 0,
+                command: PlayerCommand::AdvanceAge { building_id: 90003 },
+            },
+        ]);
+        assert_eq!(w.players[&0].food, 4500);
+        assert!(w.buildings[&90003].research.is_none());
+        assert_eq!(w.buildings[&tc].research.unwrap().remaining, 2399);
+        w.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::TrainUnit {
+                building_id: tc,
+                unit_kind: UnitKind::Villager,
+            },
+        }]);
+        assert!(w.buildings[&tc].train_queue.is_empty());
+        w.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::CancelResearch { building_id: tc },
+        }]);
+        assert_eq!(w.players[&0].food, 5000);
+        w.apply_turn(&[advance]);
+        let mut w: SimWorld = serde_json::from_slice(&serde_json::to_vec(&w).unwrap()).unwrap();
+        for _ in 0..2398 {
+            w.apply_turn(&[]);
+        }
+        assert_eq!(w.players[&0].age, Age::Stone);
+        assert_eq!(w.buildings[&tc].research.unwrap().remaining, 1);
+        w.apply_turn(&[]);
+        assert_eq!(w.players[&0].age, Age::Tool);
+        assert_eq!(w.players[&0].tool_age_secs, Some(120));
+        assert_eq!(
+            w.recent_events
+                .iter()
+                .filter(|e| e.sound == SoundId::AgeAdvance)
+                .count(),
+            1
+        );
+        add_host(&mut w, BuildingKind::Market, 90004);
+        add_host(&mut w, BuildingKind::WatchTower, 90005);
+        assert!(!w.has_age_prereq_buildings(0, Age::Tool));
+        add_host(&mut w, BuildingKind::Stable, 90006);
+        assert_eq!(
+            w.research_status(0, Some(tc), Research::Advance(Age::Bronze)),
+            ResearchStatus::Ready
+        );
+        assert_eq!(Research::Advance(Age::Bronze).stats().seconds, 140);
+        assert_eq!(Research::Advance(Age::Iron).stats().seconds, 160);
+    }
+
+    #[test]
+    fn research_deducts_once_obeys_chains_and_unlocks_construction() {
+        use crate::research::{Research, ResearchStatus};
+        let mut w = research_world();
+        w.players.get_mut(&0).unwrap().age = Age::Iron;
+        for id in [90001, 90002] {
+            add_host(&mut w, BuildingKind::Granary, id);
+        }
+        let research = |building_id, tech| TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::ResearchTech { building_id, tech },
+        };
+        w.apply_turn(&[
+            research(90001, TechId::GuardTower),
+            research(90001, TechId::WatchTower),
+            research(90002, TechId::WatchTower),
+            research(90001, TechId::SmallWall),
+        ]);
+        assert_eq!(w.players[&0].food, 4950);
+        assert!(!w.players[&0].has_tech(TechId::GuardTower));
+        assert!(
+            w.missing_build_requirement(0, BuildingKind::WatchTower)
+                .is_some()
+        );
+        assert_eq!(
+            w.research_status(0, Some(90002), Research::Tech(TechId::WatchTower)),
+            ResearchStatus::Running
+        );
+        for _ in 0..199 {
+            w.apply_turn(&[]);
+        }
+        assert!(
+            w.missing_build_requirement(0, BuildingKind::WatchTower)
+                .is_none()
+        );
+        assert!(
+            w.missing_build_requirement(0, BuildingKind::StoneWall)
+                .is_some()
+        );
+        assert_eq!(
+            w.research_status(0, Some(90001), Research::Tech(TechId::SentryTower)),
+            ResearchStatus::Ready
+        );
+        for (i, &tech) in TechId::ALL.iter().enumerate() {
+            let stats = crate::data::tech_stats(tech);
+            assert_eq!(tech as usize, i);
+            assert!(stats.seconds > 0 && stats.cost.total() > 0);
+            for &req in stats.requires {
+                assert!(crate::data::tech_stats(req).required_age <= stats.required_age);
+            }
+        }
+    }
+
+    #[test]
+    fn classic_upgrade_and_combat_classes_match_cd() {
+        use crate::data::{bonus_damage_vs_unit, damage_vs_building, unit_stats, unit_upgrade_bonuses};
+        use UnitKind::*;
+        assert_eq!(unit_stats(Clubman).attack, 3);
+        assert_eq!(unit_stats(Hoplite).armor, 5);
+        assert_eq!(unit_stats(Scout).line_of_sight, 8);
+        assert_eq!(unit_stats(Catapult).attack_cooldown_ticks, 100);
+        assert_eq!(bonus_damage_vs_unit(ChariotArcher, Priest), 7);
+        assert_eq!(bonus_damage_vs_unit(Cavalry, Swordsman), 5);
+        assert_eq!(bonus_damage_vs_unit(Cavalry, Bowman), 0);
+        assert_eq!(damage_vs_building(Catapult, BuildingKind::House, 50, false, false), 190);
+        assert_eq!(damage_vs_building(Villager, BuildingKind::StoneWall, 3, true, false), 83);
+        let techs = [TechId::Helepolis, TechId::Legion, TechId::Cataphract].into_iter().collect();
+        assert_eq!(unit_upgrade_bonuses(Ballista, &techs).cooldown, Some(30));
+        let legion = unit_upgrade_bonuses(Swordsman, &techs);
+        assert_eq!((legion.hp_bonus, legion.attack_bonus, legion.armor_bonus), (100, 6, 1));
+        let mut world = research_world();
+        world.players.get_mut(&0).unwrap().techs = techs;
+        let hoplite = world.spawn_unit(0, Hoplite, TileCoord::new(8, 8));
+        let cavalry = world.spawn_unit(0, Cavalry, TileCoord::new(9, 8));
+        let snapshot = world.render_snapshot();
+        let h = snapshot.units.iter().find(|u| u.id == hoplite).unwrap();
+        let c = snapshot.units.iter().find(|u| u.id == cavalry).unwrap();
+        assert_eq!((h.armor, h.ranged_armor), (5, 0));
+        assert_eq!((c.armor, c.ranged_armor), (3, 1));
+    }
+
+    #[test]
+    fn civilization_locks_and_full_tree_setting_are_independent() {
+        use crate::data::{civ_allows_tech, civ_allows_unit, civ_unit_cost};
+        use CivilizationId::*;
+        assert!(!civ_allows_unit(Persian, UnitKind::Hoplite));
+        assert!(!civ_allows_unit(Egyptian, UnitKind::Cavalry));
+        assert!(civ_allows_unit(Egyptian, UnitKind::Chariot));
+        assert!(!civ_allows_tech(Greek, TechId::Metallurgy));
+        assert!(civ_allows_tech(Greek, TechId::Centurion));
+        assert_eq!(civ_unit_cost(Choson, UnitKind::Priest).gold, 85);
+        let mut init = sample_8_player_init(1997, MapSize::Tiny);
+        init.players.truncate(2);
+        init.starting_age = StartingAge::PostIron;
+        init.full_tech_tree = true;
+        let world = SimWorld::new(&init);
+        assert_eq!(world.players[&0].techs.len(), TechId::ALL.len());
+    }
+
+    #[test]
+    fn scenario_rules_fire_once_per_player_and_keep_progress_on_load() {
+        use crate::skirmish::{Condition, Effect, Trigger};
+        let mut world = research_world();
+        let initial_hash = world.state_hash();
+        let bonus = Trigger {
+            slot: 0, condition: Condition::Seconds, threshold: 1,
+            effect: Effect::Wood, amount: 123, fired: 0,
+        };
+        world.scenario_triggers.push(bonus);
+        world.scenario_triggers.push(Trigger {
+            slot: 2, condition: Condition::Wood, threshold: 10,
+            effect: Effect::Victory, ..bonus
+        });
+        assert_ne!(world.state_hash(), initial_hash);
+        let start = world.players[&1].wood;
+        world.tick = 18;
+        world.apply_turn(&[]);
+        assert_eq!(world.players[&1].wood, start);
+        world.apply_turn(&[]);
+        assert_eq!(world.players[&1].wood, start + 123);
+        assert_eq!(world.players[&0].wood, 5123);
+        assert_eq!(world.scenario_triggers[0].fired, 3);
+        assert!(!world.finished);
+        let mut saved: SimWorld = serde_json::from_slice(&serde_json::to_vec(&world).unwrap()).unwrap();
+        assert_eq!(saved.state_hash(), world.state_hash());
+        saved.players.get_mut(&0).unwrap().wood_gathered = 10;
+        saved.apply_turn(&[]);
+        assert!(!saved.finished);
+        assert_eq!(saved.players[&1].wood, start + 123);
+        saved.players.get_mut(&1).unwrap().wood_gathered = 10;
+        saved.apply_turn(&[]);
+        assert_eq!(saved.winner_team, Some(2));
+    }
+
+    #[test]
+    fn scenario_goal_counts_only_gathered_stock_and_survives_saves() {
+        use crate::skirmish::Goal;
+        let mut world = research_world();
+        world.scenario_goal = Goal::Gold;
+        assert_eq!(world.scenario_goal.winner(&world), None);
+        world.players.get_mut(&1).unwrap().gold_gathered = 2000;
+        let mut restored: SimWorld = serde_json::from_slice(&serde_json::to_vec(&world).unwrap()).unwrap();
+        restored.apply_turn(&[]);
+        assert!(restored.finished);
+        assert_eq!(restored.winner_team, Some(2));
+        restored.players.get_mut(&1).unwrap().defeated = true;
+        assert_eq!(restored.scenario_goal.winner(&restored), None);
+    }
+
+    #[test]
+    fn classic_personalities_respect_garrison_limits_and_spacing() {
+        use crate::skirmish::{BuildOrder, Personality};
+        let mut order = BuildOrder {
+            name: "profile-test".into(),
+            sites: vec![],
+            personality: Some(Personality {
+                attack_groups: 2, attack_min: 4, attack_max: 7, separation: 30,
+                defend_groups: 1, defend_min: 3, ..Default::default()
+            }),
+            last_attack: None,
+            buildings: vec![], units: vec![], techs: vec![],
+        };
+        assert_eq!(order.raid_size(6, 0, 0, 4), 0);
+        assert_eq!(order.raid_size(7, 0, 0, 4), 4);
+        assert_eq!(order.raid_size(22, 0, 0, 4), 7);
+        assert_eq!(order.raid_size(22, 11, 0, 4), 0);
+        order.last_attack = Some(20);
+        assert_eq!(order.raid_size(22, 0, 619, 4), 0);
+        assert_eq!(order.raid_size(22, 0, 620, 4), 7);
+        order.personality.as_mut().unwrap().attack_groups = 0;
+        assert_eq!(order.raid_size(22, 0, 900, 4), 0);
+    }
+
+    #[test]
+    #[ignore = "requires the local CD extraction and simulates 30 game minutes"]
+    fn classic_cd_economy_playtest() {
+        use crate::skirmish::{AiController, LocalSetup, OrderCatalog};
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../godot-client/assets/themes/original/classic/orders.json");
+        let catalog: OrderCatalog = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        let mut init = sample_8_player_init(1997, MapSize::Tiny);
+        init.players.truncate(2);
+        init.map_generator = MapGeneratorStyle::Original1997;
+        init.players[1].civ = CivilizationId::Egyptian;
+        init.players[1].is_ai = true;
+        init.players[1].ai_difficulty = AiDifficulty::Hard;
+        let mut setup = LocalSetup::default();
+        let mut plan = catalog[&CivilizationId::Egyptian][0].clone();
+        plan.personality = Some(crate::skirmish::Personality::default());
+        assert_eq!(plan.sites.len(), 125);
+        setup.controllers.insert(1, AiController::Classic(plan));
+        let mut world = SimWorld::new_local(&init, &setup);
+        for minute in 1..=30 {
+            for _ in 0..600 {
+                world.apply_turn(&[]);
+            }
+            let p = &world.players[&1];
+            if minute % 5 == 0 {
+                println!("{minute} min: {:?}, food={}, wood={}, gold={}, pop={}",
+                    p.age, p.food, p.wood, p.gold, world.player_population(1));
+            }
+        }
+        assert_eq!(world.players[&1].age, Age::Iron);
+    }
+
+    #[test]
+    fn replacement_builder_resumes_abandoned_construction_once() {
+        let mut world = research_world();
+        world.set_player_ai(0, true);
+        add_host(&mut world, BuildingKind::House, 90004);
+        world.buildings.get_mut(&90004).unwrap().build_progress = 0;
+        let repair = |world: &SimWorld| {
+            crate::ai::compute_ai_commands(world, 0)
+                .into_iter()
+                .find(|cmd| matches!(cmd.command,
+                    PlayerCommand::RepairBuilding { building_id: 90004, .. }))
+        };
+        let command = repair(&world).expect("A villager must resume the abandoned house");
+        if let PlayerCommand::RepairBuilding { builder_ids, building_id, .. } = command.command {
+            assert_eq!(builder_ids.len(), 1);
+            world.units.get_mut(&builder_ids[0]).unwrap().order =
+                crate::entity::UnitOrder::Build { building_id };
+        }
+        assert!(repair(&world).is_none());
+    }
+
+    #[test]
+    fn classic_plan_drives_production_and_survives_save_restore() {
+        use crate::skirmish::{AiController, BuildOrder};
+        let mut world = research_world();
+        world.set_player_ai(0, true);
+        let mut plan = BuildOrder {
+            name: "test".into(),
+            sites: vec![],
+            personality: None,
+            last_attack: None,
+            buildings: vec![(0, BuildingKind::Barracks, 1)],
+            units: vec![(0, BuildingKind::Barracks, UnitKind::Clubman, 2)],
+            techs: vec![],
+        };
+        add_host(&mut world, BuildingKind::Barracks, 90004);
+        let before = world.state_hash();
+        world.controllers.insert(0, AiController::Classic(plan.clone()));
+        assert_ne!(before, world.state_hash());
+        let commands = crate::ai::compute_ai_commands(&world, 0);
+        assert!(commands.iter().any(|c| matches!(c.command, PlayerCommand::TrainUnit {
+            building_id: 90004, unit_kind: UnitKind::Clubman
+        })));
+        plan.units[0].0 = 3;
+        world.controllers.insert(0, AiController::Classic(plan));
+        let loaded: SimWorld = serde_json::from_slice(&serde_json::to_vec(&world).unwrap()).unwrap();
+        assert_eq!(world.state_hash(), loaded.state_hash());
+        assert!(!crate::ai::compute_ai_commands(&loaded, 0).iter().any(|c| matches!(
+            c.command, PlayerCommand::TrainUnit { building_id: 90004, .. }
+        )));
+    }
+
+    #[test]
+    fn catapult_upgrade_affects_only_the_stone_thrower() {
+        use crate::data::unit_upgrade_bonuses;
+        let techs = [TechId::CatapultUpgrade].into_iter().collect();
+        for kind in [
+            UnitKind::Chariot,
+            UnitKind::CatapultTrireme,
+            UnitKind::Ballista,
+        ] {
+            let bonus = unit_upgrade_bonuses(kind, &techs);
+            assert_eq!((bonus.hp_bonus, bonus.attack_bonus, bonus.tier), (0, 0, 0));
+        }
+        let bonus = unit_upgrade_bonuses(UnitKind::Catapult, &techs);
+        assert_eq!(
+            (bonus.hp_bonus, bonus.attack_bonus, bonus.tier),
+            (0, 10, 1)
+        );
+    }
+
+    #[test]
+    fn forests_are_distributed_across_the_map() {
+        use crate::ids::SpriteId;
+        for style in [
+            MapGeneratorStyle::Original1997,
+            MapGeneratorStyle::ModernNoise,
+        ] {
+            for seed in [1997, 42, 9191] {
+                let mut init = sample_8_player_init(seed, MapSize::XlArena);
+                init.map_generator = style;
+                init.map_type = MapType::HillCountry;
+                init.players.truncate(2);
+                let world = SimWorld::new(&init);
+                let mut quadrants = [0; 4];
+                for tree in world
+                    .resources
+                    .values()
+                    .filter(|r| r.sprite == SpriteId::ResourceTree)
+                {
+                    let right = tree.tile.x >= i32::from(world.map.width) / 2;
+                    let bottom = tree.tile.y >= i32::from(world.map.height) / 2;
+                    quadrants[usize::from(right) + 2 * usize::from(bottom)] += 1;
+                }
+                println!("{style:?} seed {seed}: {quadrants:?}");
+                assert!(
+                    quadrants.iter().all(|&n| n > 100),
+                    "{style:?}: {quadrants:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn food_dropoff_is_specific_to_worker_and_source() {
+        use crate::ids::SpriteId::*;
+        let mut w = research_world();
+        add_host(&mut w, BuildingKind::Dock, 90001);
+        add_host(&mut w, BuildingKind::Granary, 90002);
+        add_host(&mut w, BuildingKind::StoragePit, 90003);
+        let origin = w.buildings[&90001].center();
+        let drop =
+            |sprite, naval| w.nearest_dropoff(0, ResourceKind::Food, Some(sprite), origin, naval);
+        for sprite in [ResourceBerryBush, ResourceFarmPlot] {
+            assert_eq!(drop(sprite, false), Some(90002));
+        }
+        for sprite in [ResourceFish, ResourceGazelle, ResourceElephant] {
+            assert_eq!(drop(sprite, false), Some(90003));
+        }
+        assert_eq!(drop(ResourceFish, true), Some(90001));
+        assert_eq!(
+            w.nearest_dropoff(0, ResourceKind::Wood, Some(ResourceTree), origin, false),
+            Some(90003)
+        );
     }
 
     #[test]
@@ -194,8 +625,10 @@ mod tests {
             let world = SimWorld::new(&init);
             assert_eq!(world.players[&0].age, Age::Iron);
             assert_eq!(world.players[&0].food, 20_000);
-            assert!(world.players[&0].has_tech(TechId::Metallurgy));
-            assert!(world.players[&0].has_tech(TechId::Monotheism));
+            for tech in TechId::ALL {
+                let player = &world.players[&0];
+                assert_eq!(player.has_tech(tech), init.full_tech_tree || crate::data::civ_allows_tech(player.civ, tech));
+            }
         }
 
         // Verify multi-noise + ridged river generator produces genuinely distinct maps for
@@ -333,6 +766,7 @@ mod tests {
             cheats_enabled: true,
             auto_reseed_allowed: true,
             map_generator: MapGeneratorStyle::ModernNoise,
+            fixed_positions: false,
             ticks_per_turn: 2,
             turn_delay: 0,
             players: vec![
@@ -406,7 +840,7 @@ mod tests {
         assert_eq!(world.buildings[&tc_id].train_queue.len(), 1);
         assert_eq!(world.player_population(0), 4);
 
-        for _ in 0..60 {
+        for _ in 0..199 {
             world.apply_turn(&[]);
         }
         assert_eq!(world.units.values().filter(|u| u.owner == 0).count(), 4);
@@ -480,7 +914,8 @@ mod tests {
         }]);
 
         let food_before = world.players[&0].food;
-        for _ in 0..350 {
+        // 30 seconds to build plus approach, harvesting and the first delivery.
+        for _ in 0..550 {
             world.apply_turn(&[]);
         }
         assert!(
@@ -506,6 +941,7 @@ mod tests {
             cheats_enabled: true,
             auto_reseed_allowed: true,
             map_generator: MapGeneratorStyle::ModernNoise,
+            fixed_positions: false,
             ticks_per_turn: 2,
             turn_delay: 2,
             players: vec![
@@ -927,7 +1363,7 @@ mod tests {
                 },
             },
         ]);
-        for _ in 0..600 {
+        for _ in 0..1200 {
             world.apply_turn(&[]);
         }
         assert_eq!(
@@ -943,7 +1379,7 @@ mod tests {
                 tech: TechId::Toolworking,
             },
         }]);
-        for _ in 0..200 {
+        for _ in 0..400 {
             world.apply_turn(&[]);
         }
         assert!(
@@ -1849,6 +2285,13 @@ mod tests {
         // 4. Unit Upgrade Line: Roman Swordsman -> Broad -> Long -> Legion retroactively boosts HP & display name!
         let p1 = world.players.get_mut(&1).unwrap();
         p1.age = Age::Iron;
+        p1.techs.extend([
+            TechId::Axe,
+            TechId::ShortSword,
+            TechId::BroadSwordsman,
+            TechId::LongSwordsman,
+            TechId::Fanaticism,
+        ]);
         p1.food = 5000;
         p1.gold = 5000;
         p1.wood = 5000;
@@ -1894,6 +2337,11 @@ mod tests {
                 tech: TechId::Logistics,
             },
         }]);
+        for _ in 0..(crate::data::tech_stats(TechId::Logistics).seconds * 20
+            / u16::from(world.ticks_per_turn))
+        {
+            world.apply_turn(&[]);
+        }
         assert_eq!(
             world.player_population(1),
             base_pop + 1,
@@ -1915,6 +2363,11 @@ mod tests {
                 tech: TechId::Legion,
             },
         }]);
+        for _ in 0..(crate::data::tech_stats(TechId::Legion).seconds * 20
+            / u16::from(world.ticks_per_turn))
+        {
+            world.apply_turn(&[]);
+        }
         assert!(
             world.units[&sw_id].max_hp >= 160,
             "Researching Legion must retroactively upgrade Swordsman max_hp to 160!"
@@ -2244,5 +2697,265 @@ mod tests {
             world.units[&ship_id].pos != s_before,
             "Naval unit (WarGalley) must sail across Shallows ford!"
         );
+    }
+
+    #[test]
+    fn classic_nomad_alchemy_wildlife_catapult_and_priest_cooldown() {
+        use crate::entity::UnitOrder;
+
+        // 1. Nomad start mode: 0 Town Centers, 3 Villagers, 400 Wood, buildable TC without GovCenter, AI builds TC
+        let mut init = sample_8_player_init(1997_01, MapSize::Small);
+        init.players.truncate(2);
+        init.players[0].is_ai = false;
+        init.players[1].is_ai = true;
+        init.starting_resources = StartingResources::Nomad;
+        let mut nomad = SimWorld::new(&init);
+
+        assert_eq!(
+            nomad.buildings.values().filter(|b| b.owner == 0).count(),
+            0,
+            "Nomad player must start with zero buildings"
+        );
+        assert_eq!(
+            nomad.units.values().filter(|u| u.owner == 0 && u.kind == UnitKind::Villager).count(),
+            3,
+            "Nomad player must start with 3 villagers"
+        );
+        assert!(nomad.players[&0].wood >= 400);
+        let p0_vils: Vec<u32> = nomad.units.values().filter(|u| u.owner == 0).map(|u| u.id).collect();
+        let anchor = nomad.units[&p0_vils[0]].pos.to_tile();
+        let spot = (0..14)
+            .flat_map(|dy| (0..14).map(move |dx| TileCoord::new(anchor.x + dx - 7, anchor.y + dy - 7)))
+            .find(|&t| nomad.can_place_building(0, BuildingKind::TownCenter, t))
+            .expect("valid 3x3 TC spot near nomad villager without Government Center");
+        nomad.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::ConstructBuilding {
+                builder_ids: p0_vils,
+                kind: BuildingKind::TownCenter,
+                tile: spot,
+                append: false,
+            },
+        }]);
+        assert!(
+            nomad.buildings.values().any(|b| b.owner == 0 && b.kind == BuildingKind::TownCenter),
+            "Nomad player must be able to place first Town Center"
+        );
+        for _ in 0..25 {
+            nomad.apply_turn(&[]);
+        }
+        assert!(
+            nomad.buildings.values().any(|b| b.owner == 1 && b.kind == BuildingKind::TownCenter),
+            "Nomad AI must place its starting Town Center"
+        );
+
+        // 2. Alchemy: +1 tower damage & flaming projectiles
+        let mut std_init = sample_8_player_init(1997_02, MapSize::Small);
+        std_init.players.truncate(2);
+        std_init.players[0].is_ai = false;
+        std_init.players[1].is_ai = false;
+        let mut world = SimWorld::new(&std_init);
+        world.players.get_mut(&0).unwrap().techs.insert(TechId::Alchemy);
+        let tc0 = world.buildings.values().find(|b| b.owner == 0).unwrap().tile;
+        let tw_tile = (0..12)
+            .flat_map(|dy| (0..12).map(move |dx| TileCoord::new(tc0.x + dx - 6, tc0.y + dy - 6)))
+            .find(|&t| world.can_place_building_footprint(t, 2))
+            .expect("tower spot");
+        let mut tw = world.buildings.values().find(|b| b.owner == 0).unwrap().clone();
+        tw.id = 990_000;
+        tw.kind = BuildingKind::WatchTower;
+        tw.tile = tw_tile;
+        tw.footprint = 2;
+        tw.hp = 100;
+        tw.max_hp = 100;
+        tw.build_progress = tw.build_required;
+        world.buildings.insert(tw.id, tw);
+        let target_tile = world.map.nearest_walkable(TileCoord::new(tw_tile.x + 3, tw_tile.y), 4).unwrap();
+        let target_id = world.spawn_unit(1, UnitKind::Clubman, target_tile);
+        let target_hp0 = world.units[&target_id].hp;
+        let mut saw_flaming_arrow = false;
+        let mut tower_dmg = 0;
+        for _ in 0..20 {
+            world.apply_turn(&[]);
+            let snap = world.render_snapshot();
+            if snap.projectiles.iter().any(|p| p.flaming) {
+                saw_flaming_arrow = true;
+            }
+            if let Some(u) = world.units.get(&target_id)
+                && u.hp < target_hp0
+            {
+                tower_dmg = target_hp0 - u.hp;
+                break;
+            }
+        }
+        assert!(saw_flaming_arrow, "Watch Tower with Alchemy must fire flaming arrow");
+        assert!(tower_dmg >= 4, "Watch Tower with Alchemy must deal >= 4 damage (base 3 + 1), got {tower_dmg}");
+        world.buildings.remove(&990_000);
+        world.units.remove(&target_id);
+
+        // 3. Idle catapult auto-aggros enemy building in range AND fires flaming boulder
+        let cata_tile = world.map.nearest_walkable(TileCoord::new(tc0.x + 5, tc0.y), 6).unwrap();
+        let _cata_id = world.spawn_unit(0, UnitKind::Catapult, cata_tile);
+        let enemy_bldg_tile = (0..10)
+            .flat_map(|dy| (0..10).map(move |dx| TileCoord::new(cata_tile.x + 4 + dx, cata_tile.y + dy - 4)))
+            .find(|&t| world.can_place_building_footprint(t, 2))
+            .expect("enemy house spot in catapult range");
+        let mut enemy_house = world.buildings.values().find(|b| b.owner == 1).unwrap().clone();
+        enemy_house.id = 990_001;
+        enemy_house.kind = BuildingKind::House;
+        enemy_house.tile = enemy_bldg_tile;
+        enemy_house.footprint = 2;
+        enemy_house.hp = 120;
+        enemy_house.max_hp = 120;
+        enemy_house.build_progress = enemy_house.build_required;
+        world.buildings.insert(enemy_house.id, enemy_house);
+
+        let mut saw_flaming_boulder = false;
+        let mut enemy_house_damaged = false;
+        for _ in 0..80 {
+            world.apply_turn(&[]);
+            let snap = world.render_snapshot();
+            if snap.projectiles.iter().any(|p| p.flaming) {
+                saw_flaming_boulder = true;
+            }
+            if world.buildings.get(&990_001).is_none_or(|b| b.hp < 120) {
+                enemy_house_damaged = true;
+                break;
+            }
+        }
+        assert!(enemy_house_damaged, "Idle Catapult must auto-attack enemy building in range");
+        assert!(saw_flaming_boulder, "Catapult with Alchemy must launch flaming boulder projectile");
+        world.units.remove(&_cata_id);
+
+        // 4. Map-spawned Lions have 100 meat (EMPIRES.DAT), attacked villager auto-retaliates, military can attack Lion
+        let map_lion = world.resources.values().find(|r| r.sprite == crate::ids::SpriteId::ResourceLion);
+        if let Some(ml) = map_lion {
+            assert_eq!(ml.remaining, 100, "Map-spawned Lion must yield 100 meat per EMPIRES.DAT");
+        }
+        let v0_id = world.units.values().find(|u| u.owner == 0 && u.kind == UnitKind::Villager).unwrap().id;
+        let v0_tile = world.units[&v0_id].pos.to_tile();
+        let lion_tile = world.map.nearest_walkable(TileCoord::new(v0_tile.x + 1, v0_tile.y), 3).unwrap();
+        let lion_id = world
+            .spawn_resource(ResourceKind::Food, crate::ids::SpriteId::ResourceLion, lion_tile, 100, true, None)
+            .expect("spawn lion");
+        assert_eq!(world.resources[&lion_id].remaining, 100, "Lion must yield 100 meat per EMPIRES.DAT");
+
+        let mut retaliated = false;
+        for _ in 0..35 {
+            world.apply_turn(&[]);
+            if world.units.values().any(|u| {
+                u.owner == 0
+                    && u.kind == UnitKind::Villager
+                    && matches!(u.order, UnitOrder::Gather { resource_id } if resource_id == lion_id)
+            }) {
+                retaliated = true;
+                break;
+            }
+        }
+        assert!(retaliated, "Villager attacked by Lion must automatically retaliate!");
+
+        // Military unit right-click attacking living Lion
+        let lion2_tile = world.map.nearest_walkable(TileCoord::new(tc0.x - 5, tc0.y), 6).unwrap();
+        let lion2_id = world
+            .spawn_resource(ResourceKind::Food, crate::ids::SpriteId::ResourceLion, lion2_tile, 0, true, None)
+            .expect("spawn lion2");
+        let club_tile = world.map.nearest_walkable(TileCoord::new(lion2_tile.x + 2, lion2_tile.y), 4).unwrap();
+        let club_id = world.spawn_unit(0, UnitKind::Clubman, club_tile);
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::AttackTarget {
+                unit_ids: vec![club_id],
+                target_id: lion2_id,
+            },
+        }]);
+        for _ in 0..150 {
+            world.apply_turn(&[]);
+            if !world.resources[&lion2_id].alive {
+                break;
+            }
+        }
+        assert!(!world.resources[&lion2_id].alive, "Military Clubman must be able to attack and kill a Lion");
+
+        // 5. Priest faith cooldown: ~50s (1/tick), ~25s with Fanaticism (2/tick)
+        let priest_tile = world.map.nearest_walkable(TileCoord::new(tc0.x, tc0.y + 4), 5).unwrap();
+        let priest_id = world.spawn_unit(0, UnitKind::Priest, priest_tile);
+        world.units.get_mut(&priest_id).unwrap().faith = 0;
+        world.apply_turn(&[]); // 2 ticks
+        let faith_after_turn = world.units[&priest_id].faith;
+        assert_eq!(faith_after_turn, 2, "Priest faith should recharge at 1/tick (~50s full cooldown)");
+        world.players.get_mut(&0).unwrap().techs.insert(TechId::Fanaticism);
+        world.apply_turn(&[]); // 2 ticks with Fanaticism -> +4
+        assert_eq!(
+            world.units[&priest_id].faith,
+            6,
+            "Fanaticism should double Priest faith recharge rate (2/tick, ~25s cooldown)"
+        );
+    }
+
+    #[test]
+    fn explored_fog_remembers_only_scouted_buildings_and_bigdaddy_matches_cd() {
+        // 1. Authentic EMPIRES.DAT BigDaddy (Winsett's_Z) stats
+        let bd = crate::data::unit_stats(UnitKind::BigDaddy);
+        assert_eq!(bd.max_hp, 500);
+        assert_eq!(bd.attack, 300);
+        assert_eq!(bd.armor, 10);
+        assert_eq!(bd.attack_cooldown_ticks, 60);
+        assert_eq!(bd.range.raw(), 15_000);
+
+        // 2. Explored map: enemy buildings are NOT visible until actually scouted (`vis == 2`),
+        //    and remain frozen at their last-seen state once the scout leaves!
+        let mut init = sample_8_player_init(1997_77, MapSize::Small);
+        init.players.truncate(2);
+        init.players[0].is_ai = false;
+        init.players[1].is_ai = false;
+        init.reveal_map = RevealMap::Explored;
+        let mut world = SimWorld::new(&init);
+
+        let snap0 = world.render_snapshot_for(Some(0));
+        assert!(
+            !snap0.buildings.iter().any(|b| b.owner == 1),
+            "Explored map must NOT reveal unscouted enemy buildings!"
+        );
+
+        // Scout moves right next to enemy TC -> now P0 sees and remembers it
+        let enemy_tc_id = world.buildings.values().find(|b| b.owner == 1).unwrap().id;
+        let enemy_tc_tile = world.buildings[&enemy_tc_id].tile;
+        let scout_tile = world.map.nearest_walkable(TileCoord::new(enemy_tc_tile.x + 3, enemy_tc_tile.y), 6).unwrap();
+        let scout_id = world.spawn_unit(0, UnitKind::Scout, scout_tile);
+        world.apply_turn(&[]);
+        let snap1 = world.render_snapshot_for(Some(0));
+        assert!(
+            snap1.buildings.iter().any(|b| b.id == enemy_tc_id && b.hp == 600),
+            "Scouted enemy building must appear in snapshot"
+        );
+
+        // Remove scout (leaves active vision) and damage enemy TC in fog -> P0 must still see frozen HP=600!
+        world.units.remove(&scout_id);
+        world.buildings.get_mut(&enemy_tc_id).unwrap().hp = 250;
+        world.apply_turn(&[]);
+        let snap2 = world.render_snapshot_for(Some(0));
+        let mem_b = snap2
+            .buildings
+            .iter()
+            .find(|b| b.id == enemy_tc_id)
+            .expect("Previously scouted enemy building must stay visible in explored fog");
+        assert_eq!(mem_b.hp, 600, "Unobserved damage in fog must NOT leak into remembered building");
+
+        // 3. Nomad mode (StartingAge::Nomad) scatters 3 villagers on open non-forest tiles
+        let mut ninit = sample_8_player_init(1997_88, MapSize::Small);
+        ninit.players.truncate(2);
+        ninit.starting_age = StartingAge::Nomad;
+        ninit.starting_resources = StartingResources::Default;
+        let nworld = SimWorld::new(&ninit);
+        let p0_vils: Vec<_> = nworld.units.values().filter(|u| u.owner == 0).collect();
+        assert_eq!(p0_vils.len(), 3);
+        for v in &p0_vils {
+            let t = v.pos.to_tile();
+            assert!(nworld.map.is_walkable(t), "Nomad villager must spawn on walkable tile");
+            assert!(
+                !nworld.resources.values().any(|r| r.tile == t),
+                "Nomad villager must never spawn inside a tree/resource!"
+            );
+        }
     }
 }

@@ -22,6 +22,7 @@ var _backdrop_cache: Dictionary = {}
 var _atlas_cache: Dictionary = {}
 var _icon_cache: Dictionary = {}
 var _fx_cache: Dictionary = {}
+var _decay_cache: Dictionary = {}
 var _cursor_cache: Dictionary = {}
 var _manifests: Dictionary = {}
 var has_original_assets: bool = false
@@ -314,6 +315,7 @@ func clear_cache() -> void:
 	_atlas_cache.clear()
 	_icon_cache.clear()
 	_fx_cache.clear()
+	_decay_cache.clear()
 	_cursor_cache.clear()
 
 
@@ -585,6 +587,91 @@ func get_fx_strip(fx_key: String) -> Dictionary:
 	return entry
 
 
+## Returns the authentic 1997 5-direction soaring Eagle sheet (SLP 404: 5 rows S/SW/W/NW/N x 12 frames).
+func get_eagle_5dir_sheet() -> Dictionary:
+	const KEY := "__eagle_5dir"
+	if _fx_cache.has(KEY):
+		return _fx_cache[KEY]
+	if active_theme != THEME_ORIGINAL or original_assets_root.is_empty():
+		return {}
+	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
+	var meta: Dictionary = manifest.get("fx", {}).get("eagle_5dir", {})
+	if meta.is_empty():
+		_fx_cache[KEY] = {}
+		return {}
+	var tex := _load_png_texture_raw(original_assets_root + str(meta.get("file", "")))
+	if tex == null:
+		_fx_cache[KEY] = {}
+		return {}
+	var entry := {
+		"texture": tex,
+		"rects": meta.get("rects", []),
+		"frames": int(meta.get("frames", 12)),
+		"angles": int(meta.get("angles", 5)),
+		"scale": 1.0,
+	}
+	_fx_cache[KEY] = entry
+	return entry
+
+
+## Returns the authentic 1997 4-stage construction site sprite (stage 0..3) for a building kind & footprint.
+func get_construction_stage(kind_str: String, footprint: int, stage: int) -> Dictionary:
+	if active_theme != THEME_ORIGINAL or original_assets_root.is_empty():
+		return {}
+	var st := clampi(stage, 0, 3)
+	var prefix := "building_construct_2x2"
+	if kind_str == "House":
+		prefix = "building_construct_house"
+	elif kind_str == "Dock":
+		prefix = "building_construct_dock"
+	elif footprint <= 1:
+		prefix = "building_construct_1x1"
+	elif footprint >= 3:
+		prefix = "building_construct_3x3"
+	var got := get_named_original_sprite("%s_%d" % [prefix, st], 299)
+	if not got.is_empty():
+		return got
+	return get_named_original_sprite("building_foundation_%dx%d" % [clampi(footprint, 1, 3), clampi(footprint, 1, 3)], 299)
+
+
+## Returns the authentic 1997 5-direction `ds_*` carcass->skeleton (animals: 4 frames) or rotting->skeleton (units: 6/3 frames) sheet.
+func get_decay_sheet(sprite_id: int, tier: int = 0) -> Dictionary:
+	if active_theme != THEME_ORIGINAL or original_assets_root.is_empty() or not SPRITE_STEMS.has(sprite_id):
+		return {}
+	var cache_key := "%d:%d" % [sprite_id, tier]
+	if _decay_cache.has(cache_key):
+		return _decay_cache[cache_key]
+	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
+	var decays: Dictionary = manifest.get("decay", {})
+	var base_stem: String = SPRITE_STEMS[sprite_id]
+	var chosen := ""
+	if tier > 0:
+		for lv in range(tier, 0, -1):
+			var cand := "%s_%d" % [base_stem, lv]
+			if decays.has(cand):
+				chosen = cand
+				break
+	if chosen.is_empty() and decays.has(base_stem):
+		chosen = base_stem
+	if chosen.is_empty():
+		_decay_cache[cache_key] = {}
+		return {}
+	var meta: Dictionary = decays[chosen]
+	var tex := _load_png_texture_raw(original_assets_root + str(meta.get("file", "")))
+	if tex == null:
+		_decay_cache[cache_key] = {}
+		return {}
+	var entry := {
+		"texture": tex,
+		"rects": meta.get("rects", []),
+		"frames": int(meta.get("frames", 4)),
+		"angles": int(meta.get("angles", 5)),
+		"scale": _original_sheet_scale(sprite_id),
+	}
+	_decay_cache[cache_key] = entry
+	return entry
+
+
 ## Returns an authentic 1997 mouse cursor `{texture, hotspot}` (`cursor_arrow`, `cursor_attack`, `cursor_hand`, `cursor_move`, `cursor_target`, `cursor_wait`, `cursor_help`).
 func get_cursor(cursor_key: String) -> Dictionary:
 	if _cursor_cache.has(cursor_key):
@@ -645,10 +732,17 @@ func get_icon(icon_key: String) -> Texture2D:
 
 
 ## Returns an animated sprite sheet descriptor for `sprite_id` (Original 1997 5-angle or 0 A.D. 4x4).
-func get_unit_sheet(sprite_id: int) -> Dictionary:
+func get_unit_sheet(sprite_id: int, tier: int = 0) -> Dictionary:
 	if (active_theme != THEME_0AD and active_theme != THEME_ORIGINAL) or not SPRITE_STEMS.has(sprite_id):
 		return {}
-	return _load_named_sheet(SPRITE_STEMS[sprite_id], sprite_id)
+	var stem: String = SPRITE_STEMS[sprite_id]
+	if tier > 0 and is_original():
+		var sheets: Dictionary = _manifests.get(active_theme, {}).get("sheets", {})
+		for level in range(tier, 0, -1):
+			var upgraded := "%s_%d" % [stem, level]
+			if sheets.has(upgraded):
+				return _load_named_sheet(upgraded, sprite_id)
+	return _load_named_sheet(stem, sprite_id)
 
 
 ## Returns the authentic 1997 contextual Villager role sheet (bare-chested Default, Builder, Lumber, Miner, Forager, Hunter, Butcher, Farmer).
@@ -737,6 +831,11 @@ func _load_named_sheet(stem: String, sprite_id: int) -> Dictionary:
 	var pivot := Vector2(draw_size.x * float(meta.get("pivot_x", 0.50)), draw_size.y * float(meta.get("pivot_y", 0.80)))
 	var entry := {
 		"texture": tex,
+		"state_frames": meta.get("state_frames", []),
+		"frame_ms": meta.get("frame_ms", []),
+		"replay_ms": meta.get("replay_ms", []),
+		"rects": meta.get("rects", []),
+		"scale": scale,
 		"cols": cols,
 		"rows": rows,
 		"angles": angles,

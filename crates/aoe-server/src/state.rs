@@ -802,6 +802,7 @@ impl AppState {
             cheats_enabled: room.state.config.cheats_enabled,
             auto_reseed_allowed: room.state.config.auto_reseed_allowed,
             map_generator: room.state.config.map_generator,
+            fixed_positions: room.state.config.fixed_positions,
             ticks_per_turn: 2,
             turn_delay: 2,
             players: players.clone(),

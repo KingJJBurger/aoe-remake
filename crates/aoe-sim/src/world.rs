@@ -5,7 +5,7 @@
 //!   (Default..Deathmatch), `VictoryCondition` (Standard, Conquest, Score, TimeLimit), `RevealMap`,
 //!   `GameSpeed`, and 5-tier `AiDifficulty`.
 //! - All 16 Civilization bonuses, 22 land & naval units, 17 buildings (incl. coastal Dock),
-//!   27 technologies, Unit Stances, Attack-Move, Patrol, Transport Ships, Dock Trade,
+//!   75 technologies, Unit Stances, Attack-Move, Patrol, Transport Ships, Dock Trade,
 //!   Diplomacy & Tribute, Building Repair, Priest Heal/Convert (incl. Monotheism),
 //!   Wonder/Artifact victory timers, and battlefield Corpse death animations.
 
@@ -26,10 +26,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::ai::compute_ai_commands;
 use crate::data::{
-    accepts_dropoff, bonus_damage_vs_building, bonus_damage_vs_unit, building_stats, can_train,
-    civ_allows_tech, civ_allows_unit, civ_attack_cooldown, civ_building_cost, civ_unit_cost,
-    civ_unit_max_hp, civ_unit_speed, next_age, tech_stats, unit_display_name, unit_stats,
-    unit_upgrade_bonuses,
+    accepts_dropoff, damage_vs_building, bonus_damage_vs_unit, building_stats, can_train,
+    civ_allows_unit, civ_attack_cooldown, civ_building_cost, civ_unit_cost, civ_unit_max_hp,
+    civ_unit_speed, next_age, unit_display_name, unit_stats, unit_upgrade_bonuses,
 };
 use crate::entity::{
     Artifact, Building, Corpse, PlayerState, Projectile, ResourceNode, RubbleMarker, Ruin,
@@ -39,6 +38,7 @@ use crate::fixed::{Fixed, FixedVec2};
 use crate::fog::{FOG_EXPLORED, FOG_VISIBLE, FogOfWar};
 use crate::ids::{ProjectileKind, SoundId, SpriteId, TileTypeId, UnitAnimState, VillagerRole};
 use crate::map::IsoMap;
+use crate::research::Research;
 
 /// Simulation ticks executed per second (20 Hz).
 pub const SIM_TICKS_PER_SECOND: u64 = 20;
@@ -49,10 +49,23 @@ const BASE_GATHER_TICKS: u16 = 8;
 /// Projectile flight speed in milli-tiles per simulation tick.
 const PROJECTILE_SPEED_PER_TICK: Fixed = Fixed::from_milli(440);
 
-/// Watch Tower automatic attack range in milli-tiles (6.5 tiles).
-const WATCH_TOWER_RANGE: Fixed = Fixed::from_milli(6_500);
-const WATCH_TOWER_BASE_DAMAGE: i32 = 6;
-const WATCH_TOWER_COOLDOWN: u16 = 28;
+/// (damage, range in tiles, cooldown in ticks, projectile) from DAT units 79/199/69/278.
+fn tower_stats(player: &PlayerState) -> (i32, u8, u16, ProjectileKind) {
+    let (mut damage, range, cooldown, projectile) = if player.has_tech(TechId::BallistaTower) {
+        (20, 7, 60, ProjectileKind::Bolt)
+    } else if player.has_tech(TechId::GuardTower) {
+        (6, 7, 30, ProjectileKind::Arrow)
+    } else if player.has_tech(TechId::SentryTower) {
+        (4, 6, 30, ProjectileKind::Arrow)
+    } else {
+        (3, 5, 30, ProjectileKind::Arrow)
+    };
+    if player.has_tech(TechId::Alchemy) {
+        damage += 1;
+    }
+    let bonus = if player.civ == CivilizationId::Choson { 2 } else { 0 };
+    (damage, range + bonus, cooldown, projectile)
+}
 
 /// Hold duration for Wonder Victory & 5-Artifact Victory: authentic AoE 1 2000 years (600s = 12_000 ticks at 20 Hz).
 const WONDER_VICTORY_TICKS: u64 = 12_000;
@@ -92,8 +105,8 @@ pub const TAUNT_TEXTS: [&str; 25] = [
 const SCORE_VICTORY_TARGET: u64 = 4_000;
 const TIME_LIMIT_VICTORY_TICKS: u64 = 30 * 60 * SIM_TICKS_PER_SECOND;
 
-/// Corpse decay duration (40 ticks = 2.0 seconds for full 4-frame 0 A.D. death animation + fade).
-const CORPSE_DECAY_TICKS: u16 = 40;
+/// Corpse decay duration (360 ticks = 18.0 seconds: death anim + rotting-to-skeleton decay + fade).
+const CORPSE_DECAY_TICKS: u16 = 360;
 
 /// Read-only render record for a unit, consumed by `aoe-godot` or any future frontend.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +119,9 @@ pub struct RenderUnit {
     pub pos_y_milli: i64,
     pub hp: i32,
     pub max_hp: i32,
+    pub attack: i32,
+    pub armor: i32,
+    pub ranged_armor: i32,
     pub carrying: Option<ResourceKind>,
     pub carry_amount: u16,
     pub facing_left: bool,
@@ -123,11 +139,17 @@ pub struct RenderUnit {
     pub upgrade_tier: u8,
     #[serde(default)]
     pub faith: u16,
+    #[serde(default)]
+    pub attack_elapsed_ms: u32,
+    #[serde(default)]
+    pub attack_cooldown_ms: u32,
 }
 
 /// Read-only render record for a fading fallen unit playing its death animation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RenderCorpse {
+    pub elapsed_ms: u32,
+    pub upgrade_tier: u8,
     pub id: EntityId,
     pub owner: PlayerId,
     pub kind: UnitKind,
@@ -154,6 +176,8 @@ pub struct RenderBuilding {
     pub train_percent: u8,
     #[serde(default)]
     pub train_queue: Vec<UnitKind>,
+    #[serde(default)]
+    pub research: Option<crate::research::ResearchOrder>,
     pub rally_point: Option<TileCoord>,
     pub owner_age: u8,
     #[serde(default)]
@@ -185,10 +209,16 @@ pub struct RenderProjectile {
     pub id: EntityId,
     pub owner: PlayerId,
     pub kind: ProjectileKind,
+    #[serde(default)]
+    pub start_x_milli: i64,
+    #[serde(default)]
+    pub start_y_milli: i64,
     pub pos_x_milli: i64,
     pub pos_y_milli: i64,
     pub target_x_milli: i64,
     pub target_y_milli: i64,
+    #[serde(default)]
+    pub flaming: bool,
 }
 
 /// Read-only render record for a map Artifact objective.
@@ -278,6 +308,10 @@ pub struct RenderFlare {
 /// Complete read-only render snapshot exported across the FFI/GDExtension boundary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RenderSnapshot {
+    #[serde(default)]
+    pub scenario_goal: crate::skirmish::Goal,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scenario_triggers: Vec<crate::skirmish::Trigger>,
     pub tick: u64,
     pub turn: TurnNumber,
     pub elapsed_secs: u64,
@@ -290,6 +324,8 @@ pub struct RenderSnapshot {
     pub cheats_enabled: bool,
     pub auto_reseed_allowed: bool,
     pub map_generator: MapGeneratorStyle,
+    #[serde(default)]
+    pub fixed_positions: bool,
     pub speed_cheat_mult: u8,
     pub state_hash: [u8; 32],
     pub finished: bool,
@@ -340,6 +376,12 @@ pub struct RenderSnapshot {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct SimWorld {
+    #[serde(default)]
+    pub scenario_goal: crate::skirmish::Goal,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scenario_triggers: Vec<crate::skirmish::Trigger>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub controllers: BTreeMap<PlayerId, crate::skirmish::AiController>,
     pub match_id: String,
     pub map_size: MapSize,
     pub map_type: MapType,
@@ -353,6 +395,8 @@ pub struct SimWorld {
     pub cheats_enabled: bool,
     pub auto_reseed_allowed: bool,
     pub map_generator: MapGeneratorStyle,
+    #[serde(default)]
+    pub fixed_positions: bool,
     pub speed_cheat_mult: u8,
     pub ticks_per_turn: u8,
     pub tick: u64,
@@ -364,6 +408,10 @@ pub struct SimWorld {
     pub units: BTreeMap<EntityId, Unit>,
     pub corpses: BTreeMap<EntityId, Corpse>,
     pub buildings: BTreeMap<EntityId, Building>,
+    /// Authentic AoE 1 Fog-of-War building memory: per team, frozen last-seen `RenderBuilding`
+    /// snapshots updated ONLY while a building's tiles are inside active vision (`vis == 2`).
+    #[serde(default)]
+    pub remembered_buildings: BTreeMap<u8, BTreeMap<EntityId, RenderBuilding>>,
     pub resources: BTreeMap<EntityId, ResourceNode>,
     pub projectiles: BTreeMap<EntityId, Projectile>,
     pub artifacts: BTreeMap<EntityId, Artifact>,
@@ -405,12 +453,23 @@ impl SimWorld {
     /// Initializes a deterministic match world from a server-issued `MatchInit`.
     #[must_use]
     pub fn new(init: &MatchInit) -> Self {
+        Self::new_local(init, &crate::skirmish::LocalSetup::default())
+    }
+
+    #[must_use]
+    pub fn new_local(init: &MatchInit, setup: &crate::skirmish::LocalSetup) -> Self {
         let mut rng = ChaCha8Rng::seed_from_u64(init.seed);
-        let map =
-            IsoMap::generate_with_style(init.map_size, init.map_type, init.map_generator, &mut rng);
+        let scenario = setup.map.as_ref().filter(|m| m.valid() && m.slots() >= init.players.len());
+        let map = match scenario {
+            Some(m) => m.terrain_map(init.map_type),
+            None => IsoMap::generate_with_style(init.map_size, init.map_type, init.map_generator, &mut rng),
+        };
         let fog = FogOfWar::new(map.width, map.height);
 
         let mut world = Self {
+            scenario_goal: scenario.map_or(crate::skirmish::Goal::Standard, |m| m.goal),
+            scenario_triggers: scenario.map(|m| m.triggers.clone()).unwrap_or_default(),
+            controllers: setup.controllers.clone(),
             match_id: init.match_id.clone(),
             map_size: init.map_size,
             map_type: init.map_type,
@@ -424,6 +483,7 @@ impl SimWorld {
             cheats_enabled: init.cheats_enabled,
             auto_reseed_allowed: init.auto_reseed_allowed,
             map_generator: init.map_generator,
+            fixed_positions: init.fixed_positions,
             speed_cheat_mult: 1,
             ticks_per_turn: init.ticks_per_turn.max(1),
             tick: 0,
@@ -435,6 +495,7 @@ impl SimWorld {
             units: BTreeMap::new(),
             corpses: BTreeMap::new(),
             buildings: BTreeMap::new(),
+            remembered_buildings: BTreeMap::new(),
             resources: BTreeMap::new(),
             projectiles: BTreeMap::new(),
             artifacts: BTreeMap::new(),
@@ -459,21 +520,33 @@ impl SimWorld {
         };
 
         let (start_age, unlock_all_techs) = match init.starting_age {
-            StartingAge::Stone => (Age::Stone, false),
+            StartingAge::Stone | StartingAge::Nomad => (Age::Stone, false),
             StartingAge::Tool => (Age::Tool, false),
             StartingAge::Bronze => (Age::Bronze, false),
             StartingAge::Iron => (Age::Iron, false),
             StartingAge::PostIron => (Age::Iron, true),
         };
-        let (food, wood, gold, stone) = init.starting_resources.amounts();
+        let (food, mut wood, gold, stone) = init.starting_resources.amounts();
+        if init.starting_age == StartingAge::Nomad {
+            wood = wood.max(200);
+        }
 
-        let spawns = world.map.player_spawn_points(init.players.len());
+        let mut spawns = world.map.player_spawn_points(init.players.len());
+        if !init.fixed_positions && spawns.len() > 1 {
+            let mut spawn_rng = ChaCha8Rng::seed_from_u64(init.seed ^ 0x51A0_F1ED);
+            for i in (1..spawns.len()).rev() {
+                let j = (spawn_rng.next_u32() as usize) % (i + 1);
+                spawns.swap(i, j);
+            }
+        }
         for cfg in &init.players {
             world.fog.ensure_team(cfg.team);
             let mut techs = BTreeSet::new();
             if unlock_all_techs {
                 for &t in &TechId::ALL {
-                    techs.insert(t);
+                    if init.full_tech_tree || crate::data::civ_allows_tech(cfg.civ, t) {
+                        techs.insert(t);
+                    }
                 }
             }
             let mut diplomacy = BTreeMap::new();
@@ -552,13 +625,22 @@ impl SimWorld {
             world.players.insert(cfg.player_id, pstate);
         }
 
-        for (idx, cfg) in init.players.iter().enumerate() {
-            if let Some(&spawn) = spawns.get(idx) {
-                world.spawn_starting_base(cfg.player_id, spawn);
+        if let Some(template) = scenario {
+            template.populate(&mut world, init.players.iter().map(|p| p.player_id));
+        } else if world.is_nomad() {
+            // Nomad mode: generate all wild resources FIRST so scattered villagers never spawn inside forests!
+            world.spawn_wild_resources_and_objectives();
+            for cfg in &init.players {
+                world.spawn_nomad_villagers(cfg.player_id);
             }
+        } else {
+            for (idx, cfg) in init.players.iter().enumerate() {
+                if let Some(&spawn) = spawns.get(idx) {
+                    world.spawn_starting_base(cfg.player_id, spawn);
+                }
+            }
+            world.spawn_wild_resources_and_objectives();
         }
-
-        world.spawn_wild_resources_and_objectives();
 
         // Apply initial RevealMap setting (`Explored` / `AllVisible`)
         let teams: BTreeSet<u8> = world.players.values().map(|p| p.team).collect();
@@ -599,7 +681,103 @@ impl SimWorld {
         }
     }
 
-    fn alloc_id(&mut self) -> EntityId {
+    /// True when the match starts in Nomad mode (no starting Town Center, 3 scattered villagers).
+    #[must_use]
+    pub fn is_nomad(&self) -> bool {
+        self.starting_age == StartingAge::Nomad
+            || self.starting_resources == StartingResources::Nomad
+    }
+
+    pub(crate) fn shuffle_indices(&mut self, slice: &mut [usize]) {
+        for i in (1..slice.len()).rev() {
+            let j = (self.rng.next_u32() as usize) % (i + 1);
+            slice.swap(i, j);
+        }
+    }
+
+    /// Scatters 3 Nomad villagers across guaranteed open, walkable, non-forest, resource-free tiles
+    /// spread across different regions of the map (never trapped inside forests!).
+    pub(crate) fn spawn_nomad_villagers(&mut self, owner: PlayerId) {
+        let w = i32::from(self.map.width);
+        let h = i32::from(self.map.height);
+        let mut chosen: Vec<TileCoord> = Vec::with_capacity(3);
+        let occupied_res: BTreeSet<TileCoord> = self.resources.values().map(|r| r.tile).collect();
+        let existing_units: Vec<TileCoord> = self.units.values().map(|u| u.pos.to_tile()).collect();
+
+        let is_open_nomad_spot = |world: &Self, t: TileCoord| -> bool {
+            if !world.map.is_walkable(t) {
+                return false;
+            }
+            if matches!(
+                world.map.tile_at(t),
+                Some(TileTypeId::ForestFloor | TileTypeId::Water | TileTypeId::Shallows) | None
+            ) {
+                return false;
+            }
+            if occupied_res.contains(&t) {
+                return false;
+            }
+            // Require at least 5 clear walkable non-forest neighbor tiles in 3x3 so the villager is never boxed in!
+            let mut open_neighbors = 0u8;
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    if dx == 0 && dy == 0 {
+                        continue;
+                    }
+                    let nt = TileCoord::new(t.x + dx, t.y + dy);
+                    if world.map.is_walkable(nt) && !occupied_res.contains(&nt) {
+                        open_neighbors += 1;
+                    }
+                }
+            }
+            open_neighbors >= 5
+        };
+
+        for v_idx in 0..3 {
+            let mut best: Option<TileCoord> = None;
+            let mut best_score: i64 = -1;
+            let min_self_dist = (w.min(h) / 5).clamp(12, 26);
+            for _ in 0..90 {
+                let rx = 6 + (self.rng.next_u32() % ((w - 12).max(1) as u32)) as i32;
+                let ry = 6 + (self.rng.next_u32() % ((h - 12).max(1) as u32)) as i32;
+                let cand = TileCoord::new(rx, ry);
+                if !is_open_nomad_spot(self, cand) {
+                    continue;
+                }
+                // Score candidates so own 3 villagers spread across the map (classic Nomad feel!)
+                // while also avoiding spawning right on top of other players' villagers.
+                let min_own_d2 = chosen
+                    .iter()
+                    .map(|c| i64::from(cand.x - c.x).pow(2) + i64::from(cand.y - c.y).pow(2))
+                    .min()
+                    .unwrap_or(i64::from(min_self_dist * min_self_dist));
+                let min_other_d2 = existing_units
+                    .iter()
+                    .map(|c| i64::from(cand.x - c.x).pow(2) + i64::from(cand.y - c.y).pow(2))
+                    .min()
+                    .unwrap_or(10_000);
+                if v_idx > 0 && min_own_d2 < i64::from(min_self_dist * min_self_dist) / 2 {
+                    continue;
+                }
+                let score = min_own_d2.min(1_600) + min_other_d2.min(900);
+                if score > best_score {
+                    best_score = score;
+                    best = Some(cand);
+                }
+            }
+            let spot = best.unwrap_or_else(|| {
+                let fallback = TileCoord::new(
+                    (w / 4 + (v_idx * w / 4)).clamp(4, w - 5),
+                    (h / 4 + ((v_idx * 2 + 1) * h / 6)).clamp(4, h - 5),
+                );
+                self.map.nearest_walkable(fallback, 24).unwrap_or(fallback)
+            });
+            chosen.push(spot);
+            self.spawn_unit(owner, UnitKind::Villager, spot);
+        }
+    }
+
+    pub(crate) fn alloc_id(&mut self) -> EntityId {
         let id = self.next_entity_id;
         self.next_entity_id += 1;
         id
@@ -619,9 +797,11 @@ impl SimWorld {
         }
         self.map.flatten_terrace(center, 4);
 
-        // Town Center (3x3)
-        let tc_tile = TileCoord::new(center.x - 1, center.y - 1);
-        self.spawn_building(owner, BuildingKind::TownCenter, tc_tile, true);
+        // Town Center (3x3) — skipped in Nomad start mode so players settle freely with 3 villagers!
+        if self.starting_resources != StartingResources::Nomad {
+            let tc_tile = TileCoord::new(center.x - 1, center.y - 1);
+            self.spawn_building(owner, BuildingKind::TownCenter, tc_tile, true);
+        }
 
         // 3 Starting Villagers placed organically around the Town Center
         let v_angles: [i32; 3] = [
@@ -819,40 +999,70 @@ impl SimWorld {
             })
         };
 
-        // 1. Organic Perlin Forest Groves (natural dense AoE woodlines on ForestFloor!)
-        // Cap total wild trees gently proportional to map area so even XL 256x256 stays snappy.
-        let max_trees = ((w * h) / 22).clamp(160, 1400) as usize;
-        let mut tree_count = 0usize;
-        for y in 3..(h - 3) {
-            for x in 3..(w - 3) {
-                if tree_count >= max_trees {
-                    break;
-                }
-                let t = TileCoord::new(x, y);
-                if near_any_base(t, 9) {
-                    continue;
-                }
-                let f = self.map.forest_at(t);
-                if f < 168 || !self.map.is_walkable(t) {
-                    continue;
-                }
-                // Higher forest density => denser woodline; leave tiny organic gaps so forests look natural
-                let chance = if f >= 195 { 82 } else { 48 };
-                if (self.rng.next_u32() % 100) < chance
-                    && self
-                        .spawn_resource(
-                            ResourceKind::Wood,
-                            SpriteId::ResourceTree,
-                            t,
-                            75,
-                            false,
-                            None,
-                        )
-                        .is_some()
-                {
-                    tree_count += 1;
+        // A broad dry biome may otherwise leave several starting areas
+        // without a woodline. Anchor small stands at local humidity peaks.
+        if self.map_generator == MapGeneratorStyle::ModernNoise {
+            for y in (4..h - 4).step_by(32) {
+                for x in (4..w - 4).step_by(32) {
+                    let center = (y..(y + 32).min(h - 4))
+                        .flat_map(|ty| {
+                            (x..(x + 32).min(w - 4)).map(move |tx| TileCoord::new(tx, ty))
+                        })
+                        .filter(|&t| {
+                            self.map.is_walkable(t)
+                                && !near_any_base(t, 12)
+                                && self.map.tile_at(t) != Some(TileTypeId::Shallows)
+                        })
+                        .max_by_key(|&t| self.map.forest_at(t));
+                    let Some(c) = center else { continue };
+                    if self.map.forest_at(c) >= 215 {
+                        continue;
+                    }
+                    for dy in -3..=3 {
+                        for dx in -3..=3 {
+                            let t = TileCoord::new(c.x + dx, c.y + dy);
+                            if let Some(i) = self.map.index(t) {
+                                let density = (244 - 6 * (dx * dx + dy * dy)) as u8;
+                                self.map.forest_density[i] =
+                                    self.map.forest_density[i].max(density);
+                            }
+                        }
+                    }
                 }
             }
+        }
+
+        // Rank the whole map before applying the budget. A row-major cutoff
+        // used to erase entire southern forests once the north filled the cap.
+        let mut candidates = Vec::new();
+        for y in 3..h - 3 {
+            for x in 3..w - 3 {
+                let t = TileCoord::new(x, y);
+                let density = self.map.forest_at(t);
+                if density < 168
+                    || near_any_base(t, 9)
+                    || !self.map.is_walkable(t)
+                    || self.map.tile_at(t) == Some(TileTypeId::Shallows)
+                {
+                    continue;
+                }
+                let rank = u32::from(density) + self.rng.next_u32() % 36;
+                if rank >= 190 {
+                    candidates.push((rank, t));
+                }
+            }
+        }
+        candidates.sort_by_key(|&(rank, _)| std::cmp::Reverse(rank));
+        let budget = (w * h / 9) as usize;
+        for (_, tile) in candidates.into_iter().take(budget) {
+            self.spawn_resource(
+                ResourceKind::Wood,
+                SpriteId::ResourceTree,
+                tile,
+                75,
+                false,
+                None,
+            );
         }
 
         // 2. Seeded Organic Resource Clusters (Gold veins, Stone quarries, Wild Berries, Gazelle herds, Elephants)
@@ -1028,7 +1238,7 @@ impl SimWorld {
             }
         }
 
-        // 3b. Wild Predators: Lions (inland) & Crocodiles (coastal/riverbank — 25 HP, proactive aggro, 0 meat!)
+        // 3b. Wild Predators: Lions (inland, 20 HP, 100 meat per EMPIRES.DAT) & Crocodiles (coastal, 25 HP, 100 meat)
         let lion_count = (3 + area_scale * 2).min(12);
         for _ in 0..lion_count {
             if let Some(spot) = pick_open_land(self, 16) {
@@ -1036,7 +1246,7 @@ impl SimWorld {
                     ResourceKind::Food,
                     SpriteId::ResourceLion,
                     spot,
-                    0,
+                    100,
                     true,
                     None,
                 );
@@ -1072,7 +1282,7 @@ impl SimWorld {
                     ResourceKind::Food,
                     SpriteId::ResourceCrocodile,
                     spot,
-                    0,
+                    100,
                     true,
                     None,
                 );
@@ -1184,6 +1394,12 @@ impl SimWorld {
         };
         let upg = unit_upgrade_bonuses(kind, &p.techs);
         let mut hp = civ_unit_max_hp(p.civ, kind, base + upg.hp_bonus);
+        if kind == UnitKind::Swordsman && p.civ == CivilizationId::Choson && upg.tier >= 2 {
+            hp += 80;
+        }
+        if kind == UnitKind::Villager && p.has_tech(TechId::Jihad) {
+            hp += 40;
+        }
         if p.has_tech(TechId::Nobility)
             && matches!(
                 kind,
@@ -1217,13 +1433,13 @@ impl SimWorld {
         let with_upg = Fixed::from_milli(base.raw() + upg.speed_milli_bonus);
         let mut spd = civ_unit_speed(p.civ, kind, with_upg);
         if kind == UnitKind::Villager && p.has_tech(TechId::Wheel) {
-            spd = Fixed::from_milli((spd.raw() * 130) / 100);
+            spd = Fixed::from_milli(spd.raw() + 35);
         }
         if kind == UnitKind::Villager && p.has_tech(TechId::Jihad) {
-            spd = Fixed::from_milli((spd.raw() * 125) / 100);
+            spd = Fixed::from_milli(spd.raw() + 15);
         }
         if kind == UnitKind::Hoplite && p.has_tech(TechId::Aristocracy) {
-            spd = Fixed::from_milli((spd.raw() * 125) / 100);
+            spd = Fixed::from_milli(spd.raw() + 13);
         }
         if kind == UnitKind::Priest && p.has_tech(TechId::Polytheism) {
             spd = Fixed::from_milli((spd.raw() * 140) / 100);
@@ -1242,10 +1458,8 @@ impl SimWorld {
         let Some(p) = self.players.get(&owner) else {
             return base;
         };
-        let mut cd = civ_attack_cooldown(p.civ, kind, base).max(8);
-        if kind == UnitKind::Ballista && p.has_tech(TechId::Helepolis) {
-            cd = ((u32::from(cd) * 65) / 100).max(12) as u16;
-        }
+        let upgraded = unit_upgrade_bonuses(kind, &p.techs).cooldown.unwrap_or(base);
+        let mut cd = civ_attack_cooldown(p.civ, kind, upgraded).max(8);
         if kind == UnitKind::ChariotArcher && p.upsidflintmobile_active {
             cd = (cd / 2).max(4);
         }
@@ -1261,18 +1475,35 @@ impl SimWorld {
         usize::from(base.saturating_add(bonus))
     }
 
-    fn effective_carry_capacity(&self, owner: PlayerId, kind: UnitKind) -> u16 {
+    fn effective_carry_capacity(
+        &self,
+        owner: PlayerId,
+        kind: UnitKind,
+        resource: ResourceKind,
+    ) -> u16 {
         let base = unit_stats(kind).carry_capacity;
         let Some(p) = self.players.get(&owner) else {
             return base;
         };
         let mut cap = base.saturating_add(unit_upgrade_bonuses(kind, &p.techs).carry_bonus);
         if kind == UnitKind::Villager {
-            if p.has_tech(TechId::Craftsmanship) {
-                cap = cap.saturating_add(2);
-            }
+            cap += match resource {
+                ResourceKind::Wood => {
+                    3 * u16::from(p.civ == CivilizationId::Phoenician) + 2 * [
+                        TechId::Woodworking,
+                        TechId::Artisanship,
+                        TechId::Craftsmanship,
+                    ]
+                    .iter()
+                    .filter(|&&id| p.has_tech(id))
+                    .count() as u16
+                }
+                ResourceKind::Gold => 3 * u16::from(p.has_tech(TechId::GoldMining)) + 2 * u16::from(p.civ == CivilizationId::Egyptian),
+                ResourceKind::Stone => 3 * (u16::from(p.has_tech(TechId::StoneMining)) + u16::from(p.has_tech(TechId::Siegecraft)) + u16::from(p.civ == CivilizationId::Babylonian)),
+                ResourceKind::Food => 0,
+            };
             if p.has_tech(TechId::Jihad) {
-                cap = cap.saturating_sub(3).max(5);
+                cap = cap.saturating_sub(8).max(1);
             }
         }
         cap
@@ -1280,15 +1511,12 @@ impl SimWorld {
 
     fn effective_unit_los(&self, owner: PlayerId, kind: UnitKind) -> u8 {
         let base = unit_stats(kind).line_of_sight;
-        if self
-            .players
-            .get(&owner)
-            .is_some_and(|p| p.civ == CivilizationId::Macedonian)
-        {
-            base.saturating_add(2)
-        } else {
-            base
-        }
+        let Some(p) = self.players.get(&owner) else { return base };
+        let upgrade = unit_upgrade_bonuses(kind, &p.techs);
+        let range_bonus = self.effective_unit_range(owner, kind).raw()
+            - unit_stats(kind).range.raw() - upgrade.range_milli_bonus;
+        base + upgrade.los_bonus + (range_bonus.max(0) / 1000) as u8
+            + if p.civ == CivilizationId::Macedonian { 2 } else { 0 }
     }
 
     /// Picks a clean open-water tile strictly outside a Dock's footprint so trained ships always
@@ -1376,38 +1604,30 @@ impl SimWorld {
         let mut hp = building_stats(kind).max_hp;
         if let Some(p) = self.players.get(&owner) {
             if kind == BuildingKind::WatchTower {
-                if p.has_tech(TechId::SentryTower) {
-                    hp += 60;
-                }
-                if p.has_tech(TechId::GuardTower) {
-                    hp += 120;
-                }
-                if p.has_tech(TechId::BallistaTower) {
-                    hp += 160;
-                }
+                hp = match tower_stats(p).0 { 3 => 100, 4 => 150, _ => 200 };
                 if p.civ == CivilizationId::Babylonian {
                     hp *= 2;
                 }
             }
             if kind == BuildingKind::StoneWall {
                 if p.has_tech(TechId::MediumWall) {
-                    hp += 180;
+                    hp += 100;
                 }
                 if p.has_tech(TechId::FortifiedWall) {
-                    hp += 220;
+                    hp += 100;
                 }
                 if matches!(p.civ, CivilizationId::Babylonian | CivilizationId::Shang) {
                     hp *= 2;
                 }
             }
             if p.has_tech(TechId::Architecture) {
-                hp = (hp * 125) / 100;
+                hp = (hp * 120) / 100;
             }
         }
         hp
     }
 
-    fn spawn_building(
+    pub(crate) fn spawn_building(
         &mut self,
         owner: PlayerId,
         kind: BuildingKind,
@@ -1477,6 +1697,7 @@ impl SimWorld {
                 max_hp,
                 build_progress: if complete { stats.build_ticks } else { 0 },
                 build_required: stats.build_ticks,
+                research: None,
                 train_queue: Vec::new(),
                 attack_timer: 0,
                 rally_point: None,
@@ -1495,17 +1716,22 @@ impl SimWorld {
         owner: Option<PlayerId>,
     ) -> Option<EntityId> {
         let is_farm = sprite == SpriteId::ResourceFarmPlot;
-        if !is_farm && !self.map.is_walkable(tile) {
+        let aquatic = matches!(sprite, SpriteId::ResourceFish | SpriteId::ResourceWhale);
+        if aquatic && !self.map.is_navigable(tile) {
+            return None;
+        }
+        if !aquatic && !is_farm && !self.map.is_walkable(tile) {
             return None;
         }
         let id = self.alloc_id();
-        if !is_farm && !is_huntable {
+        if !aquatic && !is_farm && !is_huntable {
             self.map.set_blocked(tile, true);
         }
         let (max_hp, alive) = if is_huntable {
             match sprite {
                 SpriteId::ResourceElephant => (45, true),
-                SpriteId::ResourceLion | SpriteId::ResourceCrocodile => (25, true),
+                SpriteId::ResourceLion => (20, true),
+                SpriteId::ResourceCrocodile => (25, true),
                 _ => (8, true),
             }
         } else {
@@ -1588,19 +1814,7 @@ impl SimWorld {
         if !footprint_ok {
             return false;
         }
-        let has_completed = |bk: BuildingKind| -> bool {
-            self.buildings
-                .values()
-                .any(|b| b.owner == player_id && b.kind == bk && b.is_complete())
-        };
-        let prereq_ok = match kind {
-            BuildingKind::Market | BuildingKind::WatchTower | BuildingKind::StoneWall => {
-                has_completed(BuildingKind::Granary)
-            }
-            BuildingKind::Farm => has_completed(BuildingKind::Market),
-            _ => true,
-        };
-        prereq_ok
+        self.missing_build_requirement(player_id, kind).is_none()
             && self.players.get(&player_id).is_some_and(|p| {
                 !p.defeated
                     && p.age >= stats.required_age
@@ -1643,50 +1857,6 @@ impl SimWorld {
         half_pop.div_ceil(2) as u16
     }
 
-    /// Checks authentic AoE 1 2-building prerequisite for advancing to the next Age.
-    #[must_use]
-    pub fn has_age_prereq_buildings(&self, player_id: PlayerId, current_age: Age) -> bool {
-        if self
-            .players
-            .get(&player_id)
-            .is_some_and(|p| p.steroids_mode)
-        {
-            return true;
-        }
-        let matching = |k: BuildingKind| -> bool {
-            match current_age {
-                Age::Stone => matches!(
-                    k,
-                    BuildingKind::Barracks
-                        | BuildingKind::Granary
-                        | BuildingKind::StoragePit
-                        | BuildingKind::Dock
-                ),
-                Age::Tool => matches!(
-                    k,
-                    BuildingKind::Market
-                        | BuildingKind::ArcheryRange
-                        | BuildingKind::Stable
-                        | BuildingKind::WatchTower
-                ),
-                Age::Bronze => matches!(
-                    k,
-                    BuildingKind::Temple
-                        | BuildingKind::Academy
-                        | BuildingKind::SiegeWorkshop
-                        | BuildingKind::GovernmentCenter
-                ),
-                Age::Iron => false,
-            }
-        };
-        let count = self
-            .buildings
-            .values()
-            .filter(|b| b.owner == player_id && b.is_complete() && matching(b.kind))
-            .count();
-        count >= 2
-    }
-
     /// Housing capacity currently provided by completed buildings for `player_id`, capped at `pop_limit`.
     #[must_use]
     pub fn player_pop_capacity(&self, player_id: PlayerId) -> u16 {
@@ -1713,7 +1883,14 @@ impl SimWorld {
         if !self.ai_players.is_empty() {
             let ai_ids: Vec<PlayerId> = self.ai_players.iter().copied().collect();
             for pid in ai_ids {
-                sorted.extend(compute_ai_commands(self, pid));
+                let orders = compute_ai_commands(self, pid);
+                if let Some(crate::skirmish::AiController::Classic(plan)) = self.controllers.get_mut(&pid)
+                    && plan.personality.is_some()
+                    && orders.iter().any(|tc| matches!(tc.command, PlayerCommand::AttackTarget { target_id, .. } if self.buildings.contains_key(&target_id)))
+                {
+                    plan.last_attack = Some(self.tick);
+                }
+                sorted.extend(orders);
             }
         }
 
@@ -1767,9 +1944,11 @@ impl SimWorld {
             if let Some(teams) = team_shares.get(&b.owner) {
                 let btile = b.center().to_tile();
                 let elev_bonus = u8::from(self.map.elevation_at(btile) >= 2);
-                let los = building_stats(b.kind)
-                    .line_of_sight
-                    .saturating_add(elev_bonus);
+                let los = if b.kind == BuildingKind::WatchTower {
+                    tower_stats(&self.players[&b.owner]).1 + 3
+                } else {
+                    building_stats(b.kind).line_of_sight
+                }.saturating_add(elev_bonus);
                 for &team in teams {
                     self.fog.reveal_circle(team, btile, los);
                 }
@@ -1796,6 +1975,106 @@ impl SimWorld {
                     self.fog.reveal_circle(team, a.tile, 4);
                 }
             }
+        }
+
+        // Authentic AoE 1 Fog-of-War building memory:
+        // Update each team's remembered building snapshots ONLY while a building's footprint
+        // is inside active vision (`vis == 2`); remove destroyed buildings ONLY when scouted again!
+        let active_teams: BTreeSet<u8> = self.players.values().map(|p| p.team).collect();
+        for team in active_teams {
+            let mut live_updates: Vec<RenderBuilding> = Vec::new();
+            for b in self.buildings.values() {
+                if self.players.get(&b.owner).is_some_and(|p| p.team == team) {
+                    continue;
+                }
+                if self.building_visible_to_team(team, b.tile, b.footprint) {
+                    live_updates.push(self.build_render_building(b));
+                }
+            }
+            let to_purge: Vec<EntityId> = self
+                .remembered_buildings
+                .get(&team)
+                .map(|mem| {
+                    mem.iter()
+                        .filter(|&(bid, rb)| {
+                            !self.buildings.contains_key(bid)
+                                && self.building_visible_to_team(team, rb.tile, rb.footprint)
+                        })
+                        .map(|(&bid, _)| bid)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let mem = self.remembered_buildings.entry(team).or_default();
+            for rb in live_updates {
+                mem.insert(rb.id, rb);
+            }
+            for bid in to_purge {
+                mem.remove(&bid);
+            }
+        }
+    }
+
+    fn building_visible_to_team(&self, team: u8, tile: TileCoord, footprint: u8) -> bool {
+        let fp = i32::from(footprint.max(1));
+        for dy in 0..fp {
+            for dx in 0..fp {
+                if self
+                    .fog
+                    .visibility_at(team, TileCoord::new(tile.x + dx, tile.y + dy))
+                    == FOG_VISIBLE
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn build_render_building(&self, b: &Building) -> RenderBuilding {
+        let train_percent = b.train_queue.first().map_or(0, |item| {
+            let done = item.total_ticks.saturating_sub(item.remaining_ticks);
+            ((u32::from(done) * 100) / u32::from(item.total_ticks.max(1))) as u8
+        });
+        RenderBuilding {
+            id: b.id,
+            owner: b.owner,
+            kind: b.kind,
+            sprite: SpriteId::from(b.kind),
+            tile: b.tile,
+            footprint: b.footprint,
+            hp: b.hp,
+            max_hp: b.max_hp,
+            build_percent: ((u32::from(b.build_progress) * 100)
+                / u32::from(b.build_required.max(1))) as u8,
+            queue_len: b.train_queue.len().min(255) as u8,
+            train_percent,
+            research: b.research,
+            train_queue: b.train_queue.iter().map(|it| it.kind).collect(),
+            rally_point: b.rally_point,
+            owner_age: self.players.get(&b.owner).map_or(0, |p| p.age as u8),
+            upgrade_tier: self.players.get(&b.owner).map_or(0, |p| match b.kind {
+                BuildingKind::WatchTower => {
+                    if p.has_tech(TechId::BallistaTower) {
+                        3
+                    } else if p.has_tech(TechId::GuardTower) {
+                        2
+                    } else if p.has_tech(TechId::SentryTower) {
+                        1
+                    } else {
+                        0
+                    }
+                }
+                BuildingKind::StoneWall => {
+                    if p.has_tech(TechId::FortifiedWall) {
+                        2
+                    } else if p.has_tech(TechId::MediumWall) {
+                        1
+                    } else {
+                        0
+                    }
+                }
+                _ => 0,
+            }),
         }
     }
 
@@ -1952,7 +2231,8 @@ impl SimWorld {
                         if u.owner != player_id {
                             continue;
                         }
-                        let valid_gatherer = u.kind == UnitKind::Villager
+                        let valid_gatherer = (u.kind == UnitKind::Villager
+                            && res_sprite != SpriteId::ResourceWhale)
                             || (u.kind == UnitKind::FishingBoat
                                 && matches!(
                                     res_sprite,
@@ -2169,7 +2449,11 @@ impl SimWorld {
                 let Some(b) = self.buildings.get(building_id) else {
                     return;
                 };
-                if b.owner != player_id || !b.is_complete() || !can_train(b.kind, *unit_kind) {
+                if b.owner != player_id
+                    || !b.is_complete()
+                    || b.research.is_some()
+                    || !can_train(b.kind, *unit_kind)
+                {
                     return;
                 }
                 let u_stats = unit_stats(*unit_kind);
@@ -2179,7 +2463,9 @@ impl SimWorld {
                 let Some(player) = self.players.get_mut(&player_id) else {
                     return;
                 };
-                if player.age < u_stats.required_age {
+                if player.age < u_stats.required_age
+                    || crate::data::replaced_unit(*unit_kind, &player.techs).is_some()
+                {
                     return;
                 }
                 if !self.full_tech_tree && !civ_allows_unit(player.civ, *unit_kind) {
@@ -2319,65 +2605,10 @@ impl SimWorld {
                 }
             }
             PlayerCommand::ResearchTech { building_id, tech } => {
-                let Some(b) = self.buildings.get(building_id) else {
-                    return;
-                };
-                let tstats = tech_stats(*tech);
-                if b.owner != player_id || !b.is_complete() || b.kind != tstats.building {
-                    return;
-                }
-                let btile = b.tile;
-                let researched = if let Some(player) = self.players.get_mut(&player_id)
-                    && !player.has_tech(*tech)
-                    && (self.full_tech_tree || civ_allows_tech(player.civ, *tech))
-                    && player.age >= tstats.required_age
-                    && player.deduct(tstats.cost)
-                {
-                    player.techs.insert(*tech);
-                    true
-                } else {
-                    false
-                };
-                if researched {
-                    // Retroactively boost existing buildings & units (Mysticism / Architecture / Walls / Towers)
-                    let bids: Vec<EntityId> = self
-                        .buildings
-                        .values()
-                        .filter(|bl| bl.owner == player_id)
-                        .map(|bl| bl.id)
-                        .collect();
-                    for bid in bids {
-                        if let Some(kind) = self.buildings.get(&bid).map(|bl| bl.kind) {
-                            let new_max = self.effective_building_max_hp(player_id, kind);
-                            if let Some(bl) = self.buildings.get_mut(&bid)
-                                && new_max > bl.max_hp
-                            {
-                                let delta = new_max - bl.max_hp;
-                                bl.max_hp = new_max;
-                                bl.hp = (bl.hp + delta).min(new_max);
-                            }
-                        }
-                    }
-                    let uids: Vec<EntityId> = self
-                        .units
-                        .values()
-                        .filter(|u| u.owner == player_id)
-                        .map(|u| u.id)
-                        .collect();
-                    for uid in uids {
-                        if let Some(kind) = self.units.get(&uid).map(|u| u.kind) {
-                            let new_max = self.effective_unit_max_hp(player_id, kind);
-                            if let Some(u) = self.units.get_mut(&uid)
-                                && new_max > u.max_hp
-                            {
-                                let delta = new_max - u.max_hp;
-                                u.max_hp = new_max;
-                                u.hp = (u.hp + delta).min(new_max);
-                            }
-                        }
-                    }
-                    self.emit_event(SoundId::TechResearched, btile, Some(player_id));
-                }
+                self.begin_research(player_id, *building_id, Research::Tech(*tech));
+            }
+            PlayerCommand::CancelResearch { building_id } => {
+                self.cancel_research(player_id, *building_id);
             }
             PlayerCommand::MarketTrade { sell, buy, amount } => {
                 if sell == buy || *amount == 0 {
@@ -2497,47 +2728,8 @@ impl SimWorld {
                 }
             }
             PlayerCommand::AdvanceAge { building_id } => {
-                let Some(b) = self.buildings.get(building_id) else {
-                    return;
-                };
-                if b.owner != player_id || !b.is_complete() || b.kind != BuildingKind::TownCenter {
-                    return;
-                }
-                let cur_age = self.players.get(&player_id).map_or(Age::Iron, |p| p.age);
-                if !self.has_age_prereq_buildings(player_id, cur_age) {
-                    return;
-                }
-                let btile = b.tile;
-                let advanced = if let Some(player) = self.players.get_mut(&player_id)
-                    && let Some((target_age, cost)) = next_age(player.age)
-                    && player.deduct(cost)
-                {
-                    let now_secs = (self.tick / SIM_TICKS_PER_SECOND) as u32;
-                    player.age = target_age;
-                    match target_age {
-                        Age::Tool => {
-                            if player.tool_age_secs.is_none() {
-                                player.tool_age_secs = Some(now_secs);
-                            }
-                        }
-                        Age::Bronze => {
-                            if player.bronze_age_secs.is_none() {
-                                player.bronze_age_secs = Some(now_secs);
-                            }
-                        }
-                        Age::Iron => {
-                            if player.iron_age_secs.is_none() {
-                                player.iron_age_secs = Some(now_secs);
-                            }
-                        }
-                        Age::Stone => {}
-                    }
-                    true
-                } else {
-                    false
-                };
-                if advanced {
-                    self.emit_event(SoundId::AgeAdvance, btile, Some(player_id));
+                if let Some((age, _)) = self.players.get(&player_id).and_then(|p| next_age(p.age)) {
+                    self.begin_research(player_id, *building_id, Research::Advance(age));
                 }
             }
             PlayerCommand::StopUnits { unit_ids } => {
@@ -3085,6 +3277,7 @@ impl SimWorld {
 
     fn spawn_corpse(&mut self, unit: &Unit) {
         let cid = self.alloc_id();
+        let duration = if unit.kind.is_naval() { 150 } else { CORPSE_DECAY_TICKS };
         self.corpses.insert(
             cid,
             Corpse {
@@ -3094,8 +3287,8 @@ impl SimWorld {
                 sprite: SpriteId::from(unit.kind),
                 pos: unit.pos,
                 facing_left: unit.facing_left,
-                remaining_ticks: CORPSE_DECAY_TICKS,
-                max_ticks: CORPSE_DECAY_TICKS,
+                remaining_ticks: duration,
+                max_ticks: duration,
             },
         );
     }
@@ -3227,7 +3420,81 @@ impl SimWorld {
         }
     }
 
-    fn nearest_dropoff(
+    fn finish_research(&mut self, player_id: PlayerId, target: Research) -> Option<SoundId> {
+        let player = self.players.get_mut(&player_id)?;
+        match target {
+            Research::Advance(age) => {
+                if player.age >= age {
+                    return None;
+                }
+                player.age = age;
+                let reached = match age {
+                    Age::Tool => &mut player.tool_age_secs,
+                    Age::Bronze => &mut player.bronze_age_secs,
+                    Age::Iron => &mut player.iron_age_secs,
+                    Age::Stone => return None,
+                };
+                *reached = Some((self.tick / SIM_TICKS_PER_SECOND) as u32);
+                return Some(SoundId::AgeAdvance);
+            }
+            Research::Tech(id) => {
+                if !player.techs.insert(id) {
+                    return None;
+                }
+                for u in self.units.values_mut().filter(|u| u.owner == player_id) {
+                    if let Some(to) = crate::data::replaced_unit(u.kind, &player.techs) {
+                        u.kind = to;
+                    }
+                    for passenger in &mut u.passengers {
+                        if let Some(to) = crate::data::replaced_unit(passenger.kind, &player.techs)
+                        {
+                            passenger.kind = to;
+                        }
+                    }
+                }
+            }
+        }
+        // Retroactively boost existing buildings & units (Mysticism / Architecture / Walls / Towers)
+        let bids: Vec<EntityId> = self
+            .buildings
+            .values()
+            .filter(|bl| bl.owner == player_id)
+            .map(|bl| bl.id)
+            .collect();
+        for bid in bids {
+            if let Some(kind) = self.buildings.get(&bid).map(|bl| bl.kind) {
+                let new_max = self.effective_building_max_hp(player_id, kind);
+                if let Some(bl) = self.buildings.get_mut(&bid)
+                    && new_max > bl.max_hp
+                {
+                    let delta = new_max - bl.max_hp;
+                    bl.max_hp = new_max;
+                    bl.hp = (bl.hp + delta).min(new_max);
+                }
+            }
+        }
+        let uids: Vec<EntityId> = self
+            .units
+            .values()
+            .filter(|u| u.owner == player_id)
+            .map(|u| u.id)
+            .collect();
+        for uid in uids {
+            if let Some(kind) = self.units.get(&uid).map(|u| u.kind) {
+                let new_max = self.effective_unit_max_hp(player_id, kind);
+                if let Some(u) = self.units.get_mut(&uid)
+                    && new_max > u.max_hp
+                {
+                    let delta = new_max - u.max_hp;
+                    u.max_hp = new_max;
+                    u.hp = (u.hp + delta).min(new_max);
+                }
+            }
+        }
+        Some(SoundId::TechResearched)
+    }
+
+    pub(crate) fn nearest_dropoff(
         &self,
         owner: PlayerId,
         kind: ResourceKind,
@@ -3243,6 +3510,9 @@ impl SimWorld {
                 }
                 if naval {
                     return b.kind == BuildingKind::Dock;
+                }
+                if b.kind == BuildingKind::Dock {
+                    return false;
                 }
                 // Authentic 1997 AoE 1 Granary vs Storage Pit rule:
                 // - Granary accepts ONLY Berries & Farms
@@ -3264,23 +3534,32 @@ impl SimWorld {
             .map(|b| b.id)
     }
 
+    fn farm_yield(p: &PlayerState) -> u32 {
+        let amount = 250
+            + 75 * u32::from(p.has_tech(TechId::Domestication))
+            + 75 * u32::from(p.has_tech(TechId::Plow))
+            + 75 * u32::from(p.has_tech(TechId::Irrigation));
+        match p.civ {
+            CivilizationId::Minoan => amount + 60,
+            CivilizationId::Sumerian => amount + 250,
+            CivilizationId::Persian => amount - 75,
+            _ => amount,
+        }
+    }
+
     fn gather_ticks_for(&self, owner: PlayerId, kind: ResourceKind, is_huntable: bool) -> u16 {
         let Some(p) = self.players.get(&owner) else {
             return BASE_GATHER_TICKS;
         };
-        let mut ticks = BASE_GATHER_TICKS;
-        if (is_huntable && (p.has_tech(TechId::HuntingDogs) || p.civ == CivilizationId::Persian))
-            || (kind == ResourceKind::Wood
-                && (p.has_tech(TechId::Woodworking)
-                    || p.has_tech(TechId::Artisanship)
-                    || p.civ == CivilizationId::Phoenician))
-            || (kind == ResourceKind::Gold
-                && (p.has_tech(TechId::GoldMining) || p.civ == CivilizationId::Egyptian))
-            || (kind == ResourceKind::Stone
-                && (p.has_tech(TechId::StoneMining) || p.civ == CivilizationId::Babylonian))
-        {
-            ticks = ticks.saturating_sub(3);
-        }
+        let bonus = match kind {
+            ResourceKind::Wood => 2 * [TechId::Woodworking, TechId::Artisanship, TechId::Craftsmanship]
+                .iter().filter(|&&id| p.has_tech(id)).count() as u16 + 3 * u16::from(p.civ == CivilizationId::Phoenician),
+            ResourceKind::Gold => 3 * u16::from(p.has_tech(TechId::GoldMining)) + 2 * u16::from(p.civ == CivilizationId::Egyptian),
+            ResourceKind::Stone => 3 * (u16::from(p.has_tech(TechId::StoneMining)) + u16::from(p.has_tech(TechId::Siegecraft))) + 2 * u16::from(p.civ == CivilizationId::Babylonian),
+            ResourceKind::Food if is_huntable => 3 * u16::from(p.civ == CivilizationId::Persian || p.has_tech(TechId::HuntingDogs)),
+            ResourceKind::Food => 0,
+        };
+        let mut ticks = (10 * BASE_GATHER_TICKS + (10 + bonus) / 2) / (10 + bonus);
         if p.civ == CivilizationId::Palmyran {
             ticks = ticks.saturating_sub(2);
         }
@@ -3297,7 +3576,7 @@ impl SimWorld {
         };
         let upg = unit_upgrade_bonuses(kind, &p.techs);
         atk += upg.attack_bonus;
-        let is_melee = unit_stats(kind).projectile.is_none() && kind != UnitKind::Priest;
+        let is_melee = matches!(kind, UnitKind::Clubman | UnitKind::Axeman | UnitKind::Swordsman | UnitKind::Hoplite | UnitKind::Scout | UnitKind::Cavalry | UnitKind::Chariot | UnitKind::CamelRider);
         if is_melee {
             if p.has_tech(TechId::Toolworking) {
                 atk += 2;
@@ -3311,10 +3590,7 @@ impl SimWorld {
         }
         if kind == UnitKind::Villager {
             if p.has_tech(TechId::Jihad) {
-                atk += 4;
-            }
-            if p.has_tech(TechId::Siegecraft) {
-                atk += 1;
+                atk += 7;
             }
         }
         if p.has_tech(TechId::Alchemy)
@@ -3338,14 +3614,6 @@ impl SimWorld {
         {
             atk += 1;
         }
-        if p.has_tech(TechId::Engineering)
-            && matches!(
-                kind,
-                UnitKind::Catapult | UnitKind::Ballista | UnitKind::CatapultTrireme
-            )
-        {
-            atk = (atk * 120) / 100;
-        }
         if kind == UnitKind::Catapult && p.big_bertha_active {
             atk = (atk * 180) / 100;
         }
@@ -3358,38 +3626,42 @@ impl SimWorld {
         atk
     }
 
-    fn effective_unit_armor(&self, owner: PlayerId, kind: UnitKind) -> i32 {
+    fn effective_unit_armor(&self, owner: PlayerId, kind: UnitKind, ranged: bool) -> i32 {
         let mut arm = unit_stats(kind).armor;
         if let Some(p) = self.players.get(&owner) {
-            arm += unit_upgrade_bonuses(kind, &p.techs).armor_bonus;
-            if p.has_tech(TechId::LeatherArmor) {
-                arm += 2;
+            let upgrade = unit_upgrade_bonuses(kind, &p.techs);
+            arm += upgrade.armor_bonus;
+            use UnitKind::*;
+            if ranged {
+                // Class 3 is independent from melee armor (class 4).
+                return match kind {
+                    HorseArcher => 2,
+                    Cavalry if upgrade.tier > 0 => 1,
+                    Clubman | Axeman | Slinger | Swordsman | Hoplite =>
+                        i32::from(p.has_tech(TechId::BronzeShield))
+                            + i32::from(p.has_tech(TechId::IronShield))
+                            + i32::from(p.has_tech(TechId::TowerShield)),
+                    _ => 0,
+                };
             }
-            if p.has_tech(TechId::ScaleArmor) {
-                arm += 2;
-            }
-            if p.has_tech(TechId::ChainMail) {
-                arm += 2;
-            }
-            if p.has_tech(TechId::BronzeShield) {
-                arm += 1;
-            }
-            if p.has_tech(TechId::IronShield) {
-                arm += 2;
-            }
-            if p.has_tech(TechId::TowerShield)
-                && matches!(
-                    kind,
-                    UnitKind::Clubman
-                        | UnitKind::Axeman
-                        | UnitKind::Slinger
-                        | UnitKind::Swordsman
-                        | UnitKind::Hoplite
-                        | UnitKind::Bowman
-                        | UnitKind::CompositeBowman
-                )
-            {
-                arm += 1;
+            let line = match kind {
+                Clubman | Axeman | Slinger | Swordsman | Hoplite => {
+                    Some([TechId::LeatherArmor, TechId::ScaleArmor, TechId::ChainMail])
+                }
+                Bowman | CompositeBowman | HorseArcher | ChariotArcher | ElephantArcher => Some([
+                    TechId::LeatherArcher,
+                    TechId::ScaleArcher,
+                    TechId::ChainArcher,
+                ]),
+                Cavalry | Scout | Chariot | CamelRider | WarElephant => Some([
+                    TechId::LeatherCavalry,
+                    TechId::ScaleCavalry,
+                    TechId::ChainCavalry,
+                ]),
+                _ => None,
+            };
+            if let Some(armor) = line {
+                arm += 2 * armor.iter().filter(|&&id| p.has_tech(id)).count() as i32;
             }
             if p.civ == CivilizationId::Palmyran && kind == UnitKind::Villager {
                 arm += 1;
@@ -3441,7 +3713,7 @@ impl SimWorld {
                 UnitKind::WarGalley | UnitKind::Trireme | UnitKind::CatapultTrireme
             )
         {
-            r += Fixed::from_int(2);
+            r += Fixed::from_int(4);
         }
         if p.has_tech(TechId::Engineering)
             && matches!(
@@ -3485,7 +3757,7 @@ impl SimWorld {
         }
 
         // 0b. Live Wildlife AI: fleeing Gazelles, counter-attacking Elephants, gentle grazing
-        let mut wildlife_damage_events: Vec<(EntityId, i32, TileCoord)> = Vec::new();
+        let mut wildlife_damage_events: Vec<(EntityId, EntityId, i32, TileCoord)> = Vec::new();
         let mut wildlife_sound_events: Vec<(SoundId, TileCoord, Option<PlayerId>)> = Vec::new();
         let hunt_ids: Vec<EntityId> = self
             .resources
@@ -3552,7 +3824,7 @@ impl SimWorld {
                             r.anim_state = 2;
                             if r.action_timer == 0 {
                                 r.action_timer = 24;
-                                wildlife_damage_events.push((tuid, 3, ttile));
+                                wildlife_damage_events.push((hid, tuid, 3, ttile));
                                 wildlife_sound_events.push((SoundId::LionAttack, ttile, None));
                             }
                         }
@@ -3601,7 +3873,7 @@ impl SimWorld {
                             r.anim_state = 2; // Attack swipe
                             if r.action_timer == 0 {
                                 r.action_timer = 22;
-                                wildlife_damage_events.push((target_uid, 8, ttile));
+                                wildlife_damage_events.push((hid, target_uid, 8, ttile));
                                 wildlife_sound_events.push((SoundId::AttackHit, ttile, None));
                             }
                         }
@@ -3678,15 +3950,36 @@ impl SimWorld {
             }
         }
 
-        // Apply wildlife counter-attack damage (Elephants defending themselves)
-        for (target_uid, dmg, hit_tile) in wildlife_damage_events {
+        // Apply wildlife attack damage & authentic AoE 1 auto-retaliation (villagers & idle soldiers fight back!)
+        for (attacker_rid, target_uid, dmg, hit_tile) in wildlife_damage_events {
             if let Some(v_owner) = self.units.get(&target_uid).map(|u| u.owner) {
                 if self.players.get(&v_owner).is_some_and(|p| p.god_mode) {
                     continue;
                 }
                 let killed = if let Some(tu) = self.units.get_mut(&target_uid) {
                     tu.hp -= dmg;
-                    tu.hp <= 0
+                    let dead = tu.hp <= 0;
+                    if !dead {
+                        if tu.kind == UnitKind::Villager
+                            && !matches!(tu.order, UnitOrder::Gather { resource_id } if resource_id == attacker_rid)
+                            && !matches!(tu.order, UnitOrder::Attack { target_id } if target_id == attacker_rid)
+                        {
+                            tu.order = UnitOrder::Gather {
+                                resource_id: attacker_rid,
+                            };
+                            tu.path.clear();
+                        } else if tu.kind != UnitKind::Villager
+                            && tu.kind != UnitKind::Priest
+                            && tu.stance != UnitStance::NoAttack
+                            && matches!(tu.order, UnitOrder::Idle)
+                        {
+                            tu.order = UnitOrder::Attack {
+                                target_id: attacker_rid,
+                            };
+                            tu.path.clear();
+                        }
+                    }
+                    dead
                 } else {
                     false
                 };
@@ -3725,16 +4018,16 @@ impl SimWorld {
             if next_unit.action_timer > 0 {
                 next_unit.action_timer -= 1;
             }
-            // Authentic Priest Faith regeneration (0..=1000; Fanaticism boosts recharge by +50%)
+            // Authentic AoE 1 Priest Faith regeneration (0..=1000: ~50s full cooldown; ~25s with Fanaticism)
             if next_unit.kind == UnitKind::Priest && next_unit.faith < 1_000 {
                 let regen: u16 = if self
                     .players
                     .get(&next_unit.owner)
                     .is_some_and(|p| p.has_tech(TechId::Fanaticism))
                 {
-                    18
+                    2
                 } else {
-                    12
+                    1
                 };
                 next_unit.faith = next_unit.faith.saturating_add(regen).min(1_000);
             }
@@ -3752,10 +4045,9 @@ impl SimWorld {
                     && stats.attack > 0
                     && next_unit.stance != UnitStance::NoAttack
                 {
+                    let eff_weapon_range = self.effective_unit_range(next_unit.owner, next_unit.kind);
                     let scan_range = match next_unit.stance {
-                        UnitStance::StandGround => {
-                            self.effective_unit_range(next_unit.owner, next_unit.kind)
-                        }
+                        UnitStance::StandGround => eff_weapon_range,
                         UnitStance::Defensive => Fixed::from_int(i32::from(
                             self.effective_unit_los(next_unit.owner, next_unit.kind)
                                 .min(6),
@@ -3771,6 +4063,38 @@ impl SimWorld {
                         next_unit.order = UnitOrder::Attack {
                             target_id: enemy_id,
                         };
+                    } else if let Some(b_id) = self
+                        .buildings
+                        .values()
+                        .filter(|b| self.are_enemies(next_unit.owner, b.owner))
+                        .map(|b| (next_unit.pos.distance(b.center()), b.id))
+                        .filter(|&(d, _)| d <= scan_range.max(eff_weapon_range))
+                        .min_by_key(|&(d, id)| (d, id))
+                        .map(|(_, id)| id)
+                    {
+                        next_unit.order = UnitOrder::Attack { target_id: b_id };
+                    } else if !is_naval
+                        && let Some(pred_id) = self
+                            .resources
+                            .values()
+                            .filter(|r| {
+                                r.is_huntable
+                                    && r.alive
+                                    && (matches!(
+                                        r.sprite,
+                                        SpriteId::ResourceLion | SpriteId::ResourceCrocodile
+                                    ) || r.aggro_unit_id.is_some_and(|aid| {
+                                        self.units
+                                            .get(&aid)
+                                            .is_some_and(|au| self.are_allies(next_unit.owner, au.owner))
+                                    }))
+                            })
+                            .map(|r| (next_unit.pos.distance(r.pos), r.id))
+                            .filter(|&(d, _)| d <= scan_range.min(Fixed::from_int(5)))
+                            .min_by_key(|&(d, id)| (d, id))
+                            .map(|(_, id)| id)
+                    {
+                        next_unit.order = UnitOrder::Attack { target_id: pred_id };
                     }
                 }
             }
@@ -4063,6 +4387,36 @@ impl SimWorld {
                             next_unit.order = UnitOrder::Gather {
                                 resource_id: next_rid,
                             };
+                        } else if next_unit.carry_amount > 0
+                            && let Some(ckind) = next_unit.carry_kind
+                            && let Some(dropoff_id) = self.nearest_dropoff(
+                                next_unit.owner,
+                                ckind,
+                                match next_unit.villager_role {
+                                    VillagerRole::Forager => Some(SpriteId::ResourceBerryBush),
+                                    VillagerRole::Farmer => Some(SpriteId::ResourceFarmPlot),
+                                    VillagerRole::Hunter | VillagerRole::Butcher => {
+                                        Some(SpriteId::ResourceGazelle)
+                                    }
+                                    _ => None,
+                                },
+                                next_unit.pos,
+                                is_naval,
+                            )
+                            && let Some(dcenter) = self
+                                .buildings
+                                .get(&dropoff_id)
+                                .map(|b| b.center().to_tile())
+                        {
+                            next_unit.path = self.map.find_path_mode(
+                                next_unit.pos.to_tile(),
+                                dcenter,
+                                is_naval,
+                            );
+                            next_unit.order = UnitOrder::ReturnResource {
+                                dropoff_building_id: dropoff_id,
+                                last_resource_id: resource_id,
+                            };
                         } else {
                             next_unit.order = UnitOrder::Idle;
                             next_unit.anim_state = UnitAnimState::Idle;
@@ -4192,7 +4546,9 @@ impl SimWorld {
                                     res.remaining -= 1;
                                     next_unit.carry_amount += 1;
                                     next_unit.action_timer = gt;
-                                    if next_unit.carry_amount % 3 == 1 {
+                                    if next_unit.carry_amount % 3 == 1
+                                        && res_sprite != SpriteId::ResourceWhale
+                                    {
                                         let sfx = match res_sprite {
                                             SpriteId::ResourceFish | SpriteId::ResourceWhale => {
                                                 SoundId::FishSplash
@@ -4204,7 +4560,9 @@ impl SimWorld {
                                             SpriteId::ResourceGazelle
                                             | SpriteId::ResourceElephant
                                             | SpriteId::ResourceLion
-                                            | SpriteId::ResourceCrocodile => SoundId::GatherHunt,
+                                            | SpriteId::ResourceCrocodile => {
+                                                SoundId::GatherButcher
+                                            }
                                             _ => SoundId::GatherChop,
                                         };
                                         sound_events.push((sfx, res_tile, Some(next_unit.owner)));
@@ -4221,8 +4579,13 @@ impl SimWorld {
                             };
 
                             if let Some(kind) = gathered_kind
-                                && next_unit.carry_amount
-                                    >= self.effective_carry_capacity(next_unit.owner, next_unit.kind)
+                                && (next_unit.carry_amount
+                                    >= self.effective_carry_capacity(
+                                        next_unit.owner,
+                                        next_unit.kind,
+                                        kind,
+                                    )
+                                    || (res_remaining == 1 && kind != ResourceKind::Wood))
                                 && let Some(dropoff_id) = self.nearest_dropoff(
                                     next_unit.owner,
                                     kind,
@@ -4575,7 +4938,16 @@ impl SimWorld {
                     }
                 }
                 UnitOrder::Attack { target_id } => {
-                    let Some(target_pos) = self.entity_pos(target_id) else {
+                    let valid_target = if self.units.contains_key(&target_id)
+                        || self.buildings.contains_key(&target_id)
+                    {
+                        true
+                    } else {
+                        self.resources
+                            .get(&target_id)
+                            .is_some_and(|r| r.is_huntable && r.alive)
+                    };
+                    let Some(target_pos) = valid_target.then(|| self.entity_pos(target_id)).flatten() else {
                         next_unit.order = UnitOrder::Idle;
                         next_unit.anim_state = UnitAnimState::Idle;
                         next_unit.path.clear();
@@ -4751,34 +5123,15 @@ impl SimWorld {
             }) else {
                 continue;
             };
-            let tower_range = if self
-                .players
-                .get(&owner)
-                .is_some_and(|p| p.civ == CivilizationId::Choson)
-            {
-                WATCH_TOWER_RANGE + Fixed::from_int(2)
-            } else {
-                WATCH_TOWER_RANGE
-            };
+            let (dmg, range, cooldown, proj_kind) = tower_stats(&self.players[&owner]);
+            let tower_range = Fixed::from_int(i32::from(range));
             if ready
                 && let Some(enemy_id) = self.nearest_enemy_unit(owner, center, tower_range)
                 && let Some(epos) = self.entity_pos(enemy_id)
             {
                 if let Some(b) = self.buildings.get_mut(&tid) {
-                    b.attack_timer = WATCH_TOWER_COOLDOWN;
+                    b.attack_timer = cooldown;
                 }
-                let (dmg, proj_kind) = match self.players.get(&owner) {
-                    Some(p) if p.has_tech(TechId::BallistaTower) => {
-                        (WATCH_TOWER_BASE_DAMAGE + 14, ProjectileKind::Bolt)
-                    }
-                    Some(p) if p.has_tech(TechId::GuardTower) => {
-                        (WATCH_TOWER_BASE_DAMAGE + 4, ProjectileKind::Arrow)
-                    }
-                    Some(p) if p.has_tech(TechId::SentryTower) => {
-                        (WATCH_TOWER_BASE_DAMAGE + 2, ProjectileKind::Arrow)
-                    }
-                    _ => (WATCH_TOWER_BASE_DAMAGE, ProjectileKind::Arrow),
-                };
                 projectile_spawns.push((
                     owner,
                     UnitKind::Bowman,
@@ -4808,6 +5161,15 @@ impl SimWorld {
                     kind,
                     ProjectileKind::Laser | ProjectileKind::Rocket | ProjectileKind::Nuke
                 );
+            let has_alchemy = self
+                .players
+                .get(&owner)
+                .is_some_and(|p| p.has_tech(TechId::Alchemy));
+            let flaming = has_alchemy
+                && matches!(
+                    kind,
+                    ProjectileKind::Arrow | ProjectileKind::Bolt | ProjectileKind::Boulder
+                );
             let pid = self.alloc_id();
             self.projectiles.insert(
                 pid,
@@ -4823,6 +5185,7 @@ impl SimWorld {
                     damage,
                     splash_radius,
                     ballistic_aim,
+                    flaming,
                 },
             );
         }
@@ -4917,13 +5280,7 @@ impl SimWorld {
                 && p.auto_reseed_farms
             {
                 let cost = civ_building_cost(p.civ, BuildingKind::Farm);
-                let mut food_cap: u32 = 250;
-                if p.has_tech(TechId::Domestication) {
-                    food_cap += 125;
-                }
-                if p.has_tech(TechId::Plow) {
-                    food_cap += 150;
-                }
+                let food_cap = Self::farm_yield(p);
                 if let Some(p_mut) = self.players.get_mut(&owner)
                     && p_mut.deduct(cost)
                 {
@@ -4956,8 +5313,23 @@ impl SimWorld {
                 continue;
             }
             if let Some(res) = self.resources.remove(&rid) {
-                if !res.is_huntable
-                    && res.sprite != SpriteId::ResourceFarmPlot
+                if res.is_huntable {
+                    // Authentic AoE 1 animal skeleton remains briefly on the ground after all meat is harvested!
+                    let cid = self.alloc_id();
+                    self.corpses.insert(
+                        cid,
+                        Corpse {
+                            id: cid,
+                            owner: 0,
+                            kind: UnitKind::Villager,
+                            sprite: res.sprite,
+                            pos: res.pos,
+                            facing_left: res.facing_dir >= 4,
+                            remaining_ticks: 200,
+                            max_ticks: 200,
+                        },
+                    );
+                } else if res.sprite != SpriteId::ResourceFarmPlot
                     && !matches!(
                         res.sprite,
                         SpriteId::ResourceFish | SpriteId::ResourceWhale
@@ -5010,7 +5382,7 @@ impl SimWorld {
                     .get(&owner)
                     .is_some_and(|p| p.has_tech(TechId::Architecture))
             {
-                base_gain.saturating_mul(2)
+                base_gain + (base_gain + u16::from(self.tick.is_multiple_of(2))) / 2
             } else {
                 base_gain
             };
@@ -5042,23 +5414,7 @@ impl SimWorld {
             }
         }
         for (owner, center_tile, builder_uid) in completed_farms {
-            let mut farm_food: u32 = 250;
-            if let Some(p) = self.players.get(&owner) {
-                if p.has_tech(TechId::Domestication) {
-                    farm_food += 125;
-                }
-                if p.has_tech(TechId::Plow) {
-                    farm_food += 150;
-                }
-                if p.has_tech(TechId::Irrigation) {
-                    farm_food += 125;
-                }
-                if p.civ == CivilizationId::Minoan {
-                    farm_food = (farm_food * 125) / 100;
-                } else if p.civ == CivilizationId::Sumerian {
-                    farm_food = (farm_food * 150) / 100;
-                }
-            }
+            let farm_food = Self::farm_yield(&self.players[&owner]);
             if let Some(res_id) = self.spawn_resource(
                 ResourceKind::Food,
                 SpriteId::ResourceFarmPlot,
@@ -5100,6 +5456,7 @@ impl SimWorld {
             } else if let Some(b) = self.buildings.get_mut(&tid) {
                 b.owner = new_owner;
                 b.train_queue.clear();
+                b.research = None;
                 if let Some(p) = self.players.get_mut(&new_owner) {
                     p.units_converted = p.units_converted.saturating_add(1);
                 }
@@ -5147,7 +5504,11 @@ impl SimWorld {
                 if self.players.get(&victim_owner).is_some_and(|p| p.god_mode) {
                     continue;
                 }
-                let armor = self.effective_unit_armor(victim_owner, victim_kind);
+                let armor = self.effective_unit_armor(
+                    victim_owner,
+                    victim_kind,
+                    unit_stats(attacker_kind).projectile.is_some() && attacker_kind != UnitKind::Catapult,
+                );
                 let bonus = bonus_damage_vs_unit(attacker_kind, victim_kind);
                 let dmg = (raw_damage + bonus - armor).max(1);
                 if attacker_owner != victim_owner {
@@ -5240,23 +5601,14 @@ impl SimWorld {
                 if self.players.get(&b_owner).is_some_and(|p| p.god_mode) {
                     continue;
                 }
-                let mut bonus = bonus_damage_vs_building(attacker_kind);
-                if self
-                    .players
-                    .get(&attacker_owner)
-                    .is_some_and(|p| p.has_tech(TechId::Siegecraft))
-                    && matches!(
-                        attacker_kind,
-                        UnitKind::Villager
-                            | UnitKind::Catapult
-                            | UnitKind::Ballista
-                            | UnitKind::CatapultTrireme
-                    )
-                {
-                    bonus = bonus + ((raw_damage + bonus) / 4).max(2);
-                }
+                let siegecraft = self.players.get(&attacker_owner).is_some_and(|p| p.has_tech(TechId::Siegecraft));
                 let razed = if let Some(target_b) = self.buildings.get_mut(&target_id) {
-                    target_b.hp -= (raw_damage + bonus).max(1);
+                    let upgraded = self.players.get(&b_owner).is_some_and(|p| match target_b.kind {
+                        BuildingKind::WatchTower => p.has_tech(TechId::GuardTower),
+                        BuildingKind::StoneWall => p.has_tech(TechId::MediumWall),
+                        _ => false,
+                    });
+                    target_b.hp -= damage_vs_building(attacker_kind, target_b.kind, raw_damage, siegecraft, upgraded);
                     target_b.hp <= 0
                 } else {
                     false
@@ -5379,6 +5731,19 @@ impl SimWorld {
         let mut spawns: Vec<(PlayerId, UnitKind, TileCoord, Option<TileCoord>, Option<(TileCoord, u8)>)> = Vec::new();
         for bid in building_ids {
             if let Some(b) = self.buildings.get_mut(&bid)
+                && let Some(order) = b.research.as_mut()
+            {
+                order.remaining = order.remaining.saturating_sub(1);
+                if order.remaining == 0 {
+                    let (owner, tile, target) = (b.owner, b.tile, order.target);
+                    b.research = None;
+                    if let Some(sound) = self.finish_research(owner, target) {
+                        sound_events.push((sound, tile, Some(owner)));
+                    }
+                }
+                continue;
+            }
+            if let Some(b) = self.buildings.get_mut(&bid)
                 && b.is_complete()
                 && let Some(front) = b.train_queue.first_mut()
             {
@@ -5417,6 +5782,8 @@ impl SimWorld {
             }
         }
         for (owner, kind, tile, rally, dock_rect) in spawns {
+            let kind =
+                crate::data::replaced_unit(kind, &self.players[&owner].techs).unwrap_or(kind);
             let final_tile = if let Some((dt, dfp)) = dock_rect {
                 self.find_dock_ship_spawn(dt, dfp)
             } else {
@@ -5740,7 +6107,24 @@ impl SimWorld {
             self.emit_event(sound, tile, owner);
         }
 
-        if let Some(win_team) = special_winner {
+        if !self.scenario_triggers.is_empty() && special_winner.is_none() {
+            let mut messages = Vec::new();
+            'rules: for rule in &mut self.scenario_triggers {
+                for player in self.players.values_mut() {
+                    if let Some(message) = rule.apply(player, self.tick / SIM_TICKS_PER_SECOND) {
+                        messages.push(message);
+                        if rule.effect == crate::skirmish::Effect::Victory {
+                            special_winner = Some(player.team);
+                            break 'rules;
+                        }
+                    }
+                }
+            }
+            for message in messages {
+                self.push_chat(message);
+            }
+        }
+        if let Some(win_team) = special_winner.or_else(|| self.scenario_goal.winner(self)) {
             self.finished = true;
             self.winner_team = Some(win_team);
             self.record_timeline_sample();
@@ -6086,6 +6470,15 @@ impl SimWorld {
         let mut hasher = blake3::Hasher::new();
         hasher.update(&self.tick.to_le_bytes());
         hasher.update(&self.turn.to_le_bytes());
+        if self.scenario_goal != crate::skirmish::Goal::Standard {
+            hasher.update(&[self.scenario_goal as u8]);
+        }
+        if !self.scenario_triggers.is_empty() {
+            hasher.update(&serde_json::to_vec(&self.scenario_triggers).expect("serializable triggers"));
+        }
+        if !self.controllers.is_empty() {
+            hasher.update(&serde_json::to_vec(&self.controllers).expect("serializable build orders"));
+        }
 
         for p in self.players.values() {
             hasher.update(&[
@@ -6127,6 +6520,15 @@ impl SimWorld {
             hasher.update(&b.tile.y.to_le_bytes());
             hasher.update(&b.hp.to_le_bytes());
             hasher.update(&b.build_progress.to_le_bytes());
+            if let Some(order) = b.research {
+                match order.target {
+                    Research::Advance(age) => hasher.update(&[1, age as u8]),
+                    Research::Tech(id) => hasher.update(&[2, id as u8]),
+                };
+                hasher.update(&order.remaining.to_le_bytes());
+            } else {
+                hasher.update(&[0]);
+            }
         }
 
         for r in self.resources.values() {
@@ -6268,42 +6670,67 @@ impl SimWorld {
                 }
                 self.fog.visibility_at(vt, u.pos.to_tile()) == FOG_VISIBLE
             })
-            .map(|u| RenderUnit {
-                id: u.id,
-                owner: u.owner,
-                kind: u.kind,
-                sprite: SpriteId::from(u.kind),
-                pos_x_milli: u.pos.x.raw(),
-                pos_y_milli: u.pos.y.raw(),
-                hp: u.hp,
-                max_hp: u.max_hp,
-                carrying: if u.carry_amount > 0 { u.carry_kind } else { None },
-                carry_amount: u.carry_amount,
-                facing_left: u.facing_left,
-                facing_dir: u.facing_dir,
-                anim_state: u.anim_state,
-                villager_role: u.villager_role,
-                stance: u.stance,
-                passengers: (u.passengers.len()
-                    + self
-                        .artifacts
-                        .values()
-                        .filter(|a| a.aboard_transport_id == Some(u.id))
-                        .count()) as u8,
-                is_idle: matches!(u.order, UnitOrder::Idle),
-                is_returning: matches!(u.order, UnitOrder::ReturnResource { .. }),
-                display_name: self
-                    .players
-                    .get(&u.owner)
-                    .map_or_else(
-                        || format!("{:?}", u.kind),
-                        |p| unit_display_name(u.kind, &p.techs).to_string(),
-                    ),
-                upgrade_tier: self
-                    .players
-                    .get(&u.owner)
-                    .map_or(0, |p| unit_upgrade_bonuses(u.kind, &p.techs).tier),
-                faith: u.faith,
+            .map(|u| {
+                let attack_cd_ticks = if u.anim_state == UnitAnimState::Attack {
+                    if u.kind == UnitKind::Villager
+                        && u.villager_role == VillagerRole::Hunter
+                        && matches!(u.order, UnitOrder::Gather { .. })
+                    {
+                        22
+                    } else {
+                        self.effective_unit_cooldown(u.owner, u.kind)
+                    }
+                } else {
+                    0
+                };
+                let attack_elapsed_ms = if attack_cd_ticks > 0 {
+                    u32::from(attack_cd_ticks.saturating_sub(u.action_timer)) * 50
+                } else {
+                    0
+                };
+                let attack_cooldown_ms = u32::from(attack_cd_ticks) * 50;
+                RenderUnit {
+                    id: u.id,
+                    owner: u.owner,
+                    kind: u.kind,
+                    sprite: SpriteId::from(u.kind),
+                    pos_x_milli: u.pos.x.raw(),
+                    pos_y_milli: u.pos.y.raw(),
+                    hp: u.hp,
+                    max_hp: u.max_hp,
+                    attack: self.effective_unit_attack(u.owner, u.kind),
+                    armor: self.effective_unit_armor(u.owner, u.kind, false),
+                    ranged_armor: self.effective_unit_armor(u.owner, u.kind, true),
+                    carrying: if u.carry_amount > 0 { u.carry_kind } else { None },
+                    carry_amount: u.carry_amount,
+                    facing_left: u.facing_left,
+                    facing_dir: u.facing_dir,
+                    anim_state: u.anim_state,
+                    villager_role: u.villager_role,
+                    stance: u.stance,
+                    passengers: (u.passengers.len()
+                        + self
+                            .artifacts
+                            .values()
+                            .filter(|a| a.aboard_transport_id == Some(u.id))
+                            .count()) as u8,
+                    is_idle: matches!(u.order, UnitOrder::Idle),
+                    is_returning: matches!(u.order, UnitOrder::ReturnResource { .. }),
+                    display_name: self
+                        .players
+                        .get(&u.owner)
+                        .map_or_else(
+                            || format!("{:?}", u.kind),
+                            |p| unit_display_name(u.kind, &p.techs).to_string(),
+                        ),
+                    upgrade_tier: self
+                        .players
+                        .get(&u.owner)
+                        .map_or(0, |p| unit_upgrade_bonuses(u.kind, &p.techs).tier),
+                    faith: u.faith,
+                    attack_elapsed_ms,
+                    attack_cooldown_ms,
+                }
             })
             .collect();
 
@@ -6318,6 +6745,8 @@ impl SimWorld {
                 let done = c.max_ticks.saturating_sub(c.remaining_ticks);
                 let pct = ((u32::from(done) * 100) / u32::from(c.max_ticks.max(1))) as u8;
                 RenderCorpse {
+                    elapsed_ms: u32::from(done) * 50,
+                    upgrade_tier: self.players.get(&c.owner).map_or(0, |p| unit_upgrade_bonuses(c.kind, &p.techs).tier),
                     id: c.id,
                     owner: c.owner,
                     kind: c.kind,
@@ -6330,66 +6759,34 @@ impl SimWorld {
             })
             .collect();
 
-        let buildings = self
-            .buildings
-            .values()
-            .filter(|b| {
-                let Some(vt) = viewer_team else {
-                    return true;
-                };
-                if self.players.get(&b.owner).is_some_and(|p| p.team == vt) {
-                    return true;
+        let buildings: Vec<RenderBuilding> = if let Some(vt) = viewer_team
+            && self.reveal_map != RevealMap::AllVisible
+        {
+            let mut out: Vec<RenderBuilding> = Vec::new();
+            let mut seen_ids: BTreeSet<EntityId> = BTreeSet::new();
+            for b in self.buildings.values() {
+                let same_team = self.players.get(&b.owner).is_some_and(|p| p.team == vt);
+                if same_team || self.building_visible_to_team(vt, b.tile, b.footprint) {
+                    seen_ids.insert(b.id);
+                    out.push(self.build_render_building(b));
                 }
-                self.fog.visibility_at(vt, b.center().to_tile()) >= FOG_EXPLORED
-            })
-            .map(|b| {
-                let train_percent = b.train_queue.first().map_or(0, |item| {
-                    let done = item.total_ticks.saturating_sub(item.remaining_ticks);
-                    ((u32::from(done) * 100) / u32::from(item.total_ticks.max(1))) as u8
-                });
-                RenderBuilding {
-                    id: b.id,
-                    owner: b.owner,
-                    kind: b.kind,
-                    sprite: SpriteId::from(b.kind),
-                    tile: b.tile,
-                    footprint: b.footprint,
-                    hp: b.hp,
-                    max_hp: b.max_hp,
-                    build_percent: ((u32::from(b.build_progress) * 100)
-                        / u32::from(b.build_required.max(1)))
-                        as u8,
-                    queue_len: b.train_queue.len().min(255) as u8,
-                    train_percent,
-                    train_queue: b.train_queue.iter().map(|it| it.kind).collect(),
-                    rally_point: b.rally_point,
-                    owner_age: self.players.get(&b.owner).map_or(0, |p| p.age as u8),
-                    upgrade_tier: self.players.get(&b.owner).map_or(0, |p| match b.kind {
-                        BuildingKind::WatchTower => {
-                            if p.has_tech(TechId::BallistaTower) {
-                                3
-                            } else if p.has_tech(TechId::GuardTower) {
-                                2
-                            } else if p.has_tech(TechId::SentryTower) {
-                                1
-                            } else {
-                                0
-                            }
-                        }
-                        BuildingKind::StoneWall => {
-                            if p.has_tech(TechId::FortifiedWall) {
-                                2
-                            } else if p.has_tech(TechId::MediumWall) {
-                                1
-                            } else {
-                                0
-                            }
-                        }
-                        _ => 0,
-                    }),
+            }
+            if let Some(mem) = self.remembered_buildings.get(&vt) {
+                for rb in mem.values() {
+                    if !seen_ids.contains(&rb.id)
+                        && self.fog.visibility_at(vt, rb.tile) >= FOG_EXPLORED
+                    {
+                        out.push(rb.clone());
+                    }
                 }
-            })
-            .collect();
+            }
+            out
+        } else {
+            self.buildings
+                .values()
+                .map(|b| self.build_render_building(b))
+                .collect()
+        };
 
         let resources = self
             .resources
@@ -6435,10 +6832,13 @@ impl SimWorld {
                 id: proj.id,
                 owner: proj.owner,
                 kind: proj.kind,
+                start_x_milli: proj.start.x.raw(),
+                start_y_milli: proj.start.y.raw(),
                 pos_x_milli: proj.pos.x.raw(),
                 pos_y_milli: proj.pos.y.raw(),
                 target_x_milli: proj.target_pos.x.raw(),
                 target_y_milli: proj.target_pos.y.raw(),
+                flaming: proj.flaming,
             })
             .collect();
 
@@ -6603,6 +7003,8 @@ impl SimWorld {
             .collect();
 
         RenderSnapshot {
+            scenario_goal: self.scenario_goal,
+            scenario_triggers: self.scenario_triggers.clone(),
             tick: self.tick,
             turn: self.turn,
             elapsed_secs: self.tick / SIM_TICKS_PER_SECOND,
@@ -6615,6 +7017,7 @@ impl SimWorld {
             cheats_enabled: self.cheats_enabled,
             auto_reseed_allowed: self.auto_reseed_allowed,
             map_generator: self.map_generator,
+            fixed_positions: self.fixed_positions,
             speed_cheat_mult: self.speed_cheat_mult,
             state_hash: self.state_hash(),
             finished: self.finished,

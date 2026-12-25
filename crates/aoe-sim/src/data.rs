@@ -102,6 +102,10 @@ pub struct BuildingStats {
 /// Static attributes for a researchable `TechId`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TechStats {
+    pub name: &'static str,
+    pub seconds: u16,
+    pub icon: Option<u8>,
+    pub requires: &'static [TechId],
     pub cost: ResourceCost,
     pub required_age: Age,
     pub building: BuildingKind,
@@ -119,9 +123,9 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(1_200),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(55), // EMPIRES.DAT: 1.10 tiles/s
-            attack_cooldown_ticks: 28,
-            train_ticks: 90,
+            speed_per_tick: Fixed::from_milli(55),
+            attack_cooldown_ticks: 30,
+            train_ticks: 20 * 20,
             required_age: Age::Stone,
             required_tech: None,
             carry_capacity: 10,
@@ -131,14 +135,14 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
         UnitKind::Clubman => UnitStats {
             cost: ResourceCost::new(50, 0, 0, 0),
             max_hp: 40,
-            attack: 4,
+            attack: 3,
             armor: 0,
             range: Fixed::from_milli(1_200),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(60), // EMPIRES.DAT Soldier-Inf1: 1.20 tiles/s
-            attack_cooldown_ticks: 26,
-            train_ticks: 100,
+            speed_per_tick: Fixed::from_milli(60),
+            attack_cooldown_ticks: 30,
+            train_ticks: 26 * 20,
             required_age: Age::Stone,
             required_tech: None,
             carry_capacity: 0,
@@ -147,17 +151,17 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
         },
         UnitKind::Axeman => UnitStats {
             cost: ResourceCost::new(50, 0, 0, 0),
-            max_hp: 55,
-            attack: 6,
+            max_hp: 50,
+            attack: 5,
             armor: 0,
             range: Fixed::from_milli(1_200),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(60), // EMPIRES.DAT Soldier-Inf2: 1.20 tiles/s
-            attack_cooldown_ticks: 26,
-            train_ticks: 110,
+            speed_per_tick: Fixed::from_milli(60),
+            attack_cooldown_ticks: 30,
+            train_ticks: 26 * 20,
             required_age: Age::Tool,
-            required_tech: None,
+            required_tech: Some(TechId::Axe),
             carry_capacity: 0,
             transport_capacity: 0,
             line_of_sight: 4,
@@ -182,14 +186,14 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
         UnitKind::Bowman => UnitStats {
             cost: ResourceCost::new(40, 20, 0, 0),
             max_hp: 35,
-            attack: 4,
+            attack: 3,
             armor: 0,
-            range: Fixed::from_milli(5_500),
+            range: Fixed::from_milli(5_000),
             splash_radius: Fixed::ZERO,
             projectile: Some(ProjectileKind::Arrow),
-            speed_per_tick: Fixed::from_milli(60), // EMPIRES.DAT Soldier-Archer1: 1.20 tiles/s
-            attack_cooldown_ticks: 30,
-            train_ticks: 120,
+            speed_per_tick: Fixed::from_milli(60),
+            attack_cooldown_ticks: 28,
+            train_ticks: 30 * 20,
             required_age: Age::Tool,
             required_tech: None,
             carry_capacity: 0,
@@ -197,208 +201,208 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             line_of_sight: 7,
         },
         UnitKind::CompositeBowman => UnitStats {
-            cost: ResourceCost::new(40, 20, 15, 0),
-            max_hp: 48,
-            attack: 6,
-            armor: 1,
+            cost: ResourceCost::new(40, 0, 20, 0),
+            max_hp: 45,
+            attack: 5,
+            armor: 0,
             range: Fixed::from_milli(7_000),
             splash_radius: Fixed::ZERO,
             projectile: Some(ProjectileKind::Arrow),
-            speed_per_tick: Fixed::from_milli(60), // EMPIRES.DAT Soldier-Archer3: 1.20 tiles/s
-            attack_cooldown_ticks: 27,
-            train_ticks: 130,
+            speed_per_tick: Fixed::from_milli(60),
+            attack_cooldown_ticks: 28,
+            train_ticks: 30 * 20,
             required_age: Age::Bronze,
-            required_tech: None,
+            required_tech: Some(TechId::CompositeBow),
             carry_capacity: 0,
             transport_capacity: 0,
-            line_of_sight: 8,
+            line_of_sight: 9,
         },
         UnitKind::Scout => UnitStats {
-            cost: ResourceCost::new(80, 0, 0, 0),
-            max_hp: 65,
-            attack: 4,
+            cost: ResourceCost::new(100, 0, 0, 0),
+            max_hp: 60,
+            attack: 3,
             armor: 0,
-            range: Fixed::from_milli(1_250),
+            range: Fixed::from_milli(1_200),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(100), // EMPIRES.DAT Soldier-Scout: 2.00 tiles/s
-            attack_cooldown_ticks: 26,
-            train_ticks: 120,
+            speed_per_tick: Fixed::from_milli(100),
+            attack_cooldown_ticks: 30,
+            train_ticks: 30 * 20,
             required_age: Age::Tool,
             required_tech: None,
             carry_capacity: 0,
             transport_capacity: 0,
-            line_of_sight: 9,
+            line_of_sight: 8,
         },
         UnitKind::Swordsman => UnitStats {
             cost: ResourceCost::new(35, 0, 15, 0),
-            max_hp: 75,
-            attack: 8,
-            armor: 2,
+            max_hp: 60,
+            attack: 7,
+            armor: 1,
             range: Fixed::from_milli(1_200),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(60), // EMPIRES.DAT Soldier-Inf3..6: 1.20 tiles/s
-            attack_cooldown_ticks: 24,
-            train_ticks: 130,
+            speed_per_tick: Fixed::from_milli(60),
+            attack_cooldown_ticks: 30,
+            train_ticks: 26 * 20,
             required_age: Age::Bronze,
-            required_tech: None,
+            required_tech: Some(TechId::ShortSword),
             carry_capacity: 0,
             transport_capacity: 0,
-            line_of_sight: 5,
+            line_of_sight: 4,
         },
         UnitKind::Cavalry => UnitStats {
             cost: ResourceCost::new(70, 0, 80, 0),
             max_hp: 150,
-            attack: 9,
-            armor: 2,
-            range: Fixed::from_milli(1_300),
+            attack: 8,
+            armor: 0,
+            range: Fixed::from_milli(1_200),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(100), // EMPIRES.DAT Soldier-Cavalry1..3: 2.00 tiles/s
-            attack_cooldown_ticks: 25,
-            train_ticks: 150,
+            speed_per_tick: Fixed::from_milli(100),
+            attack_cooldown_ticks: 30,
+            train_ticks: 40 * 20,
             required_age: Age::Bronze,
             required_tech: None,
             carry_capacity: 0,
             transport_capacity: 0,
-            line_of_sight: 6,
+            line_of_sight: 4,
         },
         UnitKind::Chariot => UnitStats {
             cost: ResourceCost::new(40, 60, 0, 0),
-            max_hp: 105,
-            attack: 8,
-            armor: 1,
-            range: Fixed::from_milli(1_350),
-            splash_radius: Fixed::from_milli(900),
+            max_hp: 100,
+            attack: 7,
+            armor: 0,
+            range: Fixed::from_milli(1_200),
+            splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(100), // EMPIRES.DAT Soldier-Chariot1: 2.00 tiles/s
-            attack_cooldown_ticks: 25,
-            train_ticks: 145,
+            speed_per_tick: Fixed::from_milli(100),
+            attack_cooldown_ticks: 30,
+            train_ticks: 40 * 20,
             required_age: Age::Bronze,
             required_tech: Some(TechId::Wheel),
             carry_capacity: 0,
             transport_capacity: 0,
-            line_of_sight: 7,
+            line_of_sight: 4,
         },
         UnitKind::ChariotArcher => UnitStats {
             cost: ResourceCost::new(40, 70, 0, 0),
-            max_hp: 75,
-            attack: 5,
+            max_hp: 70,
+            attack: 4,
             armor: 0,
-            range: Fixed::from_milli(6_800),
+            range: Fixed::from_milli(7_000),
             splash_radius: Fixed::ZERO,
             projectile: Some(ProjectileKind::Arrow),
-            speed_per_tick: Fixed::from_milli(100), // EMPIRES.DAT Soldier-Chariot2: 2.00 tiles/s
-            attack_cooldown_ticks: 27,
-            train_ticks: 145,
+            speed_per_tick: Fixed::from_milli(100),
+            attack_cooldown_ticks: 30,
+            train_ticks: 40 * 20,
             required_age: Age::Bronze,
             required_tech: Some(TechId::Wheel),
             carry_capacity: 0,
             transport_capacity: 0,
-            line_of_sight: 8,
+            line_of_sight: 9,
         },
         UnitKind::HorseArcher => UnitStats {
             cost: ResourceCost::new(50, 0, 70, 0),
-            max_hp: 70,
+            max_hp: 60,
             attack: 7,
-            armor: 1,
-            range: Fixed::from_milli(6_500),
+            armor: 0,
+            range: Fixed::from_milli(7_000),
             splash_radius: Fixed::ZERO,
             projectile: Some(ProjectileKind::Arrow),
-            speed_per_tick: Fixed::from_milli(110), // EMPIRES.DAT Soldier-Cavalry3_Arch: 2.20 tiles/s
-            attack_cooldown_ticks: 26,
-            train_ticks: 150,
+            speed_per_tick: Fixed::from_milli(110),
+            attack_cooldown_ticks: 30,
+            train_ticks: 40 * 20,
             required_age: Age::Iron,
             required_tech: None,
             carry_capacity: 0,
             transport_capacity: 0,
-            line_of_sight: 8,
+            line_of_sight: 9,
         },
         UnitKind::WarElephant => UnitStats {
             cost: ResourceCost::new(170, 0, 40, 0),
             max_hp: 600,
-            attack: 16,
-            armor: 3,
-            range: Fixed::from_milli(1_450),
-            splash_radius: Fixed::from_milli(1_250),
+            attack: 15,
+            armor: 0,
+            range: Fixed::from_milli(1_200),
+            splash_radius: Fixed::from_milli(2_000),
             projectile: None,
-            speed_per_tick: Fixed::from_milli(45), // EMPIRES.DAT Soldier-Elephant: 0.90 tiles/s
+            speed_per_tick: Fixed::from_milli(45),
             attack_cooldown_ticks: 30,
-            train_ticks: 195,
+            train_ticks: 50 * 20,
             required_age: Age::Iron,
-            required_tech: None,
-            carry_capacity: 0,
-            transport_capacity: 0,
-            line_of_sight: 6,
-        },
-        UnitKind::Hoplite => UnitStats {
-            cost: ResourceCost::new(35, 0, 30, 0),
-            max_hp: 120,
-            attack: 12,
-            armor: 4,
-            range: Fixed::from_milli(1_250),
-            splash_radius: Fixed::ZERO,
-            projectile: None,
-            speed_per_tick: Fixed::from_milli(45), // EMPIRES.DAT Soldier-Phal1..3: 0.90 tiles/s
-            attack_cooldown_ticks: 28,
-            train_ticks: 140,
-            required_age: Age::Bronze,
             required_tech: None,
             carry_capacity: 0,
             transport_capacity: 0,
             line_of_sight: 5,
         },
-        UnitKind::Priest => UnitStats {
-            cost: ResourceCost::new(0, 0, 125, 0),
-            max_hp: 30,
-            attack: 0,
-            armor: 0,
-            range: Fixed::from_milli(6_500),
+        UnitKind::Hoplite => UnitStats {
+            cost: ResourceCost::new(60, 0, 40, 0),
+            max_hp: 120,
+            attack: 17,
+            armor: 5,
+            range: Fixed::from_milli(1_200),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(40), // EMPIRES.DAT Priest: 0.80 tiles/s
-            attack_cooldown_ticks: 22,
-            train_ticks: 160,
+            speed_per_tick: Fixed::from_milli(45),
+            attack_cooldown_ticks: 30,
+            train_ticks: 36 * 20,
             required_age: Age::Bronze,
             required_tech: None,
             carry_capacity: 0,
             transport_capacity: 0,
-            line_of_sight: 8,
+            line_of_sight: 4,
+        },
+        UnitKind::Priest => UnitStats {
+            cost: ResourceCost::new(0, 0, 125, 0),
+            max_hp: 25,
+            attack: 0,
+            armor: 0,
+            range: Fixed::from_milli(10_000),
+            splash_radius: Fixed::ZERO,
+            projectile: None,
+            speed_per_tick: Fixed::from_milli(40),
+            attack_cooldown_ticks: 30,
+            train_ticks: 50 * 20,
+            required_age: Age::Bronze,
+            required_tech: None,
+            carry_capacity: 0,
+            transport_capacity: 0,
+            line_of_sight: 12,
         },
         UnitKind::Catapult => UnitStats {
             cost: ResourceCost::new(0, 180, 80, 0),
             max_hp: 75,
-            attack: 45,
+            attack: 50,
             armor: 0,
-            range: Fixed::from_milli(9_000),
-            splash_radius: Fixed::from_milli(1_800),
+            range: Fixed::from_milli(10_000),
+            splash_radius: Fixed::from_milli(500),
             projectile: Some(ProjectileKind::Boulder),
-            speed_per_tick: Fixed::from_milli(40), // EMPIRES.DAT Soldier-Catapult1..3: 0.80 tiles/s
-            attack_cooldown_ticks: 70,
-            train_ticks: 200,
+            speed_per_tick: Fixed::from_milli(40),
+            attack_cooldown_ticks: 100,
+            train_ticks: 60 * 20,
             required_age: Age::Bronze,
             required_tech: None,
             carry_capacity: 0,
             transport_capacity: 0,
-            line_of_sight: 10,
+            line_of_sight: 13,
         },
         UnitKind::Ballista => UnitStats {
-            cost: ResourceCost::new(0, 150, 80, 0),
-            max_hp: 60,
-            attack: 26,
+            cost: ResourceCost::new(0, 100, 80, 0),
+            max_hp: 55,
+            attack: 40,
             armor: 0,
-            range: Fixed::from_milli(8_000),
+            range: Fixed::from_milli(9_000),
             splash_radius: Fixed::ZERO,
             projectile: Some(ProjectileKind::Bolt),
-            speed_per_tick: Fixed::from_milli(40), // EMPIRES.DAT Soldier-Balista1..2: 0.80 tiles/s
-            attack_cooldown_ticks: 44,
-            train_ticks: 180,
-            required_age: Age::Bronze,
+            speed_per_tick: Fixed::from_milli(40),
+            attack_cooldown_ticks: 60,
+            train_ticks: 50 * 20,
+            required_age: Age::Iron,
             required_tech: None,
             carry_capacity: 0,
             transport_capacity: 0,
-            line_of_sight: 9,
+            line_of_sight: 11,
         },
         UnitKind::FishingBoat => UnitStats {
             cost: ResourceCost::new(0, 50, 0, 0),
@@ -408,9 +412,9 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(1_200),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(70), // EMPIRES.DAT Boat-Fishing1: 1.40 tiles/s
-            attack_cooldown_ticks: 30,
-            train_ticks: 110,
+            speed_per_tick: Fixed::from_milli(70),
+            attack_cooldown_ticks: 0,
+            train_ticks: 40 * 20,
             required_age: Age::Stone,
             required_tech: None,
             carry_capacity: 15,
@@ -419,88 +423,88 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
         },
         UnitKind::TradeBoat => UnitStats {
             cost: ResourceCost::new(0, 100, 0, 0),
-            max_hp: 100,
+            max_hp: 200,
             attack: 0,
             armor: 0,
             range: Fixed::from_milli(1_200),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(100), // EMPIRES.DAT Boat-Trade1: 2.00 tiles/s
-            attack_cooldown_ticks: 30,
-            train_ticks: 130,
+            speed_per_tick: Fixed::from_milli(100),
+            attack_cooldown_ticks: 0,
+            train_ticks: 50 * 20,
             required_age: Age::Tool,
             required_tech: None,
             carry_capacity: 25,
             transport_capacity: 0,
-            line_of_sight: 6,
+            line_of_sight: 4,
         },
         UnitKind::WarGalley => UnitStats {
             cost: ResourceCost::new(0, 135, 0, 0),
-            max_hp: 140,
-            attack: 8,
-            armor: 1,
-            range: Fixed::from_milli(6_000),
+            max_hp: 120,
+            attack: 5,
+            armor: 0,
+            range: Fixed::from_milli(5_000),
             splash_radius: Fixed::ZERO,
             projectile: Some(ProjectileKind::Arrow),
-            speed_per_tick: Fixed::from_milli(88), // EMPIRES.DAT Boat-War2: 1.75 tiles/s
+            speed_per_tick: Fixed::from_milli(88),
             attack_cooldown_ticks: 30,
-            train_ticks: 150,
+            train_ticks: 60 * 20,
             required_age: Age::Tool,
             required_tech: None,
             carry_capacity: 0,
             transport_capacity: 0,
-            line_of_sight: 8,
+            line_of_sight: 7,
         },
         UnitKind::Trireme => UnitStats {
-            cost: ResourceCost::new(0, 135, 50, 0),
-            max_hp: 220,
-            attack: 14,
-            armor: 3,
-            range: Fixed::from_milli(7_200),
+            cost: ResourceCost::new(0, 135, 0, 0),
+            max_hp: 200,
+            attack: 12,
+            armor: 0,
+            range: Fixed::from_milli(7_000),
             splash_radius: Fixed::ZERO,
             projectile: Some(ProjectileKind::Bolt),
-            speed_per_tick: Fixed::from_milli(88), // EMPIRES.DAT Boat-War3: 1.75 tiles/s
-            attack_cooldown_ticks: 26,
-            train_ticks: 170,
-            required_age: Age::Bronze,
-            required_tech: None,
+            speed_per_tick: Fixed::from_milli(88),
+            attack_cooldown_ticks: 36,
+            train_ticks: 60 * 20,
+            required_age: Age::Iron,
+            required_tech: Some(TechId::TriremeUpgrade),
             carry_capacity: 0,
             transport_capacity: 0,
-            line_of_sight: 9,
+            line_of_sight: 10,
         },
         UnitKind::TransportShip => UnitStats {
             cost: ResourceCost::new(0, 150, 0, 0),
             max_hp: 150,
             attack: 0,
-            armor: 1,
+            armor: 0,
             range: Fixed::from_milli(1_200),
             splash_radius: Fixed::ZERO,
             projectile: None,
-            speed_per_tick: Fixed::from_milli(70), // EMPIRES.DAT Boat-Transport1: 1.40 tiles/s
-            attack_cooldown_ticks: 30,
-            train_ticks: 150,
+            speed_per_tick: Fixed::from_milli(70),
+            attack_cooldown_ticks: 0,
+            train_ticks: 75 * 20,
             required_age: Age::Tool,
             required_tech: None,
             carry_capacity: 0,
             transport_capacity: 5,
-            line_of_sight: 7,
+            line_of_sight: 4,
         },
         UnitKind::BigDaddy => UnitStats {
             cost: ResourceCost::new(0, 0, 0, 0),
             max_hp: 500,
             attack: 300,
-            armor: 20,
-            range: Fixed::from_milli(12_000),
-            splash_radius: Fixed::from_milli(3_200),
+            armor: 10, // Authentic EMPIRES.DAT Winsett's_Z (id=372)
+            range: Fixed::from_milli(15_000),
+            splash_radius: Fixed::from_milli(2_500),
             projectile: Some(ProjectileKind::Rocket),
             speed_per_tick: Fixed::from_milli(400), // EMPIRES.DAT Winsett's_Z: 8.00 tiles/s
-            attack_cooldown_ticks: 18,
+            attack_cooldown_ticks: 60,              // Authentic 3.00s reload (was 0.9s!)
             train_ticks: 1,
             required_age: Age::Stone,
             required_tech: None,
             carry_capacity: 0,
             transport_capacity: 0,
-            line_of_sight: 16,
+            line_of_sight: 17,
         },
         UnitKind::PhotonMan => UnitStats {
             cost: ResourceCost::new(0, 0, 0, 0),
@@ -538,20 +542,20 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
         },
         UnitKind::BigMomma => UnitStats {
             cost: ResourceCost::new(0, 0, 0, 0),
-            max_hp: 600,
-            attack: 350,
-            armor: 12,
-            range: Fixed::from_milli(11_000),
-            splash_radius: Fixed::from_milli(3_000),
-            projectile: Some(ProjectileKind::Boulder),
-            speed_per_tick: Fixed::from_milli(200), // RoR Big Momma: 4.00 tiles/s
-            attack_cooldown_ticks: 14,
+            max_hp: 500,
+            attack: 300,
+            armor: 10,
+            range: Fixed::from_milli(15_000),
+            splash_radius: Fixed::from_milli(2_500),
+            projectile: Some(ProjectileKind::Rocket),
+            speed_per_tick: Fixed::from_milli(400),
+            attack_cooldown_ticks: 60, // Authentic 3.00s reload
             train_ticks: 1,
             required_age: Age::Stone,
             required_tech: None,
             carry_capacity: 0,
             transport_capacity: 0,
-            line_of_sight: 14,
+            line_of_sight: 17,
         },
         UnitKind::Stormbilly => UnitStats {
             cost: ResourceCost::new(0, 0, 0, 0),
@@ -663,9 +667,9 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             range: Fixed::from_milli(7_000),
             splash_radius: Fixed::ZERO,
             projectile: Some(ProjectileKind::Arrow),
-            speed_per_tick: Fixed::from_milli(45), // EMPIRES.DAT Soldier-El_Archer: 0.90 tiles/s
-            attack_cooldown_ticks: 28,
-            train_ticks: 185,
+            speed_per_tick: Fixed::from_milli(45),
+            attack_cooldown_ticks: 30,
+            train_ticks: 50 * 20,
             required_age: Age::Iron,
             required_tech: None,
             carry_capacity: 0,
@@ -678,16 +682,16 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             attack: 35,
             armor: 0,
             range: Fixed::from_milli(9_000),
-            splash_radius: Fixed::from_milli(1_600),
+            splash_radius: Fixed::from_milli(1_000),
             projectile: Some(ProjectileKind::Boulder),
-            speed_per_tick: Fixed::from_milli(68), // EMPIRES.DAT Boat-War4: 1.35 tiles/s
-            attack_cooldown_ticks: 65,
-            train_ticks: 210,
+            speed_per_tick: Fixed::from_milli(68),
+            attack_cooldown_ticks: 100,
+            train_ticks: 90 * 20,
             required_age: Age::Iron,
-            required_tech: None,
+            required_tech: Some(TechId::CatapultTriremeUpgrade),
             carry_capacity: 0,
             transport_capacity: 0,
-            line_of_sight: 10,
+            line_of_sight: 12,
         },
     }
 }
@@ -697,9 +701,9 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
 pub const fn civ_unit_cost(civ: CivilizationId, kind: UnitKind) -> ResourceCost {
     let base = unit_stats(kind).cost;
     match (civ, kind) {
-        (CivilizationId::Shang, UnitKind::Villager)
-        | (CivilizationId::Choson, UnitKind::Priest) => base.scaled_pct(70),
-        (CivilizationId::Phoenician, UnitKind::WarElephant) => base.scaled_pct(75),
+        (CivilizationId::Shang, UnitKind::Villager) => base.scaled_pct(70),
+        (CivilizationId::Choson, UnitKind::Priest) => base.scaled_pct(68),
+        (CivilizationId::Phoenician, UnitKind::WarElephant | UnitKind::ElephantArcher) => base.scaled_pct(75),
         (CivilizationId::Yamato, UnitKind::Scout | UnitKind::Cavalry | UnitKind::HorseArcher) => {
             base.scaled_pct(75)
         }
@@ -730,8 +734,9 @@ pub const fn civ_unit_max_hp(civ: CivilizationId, kind: UnitKind, base_hp: i32) 
         (CivilizationId::Egyptian, UnitKind::Chariot | UnitKind::ChariotArcher) => {
             (base_hp * 133) / 100
         }
-        (CivilizationId::Choson, UnitKind::Swordsman) => base_hp + 60,
-        (CivilizationId::Hittite, UnitKind::Catapult | UnitKind::Ballista) => (base_hp * 150) / 100,
+        (CivilizationId::Yamato, UnitKind::FishingBoat) => base_hp * 133 / 100,
+        (CivilizationId::Yamato, u) if u.is_naval() => base_hp * 130 / 100,
+        (CivilizationId::Hittite, UnitKind::Catapult | UnitKind::Ballista) => base_hp * 2,
         (CivilizationId::Carthaginian, UnitKind::WarElephant | UnitKind::Hoplite) => {
             (base_hp * 125) / 100
         }
@@ -742,14 +747,14 @@ pub const fn civ_unit_max_hp(civ: CivilizationId, kind: UnitKind, base_hp: i32) 
 /// Applies civilization-specific movement speed bonuses to units.
 #[must_use]
 pub const fn civ_unit_speed(civ: CivilizationId, kind: UnitKind, base_speed: Fixed) -> Fixed {
-    let pct: i64 = match (civ, kind) {
-        (CivilizationId::Greek, UnitKind::Hoplite | UnitKind::WarGalley | UnitKind::Trireme)
-        | (CivilizationId::Yamato | CivilizationId::Assyrian, UnitKind::Villager)
-        | (CivilizationId::Carthaginian, UnitKind::TransportShip) => 130,
-        (CivilizationId::Persian, UnitKind::WarElephant) => 150,
-        _ => 100,
+    let bonus = match (civ, kind) {
+        (CivilizationId::Greek, UnitKind::Hoplite | UnitKind::WarGalley | UnitKind::Trireme | UnitKind::CatapultTrireme) => 15,
+        (CivilizationId::Yamato | CivilizationId::Assyrian, UnitKind::Villager) => 20,
+        (CivilizationId::Persian, UnitKind::WarElephant | UnitKind::ElephantArcher) => 25,
+        (CivilizationId::Carthaginian, UnitKind::TransportShip) => base_speed.raw() * 30 / 100,
+        _ => 0,
     };
-    Fixed::from_milli((base_speed.raw() * pct) / 100)
+    Fixed::from_milli(base_speed.raw() + bonus)
 }
 
 /// Applies civilization-specific attack cooldown bonuses (lower = faster fire/swing rate).
@@ -762,26 +767,22 @@ pub const fn civ_attack_cooldown(civ: CivilizationId, kind: UnitKind, base_cd: u
             | UnitKind::CompositeBowman
             | UnitKind::ChariotArcher
             | UnitKind::HorseArcher,
-        )
-        | (CivilizationId::Roman, UnitKind::Swordsman) => ((base_cd as u32 * 75) / 100) as u16,
-        (CivilizationId::Sumerian, UnitKind::Catapult) => ((base_cd as u32 * 67) / 100) as u16,
+        ) => 22,
+        (CivilizationId::Roman, UnitKind::Swordsman) => ((base_cd as u32 * 75) / 100) as u16,
+        (CivilizationId::Sumerian, UnitKind::Catapult | UnitKind::Ballista) => 70,
+        (CivilizationId::Phoenician, UnitKind::CatapultTrireme) => 58,
+        (CivilizationId::Persian, UnitKind::Trireme) => 26,
         _ => base_cd,
     }
 }
 
-/// Counter-system bonus damage against specific enemy unit types (classic AoE 1 rock-paper-scissors).
+/// DAT secondary damage classes. Cavalry attacks class 9, infantry has −5
+/// armor in that class. Both kinds of chariot attack priest class 7 (−7).
 #[must_use]
 pub const fn bonus_damage_vs_unit(attacker: UnitKind, defender: UnitKind) -> i32 {
     match (attacker, defender) {
-        (
-            UnitKind::Hoplite,
-            UnitKind::Scout
-            | UnitKind::Cavalry
-            | UnitKind::Chariot
-            | UnitKind::ChariotArcher
-            | UnitKind::HorseArcher
-            | UnitKind::WarElephant,
-        ) => 10,
+        (UnitKind::Cavalry, UnitKind::Clubman | UnitKind::Axeman | UnitKind::Swordsman) => 5,
+        (UnitKind::Chariot | UnitKind::ChariotArcher, UnitKind::Priest) => 7,
         (
             UnitKind::Slinger,
             UnitKind::Bowman
@@ -790,22 +791,6 @@ pub const fn bonus_damage_vs_unit(attacker: UnitKind, defender: UnitKind) -> i32
             | UnitKind::ChariotArcher
             | UnitKind::HorseArcher,
         ) => 4,
-        (
-            UnitKind::Cavalry | UnitKind::Scout | UnitKind::Chariot,
-            UnitKind::Bowman
-            | UnitKind::CompositeBowman
-            | UnitKind::Catapult
-            | UnitKind::Ballista
-            | UnitKind::Priest,
-        ) => 5,
-        (UnitKind::Ballista, UnitKind::Hoplite | UnitKind::Swordsman | UnitKind::Axeman) => 8,
-        (
-            UnitKind::Trireme,
-            UnitKind::WarGalley
-                | UnitKind::FishingBoat
-                | UnitKind::TransportShip
-                | UnitKind::CatapultTrireme,
-        ) => 6,
         (
             UnitKind::CamelRider,
             UnitKind::Scout
@@ -818,17 +803,23 @@ pub const fn bonus_damage_vs_unit(attacker: UnitKind, defender: UnitKind) -> i32
     }
 }
 
-/// Bonus damage against buildings (Siege & War Elephants melt walls & towers!).
+/// Class 6 (siege), 10 (siegecraft) and 3 (piercing) against structures.
 #[must_use]
-pub const fn bonus_damage_vs_building(attacker: UnitKind) -> i32 {
-    match attacker {
-        UnitKind::Catapult => 40,
-        UnitKind::CatapultTrireme => 30,
-        UnitKind::Ballista => 14,
-        UnitKind::WarElephant => 25,
-        UnitKind::Trireme => 12,
-        _ => 0,
-    }
+pub const fn damage_vs_building(
+    attacker: UnitKind, kind: BuildingKind, raw: i32, siegecraft: bool, upgraded: bool,
+) -> i32 {
+    let tower = matches!(kind, BuildingKind::WatchTower);
+    let wall = matches!(kind, BuildingKind::StoneWall);
+    let siege = if tower { 50 } else { 140 };
+    let damage = match attacker {
+        UnitKind::Catapult | UnitKind::CatapultTrireme => raw + siege,
+        UnitKind::Villager if siegecraft && tower => raw + 40,
+        UnitKind::Villager if siegecraft && wall => raw + 80,
+        _ if unit_stats(attacker).projectile.is_some() && (wall || tower) =>
+            raw - if upgraded { 4 } else { 3 },
+        _ => raw,
+    };
+    if damage < 1 { 1 } else { damage }
 }
 
 /// Returns original AoE 1 + Rise of Rome building stats (all 17 buildings including Dock).
@@ -859,7 +850,7 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
             pop_provided: 4,
             build_ticks: 400, // 20s solo (authentic AoE 1)
             required_age: Age::Stone,
-            line_of_sight: 4,
+            line_of_sight: 3,
             dropoff_food: false,
             dropoff_wood: false,
             dropoff_gold: false,
@@ -889,7 +880,7 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
             pop_provided: 0,
             build_ticks: 600, // 30s solo (authentic AoE 1)
             required_age: Age::Stone,
-            line_of_sight: 5,
+            line_of_sight: 4,
             dropoff_food: true,
             dropoff_wood: true,
             dropoff_gold: true,
@@ -919,7 +910,7 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
             pop_provided: 0,
             build_ticks: 1000, // 50s solo (authentic AoE 1)
             required_age: Age::Stone,
-            line_of_sight: 7,
+            line_of_sight: 5,
             dropoff_food: true,
             dropoff_wood: false,
             dropoff_gold: true,
@@ -934,7 +925,7 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
             pop_provided: 0,
             build_ticks: 800, // 40s solo (authentic AoE 1)
             required_age: Age::Tool,
-            line_of_sight: 5,
+            line_of_sight: if matches!(kind, BuildingKind::Market) { 5 } else { 4 },
             dropoff_food: false,
             dropoff_wood: false,
             dropoff_gold: false,
@@ -947,9 +938,9 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
             walkable: true,
             coastal: false,
             pop_provided: 0,
-            build_ticks: 300, // 15s solo (authentic AoE 1)
+            build_ticks: 30 * 20,
             required_age: Age::Tool,
-            line_of_sight: 3,
+            line_of_sight: 4,
             dropoff_food: false,
             dropoff_wood: false,
             dropoff_gold: false,
@@ -957,7 +948,7 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
         },
         BuildingKind::StoneWall => BuildingStats {
             cost: ResourceCost::new(0, 0, 0, 5),
-            max_hp: 220,
+            max_hp: 200,
             footprint: 1,
             walkable: false,
             coastal: false,
@@ -972,12 +963,12 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
         },
         BuildingKind::WatchTower => BuildingStats {
             cost: ResourceCost::new(0, 0, 0, 150),
-            max_hp: 200,
+            max_hp: 100,
             footprint: 2,
             walkable: false,
             coastal: false,
             pop_provided: 0,
-            build_ticks: 1200, // 60s solo (authentic AoE 1)
+            build_ticks: 80 * 20,
             required_age: Age::Tool,
             line_of_sight: 8,
             dropoff_food: false,
@@ -988,14 +979,14 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
         BuildingKind::Temple | BuildingKind::Academy | BuildingKind::SiegeWorkshop => {
             BuildingStats {
                 cost: ResourceCost::new(0, 200, 0, 0),
-                max_hp: 380,
+                max_hp: 350,
                 footprint: 3,
                 walkable: false,
                 coastal: false,
                 pop_provided: 0,
-                build_ticks: 800, // 40s solo (authentic AoE 1)
+                build_ticks: 60 * 20,
                 required_age: Age::Bronze,
-                line_of_sight: 5,
+                line_of_sight: if matches!(kind, BuildingKind::Temple) { 4 } else { 6 },
                 dropoff_food: false,
                 dropoff_wood: false,
                 dropoff_gold: false,
@@ -1004,12 +995,12 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
         }
         BuildingKind::GovernmentCenter => BuildingStats {
             cost: ResourceCost::new(0, 175, 0, 0),
-            max_hp: 400,
+            max_hp: 350,
             footprint: 3,
             walkable: false,
             coastal: false,
             pop_provided: 0,
-            build_ticks: 800, // 40s solo (authentic AoE 1)
+            build_ticks: 60 * 20,
             required_age: Age::Bronze,
             line_of_sight: 6,
             dropoff_food: false,
@@ -1035,302 +1026,101 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
     }
 }
 
-/// Returns cost, required age, and host building for all 27 technologies.
+/// EMPIRES.DAT VER 3.7. Columns are building, age, food/wood/gold/stone,
+/// game seconds, INTERFAC 50729 frame, prerequisite technologies and name.
+/// None marks extensions absent from the base CD, with estimated research times.
 #[must_use]
+#[rustfmt::skip]
 pub const fn tech_stats(tech: TechId) -> TechStats {
-    match tech {
-        TechId::HuntingDogs => TechStats {
-            cost: ResourceCost::new(75, 0, 0, 0),
-            required_age: Age::Stone,
-            building: BuildingKind::StoragePit,
-        },
-        TechId::Toolworking => TechStats {
-            cost: ResourceCost::new(120, 0, 0, 0),
-            required_age: Age::Tool,
-            building: BuildingKind::StoragePit,
-        },
-        TechId::Metalworking => TechStats {
-            cost: ResourceCost::new(200, 0, 120, 0),
-            required_age: Age::Bronze,
-            building: BuildingKind::StoragePit,
-        },
-        TechId::Metallurgy => TechStats {
-            cost: ResourceCost::new(300, 0, 180, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::StoragePit,
-        },
-        TechId::LeatherArmor => TechStats {
-            cost: ResourceCost::new(100, 0, 0, 0),
-            required_age: Age::Tool,
-            building: BuildingKind::StoragePit,
-        },
-        TechId::ScaleArmor | TechId::BronzeShield => TechStats {
-            cost: ResourceCost::new(150, 0, 80, 0),
-            required_age: Age::Bronze,
-            building: BuildingKind::StoragePit,
-        },
-        TechId::ChainMail => TechStats {
-            cost: ResourceCost::new(220, 0, 140, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::StoragePit,
-        },
-        TechId::IronShield => TechStats {
-            cost: ResourceCost::new(220, 0, 160, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::StoragePit,
-        },
-        TechId::Woodworking => TechStats {
-            cost: ResourceCost::new(120, 75, 0, 0),
-            required_age: Age::Tool,
-            building: BuildingKind::Market,
-        },
-        TechId::Artisanship => TechStats {
-            cost: ResourceCost::new(170, 150, 0, 0),
-            required_age: Age::Bronze,
-            building: BuildingKind::Market,
-        },
-        TechId::Domestication => TechStats {
-            cost: ResourceCost::new(200, 50, 0, 0),
-            required_age: Age::Tool,
-            building: BuildingKind::Market,
-        },
-        TechId::Plow => TechStats {
-            cost: ResourceCost::new(250, 75, 0, 0),
-            required_age: Age::Bronze,
-            building: BuildingKind::Market,
-        },
-        TechId::GoldMining | TechId::StoneMining => TechStats {
-            cost: ResourceCost::new(120, 100, 0, 0),
-            required_age: Age::Tool,
-            building: BuildingKind::Market,
-        },
-        TechId::Wheel => TechStats {
-            cost: ResourceCost::new(175, 75, 0, 0),
-            required_age: Age::Bronze,
-            building: BuildingKind::Market,
-        },
-        TechId::Coinage => TechStats {
-            cost: ResourceCost::new(100, 0, 100, 0),
-            required_age: Age::Bronze,
-            building: BuildingKind::Market,
-        },
-        TechId::GuardTower => TechStats {
-            cost: ResourceCost::new(200, 0, 0, 100),
-            required_age: Age::Bronze,
-            building: BuildingKind::Granary,
-        },
-        TechId::BallistaTower => TechStats {
-            cost: ResourceCost::new(300, 0, 0, 200),
-            required_age: Age::Iron,
-            building: BuildingKind::Granary,
-        },
-        TechId::MediumWall => TechStats {
-            cost: ResourceCost::new(180, 0, 0, 100),
-            required_age: Age::Bronze,
-            building: BuildingKind::Granary,
-        },
-        TechId::FortifiedWall => TechStats {
-            cost: ResourceCost::new(300, 0, 0, 175),
-            required_age: Age::Iron,
-            building: BuildingKind::Granary,
-        },
-        TechId::Architecture => TechStats {
-            cost: ResourceCost::new(150, 175, 0, 0),
-            required_age: Age::Bronze,
-            building: BuildingKind::GovernmentCenter,
-        },
-        TechId::Writing => TechStats {
-            cost: ResourceCost::new(200, 0, 0, 0),
-            required_age: Age::Bronze,
-            building: BuildingKind::GovernmentCenter,
-        },
-        TechId::Engineering => TechStats {
-            cost: ResourceCost::new(200, 120, 0, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::GovernmentCenter,
-        },
-        TechId::Medicine => TechStats {
-            cost: ResourceCost::new(0, 0, 150, 0),
-            required_age: Age::Bronze,
-            building: BuildingKind::Temple,
-        },
-        TechId::Mysticism => TechStats {
-            cost: ResourceCost::new(0, 0, 120, 0),
-            required_age: Age::Bronze,
-            building: BuildingKind::Temple,
-        },
-        TechId::Monotheism => TechStats {
-            cost: ResourceCost::new(0, 0, 350, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::Temple,
-        },
-        // --- Phase P1: Unit & Defense Upgrade Lines ---
-        TechId::SentryTower => TechStats {
-            cost: ResourceCost::new(120, 0, 0, 50),
-            required_age: Age::Tool,
-            building: BuildingKind::Granary,
-        },
-        TechId::ImprovedBowman => TechStats {
-            cost: ResourceCost::new(140, 80, 0, 0),
-            required_age: Age::Bronze,
-            building: BuildingKind::ArcheryRange,
-        },
-        TechId::BroadSwordsman => TechStats {
-            cost: ResourceCost::new(140, 0, 50, 0),
-            required_age: Age::Bronze,
-            building: BuildingKind::Barracks,
-        },
-        TechId::LongSwordsman => TechStats {
-            cost: ResourceCost::new(160, 0, 50, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::Barracks,
-        },
-        TechId::Legion => TechStats {
-            cost: ResourceCost::new(1400, 0, 600, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::Barracks,
-        },
-        TechId::HeavyCavalry => TechStats {
-            cost: ResourceCost::new(350, 0, 125, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::Stable,
-        },
-        TechId::Cataphract => TechStats {
-            cost: ResourceCost::new(1600, 0, 750, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::Stable,
-        },
-        TechId::ScytheChariot => TechStats {
-            cost: ResourceCost::new(400, 0, 400, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::Stable,
-        },
-        TechId::ArmoredElephant => TechStats {
-            cost: ResourceCost::new(1000, 0, 1200, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::Stable,
-        },
-        TechId::Phalanx => TechStats {
-            cost: ResourceCost::new(300, 0, 100, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::Academy,
-        },
-        TechId::Centurion => TechStats {
-            cost: ResourceCost::new(1800, 0, 700, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::Academy,
-        },
-        TechId::HeavyCatapult => TechStats {
-            cost: ResourceCost::new(1800, 900, 0, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::SiegeWorkshop,
-        },
-        TechId::Helepolis => TechStats {
-            cost: ResourceCost::new(1500, 1000, 0, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::SiegeWorkshop,
-        },
-        TechId::HeavyHorseArcher => TechStats {
-            cost: ResourceCost::new(1750, 0, 800, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::ArcheryRange,
-        },
-        TechId::FishingShip => TechStats {
-            cost: ResourceCost::new(100, 50, 0, 0),
-            required_age: Age::Bronze,
-            building: BuildingKind::Dock,
-        },
-        TechId::MerchantShip => TechStats {
-            cost: ResourceCost::new(175, 100, 0, 0),
-            required_age: Age::Bronze,
-            building: BuildingKind::Dock,
-        },
-        TechId::HeavyTransport => TechStats {
-            cost: ResourceCost::new(150, 100, 0, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::Dock,
-        },
-        TechId::Juggernaut => TechStats {
-            cost: ResourceCost::new(2000, 900, 0, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::Dock,
-        },
-        // --- Phase P1: Missing Original Temple, GovCenter, Market & Shield Techs ---
-        TechId::Astrology => TechStats {
-            cost: ResourceCost::new(0, 0, 150, 0),
-            required_age: Age::Bronze,
-            building: BuildingKind::Temple,
-        },
-        TechId::Polytheism => TechStats {
-            cost: ResourceCost::new(0, 0, 120, 0),
-            required_age: Age::Bronze,
-            building: BuildingKind::Temple,
-        },
-        TechId::Afterlife => TechStats {
-            cost: ResourceCost::new(0, 0, 275, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::Temple,
-        },
-        TechId::Fanaticism => TechStats {
-            cost: ResourceCost::new(0, 0, 150, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::Temple,
-        },
-        TechId::Jihad => TechStats {
-            cost: ResourceCost::new(0, 0, 120, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::Temple,
-        },
-        TechId::Martyrdom => TechStats {
-            cost: ResourceCost::new(0, 0, 600, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::Temple,
-        },
-        TechId::Nobility => TechStats {
-            cost: ResourceCost::new(175, 0, 120, 0),
-            required_age: Age::Bronze,
-            building: BuildingKind::GovernmentCenter,
-        },
-        TechId::Alchemy => TechStats {
-            cost: ResourceCost::new(250, 0, 200, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::GovernmentCenter,
-        },
-        TechId::Ballistics => TechStats {
-            cost: ResourceCost::new(200, 0, 100, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::GovernmentCenter,
-        },
-        TechId::Aristocracy => TechStats {
-            cost: ResourceCost::new(175, 0, 150, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::GovernmentCenter,
-        },
-        TechId::Siegecraft => TechStats {
-            cost: ResourceCost::new(240, 160, 0, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::GovernmentCenter,
-        },
-        TechId::Logistics => TechStats {
-            cost: ResourceCost::new(180, 120, 0, 0),
-            required_age: Age::Bronze,
-            building: BuildingKind::GovernmentCenter,
-        },
-        TechId::Irrigation => TechStats {
-            cost: ResourceCost::new(300, 110, 0, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::Market,
-        },
-        TechId::Craftsmanship => TechStats {
-            cost: ResourceCost::new(240, 200, 0, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::Market,
-        },
-        TechId::TowerShield => TechStats {
-            cost: ResourceCost::new(200, 0, 180, 0),
-            required_age: Age::Iron,
-            building: BuildingKind::StoragePit,
-        },
+    use TechId::*;
+    let (building, required_age, f, w, g, s, seconds, icon, requires, name):
+        (_, _, _, _, _, _, _, _, &'static [TechId], _) = match tech {
+        Toolworking => (BuildingKind::StoragePit, Age::Tool, 100, 0, 0, 0, 40, Some(69), &[], "Werkzeugherstellung"),
+        LeatherArmor => (BuildingKind::StoragePit, Age::Tool, 75, 0, 0, 0, 30, Some(37), &[], "Leder · Infanterie"),
+        BronzeShield => (BuildingKind::StoragePit, Age::Bronze, 150, 0, 180, 0, 50, Some(19), &[], "Bronzeschild"),
+        HuntingDogs => (BuildingKind::StoragePit, Age::Stone, 75, 0, 0, 0, 30, None, &[], "Jagdhunde"),
+        Woodworking => (BuildingKind::Market, Age::Tool, 120, 75, 0, 0, 60, Some(76), &[], "Holzverarbeitung"),
+        Domestication => (BuildingKind::Market, Age::Tool, 200, 50, 0, 0, 40, Some(90), &[], "Domestizierung"),
+        GoldMining => (BuildingKind::Market, Age::Tool, 120, 100, 0, 0, 50, Some(74), &[], "Goldabbau"),
+        StoneMining => (BuildingKind::Market, Age::Tool, 100, 0, 0, 50, 30, Some(17), &[], "Steinabbau"),
+        GuardTower => (BuildingKind::Granary, Age::Iron, 300, 0, 0, 100, 75, Some(77), &[SentryTower], "Wachturm"),
+        MediumWall => (BuildingKind::Granary, Age::Bronze, 180, 0, 0, 100, 60, Some(31), &[SmallWall], "Mittlerer Wall"),
+        Architecture => (BuildingKind::GovernmentCenter, Age::Bronze, 150, 175, 0, 0, 50, Some(75), &[], "Architektur"),
+        Medicine => (BuildingKind::Temple, Age::Bronze, 0, 0, 150, 0, 60, None, &[], "Medizin"),
+        Metalworking => (BuildingKind::StoragePit, Age::Bronze, 200, 0, 120, 0, 75, Some(33), &[Toolworking], "Metallverarbeitung"),
+        Metallurgy => (BuildingKind::StoragePit, Age::Iron, 300, 0, 180, 0, 100, Some(36), &[Metalworking], "Metallurgie"),
+        ScaleArmor => (BuildingKind::StoragePit, Age::Bronze, 100, 0, 50, 0, 60, Some(40), &[LeatherArmor], "Schuppen · Infanterie"),
+        ChainMail => (BuildingKind::StoragePit, Age::Iron, 125, 0, 100, 0, 75, Some(43), &[ScaleArmor], "Kette · Infanterie"),
+        IronShield => (BuildingKind::StoragePit, Age::Iron, 200, 0, 320, 0, 75, Some(58), &[BronzeShield], "Eisenschild"),
+        Wheel => (BuildingKind::Market, Age::Bronze, 175, 75, 0, 0, 75, Some(14), &[], "Rad"),
+        Plow => (BuildingKind::Market, Age::Bronze, 250, 75, 0, 0, 75, Some(32), &[Domestication], "Pflug"),
+        Artisanship => (BuildingKind::Market, Age::Bronze, 170, 150, 0, 0, 80, Some(72), &[Woodworking], "Handwerk"),
+        Coinage => (BuildingKind::Market, Age::Iron, 200, 0, 100, 0, 60, Some(16), &[GoldMining], "Münzprägung"),
+        BallistaTower => (BuildingKind::Granary, Age::Iron, 1800, 0, 0, 750, 150, Some(89), &[GuardTower, Ballistics], "Geschützturm"),
+        FortifiedWall => (BuildingKind::Granary, Age::Iron, 300, 0, 0, 175, 75, Some(35), &[MediumWall], "Befestigungsanlage"),
+        Engineering => (BuildingKind::GovernmentCenter, Age::Iron, 200, 100, 0, 0, 70, Some(5), &[], "Technik"),
+        Writing => (BuildingKind::GovernmentCenter, Age::Bronze, 200, 0, 75, 0, 60, Some(4), &[], "Schrift"),
+        Mysticism => (BuildingKind::Temple, Age::Bronze, 0, 0, 120, 0, 50, Some(15), &[], "Mystik"),
+        Monotheism => (BuildingKind::Temple, Age::Iron, 0, 0, 350, 0, 75, Some(63), &[], "Monotheismus"),
+        SentryTower => (BuildingKind::Granary, Age::Bronze, 120, 0, 0, 50, 30, Some(49), &[WatchTower], "Abwehrturm"),
+        ImprovedBowman => (BuildingKind::ArcheryRange, Age::Bronze, 140, 80, 0, 0, 60, Some(51), &[], "Verbesserter Bogen"),
+        BroadSwordsman => (BuildingKind::Barracks, Age::Bronze, 140, 0, 50, 0, 80, Some(47), &[ShortSword], "Breitschwert"),
+        LongSwordsman => (BuildingKind::Barracks, Age::Iron, 160, 0, 50, 0, 90, Some(48), &[BroadSwordsman], "Langschwert"),
+        Legion => (BuildingKind::Barracks, Age::Iron, 1400, 0, 600, 0, 150, Some(80), &[LongSwordsman, Fanaticism], "Legionär"),
+        HeavyCavalry => (BuildingKind::Stable, Age::Iron, 350, 0, 125, 0, 90, Some(57), &[], "Schwere Kavallerie"),
+        Cataphract => (BuildingKind::Stable, Age::Iron, 2000, 0, 850, 0, 150, Some(85), &[HeavyCavalry, Metallurgy], "Kataphrakt"),
+        ScytheChariot => (BuildingKind::Stable, Age::Iron, 400, 0, 400, 0, 90, None, &[Wheel], "Sichelstreitwagen"),
+        ArmoredElephant => (BuildingKind::Stable, Age::Iron, 1000, 0, 1200, 0, 90, None, &[], "Gepanzerter Elefant"),
+        Phalanx => (BuildingKind::Academy, Age::Iron, 300, 0, 100, 0, 90, Some(61), &[], "Phalanx"),
+        Centurion => (BuildingKind::Academy, Age::Iron, 1800, 0, 700, 0, 150, Some(81), &[Phalanx, Aristocracy], "Zenturio"),
+        HeavyCatapult => (BuildingKind::SiegeWorkshop, Age::Iron, 1800, 900, 0, 0, 150, Some(82), &[CatapultUpgrade, Siegecraft], "Schweres Katapult"),
+        Helepolis => (BuildingKind::SiegeWorkshop, Age::Iron, 1500, 1000, 0, 0, 150, Some(84), &[Craftsmanship], "Helepolis"),
+        HeavyHorseArcher => (BuildingKind::ArcheryRange, Age::Iron, 1750, 0, 800, 0, 150, Some(79), &[ChainArcher], "Schwerer berittener Bogenschütze"),
+        FishingShip => (BuildingKind::Dock, Age::Bronze, 50, 100, 0, 0, 30, Some(20), &[], "Fischereischiff"),
+        MerchantShip => (BuildingKind::Dock, Age::Bronze, 200, 75, 0, 0, 60, Some(23), &[], "Handelsschiff"),
+        HeavyTransport => (BuildingKind::Dock, Age::Iron, 150, 125, 0, 0, 75, Some(25), &[], "Schwerer Transporter"),
+        Juggernaut => (BuildingKind::Dock, Age::Iron, 2000, 900, 0, 0, 180, Some(83), &[CatapultTriremeUpgrade, Engineering], "Juggernaut"),
+        Astrology => (BuildingKind::Temple, Age::Bronze, 0, 0, 150, 0, 50, Some(62), &[], "Astrologie"),
+        Polytheism => (BuildingKind::Temple, Age::Bronze, 0, 0, 120, 0, 50, Some(64), &[], "Polytheismus"),
+        Afterlife => (BuildingKind::Temple, Age::Iron, 0, 0, 275, 0, 75, Some(10), &[], "Jenseits"),
+        Fanaticism => (BuildingKind::Temple, Age::Iron, 0, 0, 150, 0, 60, Some(8), &[], "Fanatismus"),
+        Jihad => (BuildingKind::Temple, Age::Iron, 0, 0, 120, 0, 60, Some(13), &[], "Dschihad"),
+        Martyrdom => (BuildingKind::Temple, Age::Iron, 0, 0, 600, 0, 90, None, &[], "Märtyrertum"),
+        Nobility => (BuildingKind::GovernmentCenter, Age::Bronze, 175, 0, 120, 0, 70, Some(3), &[], "Hochadel"),
+        Alchemy => (BuildingKind::GovernmentCenter, Age::Iron, 250, 0, 200, 0, 100, Some(9), &[], "Alchemie"),
+        Ballistics => (BuildingKind::GovernmentCenter, Age::Iron, 200, 0, 50, 0, 60, Some(53), &[], "Ballistik"),
+        Aristocracy => (BuildingKind::GovernmentCenter, Age::Iron, 175, 0, 150, 0, 60, Some(71), &[], "Aristokratie"),
+        Siegecraft => (BuildingKind::Market, Age::Iron, 190, 0, 0, 100, 60, Some(60), &[StoneMining], "Belagerungskunst"),
+        Logistics => (BuildingKind::GovernmentCenter, Age::Bronze, 180, 120, 0, 0, 60, None, &[], "Logistik"),
+        Irrigation => (BuildingKind::Market, Age::Iron, 300, 100, 0, 0, 100, Some(91), &[Plow], "Bewässerung"),
+        Craftsmanship => (BuildingKind::Market, Age::Iron, 240, 200, 0, 0, 100, Some(73), &[Artisanship], "Handwerkskunst"),
+        TowerShield => (BuildingKind::StoragePit, Age::Iron, 200, 0, 180, 0, 90, None, &[IronShield], "Turmschild"),
+        SmallWall => (BuildingKind::Granary, Age::Tool, 50, 0, 0, 0, 10, Some(29), &[], "Kleiner Wall"),
+        WatchTower => (BuildingKind::Granary, Age::Tool, 50, 0, 0, 0, 10, Some(34), &[], "Beobachtungsturm"),
+        LeatherArcher => (BuildingKind::StoragePit, Age::Tool, 100, 0, 0, 0, 30, Some(38), &[], "Leder · Bogenschützen"),
+        LeatherCavalry => (BuildingKind::StoragePit, Age::Tool, 125, 0, 0, 0, 30, Some(39), &[], "Leder · Kavallerie"),
+        ScaleArcher => (BuildingKind::StoragePit, Age::Bronze, 125, 0, 50, 0, 60, Some(41), &[LeatherArcher], "Schuppen · Bogenschützen"),
+        ScaleCavalry => (BuildingKind::StoragePit, Age::Bronze, 150, 0, 50, 0, 60, Some(42), &[LeatherCavalry], "Schuppen · Kavallerie"),
+        ChainArcher => (BuildingKind::StoragePit, Age::Iron, 150, 0, 100, 0, 75, Some(44), &[ScaleArcher], "Kette · Bogenschützen"),
+        ChainCavalry => (BuildingKind::StoragePit, Age::Iron, 175, 0, 100, 0, 75, Some(28), &[ScaleCavalry], "Kette · Kavallerie"),
+        Axe => (BuildingKind::Barracks, Age::Tool, 100, 0, 0, 0, 40, Some(45), &[], "Axtkämpfer"),
+        ShortSword => (BuildingKind::Barracks, Age::Bronze, 120, 0, 50, 0, 50, Some(46), &[Axe], "Kurzschwert"),
+        CompositeBow => (BuildingKind::ArcheryRange, Age::Bronze, 180, 100, 0, 0, 100, Some(52), &[ImprovedBowman], "Kompositbogen"),
+        CatapultUpgrade => (BuildingKind::SiegeWorkshop, Age::Iron, 300, 250, 0, 0, 100, Some(59), &[], "Katapult"),
+        WarGalleyUpgrade => (BuildingKind::Dock, Age::Bronze, 150, 75, 0, 0, 75, Some(24), &[], "Kriegsgaleere"),
+        TriremeUpgrade => (BuildingKind::Dock, Age::Iron, 250, 100, 0, 0, 100, Some(26), &[WarGalleyUpgrade], "Trireme"),
+        CatapultTriremeUpgrade => (BuildingKind::Dock, Age::Iron, 300, 100, 0, 0, 100, Some(27), &[TriremeUpgrade], "Katapult-Trireme"),
+    };
+    TechStats { name, seconds, building, required_age, icon, requires, cost: ResourceCost::new(f, w, g, s) }
+}
+
+pub const fn age_buildings(age: Age) -> &'static [BuildingKind] {
+    use BuildingKind::*;
+    match age {
+        Age::Stone => &[Granary, StoragePit, Barracks, Dock],
+        Age::Tool => &[Market, ArcheryRange, Stable],
+        Age::Bronze => &[Temple, GovernmentCenter, SiegeWorkshop, Academy],
+        Age::Iron => &[],
     }
 }
 
@@ -1393,6 +1183,12 @@ pub const fn can_train(building: BuildingKind, unit: UnitKind) -> bool {
 /// Authentic AoE 1 + Rise of Rome Civilization unit availability (when `full_tech_tree == false`).
 #[must_use]
 pub const fn civ_allows_unit(civ: CivilizationId, unit: UnitKind) -> bool {
+    let bit = 1 << (unit as u8);
+    if crate::classic::CD_UNITS & bit != 0 {
+        if let Some(tree) = crate::classic::restrictions(civ) {
+            return tree.1 & bit == 0;
+        }
+    }
     if unit.is_cheat_unit() {
         return true;
     }
@@ -1499,6 +1295,12 @@ pub const fn civ_allows_unit(civ: CivilizationId, unit: UnitKind) -> bool {
 /// Authentic AoE 1 + Rise of Rome Civilization technology restrictions (when `full_tech_tree == false`).
 #[must_use]
 pub const fn civ_allows_tech(civ: CivilizationId, tech: TechId) -> bool {
+    let bit = 1 << (tech as u8);
+    if crate::classic::CD_TECHS & bit != 0 {
+        if let Some(tree) = crate::classic::restrictions(civ) {
+            return tree.0 & bit == 0;
+        }
+    }
     match (civ, tech) {
         // Macedonians: no Temple technologies!
         (
@@ -1572,9 +1374,26 @@ pub const fn civ_allows_tech(civ: CivilizationId, tech: TechId) -> bool {
     }
 }
 
+/// Unit types superseded by an upgrade, including queued and embarked units.
+pub fn replaced_unit(
+    kind: UnitKind,
+    techs: &std::collections::BTreeSet<TechId>,
+) -> Option<UnitKind> {
+    match kind {
+        UnitKind::Clubman if techs.contains(&TechId::Axe) => Some(UnitKind::Axeman),
+        UnitKind::Bowman if techs.contains(&TechId::CompositeBow) => {
+            Some(UnitKind::CompositeBowman)
+        }
+        UnitKind::WarGalley if techs.contains(&TechId::TriremeUpgrade) => Some(UnitKind::Trireme),
+        _ => None,
+    }
+}
+
 /// Stat deltas unlocked by AoE 1 unit-upgrade lines (`TechId`).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct UnitUpgradeBonus {
+    pub los_bonus: u8,
+    pub cooldown: Option<u16>,
     pub hp_bonus: i32,
     pub attack_bonus: i32,
     pub armor_bonus: i32,
@@ -1594,45 +1413,6 @@ pub fn unit_upgrade_bonuses(
 ) -> UnitUpgradeBonus {
     let mut b = UnitUpgradeBonus::default();
     match kind {
-        UnitKind::Swordsman => {
-            if techs.contains(&TechId::Legion) {
-                b.hp_bonus = 85;
-                b.attack_bonus = 5;
-                b.armor_bonus = 3;
-                b.tier = 3;
-            } else if techs.contains(&TechId::LongSwordsman) {
-                b.hp_bonus = 30;
-                b.attack_bonus = 3;
-                b.armor_bonus = 2;
-                b.tier = 2;
-            } else if techs.contains(&TechId::BroadSwordsman) {
-                b.hp_bonus = 10;
-                b.attack_bonus = 1;
-                b.armor_bonus = 1;
-                b.tier = 1;
-            }
-        }
-        UnitKind::Bowman => {
-            if techs.contains(&TechId::ImprovedBowman) {
-                b.hp_bonus = 5;
-                b.attack_bonus = 1;
-                b.range_milli_bonus = 1_000;
-                b.tier = 1;
-            }
-        }
-        UnitKind::Cavalry => {
-            if techs.contains(&TechId::Cataphract) {
-                b.hp_bonus = 60;
-                b.attack_bonus = 4;
-                b.armor_bonus = 3;
-                b.tier = 2;
-            } else if techs.contains(&TechId::HeavyCavalry) {
-                b.hp_bonus = 30;
-                b.attack_bonus = 2;
-                b.armor_bonus = 2;
-                b.tier = 1;
-            }
-        }
         UnitKind::Chariot => {
             if techs.contains(&TechId::ScytheChariot) {
                 b.hp_bonus = 20;
@@ -1650,79 +1430,7 @@ pub fn unit_upgrade_bonuses(
                 b.tier = 1;
             }
         }
-        UnitKind::Hoplite => {
-            if techs.contains(&TechId::Centurion) {
-                b.hp_bonus = 45;
-                b.attack_bonus = 5;
-                b.armor_bonus = 4;
-                b.tier = 2;
-            } else if techs.contains(&TechId::Phalanx) {
-                b.hp_bonus = 20;
-                b.attack_bonus = 2;
-                b.armor_bonus = 2;
-                b.tier = 1;
-            }
-        }
-        UnitKind::Catapult => {
-            if techs.contains(&TechId::HeavyCatapult) {
-                b.hp_bonus = 75;
-                b.attack_bonus = 15;
-                b.range_milli_bonus = 1_000;
-                b.splash_milli_bonus = 400;
-                b.tier = 1;
-            }
-        }
-        UnitKind::Ballista => {
-            if techs.contains(&TechId::Helepolis) {
-                b.hp_bonus = 20;
-                b.attack_bonus = 14;
-                b.range_milli_bonus = 1_000;
-                b.tier = 1;
-            }
-        }
-        UnitKind::HorseArcher => {
-            if techs.contains(&TechId::HeavyHorseArcher) {
-                b.hp_bonus = 20;
-                b.attack_bonus = 1;
-                b.armor_bonus = 1;
-                b.range_milli_bonus = 1_000;
-                b.tier = 1;
-            }
-        }
-        UnitKind::FishingBoat => {
-            if techs.contains(&TechId::FishingShip) {
-                b.hp_bonus = 30;
-                b.speed_milli_bonus = 30; // 1.40 -> 2.00 tiles/s (EMPIRES.DAT Boat-Fishing2!)
-                b.carry_bonus = 10;
-                b.tier = 1;
-            }
-        }
-        UnitKind::TradeBoat => {
-            if techs.contains(&TechId::MerchantShip) {
-                b.hp_bonus = 50;
-                b.speed_milli_bonus = 25; // 2.00 -> 2.50 tiles/s (EMPIRES.DAT Boat-Trade2!)
-                b.carry_bonus = 15;
-                b.tier = 1;
-            }
-        }
-        UnitKind::TransportShip => {
-            if techs.contains(&TechId::HeavyTransport) {
-                b.hp_bonus = 100;
-                b.speed_milli_bonus = 18; // 1.40 -> 1.75 tiles/s (EMPIRES.DAT Boat-Transport2!)
-                b.transport_bonus = 5; // 5 -> 10 passengers!
-                b.tier = 1;
-            }
-        }
-        UnitKind::CatapultTrireme => {
-            if techs.contains(&TechId::Juggernaut) {
-                b.hp_bonus = 80;
-                b.attack_bonus = 10;
-                b.range_milli_bonus = 1_000;
-                b.splash_milli_bonus = 400;
-                b.tier = 1;
-            }
-        }
-        _ => {}
+        _ => return crate::classic::upgrade(kind, techs),
     }
     b
 }
@@ -1787,8 +1495,10 @@ pub fn unit_display_name(
         UnitKind::Catapult => {
             if techs.contains(&TechId::HeavyCatapult) {
                 "Schweres Katapult"
-            } else {
+            } else if techs.contains(&TechId::CatapultUpgrade) {
                 "Katapult"
+            } else {
+                "Steinschleuder"
             }
         }
         UnitKind::Ballista => {
@@ -1843,7 +1553,8 @@ pub fn unit_display_name(
         UnitKind::Scout => "Kundschafter",
         UnitKind::ChariotArcher => "Streitwagen-Bog.",
         UnitKind::Priest => "Priester",
-        UnitKind::WarGalley => "Kriegsgaleere",
+        UnitKind::WarGalley if techs.contains(&TechId::WarGalleyUpgrade) => "Kriegsgaleere",
+        UnitKind::WarGalley => "Spähschiff",
         UnitKind::Trireme => "Trireme",
         UnitKind::BigDaddy => "Big Daddy",
         UnitKind::BigMomma => "Big Momma",

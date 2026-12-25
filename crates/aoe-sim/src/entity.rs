@@ -136,6 +136,8 @@ pub struct Building {
     pub max_hp: i32,
     pub build_progress: u16,
     pub build_required: u16,
+    #[serde(default)]
+    pub research: Option<crate::research::ResearchOrder>,
     pub train_queue: Vec<TrainQueueItem>,
     pub attack_timer: u16,
     pub rally_point: Option<TileCoord>,
@@ -170,6 +172,9 @@ pub struct Projectile {
     /// True if fired with Ballistics leading aim or against a building/static target.
     #[serde(default = "default_true_bool")]
     pub ballistic_aim: bool,
+    /// True if fired by a player with Alchemy (flaming arrows, bolts, and catapult boulders).
+    #[serde(default)]
+    pub flaming: bool,
 }
 
 const fn default_true_bool() -> bool {

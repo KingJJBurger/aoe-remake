@@ -99,8 +99,10 @@ const SFX_ORIG_POOLS := {
 	"GatherChop": ["audio/orig_5048.ogg"],                                  # chops2.wav
 	"GatherMine": ["audio/orig_5146.ogg", "audio/orig_5145.ogg"],           # mining.wav, mine.wav
 	"GatherForage": ["audio/orig_5085.ogg"],                                # forage1.wav
-	"GatherHunt": ["audio/orig_5125.ogg", "audio/orig_5197.ogg"],           # hunt.wav, throw.wav
+	"GatherHunt": ["audio/orig_5197.ogg", "audio/orig_5125.ogg"],           # throw.wav, hunt.wav (live hunting)
+	"GatherButcher": ["audio/orig_5125.ogg"],                               # hunt.wav (authentic carcass butchering, no spear throw!)
 	"BuildHammer": ["audio/orig_5107.ogg"],                                 # hammer.wav
+	"Whale": ["audio/orig_5210.ogg", "audio/orig_5211.ogg"],
 	"FishSplash": ["audio/orig_5182.ogg", "audio/orig_5183.ogg", "audio/orig_5184.ogg"], # splash1..3.wav
 	"BuildingComplete": ["audio/orig_5032.ogg"],                            # build.wav
 	"BuildingDestroyed": ["audio/orig_5172.ogg"],                           # rubble.wav
@@ -219,8 +221,10 @@ const SFX_COOLDOWN_MS := {
 	"GatherMine": 380,
 	"GatherForage": 420,
 	"GatherHunt": 380,
+	"GatherButcher": 440,
 	"BuildHammer": 420,
 	"FishSplash": 420,
+	"Whale": 3500,
 	"AttackHit": 180,
 	"BowShoot": 160,
 	"BallistaShoot": 220,
@@ -243,6 +247,7 @@ const PITCH_VARY_KEYS := {
 	"GatherMine": true,
 	"GatherForage": true,
 	"GatherHunt": true,
+	"GatherButcher": true,
 	"BuildHammer": true,
 	"FishSplash": true,
 	"AttackHit": true,

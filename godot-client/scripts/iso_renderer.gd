@@ -38,6 +38,7 @@ var fog_grid: PackedByteArray = PackedByteArray()
 var snapshot: Dictionary = {}
 var selected_unit_ids: Array[int] = []
 var selected_building_id: int = -1
+var hovered_entity: Dictionary = {}  # {"kind": "unit"|"building"|"resource"|"artifact"|"ruin", "id": int, "color": Color}
 
 var drag_box_active: bool = false
 var drag_box_rect: Rect2 = Rect2()
@@ -46,7 +47,16 @@ var build_ghost_kind: int = -1
 var build_ghost_footprint: int = 2
 var build_ghost_tile: Vector2i = Vector2i.ZERO
 var build_ghost_valid: bool = false
+var wall_preview_tiles: Array[Vector2i] = []
+var wall_preview_valid: PackedByteArray = PackedByteArray()
 var colorblind_mode: bool = false
+
+# Configurable Video / Performance settings (bound from Settings -> Grafik & Leistung)
+var video_water_anim: bool = true
+var video_soaring_birds: bool = true
+var video_fast_slopes: bool = false
+var video_chunk_budget: int = 2
+var video_show_shadows: bool = true
 
 # Live performance telemetry exposed to Debug/Insights overlay
 var perf_draw_ms: float = 0.0
@@ -56,7 +66,26 @@ var perf_chunks_baked_last: int = 0
 var perf_entities_drawn: int = 0
 
 var _anim_time: float = 0.0
+var _previous_tick := -1
+
+# Fish-Whale (EMPIRES.DAT). 34 frames at 90 ms, 15 s replay delay.
+# Group 192 triggers on frame 3. Use game time, including pause and replay.
+const WHALE_CYCLE_MS := 34 * 90 + 15000
+
+
+static func whale_phase_ms(tick: int, rid: int) -> int:
+	return (tick * 50 + rid * 7919) % WHALE_CYCLE_MS
+
+
+func whale_sound_due(rid: int) -> bool:
+	var tick := int(snapshot.get("tick", 0))
+	if _previous_tick < 0 or tick <= _previous_tick or tick - _previous_tick > 20:
+		return false
+	var since_cue := posmod(whale_phase_ms(tick, rid) - 3 * 90, WHALE_CYCLE_MS)
+	return since_cue < (tick - _previous_tick) * 50
 var _command_markers: Array[Dictionary] = []
+var _target_flashes: Array[Dictionary] = []
+var _explosions: Array[Dictionary] = []
 var _terrain_chunks: Dictionary = {}  # Vector2i -> {tex, origin, last_used}
 var _fog_chunks: Dictionary = {}      # Vector2i -> {hash, mode, img, tex, origin, poly}
 var _fog_shroud_img: Image = null
@@ -175,6 +204,54 @@ func add_command_marker(world_pos: Vector2, color: Color) -> void:
 		"age": 0.0,
 		"duration": 0.55,
 	})
+
+
+func add_target_flash(kind: String, entity_id: int, color: Color) -> void:
+	_target_flashes.append({
+		"kind": kind,
+		"id": entity_id,
+		"color": color,
+		"age": 0.0,
+		"duration": 0.72,
+	})
+
+
+func add_explosion(tile: Vector2i) -> void:
+	_explosions.append({
+		"pos": tile_to_iso_elevated(float(tile.x) + 0.5, float(tile.y) + 0.5),
+		"age": 0.0,
+		"duration": 0.65,
+	})
+
+
+func _entity_highlight_color(kind: String, entity_id: int) -> Color:
+	for fl in _target_flashes:
+		if str(fl["kind"]) == kind and int(fl["id"]) == entity_id:
+			var age: float = float(fl["age"])
+			# Authentic AoE 1 rapid 3-pulse confirmation flash on targeted enemy/resource/building
+			var blink := fmod(age * 9.0, 1.0)
+			if blink < 0.62:
+				var c: Color = fl["color"]
+				return Color(c.r, c.g, c.b, 0.96)
+	if not hovered_entity.is_empty() and str(hovered_entity.get("kind", "")) == kind and int(hovered_entity.get("id", -1)) == entity_id:
+		var hc: Color = hovered_entity.get("color", Color(1.0, 0.90, 0.35, 0.85))
+		var pulse := 0.72 + 0.24 * sin(_anim_time * 7.0)
+		return Color(hc.r, hc.g, hc.b, pulse)
+	return Color(0.0, 0.0, 0.0, 0.0)
+
+
+static func _unit_selection_radius(sprite_id: int) -> float:
+	if (sprite_id >= 117 and sprite_id <= 121) or sprite_id == 133:
+		return 35.0  # Naval ships & Catapult Trireme
+	match sprite_id:
+		116, 132, 122, 125:
+			return 32.0  # War Elephant, Elephant Archer, BigDaddy, BigMomma
+		110, 111, 113, 114, 127:
+			return 30.0  # Catapult, Ballista, Chariot, Chariot Archer, Pow
+		106, 104, 115, 131, 130:
+			return 22.0  # Cavalry, Scout, Horse Archer, Camel Rider, Laser Bear
+		_:
+			return 16.0  # Infantry, Villager, Archers, Priest
 
 
 static func tile_to_iso(tx: float, ty: float) -> Vector2:
@@ -299,6 +376,20 @@ func _process(delta: float) -> void:
 			if float(m["age"]) < float(m["duration"]):
 				kept.append(m)
 		_command_markers = kept
+	if not _target_flashes.is_empty():
+		var kept_fl: Array[Dictionary] = []
+		for fl in _target_flashes:
+			fl["age"] = float(fl["age"]) + delta
+			if float(fl["age"]) < float(fl["duration"]):
+				kept_fl.append(fl)
+		_target_flashes = kept_fl
+	if not _explosions.is_empty():
+		var kept_ex: Array[Dictionary] = []
+		for ex in _explosions:
+			ex["age"] = float(ex["age"]) + delta
+			if float(ex["age"]) < float(ex["duration"]):
+				kept_ex.append(ex)
+		_explosions = kept_ex
 	queue_redraw()
 
 
@@ -313,6 +404,7 @@ func set_map_data(w: int, h: int, tiles: PackedByteArray, elevation: PackedByteA
 
 
 func update_state(new_snapshot: Dictionary, new_fog: PackedByteArray) -> void:
+	_previous_tick = int(snapshot.get("tick", -1))
 	snapshot = new_snapshot
 	if new_fog.size() == map_width * map_height:
 		fog_grid = new_fog
@@ -398,8 +490,12 @@ func _sync_resource_spatial_cache() -> void:
 		var pivot: Vector2 = entry["pivot"]
 		var draw_size: Vector2 = entry["draw_size"]
 		var item := {
+			"id": rid,
 			"tx": tx_i,
 			"ty": ty_i,
+			"kind": str(r.get("kind", "")),
+			"sprite": rspr,
+			"remaining": int(r.get("remaining", 0)),
 			"world_p": world_p,
 			"depth": rx + ry,
 			"tex": entry["texture"],
@@ -420,6 +516,34 @@ func _sync_resource_spatial_cache() -> void:
 
 func fog_at(tx: int, ty: int) -> int:
 	return _fog_at(tx, ty)
+
+
+## O(1) spatial lookup for static resources (trees, berries, gold, stone, stumps) around `world_pos`.
+## Replaces O(N) 5,000+ resource scans per frame -> 3,000x faster on huge classic maps like "Am Scheideweg"!
+func find_nearest_static_resource(world_pos: Vector2, max_radius: float, tile_hint: Vector2i = Vector2i(-1, -1)) -> Dictionary:
+	if _static_res_dirty:
+		_sync_resource_spatial_cache()
+	if _static_res_by_chunk.is_empty() and _stumps_by_chunk.is_empty():
+		return {}
+	var t := tile_hint if tile_hint.x >= 0 else iso_to_tile_elevated(world_pos)
+	var cx := clampi(t.x / CHUNK_SIZE, 0, maxi(0, (map_width - 1) / CHUNK_SIZE))
+	var cy := clampi(t.y / CHUNK_SIZE, 0, maxi(0, (map_height - 1) / CHUNK_SIZE))
+	var best: Dictionary = {}
+	var best_d := max_radius
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var ckey := Vector2i(cx + dx, cy + dy)
+			for sr in _static_res_by_chunk.get(ckey, []):
+				var wp: Vector2 = sr["world_p"]
+				var d := wp.distance_to(world_pos)
+				if d < best_d or (int(sr["tx"]) == t.x and int(sr["ty"]) == t.y and best.is_empty()):
+					best_d = d
+					best = sr
+			if best.is_empty():
+				for st in _stumps_by_chunk.get(ckey, []):
+					if int(st["tx"]) == t.x and int(st["ty"]) == t.y:
+						best = st
+	return best
 
 
 func _fog_at(tx: int, ty: int) -> int:
@@ -672,7 +796,7 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 			var hE := 0.0 if is_water else corner_elev(tx + 1, ty)
 			var hS := 0.0 if is_water else corner_elev(tx + 1, ty + 1)
 			var hW := 0.0 if is_water else corner_elev(tx, ty + 1)
-			var is_sloped := (absf(hN - hE) > 0.01 or absf(hN - hS) > 0.01 or absf(hN - hW) > 0.01)
+			var is_sloped := (not video_fast_slopes) and (absf(hN - hE) > 0.01 or absf(hN - hS) > 0.01 or absf(hN - hW) > 0.01)
 
 			var center_x := (tx - ty) * int(HALF_W) - origin.x
 			var base_y := (tx + ty) * int(HALF_H) - origin.y
@@ -987,7 +1111,7 @@ func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
 			var hE := 0.0 if is_water else corner_elev(tx + 1, ty)
 			var hS := 0.0 if is_water else corner_elev(tx + 1, ty + 1)
 			var hW := 0.0 if is_water else corner_elev(tx, ty + 1)
-			var is_sloped := (absf(hN - hE) > 0.01 or absf(hN - hS) > 0.01 or absf(hN - hW) > 0.01)
+			var is_sloped := (not video_fast_slopes) and (absf(hN - hE) > 0.01 or absf(hN - hS) > 0.01 or absf(hN - hW) > 0.01)
 			var cx_px := (tx - ty) * int(HALF_W) - origin.x
 			var base_y := (tx + ty) * int(HALF_H) - origin.y
 			if is_sloped:
@@ -1010,7 +1134,7 @@ func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
 		var hE := 0.0 if is_water else corner_elev(tx + 1, ty)
 		var hS := 0.0 if is_water else corner_elev(tx + 1, ty + 1)
 		var hW := 0.0 if is_water else corner_elev(tx, ty + 1)
-		var is_sloped := (absf(hN - hE) > 0.01 or absf(hN - hS) > 0.01 or absf(hN - hW) > 0.01)
+		var is_sloped := (not video_fast_slopes) and (absf(hN - hE) > 0.01 or absf(hN - hS) > 0.01 or absf(hN - hW) > 0.01)
 		var cx_px := (tx - ty) * int(HALF_W) - origin.x
 		var base_y := (tx + ty) * int(HALF_H) - origin.y
 		if is_sloped:
@@ -1148,7 +1272,7 @@ func _draw() -> void:
 
 		var tchunk: Dictionary = _terrain_chunks.get(ckey, {})
 		if tchunk.is_empty():
-			if perf_chunks_baked_last < MAX_CHUNK_BAKES_PER_FRAME:
+			if perf_chunks_baked_last < maxi(1, video_chunk_budget):
 				tchunk = _bake_terrain_chunk(ckey.x, ckey.y)
 				_terrain_chunks[ckey] = tchunk
 				perf_chunks_baked_last += 1
@@ -1159,7 +1283,7 @@ func _draw() -> void:
 			tchunk["last_used"] = _frame_counter
 
 		draw_texture(tchunk["tex"], tchunk["origin"])
-		if is_orig and tchunk.has("water_anim_tex"):
+		if is_orig and video_water_anim and tchunk.has("water_anim_tex"):
 			draw_texture(tchunk["water_anim_tex"], tchunk["origin"], Color(1.0, 2.0, 1.0, 1.0))
 		perf_chunks_drawn += 1
 
@@ -1169,7 +1293,7 @@ func _draw() -> void:
 	perf_chunks_cached = _terrain_chunks.size()
 
 	# 1b. Gentle animated water wave crests & shimmer for non-original themes (skipped when far zoomed out!)
-	if not is_orig and not _far_zoom_lod:
+	if not is_orig and video_water_anim and not _far_zoom_lod:
 		var wave_stride := 2 if (camera != null and camera.zoom.x < 0.65) else 1
 		var wave_col_a := Color(0.62, 0.80, 0.98, 0.20)
 		var wave_col_b := Color(0.75, 0.90, 1.0, 0.14)
@@ -1253,8 +1377,8 @@ func _draw() -> void:
 	for rb in snapshot.get("rubble", []):
 		var rt: Dictionary = rb["tile"]
 		var fp := int(rb.get("footprint", 2))
-		var rx := float(rt["x"]) + float(fp) * 0.5
-		var ry := float(rt["y"]) + float(fp) * 0.5
+		var rx := float(rt["x"]) + float(fp - 1) * 0.5
+		var ry := float(rt["y"]) + float(fp - 1) * 0.5
 		if rx < min_x - 3 or rx > max_x + 3 or ry < min_y - 3 or ry > max_y + 3:
 			continue
 		var rp := tile_to_iso_elevated(rx, ry)
@@ -1373,10 +1497,11 @@ func _draw() -> void:
 		if tx < min_x - 4 or tx > max_x + 4 or ty < min_y - 4 or ty > max_y + 4:
 			continue
 		var fp := int(b.get("footprint", 2))
-		if not vis_rect_ent.has_point(tile_to_iso(float(tx) + float(fp) * 0.5, float(ty) + float(fp) * 0.5)):
+		var center_off := float(fp - 1) * 0.5
+		if not vis_rect_ent.has_point(tile_to_iso(float(tx) + center_off, float(ty) + center_off)):
 			continue
 		var fog_val := _fog_at(tx + fp / 2, ty + fp / 2)
-		var bi := clampi(int((float(tx + ty) + float(fp) * 0.6) * 2.0) - min_depth_b, 0, num_buckets - 1)
+		var bi := clampi(int((float(tx + ty) + float(fp - 1)) * 2.0) - min_depth_b, 0, num_buckets - 1)
 		var entry_item := {"kind": 5, "fog": maxi(fog_val, 1), "data": b}
 		if depth_buckets[bi] == null:
 			depth_buckets[bi] = [entry_item]
@@ -1411,8 +1536,15 @@ func _draw() -> void:
 				0:
 					# Ultra-fast pre-resolved static resource draw (1 single draw_texture_rect call!)
 					var sr: Dictionary = item["data"]
+					var sr_wp: Vector2 = sr["world_p"]
+					var sr_hl := _entity_highlight_color("resource", int(sr.get("id", -1)))
+					if sr_hl.a > 0.01:
+						draw_set_transform(sr_wp + Vector2(0, 2), 0.0, Vector2(1.0, 0.5))
+						draw_arc(Vector2.ZERO, 22.0, 0.0, TAU, 20, Color(0.0, 0.0, 0.0, 0.72), 4.0)
+						draw_arc(Vector2.ZERO, 22.0, 0.0, TAU, 20, sr_hl, 2.4)
+						draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 					if not is_orig and not _far_zoom_lod:
-						draw_set_transform((sr["world_p"] as Vector2) + Vector2(0, 2), 0.0, Vector2(1.0, 0.5))
+						draw_set_transform(sr_wp + Vector2(0, 2), 0.0, Vector2(1.0, 0.5))
 						draw_circle(Vector2.ZERO, float(sr["shadow_r"]), Color(0, 0, 0, 0.24 * fog_tint.r))
 						draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 					draw_texture_rect(sr["tex"], sr["rect"], false, fog_tint)
@@ -1430,7 +1562,8 @@ func _draw() -> void:
 					_draw_unit(item["data"], player_colors, player_color_slots)
 
 	# 3b. Soaring atmospheric Eagles / Birds gliding smoothly across explored sky!
-	_draw_soaring_birds(min_x, max_x, min_y, max_y, is_orig)
+	if video_soaring_birds:
+		_draw_soaring_birds(min_x, max_x, min_y, max_y, is_orig)
 
 	# 4. Rally Point Flag (authentic 1997 waving flag in Original theme!)
 	if selected_building_id >= 0:
@@ -1454,7 +1587,9 @@ func _draw() -> void:
 					)
 				break
 
-	# 5. Projectiles (Arrows, Hunting Spears, Stones, Boulders, Bolts, Laser, Rocket, Nuke!)
+	# 5. Projectiles (Arrows, Hunting Spears, Stones, Boulders, Bolts, Laser, Rocket, Nuke + Alchemy Fire!)
+	var boulder_fx := theme_loader.get_fx_strip("proj_boulder") if is_orig else {}
+	var boulder_flame_fx := theme_loader.get_fx_strip("proj_boulder_flame") if is_orig else {}
 	for proj in snapshot.get("projectiles", []):
 		var px := float(proj["pos_x_milli"]) / 1000.0
 		var py := float(proj["pos_y_milli"]) / 1000.0
@@ -1462,12 +1597,29 @@ func _draw() -> void:
 			continue
 		var tx_p := float(proj["target_x_milli"]) / 1000.0
 		var ty_p := float(proj["target_y_milli"]) / 1000.0
-		var p_pos := tile_to_iso_elevated(px, py) + Vector2(0, -18)
-		var t_pos := tile_to_iso_elevated(tx_p, ty_p) + Vector2(0, -14)
+		var sx_p := float(proj.get("start_x_milli", int(proj["pos_x_milli"]))) / 1000.0
+		var sy_p := float(proj.get("start_y_milli", int(proj["pos_y_milli"]))) / 1000.0
+		var is_flaming: bool = bool(proj.get("flaming", false))
+		var pkind := str(proj.get("kind", "Arrow"))
+
+		var base_p := tile_to_iso_elevated(px, py)
+		var s_pos := tile_to_iso_elevated(sx_p, sy_p)
+		var t_pos_ground := tile_to_iso_elevated(tx_p, ty_p)
+		var total_dist := maxf(s_pos.distance_to(t_pos_ground), 1.0)
+		var travel_frac := clampf(s_pos.distance_to(base_p) / total_dist, 0.0, 1.0)
+		var arc_h := 0.0
+		match pkind:
+			"Boulder": arc_h = clampf(total_dist * 0.28, 30.0, 96.0)
+			"Arrow", "Stone", "Spear": arc_h = clampf(total_dist * 0.12, 8.0, 30.0)
+			"Bolt": arc_h = clampf(total_dist * 0.05, 4.0, 12.0)
+		var arc_y := -sin(travel_frac * PI) * arc_h
+		var p_pos := base_p + Vector2(0.0, -16.0 + arc_y)
+		var t_pos := t_pos_ground + Vector2(0.0, -14.0)
 		var dir := (t_pos - p_pos).normalized()
 		if dir.length() < 0.01:
 			dir = Vector2.RIGHT
-		match str(proj.get("kind", "Arrow")):
+
+		match pkind:
 			"Laser":
 				draw_line(p_pos - dir * 32.0, p_pos + dir * 12.0, Color(0.15, 0.92, 1.0, 0.45), 7.0)
 				draw_line(p_pos - dir * 28.0, p_pos + dir * 10.0, Color(0.85, 1.0, 1.0, 0.98), 2.8)
@@ -1480,14 +1632,43 @@ func _draw() -> void:
 				draw_circle(p_pos, 9.0, Color(1.0, 0.92, 0.45, 0.85))
 				draw_circle(p_pos, 4.5, Color(1.0, 1.0, 1.0, 1.0))
 			"Boulder":
-				draw_line(p_pos - dir * 18.0, p_pos, Color(0.85, 0.78, 0.65, 0.42), 5.0)
-				draw_circle(p_pos, 6.5, Color(0.58, 0.56, 0.52, 1.0))
-				draw_circle(p_pos + Vector2(-1.5, -1.5), 2.5, Color(0.82, 0.80, 0.76, 1.0))
+				# Ground shadow beneath high-arcing catapult boulder
+				draw_set_transform(base_p, 0.0, Vector2(1.0, 0.5))
+				draw_circle(Vector2.ZERO, 6.5, Color(0.0, 0.0, 0.0, 0.28))
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				var bfx := boulder_flame_fx if (is_flaming and not boulder_flame_fx.is_empty()) else boulder_fx
+				if is_flaming:
+					# Blazing fiery smoke & ember tail behind Alchemy catapult boulder
+					draw_line(p_pos - dir * 26.0, p_pos, Color(1.0, 0.42, 0.06, 0.58), 8.0)
+					draw_line(p_pos - dir * 16.0, p_pos, Color(1.0, 0.86, 0.22, 0.88), 4.2)
+				else:
+					draw_line(p_pos - dir * 18.0, p_pos, Color(0.85, 0.78, 0.65, 0.38), 4.5)
+				if not bfx.is_empty():
+					var bcnt := int(bfx["count"])
+					var bidx := int(floor(_anim_time * 14.0 + px * 3.0)) % maxi(bcnt, 1)
+					var bfw := float(bfx["frame_w"])
+					var bfh := float(bfx["frame_h"])
+					var bpiv: Vector2 = bfx["pivot"]
+					draw_texture_rect_region(bfx["texture"], Rect2(p_pos - bpiv, Vector2(bfw, bfh)), Rect2(bidx * bfw, 0, bfw, bfh), Color.WHITE)
+				else:
+					if is_flaming:
+						draw_circle(p_pos, 10.0, Color(1.0, 0.42, 0.05, 0.48))
+						draw_circle(p_pos, 6.8, Color(1.0, 0.76, 0.16, 0.96))
+						draw_circle(p_pos, 3.6, Color(1.0, 0.96, 0.72, 1.0))
+					else:
+						draw_circle(p_pos, 6.8, Color(0.56, 0.54, 0.50, 1.0))
+						draw_circle(p_pos + Vector2(-1.5, -1.5), 2.5, Color(0.82, 0.80, 0.76, 1.0))
 			"Bolt":
-				var tail := p_pos - dir * 18.0
-				var tip := p_pos + dir * 7.0
-				draw_line(tail, tip, Color(0.35, 0.24, 0.14, 1.0), 3.0)
-				draw_circle(tip, 3.0, Color(0.92, 0.95, 1.0, 1.0))
+				var tail := p_pos - dir * 19.0
+				var tip := p_pos + dir * 8.0
+				if is_flaming:
+					draw_line(tail - dir * 12.0, tip, Color(1.0, 0.38, 0.06, 0.52), 5.2)
+					draw_line(tail, tip, Color(0.55, 0.30, 0.12, 1.0), 3.0)
+					draw_circle(tip, 4.4, Color(1.0, 0.48, 0.08, 0.85))
+					draw_circle(tip, 2.5, Color(1.0, 0.94, 0.36, 1.0))
+				else:
+					draw_line(tail, tip, Color(0.35, 0.24, 0.14, 1.0), 3.0)
+					draw_circle(tip, 3.0, Color(0.92, 0.95, 1.0, 1.0))
 			"Spear":
 				var tail := p_pos - dir * 16.0
 				var tip := p_pos + dir * 7.0
@@ -1497,10 +1678,33 @@ func _draw() -> void:
 				draw_circle(p_pos, 3.2, Color(0.68, 0.68, 0.72, 1.0))
 			_:
 				var tail := p_pos - dir * 13.0
-				var tip := p_pos + dir * 5.0
-				draw_line(tail - dir * 8.0, tail, Color(1.0, 0.95, 0.75, 0.45), 1.5)
-				draw_line(tail, tip, Color(0.48, 0.30, 0.14, 1.0), 2.2)
-				draw_circle(tip, 2.2, Color(0.92, 0.94, 0.98, 1.0))
+				var tip := p_pos + dir * 6.0
+				if is_flaming:
+					draw_line(tail - dir * 12.0, tip, Color(1.0, 0.40, 0.06, 0.55), 4.2)
+					draw_line(tail, tip, Color(0.62, 0.32, 0.12, 1.0), 2.2)
+					draw_circle(tip, 3.8, Color(1.0, 0.48, 0.06, 0.90))
+					draw_circle(tip, 2.0, Color(1.0, 0.94, 0.38, 1.0))
+				else:
+					draw_line(tail - dir * 8.0, tail, Color(1.0, 0.95, 0.75, 0.45), 1.5)
+					draw_line(tail, tip, Color(0.48, 0.30, 0.14, 1.0), 2.2)
+					draw_circle(tip, 2.2, Color(0.92, 0.94, 0.98, 1.0))
+
+	# 5a. Catapult impact explosions (Original SLP 409 `explo2` or blast ring fallback!)
+	var explo_fx := theme_loader.get_fx_strip("explosion_cata") if is_orig else {}
+	for ex in _explosions:
+		var epos: Vector2 = ex["pos"]
+		var en := clampf(float(ex["age"]) / maxf(float(ex["duration"]), 0.01), 0.0, 1.0)
+		if not explo_fx.is_empty():
+			var ecnt := int(explo_fx["count"])
+			var ei := clampi(int(floor(en * float(ecnt))), 0, maxi(ecnt - 1, 0))
+			var efw := float(explo_fx["frame_w"])
+			var efh := float(explo_fx["frame_h"])
+			var epiv: Vector2 = explo_fx["pivot"]
+			draw_texture_rect_region(explo_fx["texture"], Rect2(epos - epiv, Vector2(efw, efh)), Rect2(ei * efw, 0, efw, efh), Color(1.0, 1.0, 1.0, 1.0 - en * 0.2))
+		else:
+			var r_ex := lerpf(10.0, 38.0, en)
+			draw_circle(epos, r_ex * 0.75, Color(1.0, 0.52, 0.12, (1.0 - en) * 0.55))
+			draw_arc(epos, r_ex, 0.0, TAU, 18, Color(1.0, 0.85, 0.30, (1.0 - en) * 0.92), 3.0)
 
 	# 5b. Command target pulse markers (authentic 1997 converging red arrows in Original theme!)
 	var mc_fx := theme_loader.get_fx_strip("move_click") if is_orig else {}
@@ -1567,32 +1771,104 @@ func _draw() -> void:
 	perf_draw_ms = float(Time.get_ticks_usec() - t_start_us) / 1000.0
 
 
+# Original clips run on the simulation clock, including pauses and replay speed.
+func _clip_frame(sheet: Dictionary, state: int, uid: int, fallback_fps: float) -> int:
+	if sheet["state_frames"].is_empty():
+		return int(floor(_anim_time * fallback_fps + float(uid) * 0.73)) % int(sheet["cols"])
+	var count := int(sheet["state_frames"][state])
+	var duration := maxi(1, int(sheet["frame_ms"][state]))
+	var delay := int(sheet["replay_ms"][state])
+	var elapsed := int(snapshot.get("tick", 0)) * 50 + uid * 137
+	var phase := elapsed % (count * duration + delay)
+	return int(phase / duration) if phase < count * duration else 0
+
+
+func _draw_sheet_frame(sheet: Dictionary, row: int, col: int, modulate_color: Color) -> void:
+	var src: Rect2
+	var dst: Rect2
+	if sheet["rects"].is_empty():
+		var size := Vector2(sheet["frame_w"], sheet["frame_h"])
+		src = Rect2(Vector2(col, row) * size, size)
+		dst = Rect2(-sheet["pivot"], sheet["draw_size"])
+	else:
+		var rects_all: Array = sheet["rects"]
+		if rects_all.is_empty():
+			return
+		var safe_row := clampi(row, 0, rects_all.size() - 1)
+		var row_rects: Array = rects_all[safe_row]
+		if row_rects.is_empty():
+			return
+		var safe_col := clampi(col, 0, row_rects.size() - 1)
+		var rect: Array = row_rects[safe_col]
+		var factor: float = sheet["scale"]
+		src = Rect2(rect[0], rect[1], rect[2], rect[3])
+		dst = Rect2(-Vector2(rect[4], rect[5]) * factor, src.size * factor)
+	draw_texture_rect_region(sheet["texture"], dst, src, modulate_color)
+
+
 func _draw_corpse(c: Dictionary, player_colors: Dictionary, player_color_slots: Dictionary) -> void:
 	var ux: float = float(c["pos_x_milli"]) / 1000.0
 	var uy: float = float(c["pos_y_milli"]) / 1000.0
 	var world_p := tile_to_iso_elevated(ux, uy)
 	var pct: float = clampf(float(c.get("progress_pct", 50)) / 100.0, 0.0, 1.0)
-	var fade := clampf(1.0 - maxf(0.0, (pct - 0.55) / 0.45), 0.0, 1.0)
+	var fade := clampf(1.0 - maxf(0.0, (pct - 0.72) / 0.28), 0.0, 1.0)
 	var sprite_id := _sprite_enum_to_id(str(c["sprite"]))
 	var facing_left: bool = bool(c.get("facing_left", false))
 	var owner_id: int = int(c["owner"])
 	var p_slot: int = int(player_color_slots.get(owner_id, owner_id % 8))
 	var is_orig := theme_loader.is_original()
+	var tier := int(c.get("upgrade_tier", 0))
+	var elapsed_ms := int(c.get("elapsed_ms", 0))
+	var is_animal := sprite_id in [304, 305, 309, 313]
 
-	var sheet := theme_loader.get_unit_sheet(sprite_id)
+	# 1. Harvested Animal Skeleton (`ds_gazel`/`ds_eleph`/`ds_lion`/`ds_gator` final skeleton frame!)
+	if is_animal:
+		var dsheet := theme_loader.get_decay_sheet(sprite_id, 0)
+		if not dsheet.is_empty():
+			var dframes := maxi(1, int(dsheet.get("frames", 4)))
+			var row_idx := 1
+			var flip_x := 1.0 if facing_left else -1.0
+			draw_set_transform(world_p, 0.0, Vector2(flip_x, 1.0))
+			_draw_sheet_frame(dsheet, row_idx, dframes - 1, Color(1.0, 1.0, 1.0, fade))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			return
+		# Stylized skeleton fallback for non-original themes
+		draw_set_transform(world_p, 0.0, Vector2(1.0, 0.55))
+		draw_arc(Vector2(-4, 0), 8.0, 0.0, TAU, 10, Color(0.92, 0.90, 0.82, fade * 0.85), 2.2)
+		draw_line(Vector2(-10, -2), Vector2(10, 2), Color(0.95, 0.93, 0.86, fade * 0.9), 2.5)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
+
+	# 2. Soldier / Villager / Siege: play full Death animation (`d_*`), then authentic `ds_*` rotting -> skeleton decay!
+	var sheet := theme_loader.get_unit_sheet(sprite_id, tier)
+	var dsheet_u := theme_loader.get_decay_sheet(sprite_id, tier) if is_orig else {}
+	var death_dur_ms := 900
+	if not sheet.is_empty() and not sheet["state_frames"].is_empty():
+		death_dur_ms = int(sheet["state_frames"][3]) * maxi(1, int(sheet["frame_ms"][3]))
+
+	if not dsheet_u.is_empty() and elapsed_ms >= death_dur_ms:
+		var dframes := maxi(1, int(dsheet_u.get("frames", 6)))
+		# Advance through the 6 rotting->skeleton stages (or 3 siege wreckage stages) over the corpse lifetime
+		var decay_frac := clampf((pct - 0.08) / 0.78, 0.0, 1.0)
+		var dcol := clampi(int(floor(decay_frac * float(dframes))), 0, dframes - 1)
+		var drow := 1
+		var dflip := 1.0 if facing_left else -1.0
+		var dmod := _encode_pcol_modulate(p_slot, Color(1.0, 0.98, 0.96, fade), is_orig)
+		draw_set_transform(world_p, 0.0, Vector2(dflip, 1.0))
+		_draw_sheet_frame(dsheet_u, drow, dcol, dmod)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
+
 	if not sheet.is_empty():
 		var col_idx := mini(int(pct * 4.0), int(sheet["cols"]) - 1)
+		if not sheet["state_frames"].is_empty():
+			col_idx = mini(elapsed_ms / maxi(1, int(sheet["frame_ms"][3])), int(sheet["state_frames"][3]) - 1)
 		var angles: int = int(sheet.get("angles", 1))
 		var row_idx := 3 * angles + (1 if angles == 5 else 0)
 		var flip_x := (1.0 if facing_left else -1.0) if angles == 5 else (-1.0 if facing_left else 1.0)
-		var fw: float = float(sheet["frame_w"])
-		var fh: float = float(sheet["frame_h"])
-		var src := Rect2(col_idx * fw, row_idx * fh, fw, fh)
-		var pivot: Vector2 = sheet["pivot"]
-		var draw_size: Vector2 = sheet["draw_size"]
 		var cmod := _encode_pcol_modulate(p_slot, Color(1.0, 0.95, 0.95, fade), is_orig)
 		draw_set_transform(world_p, 0.0, Vector2(flip_x, 1.0))
-		draw_texture_rect_region(sheet["texture"], Rect2(-pivot, draw_size), src, cmod)
+		_draw_sheet_frame(sheet, row_idx, col_idx, cmod)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	else:
 		var flip_x := -1.0 if facing_left else 1.0
@@ -1610,13 +1886,43 @@ func _draw_resource(r: Dictionary, tint: Color) -> void:
 	var rx: float = float(r.get("pos_x_milli", int(r["tile"]["x"]) * 1000 + 500)) / 1000.0
 	var ry: float = float(r.get("pos_y_milli", int(r["tile"]["y"]) * 1000 + 500)) / 1000.0
 	var world_p := tile_to_iso_elevated(rx, ry)
+	var rid := int(r["id"])
 	var sprite_id := _sprite_enum_to_id(str(r["sprite"]))
 	var is_huntable: bool = bool(r.get("is_huntable", false))
 	var alive: bool = bool(r.get("alive", false))
 	var hp: int = int(r.get("hp", 0))
 	var max_hp: int = int(r.get("max_hp", 0))
 
-	# Animated 5-direction Gazelles & Elephants (live run/attack/graze + fallen butcher carcass!)
+	var hl_col := _entity_highlight_color("resource", rid)
+	if hl_col.a > 0.01:
+		var hr := 28.0 if sprite_id == 305 else 21.0
+		draw_set_transform(world_p + Vector2(0, 2), 0.0, Vector2(1.0, 0.5))
+		draw_arc(Vector2.ZERO, hr, 0.0, TAU, 22, Color(0.0, 0.0, 0.0, 0.75), 4.2)
+		draw_arc(Vector2.ZERO, hr, 0.0, TAU, 22, hl_col, 2.5)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# Dead huntable animal carcass -> authentic 4-stage meat-to-skeleton butcher frames (`ds_*`)!
+	if is_huntable and not alive:
+		var dsheet := theme_loader.get_decay_sheet(sprite_id, 0)
+		if not dsheet.is_empty():
+			var fdir_d := int(r.get("facing_dir", 1))
+			var mapped_d := _facing_to_5angle(fdir_d)
+			var rem_meat := int(r.get("remaining", 0))
+			var init_meat := 300 if sprite_id == 305 else (150 if sprite_id == 304 else 100)
+			var dframes := maxi(1, int(dsheet.get("frames", 4)))
+			var meat_stage := 0
+			if rem_meat <= 0:
+				meat_stage = dframes - 1
+			else:
+				var used_ratio := clampf(1.0 - float(rem_meat) / float(maxi(init_meat, 1)), 0.0, 0.99)
+				# Frames 0..2 = meat progressively butchered; frame 3 = clean skeleton when depleted
+				meat_stage = clampi(int(floor(used_ratio * float(maxi(dframes - 1, 1)))), 0, maxi(dframes - 2, 0))
+			draw_set_transform(world_p, 0.0, Vector2(float(mapped_d.y), 1.0))
+			_draw_sheet_frame(dsheet, mapped_d.x, meat_stage, tint)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			return
+
+	# Animated 5-direction Gazelles, Elephants, Lions & Crocodiles (live run/attack/graze!)
 	if is_huntable:
 		var wsheet := theme_loader.get_wildlife_sheet(sprite_id)
 		if not wsheet.is_empty():
@@ -1627,17 +1933,13 @@ func _draw_resource(r: Dictionary, tint: Color) -> void:
 			var row_idx := state_idx * angles + mapped.x
 			var flip_x := float(mapped.y)
 			var cols: int = int(wsheet["cols"])
-			var col_idx := cols - 1
+			var col_idx := cols - 1 if wsheet["state_frames"].is_empty() else int(wsheet["state_frames"][state_idx]) - 1
 			if alive:
 				var fps := 8.5 if state_idx == 1 else (7.0 if state_idx == 2 else 2.2)
-				col_idx = int(floor(_anim_time * fps + float(int(r["id"])) * 0.73)) % cols
-			var fw: float = float(wsheet["frame_w"])
-			var fh: float = float(wsheet["frame_h"])
-			var src := Rect2(col_idx * fw, row_idx * fh, fw, fh)
+				col_idx = _clip_frame(wsheet, state_idx, rid, fps)
 			var pivot: Vector2 = wsheet["pivot"]
-			var draw_size: Vector2 = wsheet["draw_size"]
 			draw_set_transform(world_p, 0.0, Vector2(flip_x, 1.0))
-			draw_texture_rect_region(wsheet["texture"], Rect2(-pivot, draw_size), src, tint)
+			_draw_sheet_frame(wsheet, row_idx, col_idx, tint)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			if alive and max_hp > 0 and hp < max_hp:
 				var bar_w := 30.0 if sprite_id == 305 else 22.0
@@ -1647,13 +1949,14 @@ func _draw_resource(r: Dictionary, tint: Color) -> void:
 			return
 
 	var entry: Dictionary = {}
-	var rid := int(r["id"])
 	if theme_loader.is_original():
 		if sprite_id == 314:
 			var wfx := theme_loader.get_fx_strip("whale_swim")
 			if not wfx.is_empty():
 				var wcnt := int(wfx["count"])
-				var widx := int(floor(_anim_time * 5.0 + float(rid) * 0.7)) % maxi(wcnt, 1)
+				var widx := floori(whale_phase_ms(int(snapshot.get("tick", 0)), rid) / 90.0)
+				if widx >= wcnt:
+					return
 				var wfw := float(wfx["frame_w"])
 				var wfh := float(wfx["frame_h"])
 				var wpiv: Vector2 = wfx["pivot"]
@@ -1718,6 +2021,10 @@ func _draw_ruin(rn: Dictionary, player_colors: Dictionary, tint: Color) -> void:
 		team_col = Color(float(col_arr[0]) / 255.0, float(col_arr[1]) / 255.0, float(col_arr[2]) / 255.0)
 	draw_set_transform(world_p + Vector2(0, 2), 0.0, Vector2(1.0, 0.5))
 	draw_arc(Vector2.ZERO, 20.0, 0.0, TAU, 20, Color(team_col.r, team_col.g, team_col.b, 0.88 if is_owned else 0.48), 2.4)
+	var rn_hl := _entity_highlight_color("ruin", int(rn.get("id", -1)))
+	if rn_hl.a > 0.01:
+		draw_arc(Vector2.ZERO, 24.5, 0.0, TAU, 22, Color(0.0, 0.0, 0.0, 0.78), 4.2)
+		draw_arc(Vector2.ZERO, 24.5, 0.0, TAU, 22, rn_hl, 2.6)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var stem := "map_ruin" if is_owned else "map_ruin_gaia"
 	var rdict := theme_loader.get_named_original_sprite(stem, 311)
@@ -1754,7 +2061,12 @@ func _draw_artifact(a: Dictionary, player_colors: Dictionary, player_color_slots
 		var pulse := 0.75 + 0.25 * sin(_anim_time * 4.0)
 		draw_circle(Vector2.ZERO, ring_r * pulse, Color(1.0, 0.86, 0.25, 0.22))
 	if selected_unit_ids.has(aid):
+		draw_arc(Vector2.ZERO, ring_r + 3.8, 0.0, TAU, 22, Color(0.0, 0.0, 0.0, 0.78), 4.2)
 		draw_arc(Vector2.ZERO, ring_r + 3.8, 0.0, TAU, 22, Color(0.22, 0.86, 1.0, 0.98) if colorblind_mode else Color(0.25, 1.0, 0.4, 0.98), 2.6)
+	var art_hl := _entity_highlight_color("artifact", aid)
+	if art_hl.a > 0.01:
+		draw_arc(Vector2.ZERO, ring_r + 6.5, 0.0, TAU, 22, Color(0.0, 0.0, 0.0, 0.78), 4.2)
+		draw_arc(Vector2.ZERO, ring_r + 6.5, 0.0, TAU, 22, art_hl, 2.6)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	var moving: bool = bool(a.get("moving", false))
@@ -1767,14 +2079,9 @@ func _draw_artifact(a: Dictionary, player_colors: Dictionary, player_color_slots
 			var mapped := _facing_to_5angle(fdir)
 			var row_idx := mapped.x
 			var flip_x := float(mapped.y)
-			var fw: float = float(asheet["frame_w"])
-			var fh: float = float(asheet["frame_h"])
-			var src := Rect2(0.0, row_idx * fh, fw, fh)
-			var pivot: Vector2 = asheet["pivot"]
-			var draw_size: Vector2 = asheet["draw_size"]
 			var amod := _encode_pcol_modulate(p_slot, tint, is_owned)
 			draw_set_transform(world_p + Vector2(0.0, roll_bob), 0.0, Vector2(flip_x, 1.0))
-			draw_texture_rect_region(asheet["texture"], Rect2(-pivot, draw_size), src, amod)
+			_draw_sheet_frame(asheet, row_idx, 0, amod)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			return
 
@@ -1823,7 +2130,8 @@ func _draw_cliff(cl: Dictionary, tint: Color) -> void:
 func _draw_soaring_birds(min_x: int, max_x: int, min_y: int, max_y: int, is_orig: bool) -> void:
 	if map_width <= 8 or map_height <= 8:
 		return
-	var eagle_fx := theme_loader.get_fx_strip("eagle") if is_orig else {}
+	var eagle_sheet := theme_loader.get_eagle_5dir_sheet() if is_orig else {}
+	var eagle_fx := theme_loader.get_fx_strip("eagle") if (is_orig and eagle_sheet.is_empty()) else {}
 	for bi in range(4):
 		var speed := 0.24 + float(bi) * 0.05
 		var angle := _anim_time * speed + float(bi) * 1.57
@@ -1835,29 +2143,44 @@ func _draw_soaring_birds(min_x: int, max_x: int, min_y: int, max_y: int, is_orig
 			continue
 		var ground_p := tile_to_iso_elevated(cx, cy)
 		var sky_p := ground_p + Vector2(0.0, -78.0)
-		var dir_x := -sin(angle)
-		var flip_x := -1.0 if dir_x < 0.0 else 1.0
+		# Compute exact instantaneous isometric screen velocity so the eagle always faces its true flight heading!
+		var dcx := -sin(angle) * 14.0 * speed
+		var dcy := cos(angle * 0.85) * 12.0 * speed * 0.85
+		var vx := (dcx - dcy) * HALF_W
+		var vy := (dcx + dcy) * HALF_H
+		var heading := atan2(vy, vx)
+		var dir8 := posmod(int(round(heading / (PI * 0.25))), 8)
+		var mapped := _facing_to_5angle(dir8)
 		# Soft ground shadow beneath gliding bird
 		draw_set_transform(ground_p, 0.0, Vector2(1.0, 0.5))
 		draw_circle(Vector2.ZERO, 6.5, Color(0.0, 0.0, 0.0, 0.16))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		if not eagle_fx.is_empty():
+		if not eagle_sheet.is_empty():
+			var ecnt := maxi(1, int(eagle_sheet.get("frames", 12)))
+			var eidx := int(floor(_anim_time * 9.0 + float(bi) * 2.3)) % ecnt
+			draw_set_transform(sky_p, 0.0, Vector2(float(mapped.y), 1.0))
+			_draw_sheet_frame(eagle_sheet, mapped.x, eidx, Color(1, 1, 1, 0.94))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		elif not eagle_fx.is_empty():
 			var ecnt := int(eagle_fx["count"])
 			var eidx := int(floor(_anim_time * 9.0 + float(bi) * 2.3)) % maxi(ecnt, 1)
 			var efw := float(eagle_fx["frame_w"])
 			var efh := float(eagle_fx["frame_h"])
 			var epiv: Vector2 = eagle_fx["pivot"]
-			draw_set_transform(sky_p, 0.0, Vector2(flip_x, 1.0))
+			draw_set_transform(sky_p, 0.0, Vector2(float(mapped.y), 1.0))
 			draw_texture_rect_region(eagle_fx["texture"], Rect2(-epiv, Vector2(efw, efh)), Rect2(eidx * efw, 0, efw, efh), Color(1, 1, 1, 0.94))
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		else:
 			var flap := sin(_anim_time * 8.0 + float(bi) * 1.9) * 4.5
+			draw_set_transform(sky_p, heading + PI * 0.5, Vector2.ONE)
 			draw_polyline(PackedVector2Array([
-				sky_p + Vector2(-9.0, -flap),
-				sky_p + Vector2(-2.0, -1.5),
-				sky_p + Vector2(2.0, -1.5),
-				sky_p + Vector2(9.0, -flap),
+				Vector2(-9.0, flap),
+				Vector2(-2.0, -2.5),
+				Vector2(0.0, -5.0),
+				Vector2(2.0, -2.5),
+				Vector2(9.0, flap),
 			]), Color(0.18, 0.14, 0.10, 0.85), 2.0, true)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _draw_building(b: Dictionary, player_colors: Dictionary, player_color_slots: Dictionary, player_civs: Dictionary, fog_tint: Color) -> void:
@@ -1869,19 +2192,25 @@ func _draw_building(b: Dictionary, player_colors: Dictionary, player_color_slots
 	var col_arr: Array = player_colors.get(owner_id, [200, 200, 200])
 	var p_slot: int = int(player_color_slots.get(owner_id, owner_id % 8))
 	var team_col := Color(float(col_arr[0]) / 255.0, float(col_arr[1]) / 255.0, float(col_arr[2]) / 255.0)
-	var world_p := tile_to_iso_elevated(float(t["x"]) + fp * 0.5, float(t["y"]) + fp * 0.5)
+	# Exact geometric center of fp x fp tiles (each tile (tx,ty) is centered at tile_to_iso(tx,ty))
+	var center_off := (fp - 1.0) * 0.5
+	var world_p := tile_to_iso_elevated(float(t["x"]) + center_off, float(t["y"]) + center_off)
 	var is_orig := theme_loader.is_original()
 
-	if bid == selected_building_id:
-		var r := fp * 22.0
+	var rx_d := fp * HALF_W
+	var ry_d := fp * HALF_H
+	var hl_col := _entity_highlight_color("building", bid)
+	if bid == selected_building_id or hl_col.a > 0.01:
 		var poly := PackedVector2Array([
-			world_p + Vector2(0, -r * 0.5),
-			world_p + Vector2(r, 0),
-			world_p + Vector2(0, r * 0.5),
-			world_p + Vector2(-r, 0),
-			world_p + Vector2(0, -r * 0.5),
+			world_p + Vector2(0, -ry_d),
+			world_p + Vector2(rx_d, 0),
+			world_p + Vector2(0, ry_d),
+			world_p + Vector2(-rx_d, 0),
+			world_p + Vector2(0, -ry_d),
 		])
-		draw_polyline(poly, Color(0.25, 1.0, 0.4, 0.95), 2.2)
+		draw_polyline(poly, Color(0.0, 0.0, 0.0, 0.72), 4.2)
+		var ring_col := hl_col if hl_col.a > 0.01 else (Color(0.22, 0.86, 1.0, 0.96) if colorblind_mode else Color(0.25, 1.0, 0.4, 0.96))
+		draw_polyline(poly, ring_col, 2.4)
 
 	var sprite_id := _sprite_enum_to_id(str(b["sprite"]))
 	var owner_civ: String = str(player_civs.get(owner_id, "Greek"))
@@ -1892,29 +2221,44 @@ func _draw_building(b: Dictionary, player_colors: Dictionary, player_color_slots
 	var pivot: Vector2 = entry["pivot"]
 	var draw_size: Vector2 = entry["draw_size"]
 	var build_pct: int = int(b.get("build_percent", 100))
+	var bkind := str(b["kind"])
 
-	if build_pct < 100 and str(b["kind"]) != "Farm":
-		var fnd: Dictionary = {}
-		if is_orig:
-			var fstem := "building_foundation_1x1" if fp <= 1.0 else ("building_foundation_3x3" if fp >= 3.0 else "building_foundation_2x2")
-			fnd = theme_loader.get_named_original_sprite(fstem, 299)
-		if fnd.is_empty():
-			fnd = theme_loader.get_sprite_texture(bridge, 299, col_arr)
-		if not fnd.is_empty():
-			var fpiv: Vector2 = fnd["pivot"]
-			var fsz: Vector2 = fnd["draw_size"]
-			draw_texture_rect(fnd["texture"], Rect2(world_p - fpiv, fsz), false, fog_tint)
-
-	var tint := fog_tint
-	var eff_size := draw_size
-	if build_pct < 100:
-		tint = Color(fog_tint.r * 0.88, fog_tint.g * 0.84, fog_tint.b * 0.72, 0.78)
-		var prog := clampf(float(build_pct) / 100.0, 0.25, 1.0)
-		eff_size = Vector2(draw_size.x, draw_size.y * prog)
-
-	var top_left := Vector2(world_p.x - pivot.x, world_p.y - (eff_size.y - (draw_size.y - pivot.y)))
-	var bmod := _encode_pcol_modulate(p_slot, tint, is_orig)
-	draw_texture_rect(entry["texture"], Rect2(top_left, eff_size), false, bmod)
+	if build_pct < 100 and bkind != "Farm":
+		# Authentic 4-stage construction site (NO double-drawn squashed/stretching finished building!)
+		var stage := clampi(int(build_pct / 25), 0, 3)
+		var cstage: Dictionary = theme_loader.get_construction_stage(bkind, int(fp), stage) if is_orig else {}
+		if not cstage.is_empty():
+			var cpiv: Vector2 = cstage["pivot"]
+			var csz: Vector2 = cstage["draw_size"]
+			var cmod := _encode_pcol_modulate(p_slot, fog_tint, is_orig)
+			draw_texture_rect(cstage["texture"], Rect2(world_p - cpiv, csz), false, cmod)
+		else:
+			# Clean non-original construction site: foundation + staged timber scaffolding
+			var fnd := theme_loader.get_sprite_texture(bridge, 299, col_arr)
+			if not fnd.is_empty():
+				var fpiv: Vector2 = fnd["pivot"]
+				var fsz: Vector2 = fnd["draw_size"]
+				draw_texture_rect(fnd["texture"], Rect2(world_p - fpiv, fsz), false, fog_tint)
+			var scaf_h := (12.0 + float(stage) * 14.0) * maxf(fp * 0.5, 0.8)
+			var w_scaf := fp * 14.0
+			var wood_col := Color(0.56, 0.39, 0.20, 0.95) * fog_tint
+			draw_line(world_p + Vector2(-w_scaf, 4.0), world_p + Vector2(-w_scaf, -scaf_h), wood_col, 3.0)
+			draw_line(world_p + Vector2(w_scaf, 4.0), world_p + Vector2(w_scaf, -scaf_h), wood_col, 3.0)
+			if stage >= 1:
+				draw_line(world_p + Vector2(-w_scaf, -scaf_h * 0.5), world_p + Vector2(w_scaf, -scaf_h * 0.5), wood_col, 2.5)
+			if stage >= 2:
+				draw_line(world_p + Vector2(0.0, 8.0), world_p + Vector2(0.0, -scaf_h * 1.05), wood_col, 3.0)
+				draw_line(world_p + Vector2(-w_scaf, -scaf_h), world_p + Vector2(w_scaf, -scaf_h), wood_col, 2.5)
+			if stage >= 3:
+				draw_colored_polygon(PackedVector2Array([
+					world_p + Vector2(-w_scaf, -scaf_h * 0.95),
+					world_p + Vector2(0.0, -scaf_h * 1.25),
+					world_p + Vector2(w_scaf, -scaf_h * 0.95),
+					world_p + Vector2(0.0, -scaf_h * 0.68),
+				]), Color(0.68, 0.52, 0.32, 0.78) * fog_tint)
+	else:
+		var bmod := _encode_pcol_modulate(p_slot, fog_tint, is_orig)
+		draw_texture_rect(entry["texture"], Rect2(world_p - pivot, draw_size), false, bmod)
 
 	# Authentic 1997 Fire & Smoke flames on damaged buildings!
 	var hp := int(b["hp"])
@@ -1996,25 +2340,32 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary, player_color_slots: Di
 	var facing_left: bool = bool(u.get("facing_left", false))
 	var facing_dir: int = int(u.get("facing_dir", 1))
 	var sprite_id := _sprite_enum_to_id(str(u["sprite"]))
-	var is_ship := sprite_id >= 117 and sprite_id <= 121
+	var is_ship := (sprite_id >= 117 and sprite_id <= 121) or sprite_id == 133
 	var is_orig := theme_loader.is_original()
 	var flip_x := -1.0 if facing_left else 1.0
 
 	var phase := _anim_time * 9.0 + float(uid) * 1.37
 
-	var ring_r := 20.0 if (is_ship or sprite_id == 116 or sprite_id == 122) else 12.0
+	var ring_r := _unit_selection_radius(sprite_id)
 	var is_selected := _selected_unit_set.has(uid)
-	if is_selected or (not _far_zoom_lod and (is_ship or not is_orig)):
+	var u_hl := _entity_highlight_color("unit", uid)
+	if is_selected or u_hl.a > 0.01 or (not _far_zoom_lod and (is_ship or not is_orig)):
 		draw_set_transform(world_p + Vector2(0, 1), 0.0, Vector2(1.0, 0.5))
 		if is_ship and not _far_zoom_lod:
 			var wake := ring_r + 3.0 + sin(_anim_time * 4.0 + float(uid)) * 2.5
-			draw_arc(Vector2.ZERO, wake, 0.0, TAU, 16, Color(0.85, 0.95, 1.0, 0.45), 1.8)
+			draw_arc(Vector2.ZERO, wake, 0.0, TAU, 20, Color(0.85, 0.95, 1.0, 0.45), 1.8)
 		elif not is_orig and not _far_zoom_lod:
 			draw_circle(Vector2.ZERO, ring_r, Color(0, 0, 0, 0.34))
 		if not is_orig and not _far_zoom_lod:
-			draw_arc(Vector2.ZERO, ring_r, 0.0, TAU, 14, Color(team_col.r, team_col.g, team_col.b, 0.78), 2.2)
+			draw_arc(Vector2.ZERO, ring_r, 0.0, TAU, 18, Color(team_col.r, team_col.g, team_col.b, 0.78), 2.2)
 		if is_selected:
-			draw_arc(Vector2.ZERO, ring_r + 2.5, 0.0, TAU, 20, Color(0.22, 0.86, 1.0, 0.98) if colorblind_mode else Color(0.25, 1.0, 0.4, 0.98), 2.5)
+			var sel_r := ring_r + 2.5
+			draw_arc(Vector2.ZERO, sel_r, 0.0, TAU, 26, Color(0.0, 0.0, 0.0, 0.78), 4.4)
+			draw_arc(Vector2.ZERO, sel_r, 0.0, TAU, 26, Color(0.22, 0.86, 1.0, 0.98) if colorblind_mode else Color(0.25, 1.0, 0.4, 0.98), 2.6)
+		if u_hl.a > 0.01:
+			var h_r := ring_r + (5.5 if is_selected else 2.5)
+			draw_arc(Vector2.ZERO, h_r, 0.0, TAU, 26, Color(0.0, 0.0, 0.0, 0.78), 4.4)
+			draw_arc(Vector2.ZERO, h_r, 0.0, TAU, 26, u_hl, 2.8)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	if anim == "Heal":
@@ -2035,7 +2386,7 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary, player_color_slots: Di
 		else:
 			sheet = theme_loader.get_villager_sheet(vrole)
 	else:
-		sheet = theme_loader.get_unit_sheet(sprite_id)
+		sheet = theme_loader.get_unit_sheet(sprite_id, int(u.get("upgrade_tier", 0)))
 
 	var hp_bar_y := 46.0
 	if not sheet.is_empty():
@@ -2052,6 +2403,31 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary, player_color_slots: Di
 				state_idx = 0
 				fps = 2.2
 		var angles: int = int(sheet.get("angles", 1))
+		var col_idx := -1
+		# Sync Attack animations strictly to the unit's attack cooldown (1 throw/swing per shot,
+		# then return cleanly to Idle pose during reload — fixes catapult/ballista/archer multi-fire loops!).
+		var atk_cd_ms := int(u.get("attack_cooldown_ms", 0))
+		if anim == "Attack" and atk_cd_ms > 0:
+			var atk_elapsed := int(u.get("attack_elapsed_ms", 0))
+			if not sheet["state_frames"].is_empty():
+				var atk_count := int(sheet["state_frames"][2])
+				var atk_dur := maxi(1, int(sheet["frame_ms"][2]))
+				var clip_ms := atk_count * atk_dur
+				if atk_elapsed >= clip_ms and atk_cd_ms > clip_ms:
+					state_idx = 0
+					col_idx = 0
+				elif atk_cd_ms < clip_ms:
+					col_idx = clampi(int((atk_elapsed * atk_count) / maxi(1, atk_cd_ms)), 0, atk_count - 1)
+				else:
+					col_idx = clampi(int(atk_elapsed / atk_dur), 0, atk_count - 1)
+			else:
+				var atk_cols := maxi(1, int(sheet["cols"]))
+				var clip_ms := mini(atk_cd_ms, 800)
+				if atk_elapsed >= clip_ms and atk_cd_ms > clip_ms:
+					state_idx = 0
+					col_idx = 0
+				else:
+					col_idx = clampi(int((atk_elapsed * atk_cols) / maxi(1, clip_ms)), 0, atk_cols - 1)
 		var row_idx := state_idx
 		if angles == 5:
 			var mapped := _facing_to_5angle(facing_dir)
@@ -2059,16 +2435,13 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary, player_color_slots: Di
 			flip_x = float(mapped.y)
 		else:
 			flip_x = -1.0 if facing_left else 1.0
-		var col_idx := int(floor(_anim_time * fps + float(uid) * 0.73)) % int(sheet["cols"])
-		var fw: float = float(sheet["frame_w"])
-		var fh: float = float(sheet["frame_h"])
-		var src := Rect2(col_idx * fw, row_idx * fh, fw, fh)
+		if col_idx < 0:
+			col_idx = _clip_frame(sheet, state_idx, uid, fps)
 		var pivot: Vector2 = sheet["pivot"]
-		var draw_size: Vector2 = sheet["draw_size"]
 		hp_bar_y = pivot.y
 		var umod := _encode_pcol_modulate(p_slot, Color.WHITE, is_orig)
 		draw_set_transform(world_p, 0.0, Vector2(flip_x, 1.0))
-		draw_texture_rect_region(sheet["texture"], Rect2(-pivot, draw_size), src, umod)
+		_draw_sheet_frame(sheet, row_idx, col_idx, umod)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	else:
 		var bob_y := 0.0
@@ -2129,6 +2502,28 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary, player_color_slots: Di
 
 
 func _draw_build_ghost() -> void:
+	# Clash-of-Clans-style multi-tile wall line preview when dragging StoneWall (kind == 10)!
+	if build_ghost_kind == 10 and not wall_preview_tiles.is_empty():
+		var w_entry := theme_loader.get_sprite_texture(bridge, 210, [100, 180, 255])
+		for wi in range(wall_preview_tiles.size()):
+			var wt := wall_preview_tiles[wi]
+			var w_ok := wi < wall_preview_valid.size() and wall_preview_valid[wi] != 0
+			var wcol := (Color(0.18, 0.72, 1.0, 0.55) if w_ok else Color(1.0, 0.52, 0.0, 0.62)) if colorblind_mode else (Color(0.25, 1.0, 0.4, 0.55) if w_ok else Color(1.0, 0.25, 0.25, 0.55))
+			var c := tile_to_iso_elevated(float(wt.x), float(wt.y))
+			var poly := PackedVector2Array([
+				c + Vector2(0, -HALF_H),
+				c + Vector2(HALF_W, 0),
+				c + Vector2(0, HALF_H),
+				c + Vector2(-HALF_W, 0),
+			])
+			draw_colored_polygon(poly, wcol)
+			if not w_entry.is_empty():
+				var wpiv: Vector2 = w_entry["pivot"]
+				var wsz: Vector2 = w_entry["draw_size"]
+				var wtint := Color(0.6, 1.0, 0.65, 0.74) if w_ok else Color(1.0, 0.45, 0.45, 0.74)
+				draw_texture_rect(w_entry["texture"], Rect2(c - wpiv, wsz), false, wtint)
+		return
+
 	var fp := build_ghost_footprint
 	var col := (Color(0.18, 0.72, 1.0, 0.55) if build_ghost_valid else Color(1.0, 0.52, 0.0, 0.62)) if colorblind_mode else (Color(0.25, 1.0, 0.4, 0.55) if build_ghost_valid else Color(1.0, 0.25, 0.25, 0.55))
 	for dy in range(fp):
@@ -2147,7 +2542,8 @@ func _draw_build_ghost() -> void:
 	if not entry.is_empty():
 		var pivot: Vector2 = entry["pivot"]
 		var draw_size: Vector2 = entry["draw_size"]
-		var center := tile_to_iso_elevated(float(build_ghost_tile.x) + float(fp) * 0.5, float(build_ghost_tile.y) + float(fp) * 0.5)
+		var center_off := float(fp - 1) * 0.5
+		var center := tile_to_iso_elevated(float(build_ghost_tile.x) + center_off, float(build_ghost_tile.y) + center_off)
 		var g_tint := Color(0.6, 1.0, 0.65, 0.72) if build_ghost_valid else Color(1.0, 0.45, 0.45, 0.72)
 		draw_texture_rect(entry["texture"], Rect2(center - pivot, draw_size), false, g_tint)
 

@@ -37,6 +37,7 @@ mod tests {
             cheats_enabled: true,
             auto_reseed_allowed: true,
             map_generator: MapGeneratorStyle::ModernNoise,
+            fixed_positions: false,
             ticks_per_turn: 2,
             turn_delay: 2,
             players: vec![MatchPlayerConfig {

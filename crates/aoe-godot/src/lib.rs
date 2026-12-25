@@ -23,6 +23,12 @@ unsafe impl ExtensionLibrary for AoeExtension {}
 
 #[derive(serde::Deserialize)]
 struct SkirmishSetupJson {
+    #[serde(default)]
+    template_json: String,
+    #[serde(default)]
+    orders_json: String,
+    #[serde(default)]
+    personality: Option<aoe_sim::skirmish::Personality>,
     #[serde(default = "default_map_size")]
     map_size: i32,
     #[serde(default)]
@@ -61,6 +67,8 @@ struct SkirmishSetupJson {
     map_generator: i32, // 0 = Original1997, 1 = ModernNoise
     #[serde(default)]
     fill_with_ai: bool,
+    #[serde(default)]
+    fixed_positions: bool,
 }
 
 const fn default_cheats_enabled() -> bool {
@@ -94,6 +102,8 @@ const fn default_seed() -> u64 {
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 struct LocalReplayFile {
+    #[serde(default)]
+    local: aoe_sim::skirmish::LocalSetup,
     init: MatchInit,
     turns: Vec<TurnBundle>,
 }
@@ -110,6 +120,7 @@ pub struct AoeGameBridge {
     net: Option<ThreadedNetClient>,
     lockstep: LockstepBuffer,
     assets: DummyPixelProvider,
+    replay_local: aoe_sim::skirmish::LocalSetup,
     replay_init: Option<MatchInit>,
     replay_recorded: Vec<TurnBundle>,
     replay_mode: bool,
@@ -130,6 +141,7 @@ impl INode for AoeGameBridge {
             net: None,
             lockstep: LockstepBuffer::new(),
             assets: DummyPixelProvider::new(),
+            replay_local: Default::default(),
             replay_init: None,
             replay_recorded: Vec::new(),
             replay_mode: false,
@@ -155,6 +167,9 @@ impl AoeGameBridge {
     fn start_skirmish_json(&mut self, config_json: GString) {
         let cfg: SkirmishSetupJson =
             serde_json::from_str(&config_json.to_string()).unwrap_or(SkirmishSetupJson {
+                template_json: String::new(),
+                orders_json: String::new(),
+                personality: None,
                 map_size: 1,
                 map_type: 0,
                 player_count: 4,
@@ -174,11 +189,21 @@ impl AoeGameBridge {
                 auto_reseed_allowed: true,
                 map_generator: 1,
                 fill_with_ai: false,
+                fixed_positions: false,
             });
 
-        let map_size = map_size_from_index(cfg.map_size);
+        use aoe_sim::skirmish::{AiController, LocalSetup, OrderCatalog, Scenario};
+        let template = serde_json::from_str::<Scenario>(&cfg.template_json).ok().filter(Scenario::valid);
+        let catalog = serde_json::from_str::<OrderCatalog>(&cfg.orders_json).unwrap_or_default();
+        let limit = template.as_ref().map_or(8, Scenario::slots);
+        let map_size = match template.as_ref().map(|m| m.side) {
+            Some(120) => MapSize::Medium,
+            Some(144) => MapSize::Large,
+            Some(200) => MapSize::Huge,
+            _ => map_size_from_index(cfg.map_size),
+        };
         let map_type = map_type_from_index(cfg.map_type);
-        let count = cfg.player_count.clamp(1, 8) as u8;
+        let count = cfg.player_count.clamp(1, limit as i32) as u8;
         let ai_diff = ai_difficulty_from_index(cfg.ai_difficulty);
         let player_civ = civ_from_index(cfg.player_civ);
         let player_color_idx = (cfg.player_color.clamp(0, 7)) as usize;
@@ -219,6 +244,8 @@ impl AoeGameBridge {
                 };
                 let civ = if i == 0 {
                     player_civ
+                } else if !catalog.is_empty() {
+                    CivilizationId::ALL[(player_civ as usize + usize::from(i)) % 12]
                 } else {
                     ai_civs[usize::from(i - 1) % ai_civs.len()]
                 };
@@ -255,12 +282,23 @@ impl AoeGameBridge {
             cheats_enabled: cfg.cheats_enabled,
             auto_reseed_allowed: cfg.auto_reseed_allowed,
             map_generator: map_generator_from_index(cfg.map_generator),
+            fixed_positions: cfg.fixed_positions,
             ticks_per_turn: 2,
             turn_delay: 0,
             players,
         };
 
-        let world = SimWorld::new(&init);
+        let mut local = LocalSetup { map: template, ..Default::default() };
+        for player in init.players.iter().filter(|p| p.is_ai) {
+            if let Some(orders) = catalog.get(&player.civ).filter(|v| !v.is_empty()) {
+                let index = init.seed.wrapping_add(u64::from(player.player_id)) % orders.len() as u64;
+                let mut order = orders[index as usize].clone();
+                order.personality.clone_from(&cfg.personality);
+                local.controllers.insert(player.player_id, AiController::Classic(order));
+            }
+        }
+        let world = SimWorld::new_local(&init, &local);
+        self.replay_local = local;
         self.world = Some(world);
         self.local_player_id = 0;
         self.is_multiplayer = false;
@@ -443,6 +481,9 @@ impl AoeGameBridge {
     fn create_lobby_json(&self, name: GString, config_json: GString) -> bool {
         let cfg: SkirmishSetupJson =
             serde_json::from_str(&config_json.to_string()).unwrap_or(SkirmishSetupJson {
+                template_json: String::new(),
+                orders_json: String::new(),
+                personality: None,
                 map_size: 2,
                 map_type: 0,
                 player_count: 8,
@@ -462,6 +503,7 @@ impl AoeGameBridge {
                 auto_reseed_allowed: true,
                 map_generator: 1,
                 fill_with_ai: false,
+                fixed_positions: false,
             });
         self.send_net(ClientMessage::CreateLobby {
             config: LobbyConfig {
@@ -482,6 +524,7 @@ impl AoeGameBridge {
                 auto_reseed_allowed: cfg.auto_reseed_allowed,
                 map_generator: map_generator_from_index(cfg.map_generator),
                 fill_with_ai: cfg.fill_with_ai,
+                fixed_positions: cfg.fixed_positions,
             },
         })
     }
@@ -639,6 +682,7 @@ impl AoeGameBridge {
                             self.lockstep = LockstepBuffer::new();
                             self.is_multiplayer = true;
                             self.turn_delay = u64::from(init.turn_delay);
+                            self.replay_local = Default::default();
                             self.replay_init = Some(init.clone());
                             self.replay_recorded.clear();
                             self.replay_mode = false;
@@ -841,10 +885,124 @@ impl AoeGameBridge {
 
     #[func]
     fn issue_research_tech(&mut self, building_id: i32, tech_idx: i32) {
-        self.dispatch_command(PlayerCommand::ResearchTech {
+        if let Some(&tech) = TechId::ALL.get(tech_idx as usize) {
+            self.dispatch_command(PlayerCommand::ResearchTech {
+                building_id: building_id as u32,
+                tech,
+            });
+        }
+    }
+
+    #[func]
+    fn issue_cancel_research(&mut self, building_id: i32) {
+        self.dispatch_command(PlayerCommand::CancelResearch {
             building_id: building_id as u32,
-            tech: tech_from_index(tech_idx),
         });
+    }
+
+    /// A negative building ID requests the complete technology overview.
+    #[func]
+    fn get_production_json(&self, building_id: i32) -> GString {
+        use aoe_protocol::sim_types::Age;
+        use aoe_sim::data::{
+            age_buildings, can_train, civ_allows_unit, civ_unit_cost, tech_stats,
+            unit_display_name, unit_stats,
+        };
+        use aoe_sim::research::Research;
+        use serde_json::json;
+        let pid = self.local_player_id;
+        let Some(w) = &self.world else {
+            return "[]".into();
+        };
+        let Some(p) = w.players.get(&pid) else {
+            return "[]".into();
+        };
+        let host = u32::try_from(building_id).ok();
+        let building = host.and_then(|id| w.buildings.get(&id));
+        if host.is_some() && building.is_none_or(|b| b.owner != pid || !b.is_complete()) {
+            return "[]".into();
+        }
+        let mut rows = Vec::new();
+        if let Some(b) = building {
+            for index in 0..=24 {
+                let unit = unit_kind_from_index(index);
+                if !can_train(b.kind, unit)
+                    || aoe_sim::data::replaced_unit(unit, &p.techs).is_some()
+                {
+                    continue;
+                }
+                let stats = unit_stats(unit);
+                let cost = civ_unit_cost(p.civ, unit);
+                let required = stats
+                    .required_tech
+                    .filter(|&t| !p.has_tech(t))
+                    .map(|t| tech_stats(t).name);
+                let status = if !w.full_tech_tree && !civ_allows_unit(p.civ, unit) {
+                    "Unavailable"
+                } else if p.age < stats.required_age {
+                    "MissingAge"
+                } else if required.is_some() {
+                    "MissingTech"
+                } else if b.research.is_some() {
+                    "Busy"
+                } else if w.player_population(pid) >= w.player_pop_capacity(pid) {
+                    "Population"
+                } else if !p.can_afford(cost) {
+                    "Unaffordable"
+                } else {
+                    "Ready"
+                };
+                rows.push(json!({
+                    "unit": unit, "index": index, "name": unit_display_name(unit, &p.techs),
+                    "cost": cost, "age": stats.required_age, "status": status,
+                    "seconds": if p.steroids_mode { 0.05 } else { f64::from(stats.train_ticks) / 20.0 },
+                    "missing": required.into_iter().collect::<Vec<_>>(),
+                }));
+            }
+        }
+        let targets = [Age::Tool, Age::Bronze, Age::Iron]
+            .into_iter()
+            .map(Research::Advance)
+            .chain(TechId::ALL.into_iter().map(Research::Tech));
+        for target in targets {
+            let stats = target.stats();
+            if building.is_some_and(|b| b.kind != stats.building) {
+                continue;
+            }
+            let (index, tech) = match target {
+                Research::Tech(t) => (t as i32, Some(t)),
+                Research::Advance(_) => {
+                    if building.is_some() && stats.required_age != p.age {
+                        continue;
+                    }
+                    (-1, None)
+                }
+            };
+            let missing: Vec<_> = stats
+                .requires
+                .iter()
+                .filter(|&&id| !p.has_tech(id))
+                .map(|&id| tech_stats(id).name)
+                .collect();
+            let choices = if tech.is_none() {
+                age_buildings(stats.required_age)
+            } else {
+                &[]
+            };
+            let built: Vec<_> = choices.iter().filter(|&&k| w.completed(pid, k)).collect();
+            let active = w
+                .buildings
+                .values()
+                .find(|b| b.owner == pid && b.research.is_some_and(|r| r.target == target));
+            rows.push(json!({
+                "tech": tech, "index": index, "name": stats.name, "building": stats.building,
+                "cost": stats.cost, "seconds": if p.steroids_mode { 0.05 } else { f64::from(stats.seconds) },
+                "age": stats.required_age, "icon": stats.icon.map(|i| format!("tech_{i}")).unwrap_or_default(),
+                "status": w.research_status(pid, host, target), "missing": missing,
+                "choices": choices, "built": built, "active": active.map(|b| b.id),
+            }));
+        }
+        GString::from(&json!(rows).to_string())
     }
 
     #[func]
@@ -934,35 +1092,16 @@ impl AoeGameBridge {
         let cost = aoe_sim::data::civ_building_cost(p.civ, kind);
         let age_name = |a: aoe_protocol::sim_types::Age| -> &'static str {
             match a {
-                aoe_protocol::sim_types::Age::Stone => "Steinzeit",
-                aoe_protocol::sim_types::Age::Tool => "Werkzeugzeit",
+                aoe_protocol::sim_types::Age::Stone => "Altsteinzeit",
+                aoe_protocol::sim_types::Age::Tool => "Jungsteinzeit",
                 aoe_protocol::sim_types::Age::Bronze => "Bronzezeit",
                 aoe_protocol::sim_types::Age::Iron => "Eisenzeit",
             }
         };
-        let has_completed = |bk: BuildingKind| -> bool {
-            w.buildings
-                .values()
-                .any(|b| b.owner == self.local_player_id && b.kind == bk && b.is_complete())
-        };
         let locked_age = p.age < stats.required_age;
-        let missing_prereq = match kind {
-            BuildingKind::Market | BuildingKind::WatchTower | BuildingKind::StoneWall => {
-                if has_completed(BuildingKind::Granary) {
-                    ""
-                } else {
-                    "Kornspeicher"
-                }
-            }
-            BuildingKind::Farm => {
-                if has_completed(BuildingKind::Market) {
-                    ""
-                } else {
-                    "Marktplatz"
-                }
-            }
-            _ => "",
-        };
+        let missing_prereq = w
+            .missing_build_requirement(self.local_player_id, kind)
+            .unwrap_or("");
         let locked_prereq = !missing_prereq.is_empty();
         let mut missing_res: Vec<String> = Vec::new();
         if p.food < cost.food {
@@ -991,6 +1130,7 @@ impl AoeGameBridge {
         }
         let out = serde_json::json!({
             "can_build": can_build,
+            "cost": cost,
             "locked_age": locked_age,
             "required_age": age_name(stats.required_age),
             "locked_prereq": locked_prereq,
@@ -1094,6 +1234,10 @@ impl AoeGameBridge {
             return false;
         };
         self.world = Some(world);
+        self.replay_init = None;
+        self.replay_local = Default::default();
+        self.replay_mode = false;
+        self.replay_recorded.clear();
         self.local_player_id = 0;
         self.is_multiplayer = false;
         self.lockstep = LockstepBuffer::new();
@@ -1125,6 +1269,7 @@ impl AoeGameBridge {
             return false;
         }
         let file = LocalReplayFile {
+            local: self.replay_local.clone(),
             init: init.clone(),
             turns: self.replay_recorded.clone(),
         };
@@ -1146,7 +1291,7 @@ impl AoeGameBridge {
         let Ok(rep) = serde_json::from_slice::<LocalReplayFile>(&bytes) else {
             return false;
         };
-        let mut world = SimWorld::new(&rep.init);
+        let mut world = SimWorld::new_local(&rep.init, &rep.local);
         world.reveal_map = RevealMap::AllVisible;
         self.world = Some(world);
         self.local_player_id = 0;
@@ -1276,17 +1421,12 @@ impl AoeGameBridge {
         }
     }
 
-    /// Fast O(N) Rust signature over explored static resources + cliffs.
-    /// Client only calls `get_static_world_json()` when this signature changes!
+    /// Fast O(N) Rust signature over static resources + cliffs (fog masking happens client-side,
+    /// so scouting new tiles NEVER triggers expensive multi-megabyte JSON re-serializations!).
     #[func]
     fn get_static_world_signature(&self) -> i64 {
         let Some(w) = &self.world else {
             return -1;
-        };
-        let viewer_team = if self.replay_mode {
-            None
-        } else {
-            w.players.get(&self.local_player_id).map(|p| p.team)
         };
         let mut h: u64 = 0xcbf29ce484222325;
         let mut count: u64 = 0;
@@ -1295,11 +1435,6 @@ impl AoeGameBridge {
                 || matches!(r.sprite, SpriteId::ResourceWhale | SpriteId::ResourceFish)
             {
                 continue;
-            }
-            if let Some(vt) = viewer_team {
-                if w.fog.visibility_at(vt, r.tile) == 0 {
-                    continue;
-                }
             }
             count += 1;
             let key = (u64::from(r.id) << 16) | u64::from(r.sprite as u16);
@@ -1315,23 +1450,30 @@ impl AoeGameBridge {
         let Some(w) = &self.world else {
             return GString::new();
         };
-        let viewer = if self.replay_mode {
-            None
-        } else {
-            Some(self.local_player_id)
-        };
-        let snap = w.render_snapshot_for(viewer);
-        let static_res: Vec<_> = snap
+        let static_res: Vec<_> = w
             .resources
-            .into_iter()
+            .values()
             .filter(|r| {
                 !r.is_huntable
                     && !matches!(r.sprite, SpriteId::ResourceWhale | SpriteId::ResourceFish)
             })
+            .map(|r| {
+                serde_json::json!({
+                    "id": r.id,
+                    "kind": r.kind,
+                    "sprite": r.sprite,
+                    "tile": r.tile,
+                    "pos_x_milli": r.pos.x.raw(),
+                    "pos_y_milli": r.pos.y.raw(),
+                    "remaining": r.remaining,
+                    "is_huntable": false,
+                    "alive": false,
+                })
+            })
             .collect();
         let payload = serde_json::json!({
             "resources": static_res,
-            "cliffs": snap.cliffs,
+            "cliffs": w.map.cliffs,
         });
         GString::from(&payload.to_string())
     }
@@ -1514,6 +1656,7 @@ fn starting_age_from_index(idx: i32) -> StartingAge {
         2 => StartingAge::Bronze,
         3 => StartingAge::Iron,
         4 => StartingAge::PostIron,
+        5 => StartingAge::Nomad,
         _ => StartingAge::Stone,
     }
 }
@@ -1523,6 +1666,7 @@ fn starting_resources_from_index(idx: i32) -> StartingResources {
         1 => StartingResources::Medium,
         2 => StartingResources::High,
         3 => StartingResources::Deathmatch,
+        4 => StartingResources::Nomad,
         _ => StartingResources::Default,
     }
 }
@@ -1618,11 +1762,6 @@ fn building_kind_from_index(idx: i32) -> BuildingKind {
         16 => BuildingKind::Dock,
         _ => BuildingKind::House,
     }
-}
-
-fn tech_from_index(idx: i32) -> TechId {
-    let i = idx.clamp(0, (TechId::ALL.len() - 1) as i32) as usize;
-    TechId::ALL[i]
 }
 
 fn resource_from_index(idx: i32) -> ResourceKind {

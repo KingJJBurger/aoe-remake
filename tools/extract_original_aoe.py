@@ -358,40 +358,21 @@ def pick_angle_frames(
     return decode_slp_frames(blob, palette, player_color_base=player_color_base, frame_indices=indices)
 
 
-def pick_angle_frames_multi(
-    drs: DrsArchive,
-    slp_id: int,
-    palette: list[tuple[int, int, int]],
-    angle_5: int,
-    count: int = 4,
-    player_color_base: int = 16,
-) -> list[tuple[Image.Image, int, int]]:
-    """Extracts `count` frames for one of the 5 Genie facing angles (0=S, 1=SW, 2=W, 3=NW, 4=N)."""
-    blob = drs.get(slp_id)
-    if blob is None:
-        return []
-    total = slp_frame_count(blob)
-    if total <= 0:
-        return []
-    # Genie stores either 1 angle (single/symmetric), 5 angles (8-way mirrored), or 9 angles (16-way mirrored)
-    if total < 5:
-        avail = total
-        start = 0
-    elif total in (9, 18, 27, 36, 45, 54, 63, 72) and total % 5 != 0:
-        fpa = total // 9
-        a9 = min(8, angle_5 * 2)
-        start = a9 * fpa
-        avail = fpa
-    elif total % 5 == 0:
-        fpa = total // 5
-        start = min(4, max(0, angle_5)) * fpa
-        avail = fpa
-    else:
-        fpa = max(1, total // 5)
-        start = min(total - 1, min(4, max(0, angle_5)) * fpa)
-        avail = max(1, min(fpa, total - start))
-    indices = [start + (i * max(1, avail - 1)) // max(count - 1, 1) if avail > 1 else start for i in range(count)]
-    return decode_slp_frames(blob, palette, player_color_base=player_color_base, frame_indices=indices)
+def read_animation_timings() -> dict[int, tuple[int, int, int, int]]:
+    """Classic DAT graphics: SLP -> frames, stored directions, frame and replay time in ms."""
+    raw = zlib.decompress((EXTRACT_DIR / "GAME/DATA/EMPIRES.DAT").read_bytes(), -15)
+    records = {}
+    for match in re.finditer(rb"(?=[A-Za-z0-9][A-Za-z0-9_ +\-]*\x00)", raw[:91500]):
+        start = match.start()
+        if raw[start+20] or raw[start+33]:
+            continue
+        slp = struct.unpack_from("<i", raw, start+34)[0]
+        n, angles, _, seconds, pause = struct.unpack_from("<hhfff", raw, start+57)
+        if 200 <= slp <= 725 and 0 < n <= 100 and angles in (1, 8, 16):
+            records[slp] = n, angles // 2 + 1, round(1000 * seconds), round(1000 * pause)
+    if records.get(657) != (15, 5, 70, 0):
+        raise ValueError("Unrecognized EMPIRES.DAT graphics table")
+    return records
 
 
 def build_unit_sheet(
@@ -403,23 +384,40 @@ def build_unit_sheet(
     die_slp: int,
     out_sheet: Path,
     out_static: Path,
+    timings: dict[int, tuple[int, int, int, int]],
     player_color_base: int = 16,
     tint_rgb: tuple[float, float, float] | None = None,
 ) -> dict[str, Any]:
-    """Assembles a full 5-direction (8-way via mirror) 4x20 animated sprite sheet:
+    """Assembles a full 5-direction (8-way via mirror) variable-width animated sprite sheet:
     row = state * 5 + dir_5  (state: 0=Idle, 1=Walk, 2=Action, 3=Death; dir_5: 0=S, 1=SW, 2=W, 3=NW, 4=N).
     """
     state_slps = [idle_slp, walk_slp, act_slp, die_slp]
     rows_raw: list[list[tuple[Image.Image, int, int]]] = []
-    for st_slp in state_slps:
-        for a5 in range(5):
-            fr = pick_angle_frames_multi(drs, st_slp, palette, a5, 4, player_color_base)
-            rows_raw.append(fr)
-
-    fallback = next((r for r in rows_raw if r), [])
-    if not fallback:
-        raise RuntimeError(f"No frames decoded for {out_sheet.name}")
-    rows_raw = [r if r else fallback for r in rows_raw]
+    frame_ms, replay_ms, state_frames = [], [], []
+    for slp in state_slps:
+        blob = drs.get(slp)
+        if not blob:
+            raise ValueError(f"{out_sheet.name}: missing SLP {slp}")
+        total = slp_frame_count(blob)
+        # A few graphics have extra, unused frames. Address angles by the SLP
+        # stride but only play the frames declared in the animation record.
+        default_angles = 5 if total % 5 == 0 else 1
+        frames, angles, duration, pause = timings.get(slp, (total // default_angles, default_angles, 100, 0))
+        stride = total // angles
+        count = min(frames, stride)
+        if count < 1:
+            raise ValueError(f"Invalid frame count for {slp}")
+        frame_ms.append(duration or 100)
+        replay_ms.append(pause)
+        state_frames.append(count)
+        for direction in range(5):
+            first = direction * (angles - 1) // 4 * stride
+            row = decode_slp_frames(blob, palette, player_color_base=player_color_base,
+                                    frame_indices=list(range(first, first + count)))
+            if len(row) != count:
+                raise ValueError(f"Incomplete animation {slp} direction {direction}")
+            rows_raw.append(row)
+    columns = max(state_frames)
 
     max_left = max_right = max_up = max_down = 1
     for row in rows_raw:
@@ -434,24 +432,48 @@ def build_unit_sheet(
     ox = max_left + 2
     oy = max_up + 2
 
-    sheet = Image.new("RGBA", (fw * 4, fh * 20), (0, 0, 0, 0))
-    for r_idx, row in enumerate(rows_raw):
-        for c_idx in range(4):
-            img, hx, hy = row[c_idx % len(row)]
+    # Keep logical frames in DAT order, pack pixels independently of the hotspot.
+    # This avoids huge transparent sheets for outlying attack and death frames.
+    rects = [[] for _ in rows_raw]
+    images = {}
+    for index, row in enumerate(rows_raw):
+        for img, hx, hy in row:
             if tint_rgb is not None:
                 img = tint_image(img, tint_rgb)
-            dx = c_idx * fw + (ox - hx)
-            dy = r_idx * fh + (oy - hy)
-            composite_preserve_pcol(sheet, img, dx, dy)
-
+            box = img.getbbox() or (0, 0, 1, 1)
+            img = img.crop(box)
+            entry = [0, 0, img.width, img.height, hx - box[0], hy - box[1]]
+            rects[index].append(entry)
+            images.setdefault((img.size, img.tobytes()), (img, []))[1].append(entry)
+    placements = []
+    x, y, height, width = 1, 1, 0, 0
+    for img, entries in sorted(images.values(), key=lambda item: -item[0].height):
+        if x + img.width > 2047:
+            x, y = 1, height + 1
+        for rect in entries:
+            rect[:2] = x, y
+        placements.append((img, x, y))
+        height = max(height, y + img.height + 1)
+        x += img.width + 2
+        width = max(width, x)
+    if max(width, height) > 4096:
+        raise ValueError(f"Oversized atlas {out_sheet.name}")
+    sheet = Image.new("RGBA", (width, height))
+    for img, x, y in placements:
+        sheet.paste(img, (x, y))
     sheet.save(out_sheet)
-    # Save crisp static portrait (Idle SW = row 1, col 0)
-    static_frame = sheet.crop((0, fh, fw, fh * 2))
+    static_frame = Image.new("RGBA", (fw, fh))
+    x, y, w, h, hx, hy = rects[1][0]
+    static_frame.paste(sheet.crop((x, y, x + w, y + h)), (ox - hx, oy - hy))
     static_frame.save(out_static)
 
     return {
+        "rects": rects,
         "file": out_sheet.name,
-        "cols": 4,
+        "cols": columns,
+        "state_frames": state_frames,
+        "frame_ms": frame_ms,
+        "replay_ms": replay_ms,
         "rows": 20,
         "angles": 5,
         "frame_w": fw,
@@ -928,6 +950,9 @@ def extract_hud_icons(interfac: DrsArchive, pal: list[tuple[int, int, int]]) -> 
         "res_artifact": 43,
     })
 
+    # Research and age icons are indexed by EMPIRES.DAT, including gaps.
+    save_frames(50729, {f"tech_{i}": i for i in range(95)})
+
     # Command icons (50721: 50x50)
     save_frames(50721, {
         "cmd_build": 0,
@@ -1006,6 +1031,276 @@ def extract_all_original_sfx(interfac: DrsArchive, sounds: DrsArchive) -> int:
     return total_orig
 
 
+def extract_sheets(graphics, pal_game, manifest):
+    timings = read_animation_timings()
+    manifest["sheets"] = {}
+    unit_sheets: dict[str, tuple[int, int, int, int, tuple[float, float, float] | None]] = {
+        # Authentic Stone-Age Loincloth Villager (Default) + Contextual Empty-Hand/Tool Roles (Walk TO resource!)
+        "unit_villager":             (418, 657, 224, 314, None),  # Bare-chested loincloth Villager (empty-handed walk!)
+        "unit_villager_builder":     (419, 658, 628, 315, None),  # Hammer construction
+        "unit_villager_lumber":      (440, 682, 627, 338, None),  # Axe woodchopper (walking TO tree)
+        "unit_villager_miner":       (441, 683, 633, 339, None),  # Pickaxe gold/stone miner (walking TO mine)
+        "unit_villager_forager":     (432, 657, 632, 328, None),  # Empty-handed walking TO berries, foraging hands
+        "unit_villager_hunter":      (435, 676, 624, 332, None),  # Spear-throwing hunter (walking TO prey)
+        "unit_villager_butcher":     (435, 676, 626, 332, None),  # Walking TO carcass with spear/knife, kneeling knife butcher!
+        "unit_villager_farmer":      (430, 670, 630, 326, None),  # Hoe farmer (walking TO farm & hoeing)
+        "unit_villager_fisher":      (431, 671, 631, 327, None),  # Shore fisher
+        # ALL 6 Authentic Villager Resource-Carrying Sheets (walking BACK to drop-off with resources!)
+        "unit_villager_carry_wood":  (273, 273, 273, 338, None),  # Carrying bundle of wood logs (c_lumber)
+        "unit_villager_carry_gold":  (281, 281, 281, 339, None),  # Carrying shiny gold ore (cg_mine)
+        "unit_villager_carry_stone": (274, 274, 274, 339, None),  # Carrying grey stone blocks (c_miner)
+        "unit_villager_carry_meat":  (272, 272, 272, 332, None),  # Carrying giant raw meat steak (c_hunt)
+        "unit_villager_carry_food":  (672, 672, 672, 328, None),  # Carrying berry/grain basket (w_forage)
+        "unit_villager_carry_fish":  (271, 271, 271, 327, None),  # Carrying fish (c_fish)
+        # Controllable Rolling Ancient Artifact (5 directions, player-colored + neutral Gaia!)
+        "map_artifact":              (244, 244, 244, 244, None),
+        "map_artifact_gaia":         (245, 245, 245, 245, None),
+        # Military Land Units (5 directions = full 8-way with mirroring!)
+        "unit_clubman":              (425, 664, 212, 321, None),
+        "unit_axeman":               (415, 654, 205, 311, None),
+        "unit_bowman":               (413, 652, 203, 308, None),
+        "unit_scout":                (445, 651, 227, 343, None),
+        "unit_swordsman":            (416, 655, 206, 312, None),
+        "unit_cavalry":              (424, 663, 211, 320, None),
+        "unit_slinger":              (414, 653, 204, 309, None),
+        "unit_hoplite":              (442, 684, 225, 340, None),
+        "unit_priest":               (443, 685, 634, 341, None),
+        "unit_catapult":             (421, 660, 629, 317, None),
+        "unit_ballista":             (417, 656, 207, 313, None),
+        "unit_composite_bowman":     (439, 681, 223, 337, None),
+        "unit_chariot":              (426, 665, 213, 322, None),
+        "unit_chariot_archer":       (412, 650, 202, 310, None),
+        "unit_horse_archer":         (422, 661, 209, 318, None),
+        "unit_war_elephant":         (429, 669, 216, 325, None),
+        "unit_camel_rider":          (423, 662, 210, 319, (1.16, 1.04, 0.80)),
+        "unit_elephant_archer":      (427, 666, 214, 323, None),
+        "unit_bowman_1":            (414, 653, 204, 309, None),
+        "unit_cavalry_1":           (423, 662, 210, 319, None),
+        "unit_swordsman_1":         (437, 678, 220, 334, None),
+        "unit_swordsman_2":         (436, 677, 219, 333, None),
+        "unit_hoplite_1":           (438, 679, 221, 335, None),
+        "unit_catapult_1":          (420, 659, 208, 316, None),
+        "unit_fishing_boat_1":      (474, 474, 700, 262, None),
+        "unit_trade_boat_1":        (640, 640, 640, 262, None),
+        "unit_transport_ship_1":    (648, 648, 648, 263, None),
+        "unit_war_galley_1":        (691, 691, 691, 263, None),
+        # 6 Naval Ships (multi-direction sailing!)
+        "unit_fishing_boat":         (473, 473, 697, 262, None),
+        "unit_trade_boat":           (639, 639, 639, 262, None),
+        "unit_war_galley":           (692, 692, 692, 262, None),
+        "unit_trireme":              (693, 693, 693, 264, None),
+        "unit_transport_ship":       (647, 647, 647, 262, None),
+        "unit_catapult_trireme":     (693, 693, 693, 264, (1.14, 0.96, 0.84)),
+        # Iconic 1997 & Rise of Rome Cheat Units (5 directions!)
+        "unit_bigdaddy":             (715, 713, 713, 496, None),
+        "unit_big_momma":            (715, 713, 713, 496, (1.16, 1.16, 1.24)),
+        "unit_photon_man":           (603, 603, 604, 606, None),
+        "unit_nuke_trooper":         (603, 603, 604, 606, (1.18, 0.90, 0.72)),
+        "unit_stormbilly":           (603, 603, 604, 606, (0.72, 0.76, 1.18)),
+        "unit_pow":                  (426, 665, 213, 322, (1.25, 1.05, 0.72)),
+        "unit_saint_francis":        (443, 685, 634, 341, (1.28, 1.14, 0.65)),
+        "unit_dragon_bird":          (405, 405, 405, 405, (1.28, 0.85, 0.58)),
+        "unit_laser_bear":           (497, 528, 222, 336, (1.35, 0.72, 0.68)),
+        # Animated Wildlife (Idle/Graze, Walk/Flee, Attack/Die, Dead Carcass!)
+        "resource_gazelle":          (479, 480, 331, 392, None),
+        "resource_elephant":         (428, 667, 215, 386, None),
+        "resource_lion":             (497, 528, 222, 336, None),
+        "resource_crocodile":        (433, 673, 217, 330, None),
+    }
+    for stem, (idle_s, walk_s, act_s, die_s, tint) in unit_sheets.items():
+        meta = build_unit_sheet(
+            graphics,
+            pal_game,
+            idle_s,
+            walk_s,
+            act_s,
+            die_s,
+            OUT_THEME / f"sheet_{stem}.png",
+            OUT_THEME / f"{stem}.png",
+            timings,
+            tint_rgb=tint,
+        )
+        manifest["sheets"][stem] = meta
+
+def build_5dir_strip_sheet(
+    drs: DrsArchive,
+    palette: list[tuple[int, int, int]],
+    slp_id: int,
+    out_sheet: Path,
+    *,
+    angles_in: int = 5,
+    encode_pcol_alpha: bool = True,
+    tint_rgb: tuple[float, float, float] | None = None,
+) -> dict[str, Any]:
+    """Packs a single-state 5-direction (S, SW, W, NW, N) SLP (or 9-angle SLP sampled to 5)
+    into a tight RGBA atlas with exact per-frame hotspots (`rects[dir][frame]`)."""
+    blob = drs.get(slp_id)
+    if blob is None:
+        return {}
+    total = slp_frame_count(blob)
+    if total <= 0:
+        return {}
+    eff_angles = angles_in if total >= angles_in and total % angles_in == 0 else (5 if total % 5 == 0 else 1)
+    stride = max(1, total // eff_angles)
+    rows_raw: list[list[tuple[Image.Image, int, int]]] = []
+    for direction in range(5):
+        a_idx = direction * (eff_angles - 1) // 4 if eff_angles > 1 else 0
+        first = a_idx * stride
+        row = decode_slp_frames(
+            blob,
+            palette,
+            frame_indices=list(range(first, first + stride)),
+            encode_pcol_alpha=encode_pcol_alpha,
+        )
+        if not row:
+            return {}
+        rows_raw.append(row)
+
+    rects: list[list[list[int]]] = [[] for _ in rows_raw]
+    images: dict[tuple[tuple[int, int], bytes], tuple[Image.Image, list[list[int]]]] = {}
+    max_w = max_h = 1
+    for r_i, row in enumerate(rows_raw):
+        for img, hx, hy in row:
+            if tint_rgb is not None:
+                img = tint_image(img, tint_rgb)
+            box = img.getbbox() or (0, 0, 1, 1)
+            img = img.crop(box)
+            max_w = max(max_w, img.width)
+            max_h = max(max_h, img.height)
+            entry = [0, 0, img.width, img.height, hx - box[0], hy - box[1]]
+            rects[r_i].append(entry)
+            images.setdefault((img.size, img.tobytes()), (img, []))[1].append(entry)
+
+    placements = []
+    x = y = 1
+    height = width = 0
+    for img, entries in sorted(images.values(), key=lambda item: -item[0].height):
+        if x + img.width > 2047:
+            x, y = 1, height + 1
+        for rect in entries:
+            rect[:2] = x, y
+        placements.append((img, x, y))
+        height = max(height, y + img.height + 1)
+        x += img.width + 2
+        width = max(width, x)
+    sheet = Image.new("RGBA", (max(1, width), max(1, height)), (0, 0, 0, 0))
+    for img, px, py in placements:
+        sheet.paste(img, (px, py))
+    out_sheet.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out_sheet)
+    return {
+        "file": str(out_sheet.relative_to(OUT_THEME)),
+        "rects": rects,
+        "angles": 5,
+        "frames": stride,
+        "frame_w": max_w,
+        "frame_h": max_h,
+    }
+
+
+def extract_extra_visuals(
+    graphics: DrsArchive,
+    pal_game: list[tuple[int, int, int]],
+    manifest: dict[str, Any],
+) -> None:
+    """Extracts 4-stage construction SLPs, 5-direction Eagle flight, Catapult explosions,
+    and authentic `ds_*` animal carcass->skeleton & soldier rotting->skeleton decay sheets."""
+    print("==> Extracting 4-stage construction sites, 5-dir Eagle, Catapult explosion & ds_* skeleton decay sheets...")
+    sprites_dict = manifest.setdefault("sprites", {})
+    fx_dict = manifest.setdefault("fx", {})
+    decay_dict = manifest.setdefault("decay", {})
+
+    # 1. 4-stage construction sprites (EMPIRES.DAT bld_1_1, bld_2_2, bld_3_3, house_co, dock1_co)
+    construct_specs: dict[str, int] = {
+        "building_construct_1x1": 256,
+        "building_construct_2x2": 258,
+        "building_construct_3x3": 261,
+        "building_construct_house": 489,
+        "building_construct_dock": 356,
+    }
+    for prefix, slp_id in construct_specs.items():
+        if graphics.get(slp_id) is None:
+            continue
+        for stage in range(4):
+            stem = f"{prefix}_{stage}"
+            sprites_dict[stem] = save_building_slp(
+                graphics,
+                slp_id,
+                pal_game,
+                OUT_THEME / f"{stem}.png",
+                frame_idx=stage,
+                overlay_slp_id=None,
+            )
+
+    # 2. Catapult explosion FX (SLP 409 explo2) & 5-direction soaring Eagle (SLP 404, 9 angles -> 5)
+    fx_dir = OUT_THEME / "fx"
+    fx_dir.mkdir(parents=True, exist_ok=True)
+    explo_meta = save_fx_strip(graphics, 409, pal_game, fx_dir / "fx_explosion_cata.png")
+    if explo_meta:
+        explo_meta["file"] = "fx/fx_explosion_cata.png"
+        fx_dict["explosion_cata"] = explo_meta
+
+    eagle_5dir = build_5dir_strip_sheet(
+        graphics,
+        pal_game,
+        404,
+        fx_dir / "fx_eagle_5dir.png",
+        angles_in=9,
+        encode_pcol_alpha=False,
+    )
+    if eagle_5dir:
+        fx_dict["eagle_5dir"] = eagle_5dir
+
+    # 3. Authentic `ds_*` carcass->skeleton (animals: 4 frames x 5 angles) and rotting->skeleton (units: 6/3 frames x 5 angles)
+    decay_dir = OUT_THEME / "decay"
+    decay_dir.mkdir(parents=True, exist_ok=True)
+    decay_specs: dict[str, tuple[int, bool]] = {
+        # Wildlife carcasses (frames 0..2 = meat butchered, frame 3 = skeleton!)
+        "resource_gazelle":      (392, False),
+        "resource_elephant":     (386, False),
+        "resource_lion":         (397, False),
+        "resource_crocodile":    (391, False),
+        # Human & Cavalry rotting -> skeleton (6 frames x 5 angles)
+        "unit_villager":         (373, True),
+        "unit_clubman":          (394, True),
+        "unit_axeman":           (380, True),
+        "unit_bowman":           (367, True),
+        "unit_bowman_1":         (368, True),
+        "unit_slinger":          (368, True),
+        "unit_composite_bowman": (398, True),
+        "unit_scout":            (403, True),
+        "unit_swordsman":        (394, True),
+        "unit_swordsman_1":      (371, True),
+        "unit_swordsman_2":      (395, True),
+        "unit_cavalry":          (379, True),
+        "unit_cavalry_1":        (378, True),
+        "unit_camel_rider":      (378, True),
+        "unit_horse_archer":     (377, True),
+        "unit_chariot":          (381, True),
+        "unit_chariot_archer":   (369, True),
+        "unit_hoplite":          (401, True),
+        "unit_hoplite_1":        (401, True),
+        "unit_priest":           (402, True),
+        "unit_war_elephant":     (387, True),
+        "unit_elephant_archer":  (385, True),
+        # Siege wreckage decay (3 frames x 5 angles)
+        "unit_catapult":         (376, True),
+        "unit_catapult_1":       (375, True),
+        "unit_ballista":         (372, True),
+    }
+    for stem, (slp_id, enc_pcol) in decay_specs.items():
+        dmeta = build_5dir_strip_sheet(
+            graphics,
+            pal_game,
+            slp_id,
+            decay_dir / f"decay_{stem}.png",
+            angles_in=5,
+            encode_pcol_alpha=enc_pcol,
+        )
+        if dmeta:
+            decay_dict[stem] = dmeta
+
+
 def main() -> None:
     audio_only = "--audio-only" in sys.argv
     data_dir = EXTRACT_DIR / "GAME" / "DATA"
@@ -1031,6 +1326,24 @@ def main() -> None:
     graphics = DrsArchive(data_dir / "GRAPHICS.DRS")
 
     pal_game = parse_jasc_pal(interfac.get(50500))  # Master in-game palette
+    if "--sheets-only" in sys.argv:
+        path = OUT_THEME / "manifest.json"
+        manifest = json.loads(path.read_text())
+        extract_sheets(graphics, pal_game, manifest)
+        extract_extra_visuals(graphics, pal_game, manifest)
+        path.write_text(json.dumps(manifest, indent=2))
+        return
+    if "--extras-only" in sys.argv:
+        path = OUT_THEME / "manifest.json"
+        manifest = json.loads(path.read_text())
+        extract_extra_visuals(graphics, pal_game, manifest)
+        path.write_text(json.dumps(manifest, indent=2))
+        print(
+            f"DONE extras! {len(manifest.get('decay', {}))} decay sheets, "
+            f"eagle_5dir={'eagle_5dir' in manifest.get('fx', {})}, "
+            f"explosion_cata={'explosion_cata' in manifest.get('fx', {})}."
+        )
+        return
     pal_menu = parse_jasc_pal(interfac.get(50501))  # Main menu screen palette
 
     # Export exact 1997 PAL 50500 8-player x 10-shade color ramps for GPU shader remapping
@@ -1381,7 +1694,7 @@ def main() -> None:
         ("proj_boulder", graphics, 360, False, False, 0),
         ("proj_boulder_flame", graphics, 461, False, False, 0),
         ("eagle", graphics, 404, False, False, 12),
-        ("whale_swim", graphics, 689, False, False, 16),
+        ("whale_swim", graphics, 689, False, False, 0),
     ]
     for fx_key, drs_src, slp_id, skip0, enc_pc, mframes in fx_specs:
         meta_fx = save_fx_strip(
@@ -1395,82 +1708,11 @@ def main() -> None:
     # 5. All Animated 5-Direction (8-Way) Units, Villager Roles, 6 Villager Carry Sheets, 5 Naval Ships, Wildlife & Rolling Artifacts!
     print("==> Extracting full 5-direction (8-way) animated sprite sheets (incl. Villager Roles, 6 Carry Sheets, Wildlife & Rolling Artifacts)...")
     # Format: stem -> (idle_slp, walk_slp, act_slp, die_slp, tint_or_None)
-    unit_sheets: dict[str, tuple[int, int, int, int, tuple[float, float, float] | None]] = {
-        # Authentic Stone-Age Loincloth Villager (Default) + Contextual Empty-Hand/Tool Roles (Walk TO resource!)
-        "unit_villager":             (418, 657, 224, 315, None),  # Bare-chested loincloth Villager (empty-handed walk!)
-        "unit_villager_builder":     (419, 658, 628, 315, None),  # Hammer construction
-        "unit_villager_lumber":      (440, 682, 627, 338, None),  # Axe woodchopper (walking TO tree)
-        "unit_villager_miner":       (441, 683, 633, 339, None),  # Pickaxe gold/stone miner (walking TO mine)
-        "unit_villager_forager":     (432, 657, 632, 328, None),  # Empty-handed walking TO berries, foraging hands
-        "unit_villager_hunter":      (435, 676, 624, 332, None),  # Spear-throwing hunter (walking TO prey)
-        "unit_villager_butcher":     (435, 676, 626, 332, None),  # Walking TO carcass with spear/knife, kneeling knife butcher!
-        "unit_villager_farmer":      (430, 670, 630, 326, None),  # Hoe farmer (walking TO farm & hoeing)
-        "unit_villager_fisher":      (431, 671, 631, 327, None),  # Shore fisher
-        # ALL 6 Authentic Villager Resource-Carrying Sheets (walking BACK to drop-off with resources!)
-        "unit_villager_carry_wood":  (273, 273, 273, 338, None),  # Carrying bundle of wood logs (c_lumber)
-        "unit_villager_carry_gold":  (281, 281, 281, 339, None),  # Carrying shiny gold ore (cg_mine)
-        "unit_villager_carry_stone": (274, 274, 274, 339, None),  # Carrying grey stone blocks (c_miner)
-        "unit_villager_carry_meat":  (272, 272, 272, 332, None),  # Carrying giant raw meat steak (c_hunt)
-        "unit_villager_carry_food":  (672, 672, 672, 328, None),  # Carrying berry/grain basket (w_forage)
-        "unit_villager_carry_fish":  (271, 271, 271, 327, None),  # Carrying fish (c_fish)
-        # Controllable Rolling Ancient Artifact (5 directions, player-colored + neutral Gaia!)
-        "map_artifact":              (244, 244, 244, 244, None),
-        "map_artifact_gaia":         (245, 245, 245, 245, None),
-        # Military Land Units (5 directions = full 8-way with mirroring!)
-        "unit_clubman":              (425, 664, 212, 321, None),
-        "unit_axeman":               (415, 654, 205, 311, None),
-        "unit_bowman":               (413, 652, 203, 308, None),
-        "unit_scout":                (445, 651, 227, 343, None),
-        "unit_swordsman":            (416, 655, 206, 311, None),
-        "unit_cavalry":              (424, 663, 211, 318, None),
-        "unit_slinger":              (414, 653, 204, 309, None),
-        "unit_hoplite":              (442, 684, 225, 340, None),
-        "unit_priest":               (443, 685, 634, 326, None),
-        "unit_catapult":             (421, 660, 629, 317, None),
-        "unit_ballista":             (417, 656, 207, 317, None),
-        "unit_composite_bowman":     (439, 681, 223, 337, None),
-        "unit_chariot":              (426, 665, 213, 322, None),
-        "unit_chariot_archer":       (412, 650, 202, 322, None),
-        "unit_horse_archer":         (422, 661, 209, 318, None),
-        "unit_war_elephant":         (446, 666, 228, 324, None),
-        "unit_camel_rider":          (423, 662, 210, 319, (1.16, 1.04, 0.80)),
-        "unit_elephant_archer":      (427, 666, 214, 323, None),
-        # 6 Naval Ships (multi-direction sailing!)
-        "unit_fishing_boat":         (474, 474, 697, 474, None),
-        "unit_trade_boat":           (640, 640, 640, 640, None),
-        "unit_war_galley":           (692, 692, 692, 692, None),
-        "unit_trireme":              (693, 693, 693, 693, None),
-        "unit_transport_ship":       (648, 648, 648, 648, None),
-        "unit_catapult_trireme":     (693, 693, 693, 693, (1.14, 0.96, 0.84)),
-        # Iconic 1997 & Rise of Rome Cheat Units (5 directions!)
-        "unit_bigdaddy":             (715, 713, 713, 496, None),
-        "unit_big_momma":            (715, 713, 713, 496, (1.16, 1.16, 1.24)),
-        "unit_photon_man":           (603, 603, 604, 606, None),
-        "unit_nuke_trooper":         (603, 603, 604, 606, (1.18, 0.90, 0.72)),
-        "unit_stormbilly":           (603, 603, 604, 606, (0.72, 0.76, 1.18)),
-        "unit_pow":                  (426, 665, 213, 322, (1.25, 1.05, 0.72)),
-        "unit_saint_francis":        (443, 685, 634, 326, (1.28, 1.14, 0.65)),
-        "unit_dragon_bird":          (405, 405, 405, 405, (1.28, 0.85, 0.58)),
-        "unit_laser_bear":           (497, 528, 222, 336, (1.35, 0.72, 0.68)),
-        # Animated Wildlife (Idle/Graze, Walk/Flee, Attack/Die, Dead Carcass!)
-        "resource_gazelle":          (479, 480, 331, 392, None),
-        "resource_elephant":         (428, 667, 408, 386, None),
-        "resource_lion":             (497, 528, 222, 336, None),
-        "resource_crocodile":        (433, 673, 217, 330, None),
-    }
-    for stem, (idle_s, walk_s, act_s, die_s, tint) in unit_sheets.items():
-        meta = build_unit_sheet(
-            graphics,
-            pal_game,
-            idle_s,
-            walk_s,
-            act_s,
-            die_s,
-            OUT_THEME / f"sheet_{stem}.png",
-            OUT_THEME / f"{stem}.png",
-            tint_rgb=tint,
-        )
-        manifest["sheets"][stem] = meta
+    extract_sheets(graphics, pal_game, manifest)
+    extract_extra_visuals(graphics, pal_game, manifest)
+
+    from extract_classic import extract
+    extract()
 
     # 7. Extract ALL Original 1997 Sound Effects (144 SOUNDS.DRS + 17 INTERFAC.DRS WAVs -> OGG)
     print("==> Extracting ALL original 1997 SFX (SOUNDS.DRS & INTERFAC.DRS -> OGG)...")

@@ -4,15 +4,21 @@ Ein hochperformantes, strikt deterministisches Cross-Platform-RTS-Remake im Geis
 
 ---
 
-## Highlights & Features (v0.5.0)
+## Stand der Neuimplementierung
 
-- **Vollständiger AoE 1 + Rise of Rome Kern:**
+Freie Partien sind spielbar. Der [Abgleich mit der deutschen CD](docs/CLASSIC_PARITY.md) beschreibt die geprüften Regeln, die Bedienung und offene Abweichungen. Die vollständige Übereinstimmung aller Spielmechaniken, Kampagnen und Medien mit dem Original ist noch offen.
+
+Im lokalen Gefecht stehen mit dem Originalpaket 24 Kartenvorlagen, 20 Baupläne und sieben optionale Verhaltensprofile zur Verfügung. Die vorhandene Gegnersteuerung verwendet ausgewählte Vorgaben der CD. [Karten bearbeiten, SCN-Dateien importieren und lokale Pakete bauen](docs/CLASSIC_PARITY.md#karteneditor-und-szenarioimport)
+
+## Highlights & Features
+
+- **Simulationskern für AoE 1 mit Rise-of-Rome-Erweiterungen:**
   - **16 Zivilisationen** mit authentischen Völker-Boni & historischen **Ziv-Techbaum-Einschränkungen** (optional via *Alle Techs* abschaltbar).
-  - **34 Einheiten** (25 reguläre Land-/See-Einheiten inkl. *Kamelreiter*, *Elefantenbogenschütze*, *Katapult-Trireme* + **9 klassische Cheat-Einheiten**), **17 Gebäude** & **60 Technologien** inkl. aller Upgrade-Linien (*Kurz-/Breit-/Langschwert → Legionär*, *Schwere Kavallerie → Kataphrakt*, *Sichelstreitwagen*, *Gepanzerter Elefant*, *Phalanx → Zenturio*, *Schweres Katapult*, *Helepolis*, *Juggernaut*, *Späh-/Wach-/Ballistaturm*).
-  - **Original-Kampf- & Spielmechaniken:** Exakte `EMPIRES.DAT`-Bewegungsgeschwindigkeiten (alle Einheiten & Wildtiere), weiche **3D-Hügelschrägen** (+50 % Bergab-Schaden, +1 Sichtweite), Ballistik-Vorhalte-Zielen, Katapult-Eigenbeschuss, Priester-Glaubensleiste & *Wololo*-Bekehrung, begehbare Gebäude-Trümmer, steuer- & verschiffbare **Antike Artefakte**, **Ruinen-Siegbedingung**, Küsten-Häfen im Wasser & **5 Ziv-spezifische KI-Persönlichkeiten**.
+  - **34 Einheiten** (25 reguläre Land-/See-Einheiten inkl. *Kamelreiter*, *Elefantenbogenschütze*, *Katapult-Trireme* + **9 klassische Cheat-Einheiten**), **17 Gebäude** & **75 Technologien** inkl. aller Upgrade-Linien (*Kurz-/Breit-/Langschwert → Legionär*, *Schwere Kavallerie → Kataphrakt*, *Sichelstreitwagen*, *Gepanzerter Elefant*, *Phalanx → Zenturio*, *Schweres Katapult*, *Helepolis*, *Juggernaut*, *Späh-/Wach-/Ballistaturm*).
+  - **Kampf- & Spielmechaniken** mit übernommenen `EMPIRES.DAT`-Bewegungsgeschwindigkeiten (alle Einheiten & Wildtiere), weiche **3D-Hügelschrägen** (+50 % Bergab-Schaden, +1 Sichtweite), Ballistik-Vorhalte-Zielen, Katapult-Eigenbeschuss, Priester-Glaubensleiste & *Wololo*-Bekehrung, begehbare Gebäude-Trümmer, steuer- & verschiffbare **Antike Artefakte**, **Ruinen-Siegbedingung**, Küsten-Häfen im Wasser & **5 Ziv-spezifische KI-Persönlichkeiten**.
 - **BYOA Original-1997-Unterstützung & 4 Live-Themes:**
   - Laufzeit-Umschaltung zwischen **Original AoE (1997 BYOA)**, **0 A.D. Ancient**, **Enhanced HQ** und **Classic Pixel**.
-  - Lokaler Extraktor (`tools/extract_original_aoe.py`) für legal erworbene 1997-CD-Images (strikt außerhalb von Git): alle **4 Original-Architekturstile** (*Ägyptisch, Griechisch, Asiatisch, Babylonisch*), **54 animierte 5-Richtungs-Spritesheets** (inkl. aller 6 Dorfbewohner-Trage-Animationen & Baumstümpfe), GPU-Wasseranimation & 8×10-PAL-50500-Spielerfarben-Shader, alle **161 SFX**, **21 Natur-Ambient-Soundscapes**, **25 Sprach-Taunts**, **13 CD-Audio-Tracks**, **68 HUD-Icons**, **7 Mauszeiger** & **Original-Intro**.
+  - Lokaler Extraktor (`tools/extract_original_aoe.py`) für legal erworbene 1997-CD-Images (strikt außerhalb von Git): alle **4 Original-Architekturstile** (*Ägyptisch, Griechisch, Asiatisch, Babylonisch*), **64 animierte 5-Richtungs-Spritesheets** (inkl. aller 6 Dorfbewohner-Trage-Animationen & Baumstümpfe), GPU-Wasseranimation & 8×10-PAL-50500-Spielerfarben-Shader, alle **161 SFX**, **21 Natur-Ambient-Soundscapes**, **25 Sprach-Taunts**, **13 CD-Audio-Tracks**, HUD-Icons und **95 Forschungssymbole**, **7 Mauszeiger** & **Original-Intro**.
 - **RTS-Komfort & Multiplayer:**
   - **2–8-Spieler-Lockstep-Multiplayer** mit Blake3-Desync-Prüfung, SQLite-Rangliste, Match-Historie & **Web-Admin-Panel (`/admin`)**.
   - **Client-Replay-Player** (freie Beobachter-Sicht, 1x–8x Vorspulen), **„Unter Angriff!“-Alarm + `Leertaste`-Sprung**, **Signal-Flares (`Alt+F` / `Alt+Klick` auf Minimap)**, **Verbündeten-Sicht (*Schrift*)**, **Steuerungsgruppen (`Strg+1..9` / Doppel-Druck)**, **HUD-Zoom**, **Rot-Grün-Schwäche-Modus**, frei belegbare Tasten, **Musik-Playlist** & **GitHub-Auto-Updater**.
@@ -57,7 +63,7 @@ aoe-remake/
 
 ## Schnellstart (Lokal & Server)
 
-### 1. Rust-Tests ausführen (36 Unit- & Multiplayer-E2E-Tests)
+### 1. Rust-Tests ausführen
 ```bash
 cargo test --workspace
 ```
@@ -72,6 +78,8 @@ Lege dein lokal entpacktes 1997-CD-Image unter `assets/original/cd_extract/` (pl
 ```bash
 python3 tools/extract_original_aoe.py
 ```
+
+Mit einem aktuellen Originalpaket stehen im lokalen Gefecht 24 Kartenvorlagen, ein Karteneditor und die volksspezifischen Baupläne der CD zur Wahl. Die bisherige Gegnersteuerung bleibt auswählbar. Bei einem vorhandenen Paket lassen sich die Vorlagen über `python3 tools/extract_classic.py` und die Animationen über `python3 tools/extract_original_aoe.py --sheets-only` aktualisieren. Details und Grenzen beschreibt [der CD-Abgleich](docs/CLASSIC_PARITY.md).
 
 ### 4. Dedizierten Multiplayer-Server starten
 ```bash

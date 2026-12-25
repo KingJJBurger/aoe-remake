@@ -293,11 +293,23 @@ var _desktop_toast_until_ms: int = 0
 # Dynamic Setup / Diplomacy / TechTree / Cheat / Settings / Summary Panels
 var _setup_panel: PanelContainer
 var _setup_opts: Dictionary = {}
+var _classic_maps: Array = []
+var _classic_profiles: Dictionary = {}
+const PROFILE_LABELS := {
+	"AGGRES_1": "Angriff ab 3 Einheiten", "AGGRES_2": "Angriff ab 4 Einheiten",
+	"AGGRES_3": "Angriff mit Reserve", "DEFENS_1": "Defensiv",
+	"PASSIVE": "Passiv", "PASSIV_1": "Passiv (Variante)", "SUPERA_1": "Schnelle Angriffswellen"
+}
+const ScenarioEditor := preload("res://scripts/scenario_editor.gd")
+var _scenario_editor: Control
+var _editor_button: Button
 var _setup_civ_bonus_lbl: Label
 var _setup_seed_input: LineEdit
 var _diplo_panel: PanelContainer
 var _diplo_list_vbox: VBoxContainer
 var _tech_panel: PanelContainer
+var _tech_refresh_at := 0
+var _tech_context := ""
 var _tech_title_lbl: Label
 var _tech_tabs: TabContainer
 var _tech_hdr_lbl: Label
@@ -333,8 +345,41 @@ var _settings_sp_box: HBoxContainer
 var _settings_mp_box: HBoxContainer
 var _settings_postgame_box: HBoxContainer
 var _settings_tabs: TabContainer
+const HUD_ZOOM_BASE := 1.50
 var _settings_hud_zoom_slider: Control
-var _hud_zoom: float = 1.20
+var _hud_zoom: float = 1.50
+var _hover_rtl: RichTextLabel
+var _last_hover_mouse: Vector2 = Vector2(-9999.0, -9999.0)
+var _last_hover_ms: int = 0
+var _wall_dragging: bool = false
+var _wall_drag_start: Vector2i = Vector2i(-1, -1)
+var _score_panel: PanelContainer
+var _score_lbl: RichTextLabel
+var _score_toggle_btn: Button
+var _score_pinned: bool = false
+var _score_hovering: bool = false
+var _score_hover_until_ms: int = 0
+var _scaled_cursors: Dictionary = {}
+var _scaled_cursors_zoom: float = -1.0
+var _video_vsync: bool = true
+var _video_max_fps: int = 0
+var _settings_edge_scroll_slider: Control
+var _settings_zoom_cursor_btn: Button
+var _settings_vsync_btn: Button
+var _settings_fps_opt: OptionButton
+var _settings_water_anim_btn: Button
+var _settings_birds_btn: Button
+var _settings_fast_slopes_btn: Button
+var _settings_chunk_budget_slider: Control
+var _mp_create_age_opt: OptionButton
+var _mp_create_res_opt: OptionButton
+var _mp_create_victory_opt: OptionButton
+var _mp_create_reveal_opt: OptionButton
+var _mp_create_speed_opt: OptionButton
+var _mp_create_pop_opt: OptionButton
+var _mp_create_fixed_pos_chk: Button
+var _mp_create_full_tech_chk: Button
+var _mp_create_seed_input: LineEdit
 var _postgame_bar: PanelContainer
 var _postgame_lbl: Label
 var _sel_card_panel: PanelContainer
@@ -416,6 +461,7 @@ var _current_setup: Dictionary = {
 	"cheats_enabled": true,
 	"auto_reseed_allowed": true,
 	"map_generator": 0,  # 0 = Original1997, 1 = ModernNoise
+	"fixed_positions": false,
 }
 
 const INTRO_VIDEO_PATH := "res://assets/video/intro_original.ogv"
@@ -534,25 +580,26 @@ const LOADING_TIPS := [
 ]
 
 const BUILD_ECON := [
-	{"idx": 9, "fp": 2, "icon": "bldg_farm", "label": "Feld\n75H [F]", "tip": "Weizenfeld (75 Holz, Werkz., benötigt Marktplatz) — Liefert Nahrung", "key": KEY_F},
-	{"idx": 1, "fp": 2, "icon": "bldg_house", "label": "Haus\n30H [Q]", "tip": "Haus (30 Holz) — +4 Bevölkerungskapazität", "key": KEY_Q},
-	{"idx": 2, "fp": 3, "icon": "bldg_granary", "label": "Kornspeicher\n120H [G]", "tip": "Kornspeicher (120 Holz) — Abgabe Beeren/Feld; Voraussetzung für Markt, Turm & Mauer", "key": KEY_G},
-	{"idx": 3, "fp": 3, "icon": "bldg_storage_pit", "label": "Lagergrube\n120H [E]", "tip": "Lagergrube (120 Holz) — Abgabe Holz/Jagd/Gold/Stein & Schmiede-Techs", "key": KEY_E},
-	{"idx": 16, "fp": 3, "icon": "bldg_dock", "label": "Hafen\n100H [D]", "tip": "Hafen (100 Holz, an Küste) — Schiffe, Fischerboote & Seehandel", "key": KEY_D},
-	{"idx": 8, "fp": 3, "icon": "bldg_market", "label": "Marktplatz\n150H [M]", "tip": "Marktplatz (150 Holz, Werkz., benötigt Kornspeicher) — Handeln & Wirtschafts-Techs", "key": KEY_M},
-	{"idx": 14, "fp": 3, "icon": "bldg_government_center", "label": "Regierungsz.\n175H", "tip": "Regierungszentrum (175 Holz, Bronze) — Architektur, Schrift, Ingenieurwesen", "key": 0},
-	{"idx": 15, "fp": 4, "icon": "bldg_wonder", "label": "Weltwunder\n1k H/G/S", "tip": "Weltwunder (1000 Holz/Gold/Stein, Eisen) — Startet 2000-Jahre-Sieg-Countdown!", "key": 0},
+	{"idx": 0, "fp": 3, "icon": "bldg_town_center", "label": "Dorfzentrum [N]", "tip": "Dorfbewohner, Ressourcen-Abgabe & Zeitalter (Nomaden-Start / Regierungszentrum)", "key": KEY_N},
+	{"idx": 9, "fp": 2, "icon": "bldg_farm", "label": "Feld [F]", "tip": "Liefert Nahrung", "key": KEY_F},
+	{"idx": 1, "fp": 2, "icon": "bldg_house", "label": "Haus [Q]", "tip": "+4 Bevölkerungskapazität", "key": KEY_Q},
+	{"idx": 2, "fp": 3, "icon": "bldg_granary", "label": "Kornspeicher [G]", "tip": "Für Beeren und Felder. Hier werden Türme und Mauern erforscht.", "key": KEY_G},
+	{"idx": 3, "fp": 3, "icon": "bldg_storage_pit", "label": "Lagergrube [E]", "tip": "Für Holz, Jagdbeute, Uferfisch, Gold und Stein.", "key": KEY_E},
+	{"idx": 16, "fp": 3, "icon": "bldg_dock", "label": "Hafen [D]", "tip": "Schiffe, Fischerboote & Seehandel", "key": KEY_D},
+	{"idx": 8, "fp": 3, "icon": "bldg_market", "label": "Marktplatz [M]", "tip": "Handeln & Wirtschafts-Techs", "key": KEY_M},
+	{"idx": 14, "fp": 3, "icon": "bldg_government_center", "label": "Regierungsz.", "tip": "Architektur, Schrift, Ingenieurwesen", "key": 0},
+	{"idx": 15, "fp": 4, "icon": "bldg_wonder", "label": "Weltwunder", "tip": "Startet 2000-Jahre-Sieg-Countdown!", "key": 0},
 ]
 
 const BUILD_MIL := [
-	{"idx": 4, "fp": 3, "icon": "bldg_barracks", "label": "Kaserne\n125H [B]", "tip": "Kaserne (125 Holz) — Keulen, Axt, Schleuderer, Schwertkämpfer", "key": KEY_B},
-	{"idx": 5, "fp": 3, "icon": "bldg_archery_range", "label": "Schießanl.\n150H [R]", "tip": "Schießanlage (150 Holz, Werkz.) — Bogenschützen & Streitwagen-Bog.", "key": KEY_R},
-	{"idx": 6, "fp": 3, "icon": "bldg_stable", "label": "Stall\n150H [T]", "tip": "Stall (150 Holz, Werkz.) — Späher, Streitwagen, Kavallerie, Kriegselefant", "key": KEY_T},
-	{"idx": 7, "fp": 2, "icon": "bldg_watch_tower", "label": "Wachturm\n150S [W]", "tip": "Wachturm (150 Stein, Werkz., benötigt Kornspeicher) — Automatische Verteidigung", "key": KEY_W},
-	{"idx": 10, "fp": 1, "icon": "bldg_stone_wall", "label": "Mauer\n5S [X]", "tip": "Steinmauer (5 Stein, Werkz., benötigt Kornspeicher) — Shift für Mauerzug", "key": KEY_X},
-	{"idx": 11, "fp": 3, "icon": "bldg_temple", "label": "Tempel\n200H", "tip": "Tempel (200 Holz, Bronze) — Priester (Heilen & Wololo-Bekehrung)", "key": 0},
-	{"idx": 12, "fp": 3, "icon": "bldg_academy", "label": "Akademie\n200H", "tip": "Akademie (200 Holz, Bronze) — Hopliten-Phalanx", "key": 0},
-	{"idx": 13, "fp": 3, "icon": "bldg_siege_workshop", "label": "Belagerung\n200H", "tip": "Belagerungswerkstatt (200 Holz, Bronze) — Katapulte & Ballisten", "key": 0},
+	{"idx": 4, "fp": 3, "icon": "bldg_barracks", "label": "Kaserne [B]", "tip": "Keulen, Axt, Schleuderer, Schwertkämpfer", "key": KEY_B},
+	{"idx": 5, "fp": 3, "icon": "bldg_archery_range", "label": "Schießanl. [R]", "tip": "Bogenschützen & Streitwagen-Bog.", "key": KEY_R},
+	{"idx": 6, "fp": 3, "icon": "bldg_stable", "label": "Stall [T]", "tip": "Späher, Streitwagen, Kavallerie, Kriegselefant", "key": KEY_T},
+	{"idx": 7, "fp": 2, "icon": "bldg_watch_tower", "label": "Wachturm [W]", "tip": "Automatische Verteidigung", "key": KEY_W},
+	{"idx": 10, "fp": 1, "icon": "bldg_stone_wall", "label": "Mauer [X]", "tip": "Shift für Mauerzug", "key": KEY_X},
+	{"idx": 11, "fp": 3, "icon": "bldg_temple", "label": "Tempel", "tip": "Priester (Heilen & Wololo-Bekehrung)", "key": 0},
+	{"idx": 12, "fp": 3, "icon": "bldg_academy", "label": "Akademie", "tip": "Hopliten-Phalanx", "key": 0},
+	{"idx": 13, "fp": 3, "icon": "bldg_siege_workshop", "label": "Belagerung", "tip": "Katapulte & Ballisten", "key": 0},
 ]
 
 
@@ -566,6 +613,14 @@ func _detect_touch_environment() -> bool:
 
 
 func _ready() -> void:
+	# Wine and some Windows installations lack the UI symbol glyphs.
+	if OS.has_feature("windows"):
+		var symbols := load("res://assets/fonts/windows/DejaVuSans.ttf") as Font
+		var ui_font := top_bar.get_theme_default_font()
+		if symbols != null and not ui_font.fallbacks.has(symbols):
+			var fonts := ui_font.fallbacks
+			fonts.append(symbols)
+			ui_font.fallbacks = fonts
 	_is_touch_ui = _detect_touch_environment()
 	get_tree().set_quit_on_go_back(false)
 	camera.touch_mode = _is_touch_ui
@@ -625,7 +680,7 @@ func _ready() -> void:
 		elif arg.begins_with("--hud-zoom="):
 			var hz := arg.substr("--hud-zoom=".length())
 			if hz.is_valid_float():
-				_cli_hud_zoom = clampf(float(hz), 0.80, 1.50)
+				_cli_hud_zoom = clampf(float(hz), 0.80, 1.95)
 		elif arg.begins_with("--cam-zoom="):
 			var cz := arg.substr("--cam-zoom=".length())
 			if cz.is_valid_float():
@@ -693,6 +748,8 @@ func _ready() -> void:
 	_build_password_panel()
 	_build_assets_import_panel()
 	_build_pause_overlay()
+	_build_score_overlay()
+	_ensure_hover_rich_label()
 
 	# Keep mp_panel, pwd_panel & assets import above _menu_layer + _modal_scrim
 	_all_modals.append(mp_panel)
@@ -705,11 +762,13 @@ func _ready() -> void:
 	if _is_touch_ui:
 		_build_mobile_ui()
 		camera.set_zoom_immediate(1.35)
-		get_viewport().size_changed.connect(_apply_responsive_layout)
-		_apply_responsive_layout()
 
+	_apply_video_settings()
 	_apply_unified_ui_theme()
+	_apply_hud_zoom()
+	get_viewport().size_changed.connect(_apply_hud_zoom)
 	_sync_music_play_icons()
+	_try_mp_auto_login()
 
 	if _screenshot_path.is_empty():
 		var fresh := int(Time.get_ticks_usec() ^ (int(Time.get_unix_time_from_system()) * 2654435761)) & 0x7FFFFFFF
@@ -781,6 +840,9 @@ func _notification(what: int) -> void:
 
 
 func _handle_android_back_button() -> void:
+	if is_instance_valid(_scenario_editor):
+		_scenario_editor.queue_free()
+		return
 	if _app_screen == AppScreen.INTRO_VIDEO:
 		_finish_intro_video()
 		return
@@ -874,6 +936,8 @@ func _set_ingame_hud_visible(vis: bool) -> void:
 			_replay_bar_panel.visible = false
 		if _postgame_bar != null:
 			_postgame_bar.visible = false
+		if _score_panel != null:
+			_score_panel.visible = false
 		if _pause_overlay_panel != null:
 			_pause_overlay_panel.visible = false
 		if _touch_toast_panel != null:
@@ -934,7 +998,7 @@ func _finish_intro_video() -> void:
 
 func _enter_loading_screen(target_screen: int, duration_secs: float, start_match: bool, title_txt: String) -> void:
 	_loading_target_screen = target_screen
-	_loading_duration = maxf(duration_secs, 0.25)
+	_loading_duration = maxf(duration_secs, 0.01) if _cli_show_loading else 0.0
 	_loading_elapsed = 0.0
 	_loading_start_match_after = start_match
 	_close_all_modals()
@@ -942,7 +1006,7 @@ func _enter_loading_screen(target_screen: int, duration_secs: float, start_match
 	if _loading_title_lbl != null:
 		_loading_title_lbl.text = title_txt
 	if _loading_bar != null:
-		_loading_bar.value = 0.0
+		_loading_bar.value = 100.0 if not _cli_show_loading else 0.0
 	if _loading_tip_lbl != null and not LOADING_TIPS.is_empty():
 		var pool: Array[String] = []
 		for tip in LOADING_TIPS:
@@ -953,6 +1017,9 @@ func _enter_loading_screen(target_screen: int, duration_secs: float, start_match
 			pool.append("Tipp: Nutze 2 Finger zum Zoomen und tippe doppelt auf eine Einheit, um alle gleichen Typs auszuwählen!")
 		_loading_tip_lbl.text = pool[randi() % pool.size()]
 	_set_app_screen(AppScreen.LOADING)
+	if not _cli_show_loading:
+		# No artificial waiting delay: proceed directly on the next deferred step!
+		call_deferred("_complete_loading_screen")
 
 
 func _complete_loading_screen() -> void:
@@ -1029,7 +1096,7 @@ func _start_skirmish_from_setup() -> void:
 
 	_speed_idx = int(_current_setup.get("game_speed", 1))
 	_update_speed_button_label()
-	bridge.start_skirmish_json(JSON.stringify(_current_setup))
+	bridge.start_skirmish_json(JSON.stringify(_local_config()))
 	_set_app_screen(AppScreen.IN_GAME)
 	_sync_map_from_bridge()
 	_center_camera_on_player_base()
@@ -1079,7 +1146,14 @@ func _center_camera_on_player_base() -> void:
 	for b in snap.get("buildings", []):
 		if int(b["owner"]) == local_pid:
 			var t: Dictionary = b["tile"]
-			camera.position = renderer.tile_to_iso_elevated(float(t["x"]) + 1.5, float(t["y"]) + 1.5)
+			var fp := float(b.get("footprint", 3))
+			var off := (fp - 1.0) * 0.5
+			camera.position = renderer.tile_to_iso_elevated(float(t["x"]) + off, float(t["y"]) + off)
+			return
+	# Nomad start (no starting Town Center): center camera on the player's first unit (Villager)!
+	for u in snap.get("units", []):
+		if int(u["owner"]) == local_pid:
+			camera.position = renderer.tile_to_iso_elevated(float(u["pos_x_milli"]) / 1000.0, float(u["pos_y_milli"]) / 1000.0)
 			return
 
 
@@ -1088,7 +1162,7 @@ func _step_interval_secs() -> float:
 	match _speed_idx:
 		0: return 0.100  # Langsam (1.0x = 20 Ticks/s)
 		2: return 0.050  # Schnell (2.0x = 40 Ticks/s)
-		_: return 0.067  # Normal  (1.5x = 30 Ticks/s)
+		_: return 1.0 / 15.0  # Normal  (1.5x = 30 Ticks/s)
 
 
 func _update_speed_button_label() -> void:
@@ -1170,7 +1244,7 @@ func _process(delta: float) -> void:
 			_sandbox_accum += delta
 			var step_dt := _step_interval_secs()
 			if _sandbox_accum >= step_dt:
-				_sandbox_accum = 0.0
+				_sandbox_accum = minf(_sandbox_accum - step_dt, step_dt * 2.0)
 				bridge.step_local_sandbox()
 			_ambient_sound_timer -= delta
 			if _ambient_sound_timer <= 0.0:
@@ -1193,6 +1267,14 @@ func _process(delta: float) -> void:
 					minimap.update_minimap(snap, fog, delta)
 					_update_hud(snap)
 					_play_sim_events(snap)
+					if _tech_panel.visible and Time.get_ticks_msec() >= _tech_refresh_at:
+						_tech_refresh_at = Time.get_ticks_msec() + 750
+						var tech_context := str(_local_player_dict().get("age", "")) + bridge.get_production_json(-1)
+						for idx in range(17):
+							tech_context += bridge.get_building_status_json(idx)
+						if tech_context != _tech_context:
+							_tech_context = tech_context
+							_refresh_tech_tree_panel()
 					_rebuild_action_panel(false)
 					var match_over := _is_match_ended()
 					if match_over and not _summary_shown_for_match and not bridge.is_replay_active():
@@ -1213,6 +1295,7 @@ func _process(delta: float) -> void:
 			_update_build_ghost_hover()
 			_update_hover_tooltip()
 			_update_dynamic_cursor()
+			_update_score_overlay()
 			if _is_touch_ui:
 				_process_touch_timers()
 				_update_touch_controls_ui()
@@ -1317,6 +1400,13 @@ func _play_sim_events(snap: Dictionary) -> void:
 	if cur_turn == _last_seen_turn:
 		return
 	_last_seen_turn = cur_turn
+	if theme_loader.is_original():
+		for r in snap.get("resources", []):
+			if r.sprite != "ResourceWhale":
+				continue
+			var tile := Vector2i(int(r.tile.x), int(r.tile.y))
+			if renderer.whale_sound_due(int(r.id)) and renderer.fog_at(tile.x, tile.y) == 2 and _is_tile_in_camera_view(tile, 0.0):
+				audio_mgr.play_sfx("Whale")
 	var local_pid := bridge.get_local_player_id()
 	var in_replay := bridge.is_replay_active()
 	for ev in snap.get("events", []):
@@ -1324,6 +1414,8 @@ func _play_sim_events(snap: Dictionary) -> void:
 		var ev_owner = ev.get("owner", null)
 		var ev_tile_raw = ev.get("tile", null)
 		var ev_tile := Vector2i(int(ev_tile_raw["x"]), int(ev_tile_raw["y"])) if (ev_tile_raw is Dictionary) else Vector2i(-1, -1)
+		if sname == "CatapultHit" and ev_tile.x >= 0:
+			renderer.add_explosion(ev_tile)
 		# Record alert coordinates & Minimap pings for Spacebar camera jump!
 		if ev_tile.x >= 0 and not in_replay:
 			if sname == "UnderAttack" and (ev_owner == null or int(ev_owner) == local_pid):
@@ -1386,6 +1478,14 @@ func _update_hud(snap: Dictionary) -> void:
 		mp_toggle_btn.visible = (_app_screen == AppScreen.IN_GAME) and not is_mp_now and not is_replay_now and not _is_touch_ui
 
 	var obj_parts: Array[String] = []
+	var goal := str(snap.get("scenario_goal", "Standard"))
+	if goal != "Standard" and ScenarioEditor.GOALS.has(goal):
+		obj_parts.append(ScenarioEditor.GOALS[goal])
+	if local_pid >= 0:
+		for rule in snap.get("scenario_triggers", []):
+			if int(rule.slot) in [0, local_pid + 1] and (int(rule.fired) & (1 << local_pid)) == 0:
+				obj_parts.append(ScenarioEditor.rule_label(rule))
+				break
 	if _paused:
 		obj_parts.append("== PAUSIERT ==")
 	if not _command_mode.is_empty() and not _is_touch_ui:
@@ -1492,7 +1592,14 @@ func _update_hud(snap: Dictionary) -> void:
 				(_res_val_labels["gold"] as Label).text = ("" if has_ico else "G:") + ("%d" % int(p["gold"]) if wg == 0 else "%d (%d)" % [int(p["gold"]), wg])
 				(_res_val_labels["stone"] as Label).text = ("" if has_ico else "S:") + ("%d" % int(p["stone"]) if ws == 0 else "%d (%d)" % [int(p["stone"]), ws])
 				(_res_val_labels["pop"] as Label).text = ("" if has_ico else "Bev:") + "%d/%d" % [int(p["pop_current"]), int(p["pop_capacity"])]
-				(_res_val_labels["age"] as Label).text = "%s%s" % [_age_label(str(p["age"])), badges]
+				var age_text := _age_label(str(p.age))
+				for town in snap.get("buildings", []):
+					if int(town.owner) == int(p.player_id) and town.kind == "TownCenter" and town.get("research") is Dictionary:
+						var rt = town.research.get("target")
+						if rt is Dictionary and rt.has("Advance"):
+							age_text = "→ %s %s" % [_age_short_label(str(rt.Advance)), _progress_text(town.research).split(" · ")[0]]
+							break
+				(_res_val_labels["age"] as Label).text = age_text + badges
 				(_res_val_labels["clock"] as Label).text = "%02d:%02d | %d Pkt" % [mm, ss, int(p.get("score", 0))]
 			else:
 				hud_label.text = "H:%d N:%d G:%d S:%d | %d/%d | %s | %02d:%02d" % [
@@ -1520,31 +1627,142 @@ func _any_modal_open() -> bool:
 	return mp_panel.visible or _setup_panel.visible or _diplo_panel.visible or _tech_panel.visible or cheat_open or settings_open or summary_open or mobile_menu_open or save_open or hist_open or pwd_open or imp_open or res_open
 
 
+func _ensure_hover_rich_label() -> void:
+	if hover_panel == null or hover_label == null or _hover_rtl != null:
+		return
+	var parent := hover_label.get_parent()
+	hover_label.visible = false
+	_hover_rtl = RichTextLabel.new()
+	_hover_rtl.bbcode_enabled = true
+	_hover_rtl.fit_content = true
+	_hover_rtl.scroll_active = false
+	_hover_rtl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hover_rtl.custom_minimum_size = Vector2(240.0, 0.0)
+	_hover_rtl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(_hover_rtl)
+
+
+func _format_hover_bbcode(raw_tip: String) -> String:
+	if raw_tip.is_empty():
+		return ""
+	var orig := theme_loader.is_sandstone_hud()
+	var hdr_col := "#6b2b04" if orig else "#f6d776"
+	var sep_col := "#8a6d43" if orig else "#6b5a3a"
+	var cost_col := "#8a4200" if orig else "#ffcb6b"
+	var ok_col := "#0f5c1a" if orig else "#6ee787"
+	var warn_col := "#9c1c14" if orig else "#ff7a6b"
+	var hint_col := "#1d4f78" if orig else "#8fd3ff"
+	var body_col := "#2b1c0e" if orig else "#ede6d6"
+	var lines := raw_tip.split("\n")
+	var out: Array[String] = []
+	for i in range(lines.size()):
+		var ln := lines[i].strip_edges()
+		if ln.is_empty():
+			continue
+		var esc := ln.replace("[", "[lb]").replace("]", "[rb]")
+		if i == 0:
+			var pipe_parts := esc.split(" | ")
+			var first_part := pipe_parts[0]
+			var paren_i := first_part.find(" (")
+			if paren_i > 0 and first_part.ends_with(")"):
+				var title_s := first_part.substr(0, paren_i)
+				var meta_s := first_part.substr(paren_i + 2, first_part.length() - paren_i - 3)
+				out.append("[b][color=%s]%s[/color][/b]" % [hdr_col, title_s])
+				out.append("[color=%s]──────────[/color]" % sep_col)
+				out.append("[color=%s]%s[/color]" % [body_col, meta_s])
+			else:
+				out.append("[b][color=%s]%s[/color][/b]" % [hdr_col, first_part])
+				if lines.size() > 1 or pipe_parts.size() > 1:
+					out.append("[color=%s]──────────[/color]" % sep_col)
+			for pi in range(1, pipe_parts.size()):
+				var pp := pipe_parts[pi]
+				var pcol := hint_col if ("Rechtsklick" in pp or "Linksklick" in pp or "Schicke" in pp) else (warn_col if "Feind" in pp else body_col)
+				out.append("[color=%s]• %s[/color]" % [pcol, pp])
+		else:
+			var lcol := body_col
+			if "Gesperrt" in ln or "fehlen" in ln or "Zu wenig" in ln or "Benötigt" in ln or "Noch " in ln:
+				lcol = warn_col
+			elif ln == "Bereit" or ln.begins_with("✓"):
+				lcol = ok_col
+			elif "Nahrung" in ln or "Holz" in ln or "Gold" in ln or "Stein" in ln or " · " in ln:
+				lcol = cost_col
+			elif "Klicken" in ln or "Rechtsklick" in ln:
+				lcol = hint_col
+			out.append("[color=%s]%s[/color]" % [lcol, esc])
+	return "\n".join(out)
+
+
 func _update_hover_tooltip() -> void:
 	if _is_touch_ui or _latest_snapshot.is_empty() or renderer.build_ghost_kind >= 0 or _any_modal_open():
+		renderer.hovered_entity = {}
 		hover_panel.visible = false
 		return
 	var mouse_vp := get_viewport().get_mouse_position()
-	var vp_h := get_viewport_rect().size.y
-	var top_h := 44.0 * _hud_zoom
-	var bot_h := 186.0 * _hud_zoom
-	if mouse_vp.y < top_h or mouse_vp.y > vp_h - bot_h:
-		hover_panel.visible = false
+	var hovered := get_viewport().gui_get_hovered_control()
+	var over_action_btn := (hovered is Button and action_grid.is_ancestor_of(hovered))
+	var now_ms := Time.get_ticks_msec()
+	# Only throttle map-entity queries when mouse is stationary; HUD action buttons stay instant!
+	if not over_action_btn and mouse_vp.distance_squared_to(_last_hover_mouse) < 1.0 and (now_ms - _last_hover_ms) < 90:
 		return
-
-	var world_pos := get_global_mouse_position()
-	var tip := _describe_entity_at(world_pos)
+	_last_hover_mouse = mouse_vp
+	_last_hover_ms = now_ms
+	renderer.hovered_entity = {}
+	var z := _effective_hud_zoom()
+	var vp_h := get_viewport_rect().size.y
+	var top_h := 44.0 * z
+	var bot_h := 188.0 * z
+	var tip := ""
+	if over_action_btn:
+		if hovered.has_meta("production"):
+			tip = _production_tip(hovered.get_meta("production"))
+			if hovered.get_meta("cancel", false):
+				tip += "\nKlicken zum Abbrechen · volle Erstattung"
+		else:
+			tip = str(hovered.get_meta("hud_tip", ""))
+	elif mouse_vp.y >= top_h and mouse_vp.y <= vp_h - bot_h:
+		tip = _describe_entity_at(get_global_mouse_position())
 	if tip.is_empty():
 		hover_panel.visible = false
 	else:
 		hover_label.text = tip
+		_ensure_hover_rich_label()
+		if _hover_rtl != null:
+			var fs := int(round(13.0 * z))
+			_hover_rtl.add_theme_font_size_override("normal_font_size", fs)
+			_hover_rtl.add_theme_font_size_override("bold_font_size", fs + 2)
+			_hover_rtl.custom_minimum_size = Vector2(clampf(roundf(235.0 * z), 210.0, 460.0), 0.0)
+			_hover_rtl.text = _format_hover_bbcode(tip)
 		hover_panel.visible = true
+		hover_panel.move_to_front()
 		hover_panel.reset_size()
 		var vp_sz := get_viewport_rect().size
 		var ps := hover_panel.size
-		var hx := clampf(mouse_vp.x + 18.0, 8.0, maxf(8.0, vp_sz.x - ps.x - 10.0))
-		var hy := clampf(mouse_vp.y + 16.0, top_h + 4.0, maxf(top_h + 4.0, vp_sz.y - bot_h - ps.y - 6.0))
+		var hx := clampf(mouse_vp.x + 18.0 * z, 8.0, maxf(8.0, vp_sz.x - ps.x - 10.0))
+		var hy := clampf(mouse_vp.y + 16.0 * z, top_h + 4.0, maxf(top_h + 4.0, vp_sz.y - bot_h - ps.y - 6.0))
 		hover_panel.position = Vector2(hx, hy)
+
+
+func _format_resource_hover_desc(r_id: int, sp: String, r_kind: String, fallback_rem: int, r_alive: bool, r_hp: int, r_mhp: int) -> String:
+	var live_rem := bridge.get_resource_remaining(r_id)
+	var rem := live_rem if live_rem >= 0 else fallback_rem
+	match sp:
+		"ResourceBerryBush": return "Beerenstrauch (%d Nahrung)" % rem
+		"ResourceGazelle":
+			return ("Wilde Gazelle (HP %d/%d | %d Nahrung — Speerjagd, flieht!)" % [r_hp, r_mhp, rem]) if r_alive else ("Gazellen-Kadaver (%d Nahrung — Schlachten!)" % rem)
+		"ResourceElephant":
+			return ("Wilder Elefant (HP %d/%d | %d Nahrung — Großwild, wehrt sich!)" % [r_hp, r_mhp, rem]) if r_alive else ("Elefanten-Kadaver (%d Nahrung — Schlachten!)" % rem)
+		"ResourceLion":
+			return ("Wilder Löwe (HP %d/%d | %d Nahrung — Raubtier!)" % [r_hp, r_mhp, rem]) if r_alive else ("Löwen-Kadaver (%d Nahrung — Schlachten!)" % rem)
+		"ResourceCrocodile":
+			return ("Wildes Krokodil (HP %d/%d | %d Nahrung — Küsten-Raubtier!)" % [r_hp, r_mhp, rem]) if r_alive else ("Krokodil-Kadaver (%d Nahrung — Schlachten!)" % rem)
+		"ResourceFish": return "Fischschwarm (%d Nahrung — Arbeiter oder Fischerboot!)" % rem
+		"ResourceWhale": return "Wal (%d Nahrung — Tiefsee, Fischerboot!)" % rem
+		"ResourceFarmPlot": return "Weizenfeld (%d Nahrung)" % rem
+		"ResourceTree": return "Wald / Baum (%d Holz)" % rem
+		"ResourceTreeStump": return "Baumstumpf — Begehbar & bebaubar"
+		"ResourceGoldMine": return "Goldmine (%d Gold)" % rem
+		"ResourceStoneMine": return "Steinbruch (%d Stein)" % rem
+		_: return "%s (%d)" % [r_kind, rem]
 
 
 func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String:
@@ -1555,6 +1773,12 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 		var upos := renderer.tile_to_iso_elevated(float(u["pos_x_milli"]) / 1000.0, float(u["pos_y_milli"]) / 1000.0)
 		if upos.distance_to(world_pos) <= unit_r:
 			var enemy := _player_team(int(u["owner"])) != local_team
+			if not touch_mode:
+				renderer.hovered_entity = {
+					"kind": "unit",
+					"id": int(u["id"]),
+					"color": Color(1.0, 0.28, 0.22, 0.95) if enemy else Color(0.95, 0.95, 0.45, 0.85),
+				}
 			var suffix := (" | Feind" if touch_mode else " | Rechtsklick: Angreifen / Bekehren") if enemy else ""
 			var extra := ""
 			if int(u.get("passengers", 0)) > 0:
@@ -1570,43 +1794,44 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 	# Never leak terrain, hills, or entities inside unexplored black shroud!
 	if not renderer.fog_grid.is_empty() and renderer.fog_at(tile.x, tile.y) == 0:
 		return ""
-	for rlist in [_latest_snapshot.get("resources", []), _latest_snapshot.get("static_resources", [])]:
-		for r in rlist:
-			var rt: Dictionary = r["tile"]
-			var rx := float(r.get("pos_x_milli", int(rt["x"]) * 1000 + 500)) / 1000.0
-			var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
-			var rpos := renderer.tile_to_iso_elevated(rx, ry)
-			if rpos.distance_to(world_pos) <= res_r or (int(rt["x"]) == tile.x and int(rt["y"]) == tile.y):
-				var sp := str(r.get("sprite", ""))
-				var live_rem := bridge.get_resource_remaining(int(r["id"]))
-				var rem := live_rem if live_rem >= 0 else int(r.get("remaining", 0))
-				var r_alive := bool(r.get("alive", false))
-				var r_hp := int(r.get("hp", 0))
-				var r_mhp := int(r.get("max_hp", 0))
-				match sp:
-					"ResourceBerryBush": return "Beerenstrauch (%d Nahrung)" % rem
-					"ResourceGazelle":
-						return ("Wilde Gazelle (HP %d/%d | %d Nahrung — Speerjagd, flieht!)" % [r_hp, r_mhp, rem]) if r_alive else ("Gazellen-Kadaver (%d Nahrung — Schlachten!)" % rem)
-					"ResourceElephant":
-						return ("Wilder Elefant (HP %d/%d | %d Nahrung — Großwild, wehrt sich!)" % [r_hp, r_mhp, rem]) if r_alive else ("Elefanten-Kadaver (%d Nahrung — Schlachten!)" % rem)
-					"ResourceLion":
-						return ("Wilder Löwe (HP %d/%d — Raubtier!)" % [r_hp, r_mhp]) if r_alive else "Erlegter Löwe"
-					"ResourceCrocodile":
-						return ("Wildes Krokodil (HP %d/%d — Küsten-Raubtier!)" % [r_hp, r_mhp]) if r_alive else "Erlegtes Krokodil"
-					"ResourceFish": return "Fischschwarm (%d Nahrung — Arbeiter oder Fischerboot!)" % rem
-					"ResourceWhale": return "Wal (%d Nahrung — Tiefsee, Fischerboot!)" % rem
-					"ResourceFarmPlot": return "Weizenfeld (%d Nahrung)" % rem
-					"ResourceTree": return "Wald / Baum (%d Holz)" % rem
-					"ResourceTreeStump": return "Baumstumpf — Begehbar & bebaubar"
-					"ResourceGoldMine": return "Goldmine (%d Gold)" % rem
-					"ResourceStoneMine": return "Steinbruch (%d Stein)" % rem
-					_: return "%s (%d)" % [str(r["kind"]), rem]
+	# 1. Dynamic resources (wildlife, fish, whales — tiny list!)
+	for r in _latest_snapshot.get("resources", []):
+		var rt: Dictionary = r["tile"]
+		var rx := float(r.get("pos_x_milli", int(rt["x"]) * 1000 + 500)) / 1000.0
+		var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
+		var rpos := renderer.tile_to_iso_elevated(rx, ry)
+		if rpos.distance_to(world_pos) <= res_r or (int(rt["x"]) == tile.x and int(rt["y"]) == tile.y):
+			var sp := str(r.get("sprite", ""))
+			var r_alive := bool(r.get("alive", false))
+			if not touch_mode and sp != "ResourceTreeStump":
+				var is_predator := r_alive and sp in ["ResourceLion", "ResourceCrocodile", "ResourceElephant"]
+				renderer.hovered_entity = {
+					"kind": "resource",
+					"id": int(r["id"]),
+					"color": Color(1.0, 0.34, 0.22, 0.95) if is_predator else Color(1.0, 0.86, 0.28, 0.92),
+				}
+			return _format_resource_hover_desc(int(r["id"]), sp, str(r.get("kind", "")), int(r.get("remaining", 0)), r_alive, int(r.get("hp", 0)), int(r.get("max_hp", 0)))
+
+	# 2. Static resources via O(1) spatial chunk lookup (eliminates 5,000+ per-frame tree scan on huge maps!)
+	var sr := renderer.find_nearest_static_resource(world_pos, res_r, tile)
+	if not sr.is_empty():
+		var sr_sp := str(sr.get("sprite", ""))
+		var sr_id := int(sr.get("id", -1))
+		if not touch_mode and sr_sp != "ResourceTreeStump" and sr_id >= 0:
+			renderer.hovered_entity = {
+				"kind": "resource",
+				"id": sr_id,
+				"color": Color(1.0, 0.86, 0.28, 0.92),
+			}
+		return _format_resource_hover_desc(sr_id, sr_sp, str(sr.get("kind", "")), int(sr.get("remaining", 0)), false, 0, 0)
 
 	for a in _latest_snapshot.get("artifacts", []):
 		var ax := float(a.get("pos_x_milli", int(a["tile"]["x"]) * 1000 + 500)) / 1000.0
 		var ay := float(a.get("pos_y_milli", int(a["tile"]["y"]) * 1000 + 500)) / 1000.0
 		var apos := renderer.tile_to_iso_elevated(ax, ay)
 		if apos.distance_to(world_pos) <= res_r:
+			if not touch_mode:
+				renderer.hovered_entity = {"kind": "artifact", "id": int(a["id"]), "color": Color(1.0, 0.88, 0.25, 0.95)}
 			var a_owner = a.get("owner", null)
 			if a_owner == null:
 				return "Antikes Artefakt (Neutral) — Schicke eine Einheit hin, um es zu übernehmen!"
@@ -1620,12 +1845,36 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 				return "Antikes Artefakt (%s) — Linksklick: Auswählen | Rechtsklick: Rollen / Auf Transportschiff verladen" % owner_name
 			return "Antikes Artefakt (Besitzer: %s) — Schicke eine Einheit hin zum Erobern!" % owner_name
 
+	for rn in _latest_snapshot.get("ruins", []):
+		var rnt: Dictionary = rn["tile"]
+		var rnpos := renderer.tile_to_iso_elevated(float(rnt["x"]) + 0.5, float(rnt["y"]) + 0.5)
+		if rnpos.distance_to(world_pos) <= res_r:
+			if not touch_mode:
+				renderer.hovered_entity = {"kind": "ruin", "id": int(rn["id"]), "color": Color(1.0, 0.88, 0.25, 0.95)}
+			var rn_owner = rn.get("owner", null)
+			if rn_owner == null:
+				return "Antike Ruine (Neutral) — Schicke eine Einheit hin zum Erobern!"
+			var r_pid := int(rn_owner)
+			var r_name := "Spieler %d" % (r_pid + 1)
+			for p in _latest_snapshot.get("players", []):
+				if int(p["player_id"]) == r_pid:
+					r_name = str(p.get("username", r_name))
+					break
+			return "Antike Ruine (Besitzer: %s) — Alle Ruinen halten startet den Sieg-Countdown!" % r_name
+
 	for b in _latest_snapshot.get("buildings", []):
 		var bt: Dictionary = b["tile"]
 		var fp := float(b.get("footprint", 2))
-		var bpos := renderer.tile_to_iso_elevated(float(bt["x"]) + fp * 0.5, float(bt["y"]) + fp * 0.5)
-		if bpos.distance_to(world_pos) <= maxf(fp * 22.0, unit_r):
+		var b_off := (fp - 1.0) * 0.5
+		var bpos := renderer.tile_to_iso_elevated(float(bt["x"]) + b_off, float(bt["y"]) + b_off)
+		if bpos.distance_to(world_pos) <= maxf(fp * 24.0, unit_r):
 			var enemy := _player_team(int(b["owner"])) != local_team
+			if not touch_mode:
+				renderer.hovered_entity = {
+					"kind": "building",
+					"id": int(b["id"]),
+					"color": Color(1.0, 0.28, 0.22, 0.95) if enemy else Color(0.95, 0.90, 0.35, 0.85),
+				}
 			var hint := ""
 			if not touch_mode:
 				hint = " | Rechtsklick: Angreifen" if enemy else (" | Rechtsklick mit Arbeiter: Reparieren" if int(b["hp"]) < int(b["max_hp"]) else "")
@@ -1646,8 +1895,8 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 
 func _age_label(age_str: String) -> String:
 	match age_str:
-		"Stone": return "Steinzeit"
-		"Tool": return "Werkzeugzeit"
+		"Stone": return "Altsteinzeit"
+		"Tool": return "Jungsteinzeit"
 		"Bronze": return "Bronzezeit"
 		"Iron": return "Eisenzeit"
 		_: return age_str
@@ -1670,15 +1919,78 @@ func _compact_theme_btn_label() -> String:
 		_: return "Pixel"
 
 
+func _compute_wall_line(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
+	var pts: Array[Vector2i] = []
+	var dx := b.x - a.x
+	var dy := b.y - a.y
+	if abs(dx) >= abs(dy):
+		var step := 1 if dx >= 0 else -1
+		var len_x: int = mini(abs(dx), 24)
+		for i in range(len_x + 1):
+			pts.append(Vector2i(a.x + i * step, a.y))
+	else:
+		var step := 1 if dy >= 0 else -1
+		var len_y: int = mini(abs(dy), 24)
+		for i in range(len_y + 1):
+			pts.append(Vector2i(a.x, a.y + i * step))
+	return pts
+
+
+func _update_wall_line_preview(cur_tile: Vector2i) -> void:
+	if not _wall_dragging or renderer.build_ghost_kind != 10:
+		renderer.wall_preview_tiles.clear()
+		renderer.wall_preview_valid = PackedByteArray()
+		return
+	var line := _compute_wall_line(_wall_drag_start, cur_tile)
+	renderer.wall_preview_tiles = line
+	var valids := PackedByteArray()
+	valids.resize(line.size())
+	for i in range(line.size()):
+		valids[i] = 1 if bridge.can_place_building(10, line[i].x, line[i].y) else 0
+	renderer.wall_preview_valid = valids
+
+
+func _commit_wall_line_placement() -> void:
+	var builders := _selected_villager_ids()
+	if builders.is_empty():
+		_cancel_build_ghost()
+		return
+	var placed := 0
+	var packed := PackedInt32Array(builders)
+	for i in range(renderer.wall_preview_tiles.size()):
+		var wt := renderer.wall_preview_tiles[i]
+		if bridge.can_place_building(10, wt.x, wt.y):
+			bridge.issue_construct_building_queued(packed, 10, wt.x, wt.y, placed > 0 or Input.is_key_pressed(KEY_SHIFT))
+			var c := renderer.tile_to_iso_elevated(float(wt.x), float(wt.y))
+			renderer.add_command_marker(c, Color(0.95, 0.85, 0.30))
+			placed += 1
+	if placed > 0:
+		audio_mgr.play_sfx("BuildHammer")
+	else:
+		audio_mgr.play_sfx("UiError")
+	# Clash-of-Clans style: keep StoneWall build mode active after placing a segment/corner until ESC or Cancel!
+	_wall_dragging = false
+	_wall_drag_start = Vector2i(-1, -1)
+	renderer.wall_preview_tiles.clear()
+	renderer.wall_preview_valid = PackedByteArray()
+
+
 func _update_build_ghost_hover() -> void:
 	if renderer.build_ghost_kind < 0 or _is_touch_ui:
 		return
 	var tile := renderer.iso_to_tile_elevated(get_global_mouse_position())
 	renderer.build_ghost_tile = tile
 	renderer.build_ghost_valid = bridge.can_place_building(renderer.build_ghost_kind, tile.x, tile.y)
+	if _wall_dragging and renderer.build_ghost_kind == 10:
+		_update_wall_line_preview(tile)
 
 
 func _input(event: InputEvent) -> void:
+	if is_instance_valid(_scenario_editor):
+		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+			_scenario_editor.queue_free()
+			get_viewport().set_input_as_handled()
+		return
 	# Keybinding capture inside Settings -> Tastenbelegung
 	if not _rebinding_action.is_empty() and event is InputEventKey:
 		var rk := event as InputEventKey
@@ -1724,6 +2036,8 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if is_instance_valid(_scenario_editor):
+		return
 	if _app_screen == AppScreen.MAIN_MENU:
 		if event is InputEventKey and event.pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
 			_close_all_modals()
@@ -1911,6 +2225,24 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 
 		if renderer.build_ghost_kind >= 0:
+			if renderer.build_ghost_kind == 10:
+				# Clash-of-Clans style wall drawing: click to place corner or click-drag a line;
+				# stays in wall mode until ESC or Right-Click!
+				var tile := renderer.iso_to_tile_elevated(world_pos)
+				if mb.button_index == MOUSE_BUTTON_LEFT:
+					if mb.pressed:
+						_wall_dragging = true
+						_wall_drag_start = tile
+						_update_wall_line_preview(tile)
+					elif _wall_dragging:
+						_update_wall_line_preview(tile)
+						_commit_wall_line_placement()
+				elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+					_wall_dragging = false
+					renderer.wall_preview_tiles.clear()
+					renderer.wall_preview_valid = PackedByteArray()
+					_cancel_build_ghost()
+				return
 			if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
 				var tile := renderer.iso_to_tile_elevated(world_pos)
 				renderer.build_ghost_tile = tile
@@ -2018,7 +2350,7 @@ func _confirm_build_placement(keep_walls: bool = false) -> bool:
 	var center := renderer.tile_to_iso_elevated(float(tile.x) + fp * 0.5, float(tile.y) + fp * 0.5)
 	renderer.add_command_marker(center, Color(0.95, 0.85, 0.30))
 	audio_mgr.play_sfx("BuildHammer")
-	if not (shift_held or (renderer.build_ghost_kind == 10 and keep_walls)):
+	if not (shift_held or renderer.build_ghost_kind == 10):
 		_cancel_build_ghost()
 	else:
 		renderer.build_ghost_valid = false
@@ -2184,7 +2516,8 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 			continue
 		var bt: Dictionary = b["tile"]
 		var fp := float(b.get("footprint", 2))
-		var bpos := renderer.tile_to_iso_elevated(float(bt["x"]) + fp * 0.5, float(bt["y"]) + fp * 0.5)
+		var b_off := (fp - 1.0) * 0.5
+		var bpos := renderer.tile_to_iso_elevated(float(bt["x"]) + b_off, float(bt["y"]) + b_off)
 		var max_r := maxf(fp * 24.0, unit_r)
 		var d := bpos.distance_to(world_pos)
 		if d <= max_r and d < best_b_dist:
@@ -2213,6 +2546,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 					bridge.issue_attack_target(packed, u_id)
 					_play_selected_unit_move()
 				renderer.add_command_marker(upos, Color(1.0, 0.28, 0.24))
+				renderer.add_target_flash("unit", u_id, Color(1.0, 0.28, 0.24))
 				return
 			elif u_owner == local_pid:
 				# Board friendly TransportShip if non-ship units are selected
@@ -2241,7 +2575,8 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 			var is_enemy := _player_team(b_owner) != local_team
 			var bt: Dictionary = hit_building["tile"]
 			var fp := float(hit_building.get("footprint", 2))
-			var bpos := renderer.tile_to_iso_elevated(float(bt["x"]) + fp * 0.5, float(bt["y"]) + fp * 0.5)
+			var b_off := (fp - 1.0) * 0.5
+			var bpos := renderer.tile_to_iso_elevated(float(bt["x"]) + b_off, float(bt["y"]) + b_off)
 			if is_enemy:
 				if not priests.is_empty():
 					bridge.issue_heal_or_convert(PackedInt32Array(priests), b_id)
@@ -2250,6 +2585,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 					bridge.issue_attack_target(packed, b_id)
 					_play_selected_unit_move()
 				renderer.add_command_marker(bpos, Color(1.0, 0.28, 0.24))
+				renderer.add_target_flash("building", b_id, Color(1.0, 0.28, 0.24))
 				return
 			if b_kind == "Dock" and not traders.is_empty():
 				bridge.issue_trade_dock(PackedInt32Array(traders), b_id)
@@ -2269,24 +2605,45 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 				_rebuild_action_panel(true)
 				return
 
-		# Tap a resource with Villagers / FishingBoats -> Gather!
+		# Tap a resource / wild animal (Villagers & FishingBoats gather; Military attacks living wild animals!)
 		var gatherers: Array[int] = vils + fishers
-		if not gatherers.is_empty():
-			var best_rid := -1
-			var best_rpos := world_pos
-			var best_dist := res_r
-			for rlist in [_latest_snapshot.get("resources", []), _latest_snapshot.get("static_resources", [])]:
-				for r in rlist:
-					var rt: Dictionary = r["tile"]
-					var rpos := renderer.tile_to_iso_elevated(float(rt["x"]) + 0.5, float(rt["y"]) + 0.5)
-					var d := rpos.distance_to(world_pos)
-					if d < best_dist:
-						best_dist = d
-						best_rid = int(r["id"])
-						best_rpos = rpos
-			if best_rid >= 0:
+		var combat_ids: Array[int] = []
+		for sid in renderer.selected_unit_ids:
+			if not vils.has(sid) and not fishers.has(sid) and not traders.has(sid) and not priests.has(sid):
+				combat_ids.append(sid)
+		var best_rid := -1
+		var best_rpos := world_pos
+		var best_dist := res_r
+		var best_is_live_animal := false
+		for r in _latest_snapshot.get("resources", []):
+			var rt: Dictionary = r["tile"]
+			var rx := float(r.get("pos_x_milli", int(rt["x"]) * 1000 + 500)) / 1000.0
+			var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
+			var rpos := renderer.tile_to_iso_elevated(rx, ry)
+			var d := rpos.distance_to(world_pos)
+			if d < best_dist:
+				best_dist = d
+				best_rid = int(r["id"])
+				best_rpos = rpos
+				best_is_live_animal = bool(r.get("is_huntable", false)) and bool(r.get("alive", false))
+		if best_rid < 0:
+			var sr_tap := renderer.find_nearest_static_resource(world_pos, res_r)
+			if not sr_tap.is_empty() and str(sr_tap.get("sprite", "")) != "ResourceTreeStump":
+				best_rid = int(sr_tap.get("id", -1))
+				best_rpos = sr_tap["world_p"]
+				best_is_live_animal = false
+		if best_rid >= 0:
+			var acted := false
+			if not gatherers.is_empty():
 				bridge.issue_gather_resource(PackedInt32Array(gatherers), best_rid)
-				renderer.add_command_marker(best_rpos, Color(1.0, 0.84, 0.25))
+				acted = true
+			if best_is_live_animal and not combat_ids.is_empty():
+				bridge.issue_attack_target(PackedInt32Array(combat_ids), best_rid)
+				acted = true
+			if acted:
+				var mcol := Color(1.0, 0.28, 0.24) if (best_is_live_animal and gatherers.is_empty()) else Color(1.0, 0.84, 0.25)
+				renderer.add_command_marker(best_rpos, mcol)
+				renderer.add_target_flash("resource", best_rid, mcol)
 				_play_selected_unit_move()
 				return
 
@@ -2389,7 +2746,7 @@ func _show_touch_toast(msg: String) -> void:
 		return
 	_touch_toast_lbl.text = msg
 	_touch_toast_panel.visible = true
-	_toast_hide_at_ms = Time.get_ticks_msec() + 2600
+	_toast_hide_at_ms = Time.get_ticks_msec() + (5500 if msg.count("\n") >= 2 else 2600)
 
 
 func _select_next_idle_villager() -> void:
@@ -2455,7 +2812,8 @@ func _select_in_rect(rect: Rect2, touch_mode: bool = false) -> void:
 				continue
 			var t: Dictionary = b["tile"]
 			var fp := float(b.get("footprint", 2))
-			var center := renderer.tile_to_iso_elevated(float(t["x"]) + fp * 0.5, float(t["y"]) + fp * 0.5)
+			var b_off := (fp - 1.0) * 0.5
+			var center := renderer.tile_to_iso_elevated(float(t["x"]) + b_off, float(t["y"]) + b_off)
 			if center.distance_to(rect.position) <= maxf(fp * 24.0, unit_r):
 				renderer.selected_unit_ids = []
 				renderer.selected_building_id = int(b["id"])
@@ -2496,20 +2854,25 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 	for u in _latest_snapshot.get("units", []):
 		var upos := renderer.tile_to_iso_elevated(float(u["pos_x_milli"]) / 1000.0, float(u["pos_y_milli"]) / 1000.0)
 		if upos.distance_to(world_pos) <= unit_r:
+			var uid_hit := int(u["id"])
 			var is_enemy := _player_team(int(u["owner"])) != local_team
 			if not is_enemy and int(u["owner"]) == local_pid and str(u["kind"]) == "TransportShip":
-				bridge.issue_load_transport(packed, int(u["id"]))
+				bridge.issue_load_transport(packed, uid_hit)
 				renderer.add_command_marker(upos, Color(0.25, 0.95, 0.85))
+				renderer.add_target_flash("unit", uid_hit, Color(0.25, 0.95, 0.85))
 				_play_selected_unit_move()
 				return
 			if not priests.is_empty():
-				bridge.issue_heal_or_convert(PackedInt32Array(priests), int(u["id"]))
-				renderer.add_command_marker(upos, Color(1.0, 0.30, 0.25) if is_enemy else Color(0.30, 1.0, 0.45))
+				bridge.issue_heal_or_convert(PackedInt32Array(priests), uid_hit)
+				var pcol := Color(1.0, 0.30, 0.25) if is_enemy else Color(0.30, 1.0, 0.45)
+				renderer.add_command_marker(upos, pcol)
+				renderer.add_target_flash("unit", uid_hit, pcol)
 				audio_mgr.play_sfx("PriestConvert" if is_enemy else "PriestHeal")
 				return
 			if is_enemy:
-				bridge.issue_attack_target(packed, int(u["id"]))
+				bridge.issue_attack_target(packed, uid_hit)
 				renderer.add_command_marker(upos, Color(1.0, 0.28, 0.24))
+				renderer.add_target_flash("unit", uid_hit, Color(1.0, 0.28, 0.24))
 				_play_selected_unit_move()
 				return
 
@@ -2519,54 +2882,78 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 			continue
 		var t: Dictionary = b["tile"]
 		var fp := float(b.get("footprint", 2))
-		var bpos := renderer.tile_to_iso_elevated(float(t["x"]) + fp * 0.5, float(t["y"]) + fp * 0.5)
+		var b_off := (fp - 1.0) * 0.5
+		var bpos := renderer.tile_to_iso_elevated(float(t["x"]) + b_off, float(t["y"]) + b_off)
 		if bpos.distance_to(world_pos) <= maxf(fp * 24.0, unit_r):
+			var bid_hit := int(b["id"])
 			var is_enemy := _player_team(int(b["owner"])) != local_team
 			if str(b["kind"]) == "Dock" and not traders.is_empty():
-				bridge.issue_trade_dock(PackedInt32Array(traders), int(b["id"]))
+				bridge.issue_trade_dock(PackedInt32Array(traders), bid_hit)
 				renderer.add_command_marker(bpos, Color(1.0, 0.84, 0.25))
+				renderer.add_target_flash("building", bid_hit, Color(1.0, 0.84, 0.25))
 				audio_mgr.play_sfx("MarketTrade")
 				return
 			if is_enemy:
 				if not priests.is_empty():
-					bridge.issue_heal_or_convert(PackedInt32Array(priests), int(b["id"]))
+					bridge.issue_heal_or_convert(PackedInt32Array(priests), bid_hit)
 					audio_mgr.play_sfx("PriestConvert")
 				else:
-					bridge.issue_attack_target(packed, int(b["id"]))
+					bridge.issue_attack_target(packed, bid_hit)
 					_play_selected_unit_move()
 				renderer.add_command_marker(bpos, Color(1.0, 0.28, 0.24))
+				renderer.add_target_flash("building", bid_hit, Color(1.0, 0.28, 0.24))
 				return
 			elif not vils.is_empty() and (int(b["hp"]) < int(b["max_hp"]) or int(b.get("build_percent", 100)) < 100):
 				var append_rep := Input.is_key_pressed(KEY_SHIFT)
-				bridge.issue_repair_building_queued(PackedInt32Array(vils), int(b["id"]), append_rep)
+				bridge.issue_repair_building_queued(PackedInt32Array(vils), bid_hit, append_rep)
 				renderer.add_command_marker(bpos, Color(0.95, 0.85, 0.30))
+				renderer.add_target_flash("building", bid_hit, Color(0.95, 0.85, 0.30))
 				audio_mgr.play_sfx("BuildHammer")
 				return
 
-	# 3. Right-click a resource (Villagers or FishingBoats)
+	# 3. Right-click a resource or living wild animal (Villagers/FishingBoats gather; Military attacks living wild animals!)
 	var gatherers: Array[int] = vils + fishers
-	if not gatherers.is_empty():
-		var best_rid := -1
-		var best_rpos := world_pos
-		var best_dist := res_r
-		for rlist in [_latest_snapshot.get("resources", []), _latest_snapshot.get("static_resources", [])]:
-			for r in rlist:
-				var rt: Dictionary = r["tile"]
-				var rx := float(r.get("pos_x_milli", int(rt["x"]) * 1000 + 500)) / 1000.0
-				var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
-				var rpos := renderer.tile_to_iso_elevated(rx, ry)
-				var d := rpos.distance_to(world_pos)
-				if d < best_dist:
-					best_dist = d
-					best_rid = int(r["id"])
-					best_rpos = rpos
-		if best_rid >= 0:
+	var combat_ids: Array[int] = []
+	for sid in renderer.selected_unit_ids:
+		if not vils.has(sid) and not fishers.has(sid) and not traders.has(sid) and not priests.has(sid):
+			combat_ids.append(sid)
+	var best_rid := -1
+	var best_rpos := world_pos
+	var best_dist := res_r
+	var best_is_live_animal := false
+	for r in _latest_snapshot.get("resources", []):
+		var rt: Dictionary = r["tile"]
+		var rx := float(r.get("pos_x_milli", int(rt["x"]) * 1000 + 500)) / 1000.0
+		var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
+		var rpos := renderer.tile_to_iso_elevated(rx, ry)
+		var d := rpos.distance_to(world_pos)
+		if d < best_dist:
+			best_dist = d
+			best_rid = int(r["id"])
+			best_rpos = rpos
+			best_is_live_animal = bool(r.get("is_huntable", false)) and bool(r.get("alive", false))
+	if best_rid < 0:
+		var sr_rc := renderer.find_nearest_static_resource(world_pos, res_r, tile)
+		if not sr_rc.is_empty() and str(sr_rc.get("sprite", "")) != "ResourceTreeStump":
+			best_rid = int(sr_rc.get("id", -1))
+			best_rpos = sr_rc["world_p"]
+			best_is_live_animal = false
+	if best_rid >= 0:
+		var acted := false
+		if not gatherers.is_empty():
 			bridge.issue_gather_resource(PackedInt32Array(gatherers), best_rid)
-			renderer.add_command_marker(best_rpos, Color(1.0, 0.84, 0.25))
+			acted = true
+		if best_is_live_animal and not combat_ids.is_empty():
+			bridge.issue_attack_target(PackedInt32Array(combat_ids), best_rid)
+			acted = true
+		if acted:
+			var mcol := Color(1.0, 0.28, 0.24) if (best_is_live_animal and gatherers.is_empty()) else Color(1.0, 0.84, 0.25)
+			renderer.add_command_marker(best_rpos, mcol)
+			renderer.add_target_flash("resource", best_rid, mcol)
 			_play_selected_unit_move()
 			return
 
-	# 3b. Right-click an Ancient Artifact with own unit(s) -> walk right to it to capture/take over!
+	# 3b. Right-click an Ancient Artifact or Ruin with own unit(s) -> walk right to it to capture/take over!
 	for a in _latest_snapshot.get("artifacts", []):
 		var ax := float(a.get("pos_x_milli", int(a["tile"]["x"]) * 1000 + 500)) / 1000.0
 		var ay := float(a.get("pos_y_milli", int(a["tile"]["y"]) * 1000 + 500)) / 1000.0
@@ -2575,6 +2962,16 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 			var at: Dictionary = a["tile"]
 			bridge.issue_move_units(packed, int(at["x"]), int(at["y"]))
 			renderer.add_command_marker(apos, Color(1.0, 0.88, 0.25))
+			renderer.add_target_flash("artifact", int(a["id"]), Color(1.0, 0.88, 0.25))
+			_play_selected_unit_move()
+			return
+	for rn in _latest_snapshot.get("ruins", []):
+		var rnt: Dictionary = rn["tile"]
+		var rnpos := renderer.tile_to_iso_elevated(float(rnt["x"]) + 0.5, float(rnt["y"]) + 0.5)
+		if rnpos.distance_to(world_pos) <= res_r:
+			bridge.issue_move_units(packed, int(rnt["x"]), int(rnt["y"]))
+			renderer.add_command_marker(rnpos, Color(1.0, 0.88, 0.25))
+			renderer.add_target_flash("ruin", int(rn["id"]), Color(1.0, 0.88, 0.25))
 			_play_selected_unit_move()
 			return
 
@@ -2667,6 +3064,10 @@ func _begin_build_ghost(kind_idx: int, footprint: int) -> void:
 func _cancel_build_ghost() -> void:
 	var was_active := renderer.build_ghost_kind >= 0
 	renderer.build_ghost_kind = -1
+	_wall_dragging = false
+	_wall_drag_start = Vector2i(-1, -1)
+	renderer.wall_preview_tiles.clear()
+	renderer.wall_preview_valid = PackedByteArray()
 	if was_active:
 		_rebuild_action_panel(true)
 
@@ -2705,16 +3106,23 @@ func _train_at_selected_or_tc(unit_kind_idx: int) -> void:
 
 
 func _advance_age_at_tc() -> void:
-	var local_pid := bridge.get_local_player_id()
+	var message := "Kein freies Dorfzentrum oder letztes Zeitalter erreicht"
 	for b in _latest_snapshot.get("buildings", []):
-		if int(b["owner"]) == local_pid and str(b["kind"]) == "TownCenter":
-			bridge.issue_advance_age(int(b["id"]))
-			return
+		if int(b.owner) != bridge.get_local_player_id() or str(b.kind) != "TownCenter":
+			continue
+		for row in _production_rows(int(b.id)):
+			if int(row.index) == -1:
+				if row.status == "Ready":
+					bridge.issue_advance_age(int(b.id))
+					return
+				message = _production_tip(row)
+	_show_toast(message)
 
 
 func _rebuild_action_panel(force: bool) -> void:
 	var ctx := "none"
 	var selected_b: Dictionary = {}
+	var production_json := "[]"
 	var me := _local_player_dict()
 	var my_techs: Array = me.get("techs", [])
 
@@ -2723,11 +3131,11 @@ func _rebuild_action_panel(force: bool) -> void:
 	elif not renderer.selected_unit_ids.is_empty():
 		var sel_art := _selected_artifact_ids()
 		if not _selected_villager_ids().is_empty():
-			var b_cnt: int = _latest_snapshot.get("buildings", []).size()
-			var wood_b := int(float(me.get("wood", 0)) / 10.0)
-			var stone_b := int(float(me.get("stone", 0)) / 10.0)
-			var age_s := str(me.get("age", "Stone"))
-			ctx = "villager:%d:p%d:a%s:b%d:t%d:w%d:s%d" % [renderer.selected_unit_ids.size(), _build_page, age_s, b_cnt, my_techs.size(), wood_b, stone_b]
+			var completed := 0
+			for b in _latest_snapshot.get("buildings", []):
+				if int(b.owner) == bridge.get_local_player_id() and int(b.build_percent) == 100:
+					completed += 1
+			ctx = "villager:%s:%d:%s:%d:%d:%d:%d:%d" % [str(renderer.selected_unit_ids), _build_page, str(me.get("age", "")), completed, my_techs.size(), int(me.get("wood", 0)), int(me.get("stone", 0)), int(me.get("gold", 0))]
 		elif not _selected_unit_ids_of("Priest").is_empty():
 			ctx = "priest:%d" % renderer.selected_unit_ids.size()
 		elif not _selected_unit_ids_of("TransportShip").is_empty():
@@ -2740,7 +3148,8 @@ func _rebuild_action_panel(force: bool) -> void:
 		for b in _latest_snapshot.get("buildings", []):
 			if int(b["id"]) == renderer.selected_building_id:
 				selected_b = b
-				ctx = "building:%s:%d:q%d:t%d" % [str(b["kind"]), int(b.get("build_percent", 100)), int(b.get("queue_len", 0)), my_techs.size()]
+				production_json = bridge.get_production_json(int(b.id))
+				ctx = "building:%d:%d:%s:%d:%s" % [int(b.id), int(b.build_percent), str(b.train_queue), my_techs.size(), production_json]
 				break
 
 	if not force and ctx == _last_action_context:
@@ -2778,6 +3187,8 @@ func _rebuild_action_panel(force: bool) -> void:
 			var status_obj = JSON.parse_string(status_raw) if not status_raw.is_empty() else {}
 			if not (status_obj is Dictionary):
 				status_obj = {}
+			var real_cost: Dictionary = status_obj.get("cost", {})
+			base_lbl += "\n" + _cost_text(real_cost, false, true)
 			var can_build := bool(status_obj.get("can_build", true))
 			var locked_age := bool(status_obj.get("locked_age", false))
 			var locked_prereq := bool(status_obj.get("locked_prereq", false))
@@ -2790,7 +3201,7 @@ func _rebuild_action_panel(force: bool) -> void:
 			btn.custom_minimum_size = tile_sz
 			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _is_touch_ui else Control.SIZE_SHRINK_BEGIN
 			var disp_lbl := base_lbl
-			var disp_tip := "%s\n%s" % [base_lbl.replace("\n", " — "), base_tip] if not base_tip.is_empty() else base_lbl
+			var disp_tip := "%s\n%s\n%s" % [base_lbl.split("\n")[0], _cost_text(real_cost), base_tip]
 			if locked_age or locked_prereq:
 				var req_parts: Array[String] = []
 				if locked_age and not req_age.is_empty():
@@ -2829,17 +3240,17 @@ func _rebuild_action_panel(force: bool) -> void:
 				_add_tile_corner_badge(btn, "!", UiThemeManagerScript.unaffordable_badge(_colorblind_mode))
 			if _is_touch_ui:
 				btn.mouse_filter = Control.MOUSE_FILTER_PASS
-			var click_reason := reason
-			var click_locked := (locked_age or locked_prereq)
+				_bind_action_help(btn, disp_tip)
 			var click_can := can_build
 			btn.pressed.connect(func() -> void:
+				if btn.get_meta("help_shown", false):
+					return
 				if click_can:
 					audio_mgr.play_sfx("UiClick")
 					_begin_build_ghost(idx, fp)
 				else:
 					audio_mgr.play_sfx("UiError")
-					var prefix := "Voraussetzung fehlt: " if click_locked else "Zu wenig Rohstoffe: "
-					_show_toast(prefix + (click_reason if not click_reason.is_empty() else disp_tip))
+					_show_toast(disp_tip)
 			)
 			action_grid.add_child(btn)
 		if _is_touch_ui:
@@ -2922,117 +3333,23 @@ func _rebuild_action_panel(force: bool) -> void:
 				grp_start = grp_end + 1
 		elif qlen > 0:
 			_add_action_button("Abbruch\n(100% Zur.)", func() -> void: bridge.issue_cancel_train(bid, 0), "cmd_delete", "Bricht aktuelles Training ab und erstattet Rohstoffe")
-		match bkind:
-			"TownCenter":
-				_add_action_button(_format_action_label("Bewohner\n50N [V]"), func() -> void: bridge.issue_train_unit(bid, 0), "unit_villager", "Dorfbewohner (50 Nahrung) — Sammelt, jagt & baut")
-				_add_action_button(_format_action_label("Zeitalter +\n[U]"), func() -> void: bridge.issue_advance_age(bid), "cmd_next", "Nächstes Zeitalter erforschen (500N / 800N / 1000N+800G)")
-			"Barracks":
-				_add_action_button("Keule\n50N", func() -> void: bridge.issue_train_unit(bid, 1), "unit_clubman", "Keulenträger (50 Nahrung, Steinzeit)")
-				_add_action_button("Axtkämpfer\n50N", func() -> void: bridge.issue_train_unit(bid, 2), "unit_axeman", "Axtkämpfer (50 Nahrung, Werkzeugzeit)")
-				_add_action_button("Schleuderer\n30N 30H", func() -> void: bridge.issue_train_unit(bid, 7), "unit_slinger", "Steinschleuderer (30N 30H, Werkzeugzeit — gut gegen Bogenschützen)")
-				_add_action_button("Schwert\n35N 15G", func() -> void: bridge.issue_train_unit(bid, 5), "unit_swordsman", "Schwertkämpfer (35N 15G, Bronzezeit)")
-				_add_tech_button(bid, 29, "BroadSwordsman", "Breitschw.\n140N 50G", my_techs, "unit_swordsman")
-				_add_tech_button(bid, 30, "LongSwordsman", "Langschw.\n160N 50G", my_techs, "unit_swordsman")
-				_add_tech_button(bid, 31, "Legion", "Legionär\n1400N 600G", my_techs, "unit_swordsman")
-			"ArcheryRange":
-				_add_action_button("Bogen\n40N 20H", func() -> void: bridge.issue_train_unit(bid, 3), "unit_bowman", "Bogenschütze (40N 20H, Werkzeugzeit)")
-				_add_action_button("Komposit\n40N 20H 15G", func() -> void: bridge.issue_train_unit(bid, 12), "unit_composite_bowman", "Kompositbogen (40N 20H 15G, Bronzezeit)")
-				_add_action_button("Wagen-Bog.\n40N 70H", func() -> void: bridge.issue_train_unit(bid, 14), "unit_chariot_archer", "Streitwagen-Bogenschütze (40N 70H, benötigt Rad)")
-				_add_action_button("Ber. Bogen\n50N 70G", func() -> void: bridge.issue_train_unit(bid, 15), "unit_horse_archer", "Berittener Bogenschütze (50N 70G, Eisenzeit)")
-				_add_action_button("Elef.-Bog.\n180N 60G", func() -> void: bridge.issue_train_unit(bid, 23), "unit_war_elephant", "Elefantenbogenschütze (180N 60G, Eisenzeit — 600 HP!)")
-				_add_tech_button(bid, 28, "ImprovedBowman", "Verb. Bog.\n140N 80H", my_techs, "unit_bowman")
-				_add_tech_button(bid, 40, "HeavyHorseArcher", "Schw. Ber.\n1750N 800G", my_techs, "unit_horse_archer")
-			"Stable":
-				_add_action_button("Späher\n80N", func() -> void: bridge.issue_train_unit(bid, 4), "unit_scout", "Späher (80 Nahrung, Werkzeugzeit — schnell & hohe Sicht)")
-				_add_action_button("Streitwagen\n40N 60H", func() -> void: bridge.issue_train_unit(bid, 13), "unit_chariot", "Streitwagen (40N 60H, benötigt Rad)")
-				_add_action_button("Kavallerie\n70N 80G", func() -> void: bridge.issue_train_unit(bid, 6), "unit_cavalry", "Kavallerie (70N 80G, Bronzezeit)")
-				_add_action_button("Kamelreiter\n70N 60G", func() -> void: bridge.issue_train_unit(bid, 22), "unit_cavalry", "Kamelreiter (70N 60G, Bronzezeit — +8 Bonus gegen Kavallerie!)")
-				_add_action_button("Elefant\n170N 40G", func() -> void: bridge.issue_train_unit(bid, 16), "unit_war_elephant", "Kriegselefant (170N 40G, Eisenzeit — Flächenschaden!)")
-				_add_tech_button(bid, 32, "HeavyCavalry", "Schw. Kav.\n350N 125G", my_techs, "unit_cavalry")
-				_add_tech_button(bid, 33, "Cataphract", "Kataphrakt\n1600N 750G", my_techs, "unit_cavalry")
-				_add_tech_button(bid, 34, "ScytheChariot", "Sichelwagen\n400N 400G", my_techs, "unit_chariot")
-				_add_tech_button(bid, 35, "ArmoredElephant", "Gep. Elef.\n1000N 1200G", my_techs, "unit_war_elephant")
-			"Dock":
-				hint_label.text = "Hafen: Fischerboote, Handelsboote, Kriegs- & Katapultschiffe!"
-				_add_action_button("Fischerboot\n50H", func() -> void: bridge.issue_train_unit(bid, 17), "unit_fishing_boat", "Fischerboot (50 Holz, Steinzeit)")
-				_add_action_button("Handelsboot\n100H", func() -> void: bridge.issue_train_unit(bid, 18), "unit_trade_boat", "Handelsboot (100 Holz, Werkzeugzeit — Goldhandel zwischen Häfen)")
-				_add_action_button("Galeere\n135H", func() -> void: bridge.issue_train_unit(bid, 19), "unit_war_galley", "Kriegsgaleere (135 Holz, Werkzeugzeit)")
-				_add_action_button("Trireme\n135H 50G", func() -> void: bridge.issue_train_unit(bid, 20), "unit_trireme", "Trireme (135H 50G, Bronzezeit)")
-				_add_action_button("Kat.-Trireme\n135H 75G", func() -> void: bridge.issue_train_unit(bid, 24), "unit_trireme", "Katapult-Trireme (135H 75G, Eisenzeit — See-Belagerung!)")
-				_add_action_button("Transport\n150H", func() -> void: bridge.issue_train_unit(bid, 21), "unit_transport_ship", "Transportschiff (150 Holz — fasst 5 / 10 Landeinheiten)")
-				_add_tech_button(bid, 41, "FishingShip", "Fischschiff\n100N 50H", my_techs, "unit_fishing_boat")
-				_add_tech_button(bid, 42, "MerchantShip", "Handelssch.\n175N 100H", my_techs, "unit_trade_boat")
-				_add_tech_button(bid, 43, "HeavyTransport", "Schw. Trans.\n150N 100H", my_techs, "unit_transport_ship")
-				_add_tech_button(bid, 44, "Juggernaut", "Juggernaut\n2000N 900H", my_techs, "unit_trireme")
-			"Academy":
-				_add_action_button("Hoplit\n35N 30G", func() -> void: bridge.issue_train_unit(bid, 8), "unit_hoplite", "Hoplit-Phalanx (35N 30G, Bronzezeit — stark gegen Kavallerie)")
-				_add_tech_button(bid, 36, "Phalanx", "Phalanx\n300N 100G", my_techs, "unit_hoplite")
-				_add_tech_button(bid, 37, "Centurion", "Zenturio\n1800N 700G", my_techs, "unit_hoplite")
-			"Temple":
-				_add_action_button("Priester\n125G", func() -> void: bridge.issue_train_unit(bid, 9), "unit_priest", "Priester (125 Gold — Heilen & Wololo-Bekehrung)")
-				_add_tech_button(bid, 11, "Medicine", "Medizin\n150G", my_techs, "cmd_heal")
-				_add_tech_button(bid, 25, "Mysticism", "Mystik\n120G", my_techs, "unit_priest")
-				_add_tech_button(bid, 45, "Astrology", "Astrologie\n150G", my_techs, "bldg_temple")
-				_add_tech_button(bid, 46, "Polytheism", "Polytheism.\n120G", my_techs, "unit_priest")
-				_add_tech_button(bid, 26, "Monotheism", "Monotheism.\n350G", my_techs, "bldg_temple")
-				_add_tech_button(bid, 47, "Afterlife", "Jenseits\n275G", my_techs, "unit_priest")
-				_add_tech_button(bid, 48, "Fanaticism", "Fanatismus\n150G", my_techs, "unit_priest")
-				_add_tech_button(bid, 49, "Jihad", "Dschihad\n120G", my_techs, "unit_villager")
-				_add_tech_button(bid, 50, "Martyrdom", "Märtyrer\n600G", my_techs, "bldg_temple")
-			"SiegeWorkshop":
-				_add_action_button("Katapult\n180H 80G", func() -> void: bridge.issue_train_unit(bid, 10), "unit_catapult", "Katapult (180H 80G — Flächenschaden inkl. Eigenbeschuss!)")
-				_add_action_button("Ballista\n150H 80G", func() -> void: bridge.issue_train_unit(bid, 11), "unit_ballista", "Ballista (150H 80G — schnelle Bolzen)")
-				_add_tech_button(bid, 38, "HeavyCatapult", "Schw. Katap.\n1800N 900H", my_techs, "unit_catapult")
-				_add_tech_button(bid, 39, "Helepolis", "Helepolis\n1500N 1000H", my_techs, "unit_ballista")
-			"StoragePit":
-				_add_tech_button(bid, 3, "HuntingDogs", "Jagdhunde\n75N", my_techs, "res_gazelle")
-				_add_tech_button(bid, 0, "Toolworking", "Werkzeug +2\n120N", my_techs, "stat_attack")
-				_add_tech_button(bid, 12, "Metalworking", "Metall +2\n200N 120G", my_techs, "stat_attack")
-				_add_tech_button(bid, 13, "Metallurgy", "Metallurg. +3\n300N 180G", my_techs, "stat_attack")
-				_add_tech_button(bid, 1, "LeatherArmor", "Leder +2\n100N", my_techs, "stat_armor")
-				_add_tech_button(bid, 14, "ScaleArmor", "Schuppen +2\n150N 80G", my_techs, "stat_armor")
-				_add_tech_button(bid, 15, "ChainMail", "Kette +2\n220N 140G", my_techs, "stat_armor")
-				_add_tech_button(bid, 2, "BronzeShield", "Br.-Schild\n150N 80G", my_techs, "stat_shield")
-				_add_tech_button(bid, 16, "IronShield", "Ei.-Schild\n220N 160G", my_techs, "stat_shield")
-				_add_tech_button(bid, 59, "TowerShield", "Turmschild\n200N 180G", my_techs, "stat_shield")
-			"Market":
-				hint_label.text = "Marktplatz: Handeln & Wirtschafts-/Rad-Techs."
-				_add_action_button("100H→Gold", func() -> void: bridge.issue_market_trade(1, 2, 100), "res_wood", "Verkauft 100 Holz für Gold")
-				_add_action_button("100N→Gold", func() -> void: bridge.issue_market_trade(0, 2, 100), "res_food", "Verkauft 100 Nahrung für Gold")
-				_add_action_button("Kaufe 100N", func() -> void: bridge.issue_market_trade(2, 0, 100), "res_gold", "Kauft 100 Nahrung mit Gold")
-				_add_action_button("Kaufe 100H", func() -> void: bridge.issue_market_trade(2, 1, 100), "res_gold", "Kauft 100 Holz mit Gold")
-				_add_tech_button(bid, 4, "Woodworking", "Holzfäll.\n120N 75H", my_techs, "res_wood")
-				_add_tech_button(bid, 19, "Artisanship", "Handwerk\n170N 150H", my_techs, "res_wood")
-				_add_tech_button(bid, 58, "Craftsmanship", "Meisterw.\n240N 200H", my_techs, "res_wood")
-				_add_tech_button(bid, 5, "Domestication", "Domestik.\n200N 50H", my_techs, "bldg_farm")
-				_add_tech_button(bid, 18, "Plow", "Pflug\n250N 75H", my_techs, "bldg_farm")
-				_add_tech_button(bid, 57, "Irrigation", "Bewässer.\n300N 110H", my_techs, "bldg_farm")
-				_add_tech_button(bid, 6, "GoldMining", "Goldabbau\n120N 100H", my_techs, "res_gold")
-				_add_tech_button(bid, 7, "StoneMining", "Steinabbau\n120N 100H", my_techs, "res_stone")
-				_add_tech_button(bid, 17, "Wheel", "Rad (+30%)\n175N 75H", my_techs, "unit_chariot")
-				_add_tech_button(bid, 20, "Coinage", "Münzwesen\n100N 100G", my_techs, "res_gold")
-			"Granary":
-				_add_tech_button(bid, 27, "SentryTower", "Spähturm\n120N 50S", my_techs, "bldg_watch_tower")
-				_add_tech_button(bid, 8, "GuardTower", "Wachturm+\n200N 100S", my_techs, "bldg_watch_tower")
-				_add_tech_button(bid, 21, "BallistaTower", "Ballistaturm\n300N 200S", my_techs, "bldg_watch_tower")
-				_add_tech_button(bid, 9, "MediumWall", "Mittl. Mauer\n180N 100S", my_techs, "bldg_stone_wall")
-				_add_tech_button(bid, 22, "FortifiedWall", "Festungsm.\n300N 175S", my_techs, "bldg_stone_wall")
-			"GovernmentCenter":
-				_add_tech_button(bid, 10, "Architecture", "Architektur\n150N 175H", my_techs, "bldg_government_center")
-				_add_tech_button(bid, 24, "Writing", "Schrift\n200N", my_techs, "bldg_government_center")
-				_add_tech_button(bid, 51, "Nobility", "Adel (+15%)\n175N 120G", my_techs, "unit_cavalry")
-				_add_tech_button(bid, 56, "Logistics", "Logistik\n180N 120H", my_techs, "bldg_barracks")
-				_add_tech_button(bid, 23, "Engineering", "Ingenieur\n200N 120H", my_techs, "unit_catapult")
-				_add_tech_button(bid, 52, "Alchemy", "Alchemie\n250N 200G", my_techs, "stat_attack")
-				_add_tech_button(bid, 53, "Ballistics", "Ballistik\n200N 100G", my_techs, "unit_bowman")
-				_add_tech_button(bid, 54, "Aristocracy", "Aristokr.\n175N 150G", my_techs, "unit_hoplite")
-				_add_tech_button(bid, 55, "Siegecraft", "Belag.-K.\n240N 160H", my_techs, "unit_catapult")
-			"WatchTower":
-				hint_label.text = "Wachturm: Verteidigt automatisch gegen Gegner in Reichweite."
-			"Wonder":
-				hint_label.text = "Weltwunder! Verteidige es bis zum Ablauf des Countdowns!"
-			_:
-				hint_label.text = "Wirtschafts-/Verteidigungsgebäude."
+		var rows: Array = JSON.parse_string(production_json)
+		for row in rows:
+			if row.status in ["Done", "Unavailable"]:
+				continue
+			# Show the next step of each line. Later steps are in the full tree.
+			if row.has("tech") and not row.missing.is_empty():
+				var same_line := rows.any(func(r): return row.missing.has(r.name) and r.has("tech"))
+				if same_line:
+					continue
+			_add_production_button(bid, row)
+		if bkind == "Market" and int(selected_b.owner) == bridge.get_local_player_id():
+			var sale := 85 if my_techs.has("Coinage") else 75
+			var purchase := 115 if my_techs.has("Coinage") else 125
+			_add_action_button("100H→%dG" % sale, func() -> void: bridge.issue_market_trade(1, 2, 100), "res_wood", "100 Holz für %d Gold verkaufen" % sale)
+			_add_action_button("100N→%dG" % sale, func() -> void: bridge.issue_market_trade(0, 2, 100), "res_food", "100 Nahrung für %d Gold verkaufen" % sale)
+			_add_action_button("%dG→100N" % purchase, func() -> void: bridge.issue_market_trade(2, 0, 100), "res_gold", "100 Nahrung für %d Gold kaufen" % purchase)
+			_add_action_button("%dG→100H" % purchase, func() -> void: bridge.issue_market_trade(2, 1, 100), "res_gold", "100 Holz für %d Gold kaufen" % purchase)
 		if _is_touch_ui:
 			if bkind in ["TownCenter", "Barracks", "ArcheryRange", "Stable", "Dock", "Academy", "Temple", "SiegeWorkshop"]:
 				_add_action_button("Sammelpunkt", func() -> void: _command_mode = "rally", "cmd_rally")
@@ -3082,7 +3399,7 @@ func _format_action_label(raw_label: String) -> String:
 
 func _action_tile_size() -> Vector2:
 	if _is_touch_ui:
-		var z := clampf(_hud_zoom, 0.80, 1.50)
+		var z := _effective_hud_zoom()
 		return Vector2(roundf(114.0 * z), roundf(48.0 * z))
 	# Authentic 1997 proportions: large icon-first square tiles, STRICTLY max 2 rows inside BottomBar!
 	var bot_h := roundf(188.0 * _hud_zoom)
@@ -3094,7 +3411,7 @@ func _sync_action_grid_columns() -> void:
 	if action_grid == null:
 		return
 	if _is_touch_ui:
-		action_grid.columns = 4
+		# The mobile layout chooses three or four columns from the safe area.
 		return
 	# Count live non-queued-for-deletion children so we keep at most 2 stacked rows!
 	var cnt := 0
@@ -3143,7 +3460,7 @@ func _style_hud_action_button(btn: Button, icon_key: String, tip: String) -> voi
 		elif not full_tip.to_lower().contains(clean_lbl.split(" · ")[0].to_lower()):
 			full_tip = "%s\n%s" % [clean_lbl, full_tip]
 	if not full_tip.is_empty():
-		btn.tooltip_text = full_tip
+		btn.set_meta("hud_tip", full_tip)
 
 	# Desktop: authentic icon-only tiles (full text shown in hover popup tooltip!)
 	if not _is_touch_ui and has_icon:
@@ -3179,21 +3496,232 @@ func _style_hud_action_button(btn: Button, icon_key: String, tip: String) -> voi
 		btn.add_theme_color_override("font_pressed_color", Color(1.0, 0.94, 0.76))
 
 
-func _add_tech_button(bid: int, tech_idx: int, tech_name: String, label: String, researched: Array, icon_key: String = "") -> void:
-	var done := researched.has(tech_name)
+func _production_rows(bid: int) -> Array:
+	var parsed = JSON.parse_string(bridge.get_production_json(bid))
+	return parsed if parsed is Array else []
+
+
+func _cost_text(cost: Dictionary, deficit := false, compact := false) -> String:
+	var keys := ["food", "wood", "gold", "stone"]
+	var labels := ["N", "H", "G", "S"] if compact else [" Nahrung", " Holz", " Gold", " Stein"]
+	var me := _local_player_dict() if deficit else {}
+	var parts: Array[String] = []
+	for i in range(keys.size()):
+		var amount := int(cost.get(keys[i], 0)) - int(me.get(keys[i], 0))
+		if amount > 0:
+			parts.append(str(amount) + str(labels[i]))
+	return " ".join(parts) if compact else " · ".join(parts)
+
+
+func _production_status(row: Dictionary) -> String:
+	match str(row.status):
+		"Ready": return "Bereit"
+		"Done": return "Erforscht"
+		"Running": return "In Forschung"
+		"Unavailable": return "Für dieses Volk gesperrt"
+		"Population": return "Bevölkerungsgrenze erreicht"
+		"MissingAge": return "Ab " + _age_label(str(row.age))
+		"MissingTech": return "Benötigt " + " + ".join(row.missing)
+		"MissingBuildings":
+			if not row.choices.is_empty() and row.built.size() < 2:
+				return "Noch %d Gebäudetypen nötig" % (2 - row.built.size()) if row.built.is_empty() else "Noch ein Gebäudetyp nötig"
+			return "Benötigt " + _building_german_name(str(row.building))
+		"Busy": return "Gebäude belegt"
+		"Unaffordable": return "Es fehlen " + _cost_text(row.cost, true)
+	return ""
+
+
+func _production_icon(row: Dictionary) -> String:
+	if row.has("unit"):
+		return _unit_kind_to_icon(str(row.unit))
+	return str(row.icon)
+
+
+func _production_detail(row: Dictionary) -> String:
+	var lines: Array[String] = []
+	if not row.get("choices", []).is_empty():
+		lines.append("Zwei verschiedene Gebäude fertigstellen (%d/2)" % mini(2, row.built.size()))
+		var choices: Array[String] = []
+		for kind in row.choices:
+			choices.append(("✓ " if row.built.has(kind) else "") + _building_german_name(str(kind)))
+		lines.append(" · ".join(choices))
+	elif row.has("tech"):
+		var key := str(row.tech)
+		var effect := str(TECH_EFFECTS.get(key, ""))
+		if key.begins_with("Leather") or key.begins_with("Scale") or key.begins_with("Chain"):
+			effect = "+2 Rüstung für diese Truppengattung"
+		if not effect.is_empty():
+			lines.append(effect)
+		if row.icon == "":
+			lines.append("Erweiterung des Remakes")
+	if row.status != "MissingTech" and not row.missing.is_empty() and row.status != "Done":
+		lines.append("Benötigt " + " + ".join(row.missing))
+	return "\n".join(lines)
+
+
+const TECH_EFFECTS := {
+	"SmallWall": "Schaltet den Mauerbau frei", "WatchTower": "Schaltet den Turmbau frei",
+	"MediumWall": "+100 LP für Mauern", "FortifiedWall": "+100 LP für Mauern",
+	"SentryTower": "Türme +50 LP, +1 Angriff und +1 Reichweite",
+	"GuardTower": "Türme +50 LP, +2 Angriff und +1 Reichweite", "BallistaTower": "Türme schießen alle 3 s mit 20 Angriff",
+	"Toolworking": "+2 Nahkampfangriff", "Metalworking": "+2 Nahkampfangriff", "Metallurgy": "+3 Nahkampfangriff",
+	"BronzeShield": "+1 Fernkampfrüstung für Infanterie", "IronShield": "+1 Fernkampfrüstung für Infanterie",
+	"TowerShield": "+1 Fernkampfrüstung für Infanterie", "HuntingDogs": "Schnellere Jagd",
+	"Domestication": "+75 Nahrung pro neuem Feld", "Plow": "+75 Nahrung pro neuem Feld", "Irrigation": "+75 Nahrung pro neuem Feld",
+	"Woodworking": "+2 Holz pro Gang und +1 Fernkampfreichweite", "Artisanship": "+2 Holz pro Gang und +1 Fernkampfreichweite",
+	"Craftsmanship": "+2 Holz pro Gang und +1 Fernkampfreichweite", "GoldMining": "+3 Gold pro Gang", "StoneMining": "+3 Stein pro Gang",
+	"Wheel": "Dorfbewohner +0,7 Felder/s und Zugang zu Streitwagen", "Coinage": "Bessere Marktpreise und steuerfreier Tribut",
+	"Siegecraft": "Dorfbewohner erhalten +3 Stein pro Gang und beschädigen Mauern und Türme stärker", "Architecture": "Schnellerer Bau und mehr Gebäude-LP",
+	"Writing": "Gemeinsame Sicht mit Verbündeten", "Ballistics": "Fernkämpfer halten auf bewegliche Ziele vor",
+	"Logistics": "Kaserneneinheiten benötigen nur einen halben Platz", "Fanaticism": "Schnellere Glaubensregeneration",
+	"Monotheism": "Priester können Gebäude bekehren", "Axe": "Rüstet Keulenträger zu Axtkämpfern auf",
+	"ShortSword": "Schaltet Kurzschwertkämpfer frei", "CompositeBow": "Rüstet Bogenschützen auf",
+	"HeavyTransport": "Erhöht den Transportraum auf 10 Einheiten",
+	"FishingShip": "Schnellere Fischerboote mit Platz für 10 weitere Fische",
+	"MerchantShip": "Schnellere Handelsschiffe mit mehr Laderaum",
+	"WarGalleyUpgrade": "Spähschiffe erhalten +40 LP, +3 Angriff und +1 Reichweite",
+	"TriremeUpgrade": "Rüstet Kriegsgaleeren zu Triremen auf",
+	"CatapultTriremeUpgrade": "Schaltet die Katapult-Trireme frei",
+	"Juggernaut": "Vergrößert Reichweite und Explosionsradius der Katapult-Triremen",
+	"Mysticism": "Verdoppelt die Lebenspunkte der Priester",
+	"Medicine": "Verbessert die Heilung durch Priester",
+	"Astrology": "Priester bekehren ihre Ziele schneller",
+	"Polytheism": "Priester bewegen sich 40 % schneller",
+	"Afterlife": "+3 Reichweite für Priester",
+	"Jihad": "Dorfbewohner +40 LP, +7 Angriff, +0,3 Felder/s, −8 Traglast",
+	"Martyrdom": "Sterbende Priester bekehren ihr aktuelles Einheitenziel",
+	"Nobility": "+15 % LP für Reiterei und Streitwagen",
+	"Alchemy": "+1 Angriff für Fernkämpfer",
+	"Aristocracy": "Hopliten bewegen sich 0,25 Felder/s schneller",
+	"Engineering": "+2 Reichweite für Belagerungswaffen und Katapult-Triremen",
+	"ImprovedBowman": "+5 LP, +1 Angriff und +1 Reichweite für Bogenschützen",
+	"BroadSwordsman": "Schwertkämpfer erhalten +10 LP und +2 Angriff",
+	"LongSwordsman": "Breitschwertkämpfer erhalten +10 LP, +2 Angriff und +1 Rüstung",
+	"Legion": "Rüstet Langschwertkämpfer zu Legionären auf",
+	"HeavyCavalry": "Reiter erhalten +2 Angriff und +1 Rüstung",
+	"Cataphract": "Rüstet die schwere Kavallerie zu Kataphrakten auf",
+	"ScytheChariot": "Streitwagen verursachen Flächenschaden",
+	"ArmoredElephant": "Stärkere und widerstandsfähigere Kriegselefanten",
+	"Phalanx": "Hopliten erhalten +3 Angriff und +2 Rüstung",
+	"Centurion": "Rüstet Phalanxen zu Zenturionen auf",
+	"CatapultUpgrade": "Steinschleudern erhalten +10 Angriff, +2 Reichweite und +1 Streuradius",
+	"HeavyCatapult": "Katapulte erhalten +75 LP und +1 Reichweite",
+	"Helepolis": "Ballisten erhalten +1 Reichweite und schießen doppelt so oft",
+	"HeavyHorseArcher": "Berittene Bogenschützen erhalten +30 LP, +1 Angriff und +0,3 Felder/s"
+}
+
+
+func _production_tip(row: Dictionary) -> String:
+	var title := str(row.name)
+	if int(row.index) == -1 and not _is_touch_ui:
+		title += " [U]"
+	var lines: Array[String] = [title, "%s  ·  %s s" % [_cost_text(row.cost), str(row.seconds).trim_suffix(".0")]]
+	var detail := _production_detail(row)
+	if not detail.is_empty():
+		lines.append(detail)
+	lines.append(_production_status(row))
+	if row.status not in ["Ready", "Done", "Running", "Unaffordable"]:
+		var deficit := _cost_text(row.cost, true)
+		if not deficit.is_empty():
+			lines.append("Es fehlen " + deficit)
+	return "\n".join(lines)
+
+
+func _progress_text(order: Dictionary) -> String:
+	var left := int(order.remaining)
+	return "%d%% · %d s" % [floori(100.0 * (1.0 - float(left) / maxf(1, order.total))), ceili(left / 20.0)]
+
+
+func _fit_touch_action(btn: Button) -> void:
+	var z := _effective_hud_zoom()
+	var font := btn.get_theme_font("font")
+	var icon_pad := roundf(36.0 * z) if btn.icon != null else 10.0
+	var available := btn.size.x - icon_pad
+	var font_size := maxi(14, int(round(14.0 * z)))
+	var min_size := maxi(11, int(round(10.5 * z)))
+	for line in btn.text.split("\n"):
+		while font_size > min_size and font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > available:
+			font_size -= 1
+	btn.add_theme_font_size_override("font_size", font_size)
+
+
+# A hold explains even affordable actions without buying or cancelling them.
+func _bind_action_help(btn: Button, tip: String) -> void:
+	var timer := Timer.new()
+	timer.one_shot = true
+	timer.wait_time = 0.5
+	btn.add_child(timer)
+	btn.button_down.connect(func() -> void:
+		btn.set_meta("help_shown", false)
+		timer.start()
+	)
+	btn.button_up.connect(timer.stop)
+	timer.timeout.connect(func() -> void:
+		btn.set_meta("help_shown", true)
+		_show_touch_toast(tip)
+	)
+
+
+func _add_production_button(bid: int, row: Dictionary) -> void:
+	var running_here: bool = row.status == "Running" and int(row.active) == bid
+	var ready: bool = row.status == "Ready"
 	var btn := Button.new()
-	btn.text = ("✓ " + label.split("\n")[0]) if done else label
-	btn.disabled = done
 	btn.custom_minimum_size = _action_tile_size()
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL if _is_touch_ui else Control.SIZE_SHRINK_BEGIN
-	var tip_txt := "%s (%s)" % [label.replace("\n", " — "), "Erforscht" if done else tech_name]
-	_style_hud_action_button(btn, icon_key, tip_txt)
-	if done:
-		_add_tile_corner_badge(btn, "✓", Color(0.24, 0.78, 1.0) if _colorblind_mode else Color(0.32, 0.96, 0.44))
+	btn.text = str(row.name) + "\n" + ("Abbrechen" if running_here else _cost_text(row.cost, false, true))
+	_style_hud_action_button(btn, _production_icon(row), "")
+	btn.set_meta("production", row)
+	btn.set_meta("cancel", running_here)
+	btn.clip_text = true
 	if _is_touch_ui:
 		btn.mouse_filter = Control.MOUSE_FILTER_PASS
+		btn.add_theme_constant_override("icon_max_width", int(round(28.0 * _effective_hud_zoom())))
+		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		btn.resized.connect(_fit_touch_action.bind(btn))
+		_bind_action_help(btn, _production_tip(row))
+	elif btn.icon == null:
+		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var orig := theme_loader.is_sandstone_hud()
+	if running_here or (ready and row.has("tech")):
+		var col := Color(0.98, 0.65, 0.14) if running_here else UiThemeManagerScript.status_ok_color(orig, _colorblind_mode)
+		for state in ["normal", "hover", "focus"]:
+			var sb := btn.get_theme_stylebox(state)
+			var style := sb.duplicate() as StyleBoxFlat if sb != null else null
+			if style != null:
+				style.border_color = col
+				style.set_border_width_all(3)
+				btn.add_theme_stylebox_override(state, style)
+		_add_tile_corner_badge(btn, "×" if running_here else "↑", Color.WHITE)
+	elif not ready:
+		if row.status == "Unaffordable":
+			var col := UiThemeManagerScript.unaffordable_border(orig, _colorblind_mode)
+			for state in ["normal", "hover"]:
+				var sb := btn.get_theme_stylebox(state)
+				var style := sb.duplicate() as StyleBoxFlat if sb != null else null
+				if style != null:
+					style.border_color = col
+					style.set_border_width_all(3)
+					btn.add_theme_stylebox_override(state, style)
+			_add_tile_corner_badge(btn, "!", UiThemeManagerScript.unaffordable_badge(_colorblind_mode))
+		else:
+			btn.self_modulate = Color(0.67, 0.67, 0.67, 0.88)
+			_add_tile_corner_badge(btn, "–", Color.WHITE)
 	btn.pressed.connect(func() -> void:
-		bridge.issue_research_tech(bid, tech_idx)
+		if btn.get_meta("help_shown", false):
+			return
+		if running_here:
+			bridge.issue_cancel_research(bid)
+		elif not ready:
+			_show_toast(_production_tip(row))
+			audio_mgr.play_sfx("UiError")
+			return
+		elif row.has("unit"):
+			bridge.issue_train_unit(bid, int(row.index))
+		elif int(row.index) == -1:
+			bridge.issue_advance_age(bid)
+		else:
+			bridge.issue_research_tech(bid, int(row.index))
 		audio_mgr.play_sfx("UiClick")
 	)
 	action_grid.add_child(btn)
@@ -3244,8 +3772,138 @@ func _make_modal_panel(half_w: float, half_h: float) -> PanelContainer:
 	return p
 
 
+func _local_config() -> Dictionary:
+	# Keep CD data out of persisted preferences and multiplayer setup messages.
+	var config := _current_setup.duplicate()
+	var base := theme_loader.original_assets_root
+	var index := int(config.get("classic_map", 0)) - 1
+	if index >= 0 and index < _classic_maps.size():
+		var entry: Dictionary = _classic_maps[index]
+		config["template_json"] = FileAccess.get_file_as_string(_template_path(entry))
+		config["player_count"] = mini(int(config.player_count), int(entry.players))
+	if int(config.get("classic_ai", 0)) == 1 and not base.is_empty() and FileAccess.file_exists(base + "classic/orders.json"):
+		config["orders_json"] = FileAccess.get_file_as_string(base + "classic/orders.json")
+		var profile_name := str(config.get("classic_profile", ""))
+		if _classic_profiles.has(profile_name):
+			config["personality"] = _classic_profiles[profile_name].duplicate()
+			# JSON.parse_string produces floats. Rust expects integer strategic numbers.
+			for key in config.personality:
+				if key != "name":
+					config.personality[key] = int(config.personality[key])
+	return config
+
+
+func _template_path(entry: Dictionary) -> String:
+	if entry.has("local"):
+		return ScenarioEditor.DIR + str(entry.local).get_file()
+	return theme_loader.original_assets_root + "classic/" + str(entry.id).get_file() + ".json"
+
+
+func _open_editor() -> void:
+	var index: int = _setup_opts.classic_map.selected - 1
+	if index < 0 or index >= _classic_maps.size() or is_instance_valid(_scenario_editor):
+		return
+	var info: Dictionary = _classic_maps[index]
+	var template = JSON.parse_string(FileAccess.get_file_as_string(_template_path(info)))
+	if not template is Dictionary:
+		return
+	template.source = info.id
+	template.title = info.title
+	var editor := ScenarioEditor.new()
+	_scenario_editor = editor
+	canvas_layer.add_child(editor)
+	editor.open(template, theme_loader.original_assets_root)
+	editor.saved.connect(func(path: String) -> void:
+		var ai: int = _setup_opts.classic_ai.selected
+		var personality: int = _setup_opts.classic_profile.selected
+		_refresh_classic_setup()
+		_setup_opts.classic_ai.selected = ai
+		_setup_opts.classic_profile.selected = personality
+		_set_profile_enabled(ai)
+		for i in _classic_maps.size():
+			if _classic_maps[i].get("local", "") == path.get_file():
+				_setup_opts.classic_map.selected = i + 1
+				_setup_opts.classic_map.tooltip_text = _setup_opts.classic_map.text
+				_select_template(i + 1)
+				break
+	)
+
+
+func _select_template(idx: int) -> void:
+	if _editor_button != null:
+		_editor_button.disabled = idx == 0
+	for key in ["map_type", "map_size", "map_generator"]:
+		_setup_opts[key].disabled = idx > 0
+	var size: OptionButton = _setup_opts.map_size
+	if idx > 0:
+		if not size.has_meta("random_size"):
+			size.set_meta("random_size", size.selected)
+		size.selected = {120: 2, 144: 3, 200: 4}[int(_classic_maps[idx - 1].side)]
+	elif size.has_meta("random_size"):
+		size.selected = size.get_meta("random_size")
+		size.remove_meta("random_size")
+	var count: OptionButton = _setup_opts.player_count
+	var limit := int(_classic_maps[idx - 1].players) if idx > 0 else 8
+	count.selected = mini(count.selected, limit - 2)
+	for i in count.item_count:
+		count.set_item_disabled(i, i + 2 > limit)
+
+
+func _set_profile_enabled(ai: int) -> void:
+	_setup_opts.classic_profile.disabled = ai != 1 or _classic_profiles.is_empty()
+
+
+func _refresh_classic_setup() -> void:
+	var base := theme_loader.original_assets_root
+	_classic_maps.clear()
+	var map_opt: OptionButton = _setup_opts.classic_map
+	var ai_opt: OptionButton = _setup_opts.classic_ai
+	map_opt.clear()
+	map_opt.add_item("Zufallskarte")
+	if not base.is_empty() and FileAccess.file_exists(base + "classic/index.json"):
+		var data = JSON.parse_string(FileAccess.get_file_as_string(base + "classic/index.json"))
+		if data is Array:
+			_classic_maps = data
+			for info in data:
+				map_opt.add_item("%s · bis %d" % [info.title, info.players])
+	if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(ScenarioEditor.DIR)):
+		for filename in DirAccess.get_files_at(ScenarioEditor.DIR):
+			if filename.get_extension() != "json":
+				continue
+			var copy = JSON.parse_string(FileAccess.get_file_as_string(ScenarioEditor.DIR + filename))
+			if not copy is Dictionary or not copy.get("players") is Array or int(copy.get("side", 0)) not in [120, 144, 200]:
+				continue
+			var name := str(copy.get("title", filename))
+			_classic_maps.append({"id": copy.get("source", ""), "local": filename, "title": name, "side": copy.side, "players": copy.players.size()})
+			map_opt.add_item("Eigene · " + name)
+	map_opt.disabled = _classic_maps.is_empty()
+	map_opt.selected = clampi(int(_current_setup.get("classic_map", 0)), 0, _classic_maps.size())
+	map_opt.tooltip_text = map_opt.text
+	_select_template(map_opt.selected)
+	ai_opt.disabled = base.is_empty() or not FileAccess.file_exists(base + "classic/orders.json")
+	ai_opt.selected = 0 if ai_opt.disabled else int(_current_setup.get("classic_ai", int(theme_loader.is_original())))
+	ai_opt.tooltip_text = ai_opt.text
+	var profiles: OptionButton = _setup_opts.classic_profile
+	profiles.clear()
+	profiles.add_item("Standard")
+	profiles.set_item_metadata(0, "")
+	_classic_profiles.clear()
+	if not base.is_empty() and FileAccess.file_exists(base + "classic/personalities.json"):
+		var parsed = JSON.parse_string(FileAccess.get_file_as_string(base + "classic/personalities.json"))
+		if parsed is Dictionary:
+			_classic_profiles = parsed
+			for key in PROFILE_LABELS:
+				if parsed.has(key):
+					profiles.add_item(PROFILE_LABELS[key])
+					profiles.set_item_metadata(profiles.item_count - 1, key)
+					if _current_setup.get("classic_profile", "") == key:
+						profiles.selected = profiles.item_count - 1
+	_set_profile_enabled(ai_opt.selected)
+
+
 func _build_setup_panel() -> void:
-	_setup_panel = _make_modal_panel(390.0, 265.0)
+	_setup_panel = _make_modal_panel(460.0, 305.0)
+	_setup_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 16)
@@ -3259,7 +3917,7 @@ func _build_setup_panel() -> void:
 	margin.add_child(vbox)
 
 	var title := Label.new()
-	title.text = "Age of Empires 1 — Zufallskarte & Gefechts-Einstellungen"
+	title.text = "Gefecht einrichten"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)
 
@@ -3288,8 +3946,12 @@ func _build_setup_panel() -> void:
 	_add_setup_dropdown(grid, "Farbe:", "player_color", ["Blau", "Rot", "Gelb", "Braun", "Orange", "Grün", "Grau", "Türkis"], 0)
 	_add_setup_dropdown(grid, "Gegner-Stärke:", "ai_difficulty", ["Sehr Leicht", "Leicht", "Mittel", "Schwer", "Sehr Schwer"], 2)
 	_add_setup_dropdown(grid, "Spieleranzahl:", "player_count", ["2 Spieler", "3 Spieler", "4 Spieler", "5 Spieler", "6 Spieler", "7 Spieler", "8 Spieler"], 2)
-	_add_setup_dropdown(grid, "Start-Zeitalter:", "starting_age", ["Steinzeit", "Werkzeugzeit", "Bronzezeit", "Eisenzeit", "Post-Eisenzeit (Alle Techs)"], 0)
-	_add_setup_dropdown(grid, "Start-Rohstoffe:", "starting_resources", ["Standard (200N/200H)", "Mittel (500N/500H)", "Hoch (1000N/1000H)", "Deathmatch (20k!)"], 0)
+	_add_setup_dropdown(grid, "KI-Bauplan:", "classic_ai", ["Bisherige Steuerung", "CD-Baupläne (1997)"], 0)
+	_add_setup_dropdown(grid, "CD-Verhalten:", "classic_profile", ["Standard"], 0)
+	_add_setup_dropdown(grid, "Kartenvorlage:", "classic_map", ["Zufallskarte"], 0)
+	_add_setup_dropdown(grid, "Technologiebaum:", "full_tech_tree", ["Nach Volk", "Alle Technologien"], 0)
+	_add_setup_dropdown(grid, "Start-Zeitalter:", "starting_age", ["Altsteinzeit", "Jungsteinzeit", "Bronzezeit", "Eisenzeit", "Nach-Eisenzeit", "Nomade (Altsteinzeit, kein DZ)"], 0)
+	_add_setup_dropdown(grid, "Start-Rohstoffe:", "starting_resources", ["Standard (200N/200H)", "Mittel (500N/500H)", "Hoch (1000N/1000H)", "Deathmatch (20k!)", "Nomaden (kein DZ, 400H)"], 0)
 	_add_setup_dropdown(grid, "Kartentyp:", "map_type", ["Hochland", "Binnenland", "Küste", "Kontinental", "Mittelmeer", "Inseln (See)", "Flüsse (Furten)", "Hügelland", "Engpass"], int(_current_setup.get("map_type", 1)))
 	_add_setup_dropdown(grid, "Kartengröße:", "map_size", ["Winzig (72x72)", "Klein (96x96)", "Mittel (120x120)", "Groß (144x144)", "Riesig (200x200)", "Gigantisch (240x240)", "XL Arena (256x256)"], int(_current_setup.get("map_size", 1)))
 	_add_setup_dropdown(grid, "Siegbedingung:", "victory", ["Standard (Alle)", "Nur Eroberung", "Punkte (4000)", "Zeitlimit (30 Min)"], 0)
@@ -3297,10 +3959,14 @@ func _build_setup_panel() -> void:
 	_add_setup_dropdown(grid, "Geschwindigkeit:", "game_speed", ["Langsam (1.0x)", "Normal (1.5x)", "Schnell (2.0x)"], 1)
 	_add_setup_dropdown(grid, "Bev.-Limit:", "pop_limit", ["25", "50", "75", "100", "150", "200"], 2)
 	_add_setup_dropdown(grid, "Teams:", "teams_mode", ["Jeder gegen Jeden", "2 Teams (Ausgeglichen)", "Du gegen KI-Allianz"], 0)
+	_add_setup_dropdown(grid, "Feste Positionen:", "fixed_positions", ["Zufällig (Standard)", "Fest (Slot-Reihenfolge)"], 1 if bool(_current_setup.get("fixed_positions", false)) else 0)
 	_add_setup_dropdown(grid, "Cheats erlauben:", "cheats_enabled", ["Ja (Original & Modern)", "Nein (Fair-Play)"], 0)
 	_add_setup_dropdown(grid, "Weltgenerator:", "map_generator", ["Original AoE (1997)", "Modern (Multi-Noise)"], 0 if theme_loader.is_original() else 1)
 	_add_setup_dropdown(grid, "Auto-Feld erlauben:", "auto_reseed_allowed", ["Ja (Modern QoL)", "Nein (Original / MP Fair)"], 0)
 
+	_setup_opts.classic_ai.item_selected.connect(_set_profile_enabled)
+	_setup_opts.classic_map.item_selected.connect(_select_template)
+	_refresh_classic_setup()
 	var seed_lbl := Label.new()
 	seed_lbl.text = "Karten-Seed (0=Zufall):"
 	grid.add_child(seed_lbl)
@@ -3329,6 +3995,14 @@ func _build_setup_panel() -> void:
 	start_btn.pressed.connect(_on_apply_setup_and_start)
 	btn_row.add_child(start_btn)
 
+	_editor_button = Button.new()
+	_editor_button.text = "Karte bearbeiten"
+	_editor_button.tooltip_text = "Zuerst eine Kartenvorlage auswählen"
+	_editor_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_editor_button.disabled = _setup_opts.classic_map.selected == 0
+	_editor_button.pressed.connect(_open_editor)
+	btn_row.add_child(_editor_button)
+
 	var close_btn := Button.new()
 	close_btn.text = "Abbrechen"
 	close_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3343,9 +4017,14 @@ func _add_setup_dropdown(grid: GridContainer, label_text: String, key: String, i
 	lbl.text = label_text
 	grid.add_child(lbl)
 	var opt := OptionButton.new()
+	opt.fit_to_longest_item = false
+	opt.clip_text = true
+	opt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	opt.item_selected.connect(func(_idx: int) -> void: opt.tooltip_text = opt.text)
 	for it in items:
 		opt.add_item(str(it))
 	opt.selected = default_idx
+	opt.tooltip_text = opt.text
 	opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if _is_touch_ui:
 		opt.custom_minimum_size = Vector2(0, 46)
@@ -3385,10 +4064,14 @@ func _read_setup_from_ui() -> void:
 		"pop_limit": pop_vals[(_setup_opts["pop_limit"] as OptionButton).selected],
 		"teams_mode": (_setup_opts["teams_mode"] as OptionButton).selected,
 		"seed": raw_seed,
-		"full_tech_tree": false,
+		"full_tech_tree": _setup_opts.full_tech_tree.selected == 1,
+		"classic_map": _setup_opts.classic_map.selected,
+		"classic_ai": _setup_opts.classic_ai.selected,
+		"classic_profile": _setup_opts.classic_profile.get_item_metadata(_setup_opts.classic_profile.selected),
 		"cheats_enabled": (_setup_opts["cheats_enabled"] as OptionButton).selected == 0,
 		"map_generator": (_setup_opts["map_generator"] as OptionButton).selected,
 		"auto_reseed_allowed": (_setup_opts["auto_reseed_allowed"] as OptionButton).selected == 0,
+		"fixed_positions": _setup_opts.has("fixed_positions") and (_setup_opts["fixed_positions"] as OptionButton).selected == 1,
 	}
 
 
@@ -3599,7 +4282,7 @@ func _build_tech_tree_panel() -> void:
 
 
 func _make_tech_visual_card(icon_key: String, title_txt: String, sub_txt: String, state_txt: String, card_bg: Color, card_bd: Color, title_col: Color, sub_col: Color, state_col: Color) -> PanelContainer:
-	var z := clampf(_hud_zoom, 0.80, 1.50)
+	var z := _effective_hud_zoom()
 	var pc := PanelContainer.new()
 	pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pc.add_theme_stylebox_override("panel", UiThemeManagerScript.make_flat(card_bg, card_bd, 2, int(round(8.0 * z)), int(round(6.0 * z)), 5))
@@ -3621,6 +4304,7 @@ func _make_tech_visual_card(icon_key: String, title_txt: String, sub_txt: String
 	h.add_child(v)
 	var tl := Label.new()
 	tl.text = title_txt
+	tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tl.add_theme_font_size_override("font_size", int(round(16.0 * z)))
 	tl.add_theme_color_override("font_color", title_col)
 	v.add_child(tl)
@@ -3634,6 +4318,7 @@ func _make_tech_visual_card(icon_key: String, title_txt: String, sub_txt: String
 	if not state_txt.is_empty():
 		var st := Label.new()
 		st.text = state_txt
+		st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		st.add_theme_font_size_override("font_size", int(round(14.5 * z)))
 		st.add_theme_color_override("font_color", state_col)
 		v.add_child(st)
@@ -3651,7 +4336,7 @@ func _refresh_tech_tree_panel() -> void:
 	var done: Array = me.get("techs", [])
 	var cur_age := str(me.get("age", "Stone"))
 	var age_order := ["Stone", "Tool", "Bronze", "Iron"]
-	var age_names := ["Steinzeit", "Werkzeugzeit", "Bronzezeit", "Eisenzeit"]
+	var age_names := ["Altsteinzeit", "Jungsteinzeit", "Bronzezeit", "Eisenzeit"]
 	var cur_age_idx := maxi(age_order.find(cur_age), 0)
 	var orig := theme_loader.is_sandstone_hud()
 
@@ -3671,9 +4356,8 @@ func _refresh_tech_tree_panel() -> void:
 	var locked_techs: Array = rest_parsed.get("locked_techs", []) if (rest_parsed is Dictionary) else []
 	var locked_units: Array = rest_parsed.get("locked_units", []) if (rest_parsed is Dictionary) else []
 	var c_civ_lock := Color(0.82, 0.42, 0.05) if _colorblind_mode else Color(0.76, 0.14, 0.14)
-	var c_civ_lock_bg := (Color(0.95, 0.84, 0.72, 0.94) if _colorblind_mode else Color(0.94, 0.80, 0.78, 0.94)) if orig else (Color(0.24, 0.15, 0.06, 0.92) if _colorblind_mode else Color(0.24, 0.09, 0.09, 0.92))
 	var tt_mode_note := " · Alle Techs aktiv" if full_tt else (" · %d Ziv-Sperren" % (locked_techs.size() + locked_units.size()))
-	var z := clampf(_hud_zoom, 0.80, 1.50)
+	var z := _effective_hud_zoom()
 	if _tech_title_lbl != null:
 		_tech_title_lbl.add_theme_font_size_override("font_size", int(round(22.0 * z)))
 	_tech_hdr_lbl.text = "Volk: %s   ·   Zeitalter: %s   ·   Erforscht: %d%s" % [civ_name, _age_label(cur_age), done.size(), tt_mode_note]
@@ -3704,31 +4388,31 @@ func _refresh_tech_tree_panel() -> void:
 		{
 			"name": "Wirtschaft & Hafen",
 			"items": [
-				[2, "Kornspeicher", "bldg_granary", "Steinzeit · 120H"],
-				[8, "Marktplatz", "bldg_market", "Werkz. + Kornspeicher · 150H"],
-				[9, "Weizenfeld", "bldg_farm", "Werkz. + Marktplatz · 75H"],
-				[3, "Lagergrube", "bldg_storage_pit", "Steinzeit · 120H"],
-				[16, "Hafen", "bldg_dock", "Steinzeit (Küste) · 100H"],
+				[2, "Kornspeicher", "bldg_granary"],
+				[8, "Marktplatz", "bldg_market"],
+				[9, "Weizenfeld", "bldg_farm"],
+				[3, "Lagergrube", "bldg_storage_pit"],
+				[16, "Hafen", "bldg_dock"],
 			],
 		},
 		{
 			"name": "Militär & Verteidigung",
 			"items": [
-				[4, "Kaserne", "bldg_barracks", "Steinzeit · 125H"],
-				[5, "Schießanlage", "bldg_archery_range", "Werkz. + Kaserne · 150H"],
-				[6, "Stall", "bldg_stable", "Werkz. + Kaserne · 150H"],
-				[7, "Wachturm", "bldg_watch_tower", "Werkz. + Kornspeicher · 150S"],
-				[10, "Steinmauer", "bldg_stone_wall", "Werkz. + Kornspeicher · 5S"],
+				[4, "Kaserne", "bldg_barracks"],
+				[5, "Schießanlage", "bldg_archery_range"],
+				[6, "Stall", "bldg_stable"],
+				[7, "Wachturm", "bldg_watch_tower"],
+				[10, "Steinmauer", "bldg_stone_wall"],
 			],
 		},
 		{
 			"name": "Bronze- & Eisenzeit (Endgame)",
 			"items": [
-				[11, "Tempel", "bldg_temple", "Bronzezeit · 200H"],
-				[12, "Akademie", "bldg_academy", "Bronzezeit · 200H"],
-				[13, "Belagerungswerkstatt", "bldg_siege_workshop", "Bronzezeit · 200H"],
-				[14, "Regierungszentrum", "bldg_government_center", "Bronzezeit · 175H"],
-				[15, "Weltwunder", "bldg_wonder", "Eisenzeit · 1000 H/G/S"],
+				[11, "Tempel", "bldg_temple"],
+				[12, "Akademie", "bldg_academy"],
+				[13, "Belagerungswerkstatt", "bldg_siege_workshop"],
+				[14, "Regierungszentrum", "bldg_government_center"],
+				[15, "Weltwunder", "bldg_wonder"],
 			],
 		},
 	]
@@ -3748,12 +4432,12 @@ func _refresh_tech_tree_panel() -> void:
 			var bidx: int = int(it[0])
 			var raw := bridge.get_building_status_json(bidx)
 			var st = JSON.parse_string(raw) if not raw.is_empty() else {}
-			var locked := (st is Dictionary) and (bool(st.get("locked_age", false)) or bool(st.get("locked_prereq", false)))
+			var locked := not bool(st.get("can_build", false))
 			var card := _make_tech_visual_card(
 				str(it[2]),
 				str(it[1]),
-				str(it[3]),
-				"✕ Gesperrt" if locked else "✓ Freigeschaltet",
+				str(st.get("required_age", "")) + " · " + _cost_text(st.get("cost", {}), false, true),
+				str(st.get("reason", "")) if locked else "✓ Baubar",
 				c_card_lock_bg if locked else c_card_ok_bg,
 				c_bd_norm if locked else c_ok,
 				c_lock if locked else c_title,
@@ -3762,76 +4446,12 @@ func _refresh_tech_tree_panel() -> void:
 			)
 			ggrid.add_child(card)
 
-	var tech_groups := [
-		{
-			"name": "Lagergrube — Kampf, Rüstung & Jagd",
-			"items": [
-				["HuntingDogs", "Jagdhunde", "res_gazelle", "75N · Jäger +30% Tempo"],
-				["Toolworking", "Werkzeuge", "stat_attack", "120N · Nahkampf +2"],
-				["Metalworking", "Metallbau", "stat_attack", "200N 120G · Nahkampf +2"],
-				["Metallurgy", "Metallurgie", "stat_attack", "300N 180G · Nahkampf +3"],
-				["LeatherArmor", "Lederrüstung", "stat_armor", "100N · Rüstung +2"],
-				["ScaleArmor", "Schuppenrüstung", "stat_armor", "150N 80G · Rüstung +2"],
-				["ChainMail", "Kettenhemd", "stat_armor", "220N 140G · Rüstung +2"],
-				["BronzeShield", "Bronzeschild", "stat_shield", "150N 80G · Fern-Rüstung +1"],
-				["IronShield", "Eisenschild", "stat_shield", "220N 160G · Fern-Rüstung +2"],
-				["TowerShield", "Turmschild", "stat_shield", "250N 180G · Fern-Rüstung +2"],
-			],
-		},
-		{
-			"name": "Marktplatz — Wirtschaft, Bergbau & Rad",
-			"items": [
-				["Woodworking", "Holzfällerei", "res_wood", "120N 75H · Holz +20% / Reichw. +1"],
-				["Artisanship", "Handwerk", "res_wood", "170N 150H · Holz +20% / Reichw. +1"],
-				["Craftsmanship", "Handwerkskunst", "res_wood", "240N 200H · Holz +20% / Reichw. +1"],
-				["Domestication", "Domestikation", "bldg_farm", "200N 50H · Felder +125 Nahrung"],
-				["Plow", "Pflug", "bldg_farm", "250N 75H · Felder +150 Nahrung"],
-				["Irrigation", "Bewässerung", "bldg_farm", "300N 100H · Felder +125 Nahrung"],
-				["GoldMining", "Goldabbau", "res_gold", "120N 100H · Gold-Sammeln +30%"],
-				["StoneMining", "Steinabbau", "res_stone", "120N 100H · Stein-Sammeln +30%"],
-				["Wheel", "Rad", "unit_chariot", "175N 75H · Bewohner +30% & Streitwagen"],
-				["Coinage", "Münzwesen", "res_gold", "100N 100G · Tribut ohne Steuer"],
-			],
-		},
-		{
-			"name": "Tempel, Regierungszentrum & Einheiten-Upgrades",
-			"items": [
-				["BroadSwordsman", "Breitschwertkämpfer", "unit_swordsman", "140N 50G · Schwert-Stufe 2"],
-				["LongSwordsman", "Langschwertkämpfer", "unit_swordsman", "160N 50G · Schwert-Stufe 3"],
-				["Legion", "Legionär", "unit_swordsman", "1400N 600G · Elite-Infanterie"],
-				["HeavyCavalry", "Schwere Kavallerie", "unit_cavalry", "350N 125G · Kavallerie-Stufe 2"],
-				["Cataphract", "Kataphrakt", "unit_cavalry", "1600N 750G · Elite-Kavallerie"],
-				["ScytheChariot", "Sichelstreitwagen", "unit_chariot", "1200H 800G · Flächenschaden"],
-				["ArmoredElephant", "Gepanzerter Elefant", "unit_war_elephant", "1000N 1200G · Schwerer Elefant"],
-				["Phalanx", "Phalanx", "unit_hoplite", "300N 100G · Akademie-Stufe 2"],
-				["Centurion", "Zenturio", "unit_hoplite", "1800N 700G · Elite-Phalanx"],
-				["HeavyCatapult", "Schweres Katapult", "unit_catapult", "1800N 900H · Max. Belagerung"],
-				["Helepolis", "Helepolis", "unit_ballista", "1500N 1000H · Elite-Balliste"],
-				["Juggernaut", "Juggernaut", "unit_trireme", "2000N 900H · Elite-Kriegsschiff"],
-				["GuardTower", "Wachturm-Upgrade", "bldg_watch_tower", "200N 100S · Turm +HP & Angriff"],
-				["BallistaTower", "Ballistaturm", "bldg_watch_tower", "300N 200S · Schwerer Turm"],
-				["MediumWall", "Mittlere Mauer", "bldg_stone_wall", "180N 100S · Mauer +HP"],
-				["FortifiedWall", "Festungsmauer", "bldg_stone_wall", "300N 175S · Maximale Mauer-HP"],
-				["Medicine", "Medizin", "cmd_heal", "150G · Priester heilen schneller"],
-				["Mysticism", "Mystik", "unit_priest", "120G · Priester +HP"],
-				["Astrology", "Astrologie", "bldg_temple", "150G · Bekehrung +30% schneller"],
-				["Polytheism", "Polytheismus", "bldg_temple", "120G · Priester +40% Tempo"],
-				["Afterlife", "Jenseits", "bldg_temple", "200G · Priester +3 Reichweite"],
-				["Monotheism", "Monotheismus", "bldg_temple", "350G · Gebäude & Priester bekehren"],
-				["Fanaticism", "Fanatismus", "bldg_temple", "150G · Bekehrung +50% schneller"],
-				["Martyrdom", "Märtyrertum", "bldg_temple", "600G · Sofort-Bekehrung bei Tod"],
-				["Nobility", "Adel", "bldg_government_center", "175N 120G · Kavallerie +15% HP"],
-				["Alchemy", "Alchemie", "bldg_government_center", "250N 200G · Fernkampf +1 Angriff"],
-				["Ballistics", "Ballistik", "bldg_government_center", "200N 50G · Vorhalte-Zielen"],
-				["Aristocracy", "Aristokratie", "bldg_government_center", "150N 150G · Akademie +25% Tempo"],
-				["Siegecraft", "Belagerungskunst", "bldg_government_center", "200N 150S · +25% Gebäudeschaden"],
-				["Logistics", "Logistik", "bldg_government_center", "180N 120G · Kaserne = 0.5 Bev."],
-				["Architecture", "Architektur", "bldg_government_center", "150N 175H · Gebäude +20% HP"],
-				["Writing", "Schrift", "bldg_government_center", "200N · Gemeinsame Kartensicht"],
-				["Engineering", "Ingenieurwesen", "unit_catapult", "200N 120H · Belagerung +2 Reichw."],
-			],
-		},
-	]
+	var tech_groups := {}
+	for row in _production_rows(-1):
+		var group := str(row.building)
+		if not tech_groups.has(group):
+			tech_groups[group] = []
+		tech_groups[group].append(row)
 	if not locked_units.is_empty():
 		var uh := Label.new()
 		uh.text = "Gesperrte Einheiten für %s" % civ_name
@@ -3850,7 +4470,7 @@ func _refresh_tech_tree_panel() -> void:
 
 	for tgrp in tech_groups:
 		var th := Label.new()
-		th.text = str(tgrp["name"])
+		th.text = _building_german_name(str(tgrp))
 		th.add_theme_font_size_override("font_size", int(round(18.0 * z)))
 		th.add_theme_color_override("font_color", c_title)
 		_tech_list_vbox.add_child(th)
@@ -3860,27 +4480,19 @@ func _refresh_tech_tree_panel() -> void:
 		tgrid.add_theme_constant_override("h_separation", 8)
 		tgrid.add_theme_constant_override("v_separation", 8)
 		_tech_list_vbox.add_child(tgrid)
-		for tit in tgrp["items"]:
-			var tid_str := str(tit[0])
-			var is_done := done.has(tid_str)
-			var is_civ_blocked := locked_techs.has(tid_str)
-			var status_txt := "✓ Erforscht" if is_done else ("✕ Gesperrt (%s)" % civ_name if is_civ_blocked else "Verfügbar")
-			var bg_c := c_card_done_bg if is_done else (c_civ_lock_bg if is_civ_blocked else c_card_ok_bg)
-			var bd_c := c_ok if is_done else (c_civ_lock if is_civ_blocked else c_bd_norm)
-			var ti_c := c_ok if is_done else (c_civ_lock if is_civ_blocked else c_title)
-			var st_c := c_ok if is_done else (c_civ_lock if is_civ_blocked else c_sub)
-			var tcard := _make_tech_visual_card(
-				str(tit[2]),
-				str(tit[1]),
-				str(tit[3]),
-				status_txt,
-				bg_c,
-				bd_c,
-				ti_c,
-				c_sub,
-				st_c,
-			)
-			tgrid.add_child(tcard)
+		for row in tech_groups[tgrp]:
+			var ready: bool = row.status == "Ready"
+			var finished: bool = row.status == "Done"
+			var blocked: bool = row.status in ["Unavailable", "Unaffordable"]
+			var accent := c_ok if ready or finished else (c_civ_lock if blocked else c_lock)
+			var details := "%s · %s s" % [_cost_text(row.cost, false, true), str(row.seconds).trim_suffix(".0")]
+			var extra := _production_detail(row)
+			if not extra.is_empty():
+				details += "\n" + extra
+			var card := _make_tech_visual_card(_production_icon(row), str(row.name), details,
+				_production_status(row), c_card_done_bg if finished else (c_card_ok_bg if ready else c_card_lock_bg),
+				accent, c_title, c_sub, accent)
+			tgrid.add_child(card)
 
 
 # --- Top Bar & Multiplayer Callbacks ---
@@ -4034,7 +4646,7 @@ func _build_pause_overlay() -> void:
 	m.add_child(v)
 
 	_pause_overlay_lbl = Label.new()
-	_pause_overlay_lbl.text = "||  SPIEL PAUSIERT"
+	_pause_overlay_lbl.text = "SPIEL PAUSIERT"
 	_pause_overlay_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pause_overlay_lbl.add_theme_font_size_override("font_size", 24)
 	v.add_child(_pause_overlay_lbl)
@@ -4499,12 +5111,66 @@ func _build_multiplayer_panel() -> void:
 	_mp_create_ai_diff_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cr_grid.add_child(_mp_create_ai_diff_opt)
 
+	add_cr_lbl.call("Zeitalter:")
+	_mp_create_age_opt = OptionButton.new()
+	for a_lbl in ["Altsteinzeit", "Jungsteinzeit", "Bronzezeit", "Eisenzeit", "Nach-Eisenzeit", "Nomade"]:
+		_mp_create_age_opt.add_item(a_lbl)
+	_mp_create_age_opt.selected = 0
+	_mp_create_age_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cr_grid.add_child(_mp_create_age_opt)
+
+	add_cr_lbl.call("Rohstoffe:")
+	_mp_create_res_opt = OptionButton.new()
+	for r_lbl in ["Standard", "Mittel", "Hoch", "Deathmatch", "Nomaden (400H)"]:
+		_mp_create_res_opt.add_item(r_lbl)
+	_mp_create_res_opt.selected = 0
+	_mp_create_res_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cr_grid.add_child(_mp_create_res_opt)
+
+	add_cr_lbl.call("Sieg:")
+	_mp_create_victory_opt = OptionButton.new()
+	for v_lbl in ["Standard", "Eroberung", "Punkte (4000)", "Zeitlimit"]:
+		_mp_create_victory_opt.add_item(v_lbl)
+	_mp_create_victory_opt.selected = 0
+	_mp_create_victory_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cr_grid.add_child(_mp_create_victory_opt)
+
+	add_cr_lbl.call("Aufdecken:")
+	_mp_create_reveal_opt = OptionButton.new()
+	for rv_lbl in ["Normal", "Erkundet", "Alles sichtbar"]:
+		_mp_create_reveal_opt.add_item(rv_lbl)
+	_mp_create_reveal_opt.selected = 0
+	_mp_create_reveal_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cr_grid.add_child(_mp_create_reveal_opt)
+
+	add_cr_lbl.call("Tempo:")
+	_mp_create_speed_opt = OptionButton.new()
+	for sp_lbl in ["Langsam (1.0x)", "Normal (1.5x)", "Schnell (2.0x)"]:
+		_mp_create_speed_opt.add_item(sp_lbl)
+	_mp_create_speed_opt.selected = 1
+	_mp_create_speed_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cr_grid.add_child(_mp_create_speed_opt)
+
+	add_cr_lbl.call("Bev.-Limit:")
+	_mp_create_pop_opt = OptionButton.new()
+	for pl in [25, 50, 75, 100, 150, 200]:
+		_mp_create_pop_opt.add_item("%d" % pl, pl)
+	_mp_create_pop_opt.selected = 2
+	_mp_create_pop_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cr_grid.add_child(_mp_create_pop_opt)
+
+	add_cr_lbl.call("Seed:")
+	_mp_create_seed_input = LineEdit.new()
+	_mp_create_seed_input.placeholder_text = "0 = Zufall"
+	_mp_create_seed_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cr_grid.add_child(_mp_create_seed_input)
+
 	var chk_row := HBoxContainer.new()
-	chk_row.add_theme_constant_override("separation", 10)
+	chk_row.add_theme_constant_override("separation", 8)
 	_mp_browser_view.add_child(chk_row)
 
 	_mp_create_fill_ai_chk = UiThemeManagerScript.create_toggle_button(
-		"Mit KI auffüllen",
+		"Mit KI",
 		false,
 		Callable(),
 		"Füllt freie Plätze beim Start mit KI-Gegnern (z.B. 2v2 Koop gegen KI!)"
@@ -4519,6 +5185,14 @@ func _build_multiplayer_panel() -> void:
 	_mp_create_cheats_chk = UiThemeManagerScript.create_toggle_button("Cheats", true)
 	_mp_create_cheats_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chk_row.add_child(_mp_create_cheats_chk)
+
+	_mp_create_fixed_pos_chk = UiThemeManagerScript.create_toggle_button("Feste Pos.", false, Callable(), "Feste Startpositionen (Slot-Reihenfolge statt zufällige Verteilung)")
+	_mp_create_fixed_pos_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chk_row.add_child(_mp_create_fixed_pos_chk)
+
+	_mp_create_full_tech_chk = UiThemeManagerScript.create_toggle_button("Alle Techs", false, Callable(), "Vollständiger Technologiebaum für alle Völker")
+	_mp_create_full_tech_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chk_row.add_child(_mp_create_full_tech_chk)
 
 	var create_btn := Button.new()
 	create_btn.text = "+  Neue Lobby erstellen"
@@ -4767,6 +5441,34 @@ func _on_refresh_lobbies_pressed() -> void:
 	bridge.request_lobbies()
 
 
+func _try_mp_auto_login() -> void:
+	# Automatically check connection & log in on startup if saved credentials exist (skip in headless tests)
+	if DisplayServer.get_name() == "headless" or not _screenshot_path.is_empty():
+		return
+	var prefs := _load_mp_prefs()
+	var url := str(prefs.get("server_url", "")).strip_edges()
+	var uname := str(prefs.get("username", "")).strip_edges()
+	var pwd := str(prefs.get("password", ""))
+	if url.is_empty() or (not url.begins_with("ws://") and not url.begins_with("wss://")):
+		return
+	if uname.length() < 3 or pwd.length() < 6:
+		return
+	if server_input != null:
+		server_input.text = url
+	if user_input != null:
+		user_input.text = uname
+	if pass_input != null:
+		pass_input.text = pwd
+	_mp_connected = false
+	_mp_local_user_id = -1
+	_mp_in_lobby = false
+	_mp_pending_auth = "login"
+	_mp_connected_url = url
+	if status_label != null:
+		status_label.text = "Automatische Anmeldung bei %s..." % url
+	bridge.connect_server(url)
+
+
 func _on_create_lobby_pressed() -> void:
 	_read_setup_from_ui()
 	var mp_cfg := _current_setup.duplicate(true)
@@ -4780,12 +5482,31 @@ func _on_create_lobby_pressed() -> void:
 		mp_cfg["map_generator"] = _mp_create_gen_opt.selected
 	if _mp_create_ai_diff_opt != null:
 		mp_cfg["ai_difficulty"] = _mp_create_ai_diff_opt.selected
+	if _mp_create_age_opt != null:
+		mp_cfg["starting_age"] = _mp_create_age_opt.selected
+	if _mp_create_res_opt != null:
+		mp_cfg["starting_resources"] = _mp_create_res_opt.selected
+	if _mp_create_victory_opt != null:
+		mp_cfg["victory"] = _mp_create_victory_opt.selected
+	if _mp_create_reveal_opt != null:
+		mp_cfg["reveal_map"] = _mp_create_reveal_opt.selected
+	if _mp_create_speed_opt != null:
+		mp_cfg["game_speed"] = _mp_create_speed_opt.selected
+	if _mp_create_pop_opt != null:
+		mp_cfg["pop_limit"] = _mp_create_pop_opt.get_selected_id()
+	if _mp_create_seed_input != null:
+		var stxt := _mp_create_seed_input.text.strip_edges()
+		mp_cfg["seed"] = int(stxt) if stxt.is_valid_int() else 0
 	if _mp_create_fill_ai_chk != null:
 		mp_cfg["fill_with_ai"] = _mp_create_fill_ai_chk.button_pressed
 	if _mp_create_autofarm_chk != null:
 		mp_cfg["auto_reseed_allowed"] = _mp_create_autofarm_chk.button_pressed
 	if _mp_create_cheats_chk != null:
 		mp_cfg["cheats_enabled"] = _mp_create_cheats_chk.button_pressed
+	if _mp_create_fixed_pos_chk != null:
+		mp_cfg["fixed_positions"] = _mp_create_fixed_pos_chk.button_pressed
+	if _mp_create_full_tech_chk != null:
+		mp_cfg["full_tech_tree"] = _mp_create_full_tech_chk.button_pressed
 	var custom_name := _mp_create_name_input.text.strip_edges() if _mp_create_name_input != null else ""
 	if custom_name.is_empty():
 		custom_name = "Gefecht von %s" % (_mp_local_username if not _mp_local_username.is_empty() else "Host")
@@ -5476,7 +6197,7 @@ func _get_safe_insets_viewport() -> Dictionary:
 func _apply_responsive_layout() -> void:
 	if not _is_touch_ui:
 		return
-	var z := clampf(_hud_zoom, 0.80, 1.50)
+	var z := _effective_hud_zoom()
 	var vp := get_viewport_rect().size
 	var ins := _get_safe_insets_viewport()
 	var ins_l: float = ins["left"]
@@ -5567,7 +6288,10 @@ func _apply_responsive_layout() -> void:
 		for ch in action_grid.get_children():
 			if ch is Button:
 				(ch as Button).custom_minimum_size = tsz
-				(ch as Button).add_theme_font_size_override("font_size", int(round(13.5 * z)))
+				if ch.has_meta("production"):
+					_fit_touch_action(ch)
+				else:
+					(ch as Button).add_theme_font_size_override("font_size", int(round(13.5 * z)))
 	if _sel_portrait != null and _sel_portrait.get_parent() is Control:
 		var ps := roundf(46.0 * z)
 		(_sel_portrait.get_parent() as Control).custom_minimum_size = Vector2(ps, ps)
@@ -5656,7 +6380,10 @@ func _update_touch_controls_ui() -> void:
 		return
 	if _box_select_btn != null:
 		_box_select_btn.text = "Rahmen: AN" if _touch_box_mode else "Rahmen"
-		_box_select_btn.add_theme_stylebox_override("normal", _mobile_btn_style_active if _touch_box_mode else _mobile_btn_style_normal)
+		var box_style := _mobile_btn_style_active if _touch_box_mode else _mobile_btn_style_normal
+		if _box_select_btn.get_theme_stylebox("normal") != box_style:
+			_box_select_btn.add_theme_stylebox_override("normal", box_style)
+			_box_select_btn.add_theme_color_override("font_color", Color(1.0, 0.95, 0.81))
 
 	var has_active := (not renderer.selected_unit_ids.is_empty()) or (renderer.selected_building_id >= 0) or (renderer.build_ghost_kind >= 0) or (not _command_mode.is_empty()) or _touch_box_mode
 	if _deselect_btn != null:
@@ -5751,7 +6478,7 @@ func _build_modern_topbar_controls() -> void:
 	_top_zone_age.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_res_bar.add_child(_top_zone_age)
 	var age_lbl := Label.new()
-	age_lbl.text = "Steinzeit"
+	age_lbl.text = "Altsteinzeit"
 	age_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	age_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	age_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -6050,6 +6777,8 @@ func _refresh_selection_portrait() -> void:
 					pills.append(["stat_attack", str(int(u["attack"])), "Angriffskraft"])
 				if int(u.get("armor", 0)) > 0:
 					pills.append(["stat_armor", str(int(u["armor"])), "Rüstung"])
+				if int(u.get("ranged_armor", 0)) > int(u.get("armor", 0)):
+					pills.append(["stat_shield", str(int(u.ranged_armor)), "Rüstung gegen Fernangriffe"])
 				if ukind == "Priest":
 					var faith_pct := clampi(int(u.get("faith", 1000)) / 10, 0, 100)
 					pills.append(["unit_priest", "%d%%" % faith_pct, "Glaube (Bekehrungskraft)"])
@@ -6102,6 +6831,14 @@ func _refresh_selection_portrait() -> void:
 				if _sel_title_lbl != null:
 					_sel_title_lbl.text = _building_german_name(str(b["kind"]))
 				var bpills: Array = []
+				if b.get("research") is Dictionary and int(b.owner) == bridge.get_local_player_id():
+					var order: Dictionary = b.research
+					bpills.append(["stat_time", _progress_text(order), "Forschungsfortschritt und verbleibende Spielzeit"])
+					for tile in action_grid.get_children():
+						if tile.get_meta("cancel", false) and not tile.is_queued_for_deletion():
+							var row: Dictionary = tile.get_meta("production")
+							_sel_title_lbl.text = str(row.name)
+							break
 				var bpct := int(b.get("build_percent", 100))
 				if bpct < 100:
 					bpills.append(["bldg_house", "%d%%" % bpct, "Baufortschritt"])
@@ -6298,6 +7035,34 @@ func _ensure_bottom_hud_segments() -> void:
 		_minimap_orig_bg.visible = false
 		_minimap_orig_frame.add_child(_minimap_orig_bg)
 		_minimap_orig_frame.add_child(minimap)
+		# Scoreboard Toggle Button tucked right at bottom-left of the Minimap frame (click = pin, hover = 4s afterglow!)
+		_score_toggle_btn = Button.new()
+		_score_toggle_btn.name = "ScoreToggleBtn"
+		_score_toggle_btn.text = "★"
+		_score_toggle_btn.tooltip_text = "Punktzahl aller Spieler ein-/ausblenden (Hovern = Vorschau)"
+		_score_toggle_btn.anchor_left = 0.0
+		_score_toggle_btn.anchor_right = 0.0
+		_score_toggle_btn.anchor_top = 1.0
+		_score_toggle_btn.anchor_bottom = 1.0
+		_score_toggle_btn.offset_left = 6.0
+		_score_toggle_btn.offset_right = 38.0
+		_score_toggle_btn.offset_top = -36.0
+		_score_toggle_btn.offset_bottom = -6.0
+		_score_toggle_btn.pressed.connect(func() -> void:
+			_score_pinned = not _score_pinned
+			audio_mgr.play_sfx("UiClick")
+			_update_score_overlay()
+		)
+		_score_toggle_btn.mouse_entered.connect(func() -> void:
+			_score_hovering = true
+			_score_hover_until_ms = Time.get_ticks_msec() + 4000
+			_update_score_overlay()
+		)
+		_score_toggle_btn.mouse_exited.connect(func() -> void:
+			_score_hovering = false
+			_score_hover_until_ms = Time.get_ticks_msec() + 4000
+		)
+		_minimap_orig_frame.add_child(_score_toggle_btn)
 		hbox.add_child(_minimap_orig_frame)
 		hbox.move_child(_minimap_orig_frame, m_idx)
 
@@ -6817,15 +7582,99 @@ func _build_chat_feed_overlay() -> void:
 	_chat_feed_scroll.add_child(_chat_feed_lbl)
 
 
+func _build_score_overlay() -> void:
+	_score_panel = PanelContainer.new()
+	_score_panel.visible = false
+	_score_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_score_panel.anchor_left = 1.0
+	_score_panel.anchor_right = 1.0
+	_score_panel.anchor_top = 1.0
+	_score_panel.anchor_bottom = 1.0
+	_score_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.05, 0.04, 0.03, 0.84), Color(0.84, 0.68, 0.34, 0.85), 1, 6))
+	canvas_layer.add_child(_score_panel)
+
+	var m := MarginContainer.new()
+	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	m.add_theme_constant_override("margin_left", 10)
+	m.add_theme_constant_override("margin_right", 10)
+	m.add_theme_constant_override("margin_top", 6)
+	m.add_theme_constant_override("margin_bottom", 6)
+	_score_panel.add_child(m)
+
+	_score_lbl = RichTextLabel.new()
+	_score_lbl.bbcode_enabled = true
+	_score_lbl.fit_content = true
+	_score_lbl.scroll_active = false
+	_score_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	m.add_child(_score_lbl)
+
+
+func _update_score_overlay() -> void:
+	if _score_panel == null or _score_lbl == null:
+		return
+	var show_now := _app_screen == AppScreen.IN_GAME and not _latest_snapshot.is_empty() and (_score_pinned or _score_hovering or Time.get_ticks_msec() < _score_hover_until_ms)
+	_score_panel.visible = show_now
+	if _score_toggle_btn != null:
+		_score_toggle_btn.text = "★" if _score_pinned else "☆"
+	if not show_now:
+		return
+	var players: Array = _latest_snapshot.get("players", []).duplicate()
+	players.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a.get("score", 0)) > int(b.get("score", 0))
+	)
+	var lines: Array[String] = ["[b][color=#f6d776]Punktestand[/color][/b]"]
+	for p in players:
+		var rgb: Array = p.get("color_rgb", [220, 220, 220])
+		var col := Color(float(rgb[0]) / 255.0, float(rgb[1]) / 255.0, float(rgb[2]) / 255.0)
+		var hex := col.to_html(false)
+		var pname := str(p.get("username", "Spieler")).replace("[", "[lb]").replace("]", "[rb]")
+		var sc := int(p.get("score", 0))
+		var def := bool(p.get("defeated", false))
+		var team := int(p.get("team", 1))
+		if def:
+			lines.append("[color=#777777]✕ %s (T%d): %d[/color]" % [pname, team, sc])
+		else:
+			lines.append("[color=#%s]■[/color] [b]%s[/b] [color=#c8bfa8](T%d)[/color]  [color=#f6d776]%d[/color]" % [hex, pname, team, sc])
+	_score_lbl.text = "\n".join(lines)
+	_score_panel.reset_size()
+	var z := _effective_hud_zoom()
+	var bot_h := roundf(188.0 * z)
+	var pw := clampf(roundf(250.0 * z), 210.0, 440.0)
+	_score_panel.custom_minimum_size = Vector2(pw, 0.0)
+	var ph := maxf(_score_panel.size.y, 40.0)
+	_score_panel.offset_right = -10.0
+	_score_panel.offset_left = -(pw + 10.0)
+	_score_panel.offset_bottom = -(bot_h + 8.0)
+	_score_panel.offset_top = -(bot_h + 8.0 + ph)
+
+
 func _sync_chat_feed_layout() -> void:
 	if _chat_feed_panel == null or _chat_feed_scroll == null or _chat_feed_lbl == null:
 		return
+	var z := _effective_hud_zoom()
+	var top_h := roundf(44.0 * z)
+	var bot_h := roundf(188.0 * z)
+	var chat_w := clampf(roundf(440.0 * z), 320.0, maxf(320.0, get_viewport_rect().size.x - 24.0))
+	var bar_h := roundf(58.0 * z)
+	_chat_feed_panel.offset_left = 12.0
+	_chat_feed_panel.offset_right = 12.0 + chat_w
+	_chat_feed_lbl.add_theme_font_size_override("normal_font_size", int(round(13.0 * z)))
+	if _chat_bar_panel != null:
+		_chat_bar_panel.offset_left = 12.0
+		_chat_bar_panel.offset_right = 12.0 + chat_w
+		_chat_bar_panel.offset_bottom = -(bot_h + 6.0)
+		_chat_bar_panel.offset_top = -(bot_h + 6.0 + bar_h)
+		if _chat_bar_input != null:
+			_chat_bar_input.add_theme_font_size_override("font_size", int(round(13.0 * z)))
+		if _chat_preview_lbl != null:
+			_chat_preview_lbl.add_theme_font_size_override("font_size", int(round(12.0 * z)))
 	var expanded := _is_chat_bar_open()
 	if expanded:
+		var feed_h := clampf(roundf(200.0 * z), 140.0, maxf(140.0, get_viewport_rect().size.y - top_h - bot_h - bar_h - 32.0))
 		_chat_feed_panel.anchor_top = 1.0
 		_chat_feed_panel.anchor_bottom = 1.0
-		_chat_feed_panel.offset_top = -510.0
-		_chat_feed_panel.offset_bottom = -260.0
+		_chat_feed_panel.offset_bottom = -(bot_h + 10.0 + bar_h)
+		_chat_feed_panel.offset_top = -(bot_h + 10.0 + bar_h + feed_h)
 		_chat_feed_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 		_chat_feed_scroll.mouse_filter = Control.MOUSE_FILTER_STOP
 		_chat_feed_lbl.scroll_active = true
@@ -6834,8 +7683,8 @@ func _sync_chat_feed_layout() -> void:
 	else:
 		_chat_feed_panel.anchor_top = 0.0
 		_chat_feed_panel.anchor_bottom = 0.0
-		_chat_feed_panel.offset_top = 48.0
-		_chat_feed_panel.offset_bottom = 178.0
+		_chat_feed_panel.offset_top = top_h + 6.0
+		_chat_feed_panel.offset_bottom = top_h + 6.0 + roundf(120.0 * z)
 		_chat_feed_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_chat_feed_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_chat_feed_lbl.scroll_active = false
@@ -7570,87 +8419,35 @@ func _build_settings_panel() -> void:
 	_settings_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_child(_settings_tabs)
 
-	# --- TAB 1: Allgemein (Audio, Grafik, HUD-Zoom, QoL, 1997-Assets) ---
-	var gen_scroll := ScrollContainer.new()
-	gen_scroll.name = "Allgemein"
-	gen_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_settings_tabs.add_child(gen_scroll)
+	var make_settings_tab := func(tab_title: String) -> VBoxContainer:
+		var sc := ScrollContainer.new()
+		sc.name = tab_title
+		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		_settings_tabs.add_child(sc)
+		var tm := MarginContainer.new()
+		tm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tm.add_theme_constant_override("margin_left", 10)
+		tm.add_theme_constant_override("margin_right", 10)
+		tm.add_theme_constant_override("margin_top", 8)
+		tm.add_theme_constant_override("margin_bottom", 8)
+		sc.add_child(tm)
+		var tv := VBoxContainer.new()
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.add_theme_constant_override("separation", 7)
+		tm.add_child(tv)
+		return tv
 
-	var gen_m := MarginContainer.new()
-	gen_m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	gen_m.add_theme_constant_override("margin_left", 10)
-	gen_m.add_theme_constant_override("margin_right", 10)
-	gen_m.add_theme_constant_override("margin_top", 8)
-	gen_m.add_theme_constant_override("margin_bottom", 8)
-	gen_scroll.add_child(gen_m)
-
-	var gen_v := VBoxContainer.new()
-	gen_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	gen_v.add_theme_constant_override("separation", 7)
-	gen_m.add_child(gen_v)
-
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 7)
-	gen_v.add_child(grid)
-
-	# Minecraft-style recessed dark button-sliders for Music, SFX & HUD Zoom
-	_settings_music_slider = ClassicSliderScript.new()
-	_settings_music_slider.min_value = 0.0
-	_settings_music_slider.max_value = 1.0
-	_settings_music_slider.step = 0.05
-	_settings_music_slider.label_prefix = "Musik-Lautstärke"
-	_settings_music_slider.value_formatter = func(v: float) -> String: return "AUS" if v <= 0.01 else "%d%%" % int(round(v * 100.0))
-	_settings_music_slider.set_value_no_signal(audio_mgr.music_volume_linear)
-	_settings_music_slider.value_changed.connect(func(v: float) -> void:
-		audio_mgr.set_music_volume_linear(v)
-	)
-	_settings_music_slider.drag_ended.connect(func(v: float) -> void:
-		audio_mgr.set_music_volume_linear(v)
-		_save_encrypted_settings()
-	)
-	gen_v.add_child(_settings_music_slider)
-	gen_v.move_child(_settings_music_slider, 0)
-
-	_settings_sfx_slider = ClassicSliderScript.new()
-	_settings_sfx_slider.min_value = 0.0
-	_settings_sfx_slider.max_value = 1.0
-	_settings_sfx_slider.step = 0.05
-	_settings_sfx_slider.label_prefix = "Soundeffekte"
-	_settings_sfx_slider.value_formatter = func(v: float) -> String: return "AUS" if v <= 0.01 else "%d%%" % int(round(v * 100.0))
-	_settings_sfx_slider.set_value_no_signal(audio_mgr.sfx_volume_linear)
-	_settings_sfx_slider.value_changed.connect(func(v: float) -> void:
-		audio_mgr.set_sfx_volume_linear(v)
-	)
-	_settings_sfx_slider.drag_ended.connect(func(v: float) -> void:
-		audio_mgr.set_sfx_volume_linear(v)
-		_save_encrypted_settings()
-	)
-	gen_v.add_child(_settings_sfx_slider)
-	gen_v.move_child(_settings_sfx_slider, 1)
-
-	# HUD-Zoom slider: previews percentage while dragging, applies ONLY on release (drag_ended)!
-	_settings_hud_zoom_slider = ClassicSliderScript.new()
-	_settings_hud_zoom_slider.min_value = 0.80
-	_settings_hud_zoom_slider.max_value = 1.50
-	_settings_hud_zoom_slider.step = 0.05
-	_settings_hud_zoom_slider.label_prefix = "HUD-Zoom (beim Loslassen)"
-	_settings_hud_zoom_slider.value_formatter = func(v: float) -> String: return "%d%%" % int(round(v * 100.0))
-	_settings_hud_zoom_slider.set_value_no_signal(_hud_zoom)
-	_settings_hud_zoom_slider.drag_ended.connect(func(v: float) -> void:
-		_hud_zoom = clampf(v, 0.80, 1.50)
-		_apply_unified_ui_theme()
-		_apply_hud_zoom()
-		_rebuild_action_panel(true)
-		_save_encrypted_settings()
-	)
-	gen_v.add_child(_settings_hud_zoom_slider)
-	gen_v.move_child(_settings_hud_zoom_slider, 2)
+	# --- TAB 1: Grafik & Leistung ---
+	var gfx_v: VBoxContainer = make_settings_tab.call("Grafik & Leistung")
+	var gfx_grid := GridContainer.new()
+	gfx_grid.columns = 2
+	gfx_grid.add_theme_constant_override("h_separation", 12)
+	gfx_grid.add_theme_constant_override("v_separation", 7)
+	gfx_v.add_child(gfx_grid)
 
 	var t_lbl := Label.new()
 	t_lbl.text = "Grafik-Paket:"
-	grid.add_child(t_lbl)
+	gfx_grid.add_child(t_lbl)
 	_settings_theme_opt = OptionButton.new()
 	_settings_theme_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for tkey in theme_loader.available_themes():
@@ -7667,41 +8464,11 @@ func _build_settings_panel() -> void:
 			_save_encrypted_settings()
 			audio_mgr.play_sfx("UiClick")
 	)
-	grid.add_child(_settings_theme_opt)
-
-	var sfx_lbl := Label.new()
-	sfx_lbl.text = "SFX-Stil:"
-	grid.add_child(sfx_lbl)
-	_settings_sfx_opt = OptionButton.new()
-	_settings_sfx_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for sm in SFX_MODES:
-		_settings_sfx_opt.add_item(str(sm["label"]))
-	_settings_sfx_opt.item_selected.connect(func(idx: int) -> void:
-		if idx >= 0 and idx < SFX_MODES.size():
-			audio_mgr.set_sfx_theme(str(SFX_MODES[idx]["key"]))
-			_sync_theme_everywhere()
-			_save_encrypted_settings()
-	)
-	grid.add_child(_settings_sfx_opt)
-
-	var mus_lbl := Label.new()
-	mus_lbl.text = "Musik-Quelle / Modus:"
-	grid.add_child(mus_lbl)
-	_settings_music_opt = OptionButton.new()
-	_settings_music_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for mm in MUSIC_MODES:
-		_settings_music_opt.add_item(str(mm["label"]))
-	_settings_music_opt.item_selected.connect(func(idx: int) -> void:
-		if idx >= 0 and idx < MUSIC_MODES.size():
-			audio_mgr.set_music_theme(str(MUSIC_MODES[idx]["key"]))
-			_sync_theme_everywhere()
-			_save_encrypted_settings()
-	)
-	grid.add_child(_settings_music_opt)
+	gfx_grid.add_child(_settings_theme_opt)
 
 	var hud_lbl := Label.new()
 	hud_lbl.text = "HUD-Stil:"
-	grid.add_child(hud_lbl)
+	gfx_grid.add_child(hud_lbl)
 	_settings_hud_opt = OptionButton.new()
 	_settings_hud_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_settings_hud_opt.add_item("Auto (passend zum Theme)")
@@ -7712,12 +8479,237 @@ func _build_settings_panel() -> void:
 		_sync_theme_everywhere()
 		_save_encrypted_settings()
 	)
-	grid.add_child(_settings_hud_opt)
+	gfx_grid.add_child(_settings_hud_opt)
 
-	# Playlist source quick toggles (unified modular text-toggle buttons, persisted in settings!)
+	var fps_lbl := Label.new()
+	fps_lbl.text = "FPS-Limit:"
+	gfx_grid.add_child(fps_lbl)
+	_settings_fps_opt = OptionButton.new()
+	_settings_fps_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for fp_item in [[0, "Unbegrenzt"], [120, "120 FPS"], [60, "60 FPS"], [30, "30 FPS (Stromsparen)"]]:
+		_settings_fps_opt.add_item(str(fp_item[1]), int(fp_item[0]))
+	_settings_fps_opt.item_selected.connect(func(idx: int) -> void:
+		_video_max_fps = _settings_fps_opt.get_item_id(idx)
+		_apply_video_settings()
+		_save_encrypted_settings()
+	)
+	gfx_grid.add_child(_settings_fps_opt)
+
+	_settings_vsync_btn = UiThemeManagerScript.create_toggle_button("V-Sync (Vertikale Synchronisation)", _video_vsync, func(on: bool) -> void:
+		_video_vsync = on
+		_apply_video_settings()
+		_save_encrypted_settings()
+	)
+	gfx_v.add_child(_settings_vsync_btn)
+
+	_settings_water_anim_btn = UiThemeManagerScript.create_toggle_button("Animiertes Wasser & Wellen", renderer.video_water_anim if renderer != null else true, func(on: bool) -> void:
+		if renderer != null:
+			renderer.video_water_anim = on
+		_save_encrypted_settings()
+	)
+	gfx_v.add_child(_settings_water_anim_btn)
+
+	_settings_birds_btn = UiThemeManagerScript.create_toggle_button("Fliegende Adler / Himmels-Deko", renderer.video_soaring_birds if renderer != null else true, func(on: bool) -> void:
+		if renderer != null:
+			renderer.video_soaring_birds = on
+		_save_encrypted_settings()
+	)
+	gfx_v.add_child(_settings_birds_btn)
+
+	_settings_fast_slopes_btn = UiThemeManagerScript.create_toggle_button(
+		"Schnelles Hügel-/Nebel-Rendering (Performance-Modus)",
+		renderer.video_fast_slopes if renderer != null else false,
+		func(on: bool) -> void:
+			if renderer != null:
+				renderer.video_fast_slopes = on
+				renderer.invalidate_chunks()
+			_save_encrypted_settings(),
+		"Deutlich schnelleres Chunk-Baken auf riesigen Hügelkarten wie 'Am Scheideweg'"
+	)
+	gfx_v.add_child(_settings_fast_slopes_btn)
+
+	_settings_chunk_budget_slider = ClassicSliderScript.new()
+	_settings_chunk_budget_slider.min_value = 1.0
+	_settings_chunk_budget_slider.max_value = 6.0
+	_settings_chunk_budget_slider.step = 1.0
+	_settings_chunk_budget_slider.label_prefix = "Karten-Chunks pro Frame"
+	_settings_chunk_budget_slider.value_formatter = func(v: float) -> String: return "%d" % int(round(v))
+	_settings_chunk_budget_slider.set_value_no_signal(float(renderer.video_chunk_budget if renderer != null else 2))
+	_settings_chunk_budget_slider.drag_ended.connect(func(v: float) -> void:
+		if renderer != null:
+			renderer.video_chunk_budget = clampi(int(round(v)), 1, 6)
+		_save_encrypted_settings()
+	)
+	gfx_v.add_child(_settings_chunk_budget_slider)
+
+	_settings_debug_btn = UiThemeManagerScript.create_toggle_button("Performance- & Debug-Insights", _debug_overlay_visible, func(on: bool) -> void:
+		_set_debug_overlay(on)
+		_save_encrypted_settings()
+	)
+	gfx_v.add_child(_settings_debug_btn)
+
+	# --- TAB 2: HUD & Oberfläche ---
+	var hud_v: VBoxContainer = make_settings_tab.call("HUD & Oberfläche")
+
+	# HUD-Zoom slider: old 150% (1.50x) is now the 100% default baseline!
+	_settings_hud_zoom_slider = ClassicSliderScript.new()
+	_settings_hud_zoom_slider.min_value = 0.90
+	_settings_hud_zoom_slider.max_value = 1.95
+	_settings_hud_zoom_slider.step = 0.075
+	_settings_hud_zoom_slider.label_prefix = "HUD- & Cursor-Zoom"
+	_settings_hud_zoom_slider.value_formatter = func(v: float) -> String: return "%d%%" % int(round((v / HUD_ZOOM_BASE) * 100.0))
+	_settings_hud_zoom_slider.set_value_no_signal(_hud_zoom)
+	_settings_hud_zoom_slider.drag_ended.connect(func(v: float) -> void:
+		_hud_zoom = clampf(v, 0.90, 1.95)
+		_apply_unified_ui_theme()
+		_apply_hud_zoom()
+		_rebuild_action_panel(true)
+		_save_encrypted_settings()
+	)
+	hud_v.add_child(_settings_hud_zoom_slider)
+
+	_settings_colorblind_btn = UiThemeManagerScript.create_toggle_button(
+		"Rot-Grün-Schwäche-Modus",
+		_colorblind_mode,
+		func(on: bool) -> void:
+			_colorblind_mode = on
+			_sync_theme_everywhere()
+			_save_encrypted_settings(),
+		"Ersetzt Rot/Grün-Markierungen (z.B. fehlende Rohstoffe, HP-Balken, Baugeist) durch kontrastreiches Blau/Orange"
+	)
+	hud_v.add_child(_settings_colorblind_btn)
+
+	var byoa_row := HBoxContainer.new()
+	byoa_row.add_theme_constant_override("separation", 8)
+	hud_v.add_child(byoa_row)
+
+	var byoa_lbl := Label.new()
+	byoa_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	byoa_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if theme_loader.has_original_assets:
+		byoa_lbl.text = "Original-1997-Assets: %s" % theme_loader.original_assets_source_label()
+		byoa_lbl.add_theme_color_override("font_color", Color(0.65, 0.90, 0.65))
+	else:
+		byoa_lbl.text = "Original-1997-Assets nicht gefunden. Importiere das .zip-Paket."
+		byoa_lbl.add_theme_color_override("font_color", Color(0.95, 0.82, 0.48))
+	_settings_byoa_lbl = byoa_lbl
+	byoa_row.add_child(byoa_lbl)
+
+	var byoa_btn := Button.new()
+	byoa_btn.text = "Import"
+	byoa_btn.tooltip_text = "Original 1997 Asset-Pack (.zip) importieren"
+	byoa_btn.pressed.connect(func() -> void: _open_assets_import_panel())
+	byoa_row.add_child(byoa_btn)
+
+	# --- TAB 3: Steuerung & Kamera ---
+	var ctrl_v: VBoxContainer = make_settings_tab.call("Steuerung & Kamera")
+
+	_settings_edge_scroll_slider = ClassicSliderScript.new()
+	_settings_edge_scroll_slider.min_value = 0.0
+	_settings_edge_scroll_slider.max_value = 1600.0
+	_settings_edge_scroll_slider.step = 80.0
+	_settings_edge_scroll_slider.label_prefix = "Kartenrand-Scrolltempo"
+	_settings_edge_scroll_slider.value_formatter = func(v: float) -> String: return "AUS" if v < 10.0 else "%d px/s" % int(round(v))
+	_settings_edge_scroll_slider.set_value_no_signal(camera.edge_scroll_speed if camera != null else 720.0)
+	_settings_edge_scroll_slider.drag_ended.connect(func(v: float) -> void:
+		if camera != null:
+			camera.edge_scroll_speed = v
+		_save_encrypted_settings()
+	)
+	ctrl_v.add_child(_settings_edge_scroll_slider)
+
+	_settings_zoom_cursor_btn = UiThemeManagerScript.create_toggle_button(
+		"Zoom auf Mauszeiger als Mittelpunkt",
+		camera.zoom_to_cursor if camera != null else false,
+		func(on: bool) -> void:
+			if camera != null:
+				camera.zoom_to_cursor = on
+			_save_encrypted_settings(),
+		"Zoomt mit dem Mausrad direkt auf die Position unter dem Mauszeiger statt zur Bildschirmmitte"
+	)
+	ctrl_v.add_child(_settings_zoom_cursor_btn)
+
+	_settings_autofarm_btn = UiThemeManagerScript.create_toggle_button("Weizenfelder automatisch neu aussäen", _settings_autofarm_on, func(on: bool) -> void:
+		_settings_autofarm_on = on
+		if bridge.has_active_world():
+			bridge.issue_set_auto_reseed_farms(_settings_autofarm_on)
+	)
+	ctrl_v.add_child(_settings_autofarm_btn)
+
+	# --- TAB 4: Audio ---
+	var aud_v: VBoxContainer = make_settings_tab.call("Audio")
+
+	_settings_music_slider = ClassicSliderScript.new()
+	_settings_music_slider.min_value = 0.0
+	_settings_music_slider.max_value = 1.0
+	_settings_music_slider.step = 0.05
+	_settings_music_slider.label_prefix = "Musik-Lautstärke"
+	_settings_music_slider.value_formatter = func(v: float) -> String: return "AUS" if v <= 0.01 else "%d%%" % int(round(v * 100.0))
+	_settings_music_slider.set_value_no_signal(audio_mgr.music_volume_linear)
+	_settings_music_slider.value_changed.connect(func(v: float) -> void:
+		audio_mgr.set_music_volume_linear(v)
+	)
+	_settings_music_slider.drag_ended.connect(func(v: float) -> void:
+		audio_mgr.set_music_volume_linear(v)
+		_save_encrypted_settings()
+	)
+	aud_v.add_child(_settings_music_slider)
+
+	_settings_sfx_slider = ClassicSliderScript.new()
+	_settings_sfx_slider.min_value = 0.0
+	_settings_sfx_slider.max_value = 1.0
+	_settings_sfx_slider.step = 0.05
+	_settings_sfx_slider.label_prefix = "Soundeffekte"
+	_settings_sfx_slider.value_formatter = func(v: float) -> String: return "AUS" if v <= 0.01 else "%d%%" % int(round(v * 100.0))
+	_settings_sfx_slider.set_value_no_signal(audio_mgr.sfx_volume_linear)
+	_settings_sfx_slider.value_changed.connect(func(v: float) -> void:
+		audio_mgr.set_sfx_volume_linear(v)
+	)
+	_settings_sfx_slider.drag_ended.connect(func(v: float) -> void:
+		audio_mgr.set_sfx_volume_linear(v)
+		_save_encrypted_settings()
+	)
+	aud_v.add_child(_settings_sfx_slider)
+
+	var aud_grid := GridContainer.new()
+	aud_grid.columns = 2
+	aud_grid.add_theme_constant_override("h_separation", 12)
+	aud_grid.add_theme_constant_override("v_separation", 7)
+	aud_v.add_child(aud_grid)
+
+	var sfx_lbl := Label.new()
+	sfx_lbl.text = "SFX-Stil:"
+	aud_grid.add_child(sfx_lbl)
+	_settings_sfx_opt = OptionButton.new()
+	_settings_sfx_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for sm in SFX_MODES:
+		_settings_sfx_opt.add_item(str(sm["label"]))
+	_settings_sfx_opt.item_selected.connect(func(idx: int) -> void:
+		if idx >= 0 and idx < SFX_MODES.size():
+			audio_mgr.set_sfx_theme(str(SFX_MODES[idx]["key"]))
+			_sync_theme_everywhere()
+			_save_encrypted_settings()
+	)
+	aud_grid.add_child(_settings_sfx_opt)
+
+	var mus_lbl := Label.new()
+	mus_lbl.text = "Musik-Quelle / Modus:"
+	aud_grid.add_child(mus_lbl)
+	_settings_music_opt = OptionButton.new()
+	_settings_music_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for mm in MUSIC_MODES:
+		_settings_music_opt.add_item(str(mm["label"]))
+	_settings_music_opt.item_selected.connect(func(idx: int) -> void:
+		if idx >= 0 and idx < MUSIC_MODES.size():
+			audio_mgr.set_music_theme(str(MUSIC_MODES[idx]["key"]))
+			_sync_theme_everywhere()
+			_save_encrypted_settings()
+	)
+	aud_grid.add_child(_settings_music_opt)
+
 	_settings_pl_row = HBoxContainer.new()
 	_settings_pl_row.add_theme_constant_override("separation", 6)
-	gen_v.add_child(_settings_pl_row)
+	aud_v.add_child(_settings_pl_row)
 	_settings_pl_1997_btn = UiThemeManagerScript.create_toggle_button("1997", bool(audio_mgr.music_playlist_sources.get("original_1997", true)), func(on: bool) -> void:
 		var s := audio_mgr.music_playlist_sources.duplicate()
 		s["original_1997"] = on
@@ -7758,7 +8750,7 @@ func _build_settings_panel() -> void:
 
 	var trk_row := HBoxContainer.new()
 	trk_row.add_theme_constant_override("separation", 6)
-	gen_v.add_child(trk_row)
+	aud_v.add_child(trk_row)
 	_settings_track_lbl = Label.new()
 	_settings_track_lbl.text = "♪ -"
 	_settings_track_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -7785,54 +8777,7 @@ func _build_settings_panel() -> void:
 	)
 	trk_row.add_child(next_b)
 
-	# Unified modular text-only toggle buttons (state shown purely via "AN" / "AUS" text!)
-	_settings_autofarm_btn = UiThemeManagerScript.create_toggle_button("Weizenfelder automatisch neu aussäen", _settings_autofarm_on, func(on: bool) -> void:
-		_settings_autofarm_on = on
-		if bridge.has_active_world():
-			bridge.issue_set_auto_reseed_farms(_settings_autofarm_on)
-	)
-	gen_v.add_child(_settings_autofarm_btn)
-
-	_settings_debug_btn = UiThemeManagerScript.create_toggle_button("Performance- & Debug-Insights", _debug_overlay_visible, func(on: bool) -> void:
-		_set_debug_overlay(on)
-		_save_encrypted_settings()
-	)
-	gen_v.add_child(_settings_debug_btn)
-
-	_settings_colorblind_btn = UiThemeManagerScript.create_toggle_button(
-		"Rot-Grün-Schwäche-Modus",
-		_colorblind_mode,
-		func(on: bool) -> void:
-			_colorblind_mode = on
-			_sync_theme_everywhere()
-			_save_encrypted_settings(),
-		"Ersetzt Rot/Grün-Markierungen (z.B. fehlende Rohstoffe, HP-Balken, Baugeist) durch kontrastreiches Blau/Orange"
-	)
-	gen_v.add_child(_settings_colorblind_btn)
-
-	var byoa_row := HBoxContainer.new()
-	byoa_row.add_theme_constant_override("separation", 8)
-	gen_v.add_child(byoa_row)
-
-	var byoa_lbl := Label.new()
-	byoa_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	byoa_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if theme_loader.has_original_assets:
-		byoa_lbl.text = "Original-1997-Assets: %s" % theme_loader.original_assets_source_label()
-		byoa_lbl.add_theme_color_override("font_color", Color(0.65, 0.90, 0.65))
-	else:
-		byoa_lbl.text = "Original-1997-Assets nicht gefunden. Importiere das .zip-Paket."
-		byoa_lbl.add_theme_color_override("font_color", Color(0.95, 0.82, 0.48))
-	_settings_byoa_lbl = byoa_lbl
-	byoa_row.add_child(byoa_lbl)
-
-	var byoa_btn := Button.new()
-	byoa_btn.text = "Import"
-	byoa_btn.tooltip_text = "Original 1997 Asset-Pack (.zip) importieren"
-	byoa_btn.pressed.connect(func() -> void: _open_assets_import_panel())
-	byoa_row.add_child(byoa_btn)
-
-	# --- TAB 2: Tastenbelegung (Keybindings!) ---
+	# --- TAB 5: Tastenbelegung (Keybindings!) ---
 	var kb_scroll := ScrollContainer.new()
 	kb_scroll.name = "Tastenbelegung"
 	kb_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -8511,7 +9456,7 @@ func _open_summary_panel() -> void:
 func _add_stats_table_cell(text_val: String, bg: Color, fg: Color, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, bold: bool = false, swatch: Color = Color(0, 0, 0, 0)) -> void:
 	if _summary_table_grid == null:
 		return
-	var z := clampf(_hud_zoom, 0.80, 1.50)
+	var z := _effective_hud_zoom()
 	var cell := PanelContainer.new()
 	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var sb := StyleBoxFlat.new()
@@ -8559,8 +9504,8 @@ func _update_summary_chart() -> void:
 
 func _age_index_label(idx: int) -> String:
 	match idx:
-		0: return "Steinzeit"
-		1: return "Werkzeugzeit"
+		0: return "Altsteinzeit"
+		1: return "Jungsteinzeit"
 		2: return "Bronzezeit"
 		3: return "Eisenzeit"
 		_: return "Zeitalter %d" % idx
@@ -9237,7 +10182,24 @@ func _load_encrypted_settings() -> void:
 	if parsed.has("colorblind_mode"):
 		_colorblind_mode = bool(parsed["colorblind_mode"])
 	if parsed.has("hud_zoom"):
-		_hud_zoom = clampf(float(parsed["hud_zoom"]), 0.80, 1.50)
+		_hud_zoom = clampf(float(parsed["hud_zoom"]), 0.90, 1.95)
+	if parsed.has("edge_scroll_speed") and camera != null:
+		camera.edge_scroll_speed = clampf(float(parsed["edge_scroll_speed"]), 0.0, 1600.0)
+	if parsed.has("zoom_to_cursor") and camera != null:
+		camera.zoom_to_cursor = bool(parsed["zoom_to_cursor"])
+	if parsed.has("video_vsync"):
+		_video_vsync = bool(parsed["video_vsync"])
+	if parsed.has("video_max_fps"):
+		_video_max_fps = int(parsed["video_max_fps"])
+	if renderer != null:
+		if parsed.has("video_water_anim"):
+			renderer.video_water_anim = bool(parsed["video_water_anim"])
+		if parsed.has("video_soaring_birds"):
+			renderer.video_soaring_birds = bool(parsed["video_soaring_birds"])
+		if parsed.has("video_fast_slopes"):
+			renderer.video_fast_slopes = bool(parsed["video_fast_slopes"])
+		if parsed.has("video_chunk_budget"):
+			renderer.video_chunk_budget = clampi(int(parsed["video_chunk_budget"]), 1, 6)
 	if parsed.has("keybindings") and parsed["keybindings"] is Dictionary:
 		for k in parsed["keybindings"]:
 			if DEFAULT_KEYBINDINGS.has(k):
@@ -9263,6 +10225,14 @@ func _save_encrypted_settings() -> void:
 		"debug_overlay": _debug_overlay_visible,
 		"colorblind_mode": _colorblind_mode,
 		"hud_zoom": _hud_zoom,
+		"edge_scroll_speed": camera.edge_scroll_speed if camera != null else 720.0,
+		"zoom_to_cursor": camera.zoom_to_cursor if camera != null else false,
+		"video_vsync": _video_vsync,
+		"video_max_fps": _video_max_fps,
+		"video_water_anim": renderer.video_water_anim if renderer != null else true,
+		"video_soaring_birds": renderer.video_soaring_birds if renderer != null else true,
+		"video_fast_slopes": renderer.video_fast_slopes if renderer != null else false,
+		"video_chunk_budget": renderer.video_chunk_budget if renderer != null else 2,
 		"keybindings": _keybindings,
 		"setup": _current_setup,
 	}))
@@ -9482,6 +10452,7 @@ func _scan_and_import_assets_zip() -> void:
 	var unpacked_manifest := OS.get_user_data_dir().path_join("original_assets/manifest.json")
 	if FileAccess.file_exists(unpacked_manifest):
 		if theme_loader.reload_original_assets():
+			_refresh_classic_setup()
 			audio_mgr.set_original_assets_root(theme_loader.original_assets_root)
 			audio_mgr.set_audio_theme(ThemeLoader.THEME_ORIGINAL)
 			_sync_theme_everywhere()
@@ -9570,6 +10541,7 @@ func _import_original_assets_zip(zip_path: String) -> void:
 		_assets_import_status_lbl.text = "Keine Dateien im Archiv gefunden."
 		return
 	if theme_loader.reload_original_assets():
+		_refresh_classic_setup()
 		audio_mgr.set_original_assets_root(theme_loader.original_assets_root)
 		audio_mgr.set_audio_theme(ThemeLoader.THEME_ORIGINAL)
 		_sync_theme_everywhere()
@@ -9707,10 +10679,48 @@ func _scale_modal_titles(node: Node, z: float) -> void:
 		_scale_modal_titles(ch, z)
 
 
+func _apply_video_settings() -> void:
+	if DisplayServer.get_name() != "headless":
+		DisplayServer.window_set_vsync_mode(
+			DisplayServer.VSYNC_ENABLED if _video_vsync else DisplayServer.VSYNC_DISABLED
+		)
+	Engine.max_fps = maxi(0, _video_max_fps)
+	if _settings_fps_opt != null:
+		for i in range(_settings_fps_opt.item_count):
+			if _settings_fps_opt.get_item_id(i) == _video_max_fps:
+				_settings_fps_opt.selected = i
+				break
+	if _settings_vsync_btn != null:
+		UiThemeManagerScript.set_toggle_state(_settings_vsync_btn, _video_vsync)
+	if renderer != null:
+		if _settings_water_anim_btn != null:
+			UiThemeManagerScript.set_toggle_state(_settings_water_anim_btn, renderer.video_water_anim)
+		if _settings_birds_btn != null:
+			UiThemeManagerScript.set_toggle_state(_settings_birds_btn, renderer.video_soaring_birds)
+		if _settings_fast_slopes_btn != null:
+			UiThemeManagerScript.set_toggle_state(_settings_fast_slopes_btn, renderer.video_fast_slopes)
+		if _settings_chunk_budget_slider != null:
+			_settings_chunk_budget_slider.set_value_no_signal(float(renderer.video_chunk_budget))
+	if camera != null:
+		if _settings_edge_scroll_slider != null:
+			_settings_edge_scroll_slider.set_value_no_signal(camera.edge_scroll_speed)
+		if _settings_zoom_cursor_btn != null:
+			UiThemeManagerScript.set_toggle_state(_settings_zoom_cursor_btn, camera.zoom_to_cursor)
+
+
+func _effective_hud_zoom() -> float:
+	var z := clampf(_hud_zoom, 0.90, 1.95)
+	if get_viewport() != null:
+		var vp_h := get_viewport().get_visible_rect().size.y
+		if vp_h > 100.0:
+			z = minf(z, clampf(vp_h / 520.0, 0.90, 1.95))
+	return z
+
+
 func _apply_hud_zoom() -> void:
-	var z := clampf(_hud_zoom, 0.80, 1.50)
-	if _settings_hud_zoom_slider != null and absf(_settings_hud_zoom_slider.value - z) > 0.01:
-		_settings_hud_zoom_slider.set_value_no_signal(z)
+	var z := _effective_hud_zoom()
+	if _settings_hud_zoom_slider != null and absf(_settings_hud_zoom_slider.value - _hud_zoom) > 0.01:
+		_settings_hud_zoom_slider.set_value_no_signal(_hud_zoom)
 
 	# Always zoom Startscreen, Modals, Charts & Tech/Stats tables on BOTH Desktop and Android!
 	_apply_startscreen_zoom(z)
@@ -9720,7 +10730,7 @@ func _apply_hud_zoom() -> void:
 		_apply_responsive_layout()
 		return
 
-	# Top bar: default 120% height with markedly enlarged resource icons & numbers (width stays full-viewport!)
+	# Top bar & bottom HUD scale uniformly with HUD zoom (old 150% is now 100% baseline!)
 	var top_h := roundf(44.0 * z)
 	var bot_h := roundf(188.0 * z)
 	if top_bar_bg != null:
@@ -9836,6 +10846,78 @@ func _apply_hud_zoom() -> void:
 		_sync_action_grid_columns()
 	_refresh_selection_portrait()
 
+	# Scale Chat Feed + Chat Bar dynamically above bottom HUD (never overlaps!)
+	_sync_chat_feed_layout()
+
+	# Scale Debug Insights overlay with HUD zoom
+	if _debug_panel != null and _debug_lbl != null:
+		var dw := roundf(280.0 * z)
+		_debug_panel.offset_right = -10.0
+		_debug_panel.offset_left = -(dw + 10.0)
+		_debug_panel.offset_top = top_h + 6.0
+		_debug_panel.offset_bottom = top_h + 6.0 + roundf(165.0 * z)
+		_debug_lbl.add_theme_font_size_override("font_size", int(round(11.0 * z)))
+
+	# Scale Pause overlay with HUD zoom
+	if _pause_overlay_panel != null:
+		var pw_p := roundf(210.0 * z)
+		var ph_p := roundf(74.0 * z)
+		_pause_overlay_panel.offset_left = -pw_p
+		_pause_overlay_panel.offset_right = pw_p
+		_pause_overlay_panel.offset_top = -ph_p
+		_pause_overlay_panel.offset_bottom = ph_p
+		if _pause_overlay_lbl != null:
+			_pause_overlay_lbl.add_theme_font_size_override("font_size", int(round(22.0 * z)))
+
+	# Scale Scoreboard toggle button & overlay with HUD zoom
+	if _score_toggle_btn != null:
+		var sb := roundf(28.0 * z)
+		_score_toggle_btn.offset_left = roundf(6.0 * z)
+		_score_toggle_btn.offset_right = roundf(6.0 * z) + sb
+		_score_toggle_btn.offset_bottom = -roundf(6.0 * z)
+		_score_toggle_btn.offset_top = -(roundf(6.0 * z) + sb)
+		_score_toggle_btn.add_theme_font_size_override("font_size", int(round(14.0 * z)))
+	if _score_lbl != null:
+		var sfs := int(round(12.5 * z))
+		_score_lbl.add_theme_font_size_override("normal_font_size", sfs)
+		_score_lbl.add_theme_font_size_override("bold_font_size", sfs + 1)
+	_update_score_overlay()
+
+	# Scale Mouse Cursors cleanly with HUD zoom!
+	_apply_custom_cursors()
+
+
+func _get_scaled_cursor(cursor_key: String) -> Dictionary:
+	var scale_f := clampf(_effective_hud_zoom(), 0.90, 2.0)
+	if absf(scale_f - _scaled_cursors_zoom) > 0.02:
+		_scaled_cursors.clear()
+		_scaled_cursors_zoom = scale_f
+	if _scaled_cursors.has(cursor_key):
+		return _scaled_cursors[cursor_key]
+	var raw := theme_loader.get_cursor(cursor_key)
+	if raw.is_empty():
+		return {}
+	var tex: Texture2D = raw["texture"]
+	var hot: Vector2 = raw["hotspot"]
+	if tex == null:
+		return {}
+	var img := tex.get_image()
+	if img == null or img.is_empty():
+		return raw
+	var nw := clampi(int(round(float(img.get_width()) * scale_f)), 16, 128)
+	var nh := clampi(int(round(float(img.get_height()) * scale_f)), 16, 128)
+	var scaled_img := img.duplicate()
+	scaled_img.resize(nw, nh, Image.INTERPOLATE_NEAREST)
+	var out := {
+		"texture": ImageTexture.create_from_image(scaled_img),
+		"hotspot": Vector2(
+			clampf(hot.x * scale_f, 0.0, float(nw - 1)),
+			clampf(hot.y * scale_f, 0.0, float(nh - 1))
+		),
+	}
+	_scaled_cursors[cursor_key] = out
+	return out
+
 
 func _apply_custom_cursors() -> void:
 	if _is_touch_ui:
@@ -9863,7 +10945,7 @@ func _apply_custom_cursors() -> void:
 		["cursor_help", Input.CURSOR_HELP],
 	]
 	for pair in pairs:
-		var c := theme_loader.get_cursor(str(pair[0]))
+		var c := _get_scaled_cursor(str(pair[0]))
 		if not c.is_empty():
 			Input.set_custom_mouse_cursor(c["texture"], int(pair[1]), c["hotspot"])
 
@@ -9875,30 +10957,41 @@ func _update_dynamic_cursor() -> void:
 	if not _any_modal_open() and not _is_chat_bar_open():
 		var mpos := get_viewport().get_mouse_position()
 		if not _is_screen_pos_over_hud(mpos):
+			var hkind := str(renderer.hovered_entity.get("kind", ""))
 			if renderer.build_ghost_kind >= 0 or not _command_mode.is_empty():
 				want = "cursor_target"
+			elif hkind == "artifact":
+				# Authentic 1997 Artifact hover cursor: white circle with inward cross arrows (SLP 51000 frame 5)!
+				want = "cursor_target"
 			elif not renderer.selected_unit_ids.is_empty() and not _latest_snapshot.is_empty():
-				var world_pos := get_global_mouse_position()
-				var local_team := _local_player_team()
-				for u in _latest_snapshot.get("units", []):
-					if _player_team(int(u["owner"])) != local_team:
-						var upos := renderer.tile_to_iso_elevated(float(u["pos_x_milli"]) / 1000.0, float(u["pos_y_milli"]) / 1000.0)
-						if upos.distance_to(world_pos) <= 28.0:
+				if hkind == "unit":
+					var uid_h := int(renderer.hovered_entity.get("id", -1))
+					var local_team := _local_player_team()
+					for u in _latest_snapshot.get("units", []):
+						if int(u["id"]) == uid_h and _player_team(int(u["owner"])) != local_team:
 							want = "cursor_attack"
 							break
-				if want == "cursor_arrow":
+				elif hkind == "building":
+					var bid_h := int(renderer.hovered_entity.get("id", -1))
+					var local_team := _local_player_team()
 					for b in _latest_snapshot.get("buildings", []):
-						if _player_team(int(b["owner"])) != local_team:
-							var t: Dictionary = b["tile"]
-							var fp := float(b.get("footprint", 2))
-							var bpos := renderer.tile_to_iso_elevated(float(t["x"]) + fp * 0.5, float(t["y"]) + fp * 0.5)
-							if bpos.distance_to(world_pos) <= maxf(fp * 24.0, 28.0):
-								want = "cursor_attack"
-								break
+						if int(b["id"]) == bid_h and _player_team(int(b["owner"])) != local_team:
+							want = "cursor_attack"
+							break
+				elif hkind == "resource":
+					var rid_h := int(renderer.hovered_entity.get("id", -1))
+					var is_live_hunt := false
+					for r in _latest_snapshot.get("resources", []):
+						if int(r["id"]) == rid_h and bool(r.get("is_huntable", false)) and bool(r.get("alive", false)):
+							is_live_hunt = true
+							break
+					want = "cursor_attack" if is_live_hunt else "cursor_hand"
+				elif hkind == "ruin":
+					want = "cursor_hand"
 	if want == _custom_cursor_mode:
 		return
 	_custom_cursor_mode = want
-	var c := theme_loader.get_cursor(want)
+	var c := _get_scaled_cursor(want)
 	if not c.is_empty():
 		Input.set_custom_mouse_cursor(c["texture"], Input.CURSOR_ARROW, c["hotspot"])
 

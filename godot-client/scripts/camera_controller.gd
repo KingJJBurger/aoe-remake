@@ -8,8 +8,10 @@ extends Camera2D
 @export var max_zoom: float = 4.0
 @export var zoom_step: float = 1.12
 @export var pan_speed: float = 650.0
+@export var edge_scroll_speed: float = 720.0
 
 var touch_mode: bool = false
+var zoom_to_cursor: bool = false
 var input_locked: bool = false
 var _target_zoom: float = 1.0
 var _dragging: bool = false
@@ -63,7 +65,7 @@ func _process(delta: float) -> void:
 
 	if move != Vector2.ZERO:
 		position += move.normalized() * (pan_speed / zoom.x) * delta
-	elif not touch_mode and get_window() != null and get_window().has_focus():
+	elif not touch_mode and edge_scroll_speed > 1.0 and get_window() != null and get_window().has_focus():
 		var vp_sz := get_viewport_rect().size
 		var mp := get_viewport().get_mouse_position()
 		var edge := 14.0
@@ -78,7 +80,7 @@ func _process(delta: float) -> void:
 			elif mp.y >= vp_sz.y - edge:
 				emove.y += 1.0
 		if emove != Vector2.ZERO:
-			position += emove.normalized() * (720.0 / zoom.x) * delta
+			position += emove.normalized() * (edge_scroll_speed / zoom.x) * delta
 
 	var z := lerpf(zoom.x, _target_zoom, clampf(delta * 16.0, 0.0, 1.0))
 	zoom = Vector2(z, z)
@@ -98,9 +100,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		if touch_mode and mb.device == InputEvent.DEVICE_ID_EMULATION:
 			return
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			_target_zoom = clampf(_target_zoom * zoom_step, min_zoom, max_zoom)
+			if zoom_to_cursor:
+				zoom_by_factor(zoom_step, get_viewport().get_mouse_position())
+			else:
+				_target_zoom = clampf(_target_zoom * zoom_step, min_zoom, max_zoom)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			_target_zoom = clampf(_target_zoom / zoom_step, min_zoom, max_zoom)
+			if zoom_to_cursor:
+				zoom_by_factor(1.0 / zoom_step, get_viewport().get_mouse_position())
+			else:
+				_target_zoom = clampf(_target_zoom / zoom_step, min_zoom, max_zoom)
 		elif mb.button_index == MOUSE_BUTTON_MIDDLE:
 			_dragging = mb.pressed
 	elif event is InputEventMouseMotion and _dragging:

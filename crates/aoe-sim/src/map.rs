@@ -407,28 +407,35 @@ impl IsoMap {
             map.elevation[idx] = 0;
         }
 
-        // Place classic distinct round AoE 1 forest groves (radius 3..5 tiles)
-        let grove_count = ((w * h) / 220).clamp(18, 120);
+        // Overlapping lobes create dense cores with a more irregular woodline.
+        let grove_count = (w * h / 380).max(12);
         for _ in 0..grove_count {
             let gx = 4 + (rng.next_u32() % ((w - 8).max(1) as u32)) as i32;
             let gy = 4 + (rng.next_u32() % ((h - 8).max(1) as u32)) as i32;
-            let rad = 2 + (rng.next_u32() % 4) as i32;
-            for dy in -rad..=rad {
-                for dx in -rad..=rad {
-                    if dx * dx + dy * dy <= rad * rad + (rng.next_u32() % 3) as i32 {
-                        let nx = gx + dx;
-                        let ny = gy + dy;
-                        if let Some(i) = map.index(TileCoord::new(nx, ny))
-                            && map.tiles[i].is_walkable()
-                            && map.tiles[i] != TileTypeId::Shallows
-                        {
-                            map.forest_density[i] = 225;
-                            if map.tiles[i] == TileTypeId::Grass {
-                                map.tiles[i] = TileTypeId::ForestFloor;
+            let mut center = TileCoord::new(gx, gy);
+            for _ in 0..3 {
+                let rad = 2 + (rng.next_u32() % 3) as i32;
+                for dy in -rad..=rad {
+                    for dx in -rad..=rad {
+                        if dx * dx + dy * dy <= rad * rad + (rng.next_u32() % 3) as i32 {
+                            let nx = center.x + dx;
+                            let ny = center.y + dy;
+                            if let Some(i) = map.index(TileCoord::new(nx, ny))
+                                && map.tiles[i].is_walkable()
+                                && map.tiles[i] != TileTypeId::Shallows
+                            {
+                                let depth = rad * rad - dx * dx - dy * dy;
+                                let density = (184 + 60 * depth / (rad * rad)).clamp(0, 255) as u8;
+                                map.forest_density[i] = map.forest_density[i].max(density);
+                                if map.tiles[i] == TileTypeId::Grass {
+                                    map.tiles[i] = TileTypeId::ForestFloor;
+                                }
                             }
                         }
                     }
                 }
+                center.x += (rng.next_u32() % 7) as i32 - 3;
+                center.y += (rng.next_u32() % 7) as i32 - 3;
             }
         }
 
@@ -1195,7 +1202,13 @@ impl IsoMap {
         let Some(goal) = self.nearest_traversable(raw_goal, 6, naval) else {
             return Vec::new();
         };
-        if start == goal {
+        // The first traversable tile around a blocked resource or building
+        // can be an isolated pocket. Search for any reachable approach on
+        // the nearest ring, with normal corner and terrain rules.
+        let radius = (goal.x - raw_goal.x).abs().max((goal.y - raw_goal.y).abs());
+        let reached =
+            |t: TileCoord| (t.x - raw_goal.x).abs() <= radius && (t.y - raw_goal.y).abs() <= radius;
+        if reached(start) {
             return Vec::new();
         }
 
@@ -1204,7 +1217,7 @@ impl IsoMap {
         let mut g_score: BTreeMap<TileCoord, i32> = BTreeMap::new();
 
         g_score.insert(start, 0);
-        let h0 = octile_heuristic(start, goal);
+        let h0 = octile_heuristic(start, raw_goal);
         open.push(Reverse((h0, h0, start.y, start.x)));
 
         let mut best_tile = start;
@@ -1213,7 +1226,7 @@ impl IsoMap {
 
         while let Some(Reverse((_, _, cy, cx))) = open.pop() {
             let current = TileCoord::new(cx, cy);
-            if current == goal {
+            if reached(current) {
                 best_tile = current;
                 break;
             }
@@ -1225,7 +1238,7 @@ impl IsoMap {
             let cur_g = g_score.get(&current).copied().unwrap_or(i32::MAX);
             for (dx, dy, step_cost) in ASTAR_DIRS {
                 let next = TileCoord::new(current.x + dx, current.y + dy);
-                if next != goal && !self.is_traversable(next, naval) {
+                if !self.is_traversable(next, naval) {
                     continue;
                 }
                 if dx != 0
@@ -1250,7 +1263,7 @@ impl IsoMap {
                 if tentative_g < g_score.get(&next).copied().unwrap_or(i32::MAX) {
                     came_from.insert(next, current);
                     g_score.insert(next, tentative_g);
-                    let h = octile_heuristic(next, goal);
+                    let h = octile_heuristic(next, raw_goal);
                     if h < best_h {
                         best_h = h;
                         best_tile = next;
