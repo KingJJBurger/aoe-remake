@@ -367,6 +367,7 @@ const HUD_ZOOM_BASE := 1.00
 const HUD_ZOOM_MAX := 2.00
 var _settings_hud_zoom_slider: Control
 var _hud_zoom: float = 1.00
+var _last_built_theme_zoom: float = -1.0
 var _hover_rtl: RichTextLabel
 var _last_hover_mouse: Vector2 = Vector2(-9999.0, -9999.0)
 var _last_hover_ms: int = 0
@@ -399,7 +400,10 @@ var _mp_create_speed_opt: OptionButton
 var _mp_create_pop_opt: OptionButton
 var _mp_create_fixed_pos_chk: Button
 var _mp_create_full_tech_chk: Button
-var _mp_create_ext_techs_chk: Button
+var _mp_create_ror_chk: Button
+var _mp_create_custom_chk: Button
+var _setup_ror_techs_chk: CheckBox
+var _setup_custom_techs_chk: CheckBox
 var _mp_create_seed_input: LineEdit
 var _postgame_bar: PanelContainer
 var _postgame_lbl: Label
@@ -461,9 +465,36 @@ var _summary_view_map_btn: Button
 var _cached_summary: Dictionary = {}
 var _assets_import_panel: PanelContainer
 var _assets_import_status_lbl: Label
+var _assets_import_prog_panel: PanelContainer
+var _assets_import_spinner_lbl: Label
+var _assets_import_progress: ProgressBar
+var _assets_import_detail_lbl: Label
 var _assets_import_url_input: LineEdit
 var _assets_import_http: HTTPRequest
 var _assets_import_file_dlg: FileDialog
+var _assets_import_action_btns: Array[Button] = []
+var _assets_import_close_btn: Button
+var _assets_import_active: bool = false
+var _assets_import_downloading: bool = false
+var _assets_import_finalizing: bool = false
+var _assets_import_started_ms: int = 0
+var _assets_import_spin_accum: float = 0.0
+var _assets_import_spin_idx: int = 0
+var _assets_import_thread: Thread
+var _assets_import_mutex: Mutex
+var _assets_import_cancel: bool = false
+var _assets_import_stage: String = ""  # "", "download", "stage_copy", "extract", "finalize", "done", "error"
+var _assets_import_pct: float = 0.0
+var _assets_import_files_done: int = 0
+var _assets_import_files_total: int = 0
+var _assets_import_bytes_done: int = 0
+var _assets_import_bytes_total: int = 0
+var _assets_import_cur_file: String = ""
+var _assets_import_err: String = ""
+var _assets_import_cleanup_zip: String = ""
+var _assets_stage_src: FileAccess
+var _assets_stage_dst: FileAccess
+var _assets_stage_out_path: String = ""
 
 var _current_setup: Dictionary = {
 	"map_size": 1,
@@ -485,7 +516,9 @@ var _current_setup: Dictionary = {
 	"auto_reseed_allowed": true,
 	"map_generator": 0,  # 0 = Original1997, 1 = ModernNoise
 	"fixed_positions": false,
-	"extended_techs": false,
+	"extended_techs": true,
+	"ror_techs": true,
+	"custom_techs": true,
 }
 
 const INTRO_VIDEO_PATH := "res://assets/video/intro_original.ogv"
@@ -496,23 +529,23 @@ const MarkdownBBCodeScript := preload("res://scripts/markdown_bbcode.gd")
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 const MUSIC_MODES := [
 	{"key": "original_1997", "label": "Original 1997 (CD)"},
-	{"key": "pixel_classic", "label": "Pixel-Klassik (Ambient)"},
-	{"key": "0ad_ancient", "label": "Modern / 0 A.D. Antike"},
-	{"key": "1997_plus_pixel", "label": "1997 + Pixel-Klassik"},
+	{"key": "0ad_ancient", "label": "Standard (Antike)"},
+	{"key": "pixel_ambient", "label": "Retro-Ambient"},
+	{"key": "1997_plus_pixel", "label": "1997 + Retro"},
 	{"key": "all_mix", "label": "Alle gemischt"},
 	{"key": "playlist", "label": "Eigene Playlist"},
 ]
 const SFX_MODES := [
 	{"key": "original_1997", "label": "Original 1997"},
-	{"key": "0ad_ancient", "label": "Modern / 0 A.D."},
-	{"key": "pixel_classic", "label": "Pixel-Klassik"},
+	{"key": "0ad_ancient", "label": "Standard (Antike)"},
+	{"key": "pixel_synth", "label": "Retro-Synth"},
 ]
 const ENC_KEY := "aoe-remake-local-v050-keystore"
 const SETTINGS_ENC_PATH := "user://settings.enc"
 const CREDS_ENC_PATH := "user://credentials.enc"
 const OFFLINE_ENC_PATH := "user://offline_profile.enc"
 const SAVES_DIR := "user://saves"
-const APP_VERSION := "0.6.0"
+const APP_VERSION := "0.6.3"
 const GITHUB_REPO := "KingJJBurger/aoe-remake"
 const GITHUB_RELEASES_API := "https://api.github.com/repos/KingJJBurger/aoe-remake/releases/latest"
 
@@ -721,7 +754,7 @@ func _ready() -> void:
 		match cli_theme_override:
 			"original": theme_loader.set_theme(ThemeLoader.THEME_ORIGINAL)
 			"original_hd", "original_1997_hd", "1997_hd", "hd": theme_loader.set_theme(ThemeLoader.THEME_ORIGINAL_HD)
-			"0ad": theme_loader.set_theme(ThemeLoader.THEME_0AD)
+			"0ad": theme_loader.set_theme(ThemeLoader.THEME_HQ)
 			"hq", "enhanced": theme_loader.set_theme(ThemeLoader.THEME_HQ)
 			"pixel": theme_loader.set_theme(ThemeLoader.THEME_PIXEL_CLASSIC)
 	_load_offline_profile()
@@ -786,7 +819,7 @@ func _ready() -> void:
 
 	if _is_touch_ui:
 		_build_mobile_ui()
-		camera.set_zoom_immediate(1.35)
+		camera.set_zoom_immediate(1.35 * _display_scale_factor())
 
 	_apply_video_settings()
 	_apply_unified_ui_theme()
@@ -844,6 +877,16 @@ func _exit_tree() -> void:
 		Input.CURSOR_HELP,
 	]:
 		Input.set_custom_mouse_cursor(null, shape)
+	if _assets_import_thread != null and _assets_import_thread.is_started():
+		_assets_import_cancel = true
+		_assets_import_thread.wait_to_finish()
+		_assets_import_thread = null
+	if _assets_stage_src != null:
+		_assets_stage_src.close()
+		_assets_stage_src = null
+	if _assets_stage_dst != null:
+		_assets_stage_dst.close()
+		_assets_stage_dst = null
 	if _intro_video != null and _intro_video.is_playing():
 		_intro_video.stop()
 		_intro_video.stream = null
@@ -1016,6 +1059,16 @@ func _enter_intro_video(return_to_menu: bool) -> void:
 func _finish_intro_video() -> void:
 	if _app_screen != AppScreen.INTRO_VIDEO:
 		return
+	if _assets_import_thread != null and _assets_import_thread.is_started():
+		_assets_import_cancel = true
+		_assets_import_thread.wait_to_finish()
+		_assets_import_thread = null
+	if _assets_stage_src != null:
+		_assets_stage_src.close()
+		_assets_stage_src = null
+	if _assets_stage_dst != null:
+		_assets_stage_dst.close()
+		_assets_stage_dst = null
 	if _intro_video != null and _intro_video.is_playing():
 		_intro_video.stop()
 	audio_mgr.pause_music_temporarily(false)
@@ -1073,7 +1126,8 @@ func _close_all_modals() -> void:
 	if _theme_quick_panel != null: _theme_quick_panel.visible = false
 	if _save_panel != null: _save_panel.visible = false
 	if _history_panel != null: _history_panel.visible = false
-	if _assets_import_panel != null: _assets_import_panel.visible = false
+	if _assets_import_panel != null and not _assets_import_active and not _assets_import_downloading:
+		_assets_import_panel.visible = false
 	if _resign_confirm_panel != null: _resign_confirm_panel.visible = false
 	if _pwd_panel != null and not _pwd_forced: _pwd_panel.visible = false
 	if mp_panel != null: mp_panel.visible = false
@@ -1219,6 +1273,10 @@ func _process(delta: float) -> void:
 	var net_events := bridge.poll_network()
 	for raw in net_events:
 		_handle_net_event_json(raw)
+
+	# Poll live async Original 1997 Assets (.zip) download, Android SAF staging & extraction progress!
+	if _assets_import_active or _assets_import_downloading:
+		_poll_assets_import(delta)
 
 	# Hide desktop toast banner when expired
 	if _desktop_toast_panel != null and _desktop_toast_panel.visible and Time.get_ticks_msec() >= _desktop_toast_until_ms:
@@ -1955,7 +2013,6 @@ func _compact_theme_btn_label() -> String:
 	match theme_loader.active_theme:
 		ThemeLoader.THEME_ORIGINAL: return "1997"
 		ThemeLoader.THEME_ORIGINAL_HD: return "1997 HD"
-		ThemeLoader.THEME_0AD: return "0 A.D."
 		ThemeLoader.THEME_HQ: return "HQ"
 		_: return "Pixel"
 
@@ -3534,15 +3591,18 @@ func _add_tile_corner_badge(btn: Button, badge_text: String, badge_col: Color) -
 	b.anchor_right = 1.0
 	b.anchor_top = 0.0
 	b.anchor_bottom = 0.0
-	b.offset_left = -roundf(28.0 * z)
+	b.offset_left = -roundf(42.0 * z)
 	b.offset_right = -roundf(3.0 * z)
-	b.offset_top = roundf(2.0 * z)
-	b.offset_bottom = roundf(22.0 * z)
+	b.offset_top = roundf(1.0 * z)
+	b.offset_bottom = roundf(30.0 * z)
 	b.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	b.add_theme_font_size_override("font_size", int(round(12.0 * z)))
+	b.add_theme_font_size_override("font_size", int(round(18.0 * z)))
 	b.add_theme_color_override("font_color", badge_col)
-	b.add_theme_color_override("font_outline_color", Color(0.05, 0.03, 0.01, 0.95))
-	b.add_theme_constant_override("outline_size", maxi(2, int(round(2.5 * z))))
+	b.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.01, 0.98))
+	b.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.90))
+	b.add_theme_constant_override("outline_size", maxi(3, int(round(3.5 * z))))
+	b.add_theme_constant_override("shadow_offset_x", 1)
+	b.add_theme_constant_override("shadow_offset_y", 1)
 	btn.add_child(b)
 
 
@@ -4065,7 +4125,23 @@ func _build_setup_panel() -> void:
 	_add_setup_dropdown(grid, "CD-Verhalten:", "classic_profile", ["Standard"], 0)
 	_add_setup_dropdown(grid, "Kartenvorlage:", "classic_map", ["Zufallskarte"], 0)
 	_add_setup_dropdown(grid, "Technologiebaum:", "full_tech_tree", ["Nach Volk", "Alle Technologien"], 0)
-	_add_setup_dropdown(grid, "Verbesserungen:", "extended_techs", ["Nur Original (1997)", "Erweitert (+Eigene/RoR)"], 1 if bool(_current_setup.get("extended_techs", false)) else 0)
+	var ext_lbl := Label.new()
+	ext_lbl.text = "Erweiterungen:"
+	grid.add_child(ext_lbl)
+	var ext_box := HBoxContainer.new()
+	ext_box.add_theme_constant_override("separation", 12)
+	ext_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_child(ext_box)
+	_setup_ror_techs_chk = CheckBox.new()
+	_setup_ror_techs_chk.text = "RoR"
+	_setup_ror_techs_chk.tooltip_text = "The Rise of Rome (1998) Erweiterungs-Technologien (Medizin, Logistik, Martyrium, Sichelwagen, Gepanzerter Elefant)"
+	_setup_ror_techs_chk.button_pressed = bool(_current_setup.get("ror_techs", true))
+	ext_box.add_child(_setup_ror_techs_chk)
+	_setup_custom_techs_chk = CheckBox.new()
+	_setup_custom_techs_chk.text = "Eigene"
+	_setup_custom_techs_chk.tooltip_text = "Eigene Remake-Erweiterungen (z. B. Jagdhunde im Lagerhaus)"
+	_setup_custom_techs_chk.button_pressed = bool(_current_setup.get("custom_techs", true))
+	ext_box.add_child(_setup_custom_techs_chk)
 	_add_setup_dropdown(grid, "Start-Zeitalter:", "starting_age", ["Altsteinzeit", "Jungsteinzeit", "Bronzezeit", "Eisenzeit", "Nach-Eisenzeit", "Nomade (Altsteinzeit, kein DZ)"], 0)
 	_add_setup_dropdown(grid, "Start-Rohstoffe:", "starting_resources", ["Standard (200N/200H)", "Mittel (500N/500H)", "Hoch (1000N/1000H)", "Deathmatch (20k!)", "Nomaden (kein DZ, 400H)"], 0)
 	_add_setup_dropdown(grid, "Kartentyp:", "map_type", ["Hochland", "Binnenland", "Küste", "Kontinental", "Mittelmeer", "Inseln (See)", "Flüsse (Furten)", "Hügelland", "Engpass"], int(_current_setup.get("map_type", 1)))
@@ -4189,7 +4265,9 @@ func _read_setup_from_ui() -> void:
 		"map_generator": (_setup_opts["map_generator"] as OptionButton).selected,
 		"auto_reseed_allowed": (_setup_opts["auto_reseed_allowed"] as OptionButton).selected == 0,
 		"fixed_positions": _setup_opts.has("fixed_positions") and (_setup_opts["fixed_positions"] as OptionButton).selected == 1,
-		"extended_techs": _setup_opts.has("extended_techs") and (_setup_opts["extended_techs"] as OptionButton).selected == 1,
+		"ror_techs": _setup_ror_techs_chk.button_pressed if _setup_ror_techs_chk != null else true,
+		"custom_techs": _setup_custom_techs_chk.button_pressed if _setup_custom_techs_chk != null else true,
+		"extended_techs": (_setup_ror_techs_chk.button_pressed if _setup_ror_techs_chk != null else true) or (_setup_custom_techs_chk.button_pressed if _setup_custom_techs_chk != null else true),
 	}
 
 
@@ -4564,13 +4642,19 @@ func _refresh_tech_tree_panel() -> void:
 			)
 			ggrid.add_child(card)
 
-	var ext_techs := bool(_latest_snapshot.get("extended_techs", false))
+	var ror_on := bool(_latest_snapshot.get("ror_techs", true))
+	var custom_on := bool(_latest_snapshot.get("custom_techs", true))
 	var tech_groups := {}
 	for row in _production_rows(-1):
 		if bool(row.get("removed", false)):
 			continue
-		if not ext_techs and row.has("tech") and row.tech != null and not bool(row.get("original", true)):
-			continue
+		if row.has("tech") and row.tech != null:
+			if bool(row.get("ror", false)) and not ror_on:
+				continue
+			if bool(row.get("custom", false)) and not custom_on:
+				continue
+			if not bool(row.get("original", true)) and not bool(row.get("ror", false)) and not bool(row.get("custom", false)) and not (ror_on or custom_on):
+				continue
 		var group := str(row.building)
 		if not tech_groups.has(group):
 			tech_groups[group] = []
@@ -4671,7 +4755,7 @@ func _sync_pause_ui() -> void:
 	if _pause_overlay_panel != null:
 		_pause_overlay_panel.visible = (_app_screen == AppScreen.IN_GAME and _paused and not ended and not _any_modal_open())
 	if _pause_overlay_lbl != null:
-		_pause_overlay_lbl.text = "||  SPIEL PAUSIERT"
+		_pause_overlay_lbl.text = "SPIEL PAUSIERT"
 
 
 func _build_postgame_bar() -> void:
@@ -5319,9 +5403,13 @@ func _build_multiplayer_panel() -> void:
 	_mp_create_full_tech_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chk_row.add_child(_mp_create_full_tech_chk)
 
-	_mp_create_ext_techs_chk = UiThemeManagerScript.create_toggle_button("Erw. Verbess.", false, Callable(), "Aktiviert zusätzliche/RoR-Verbesserungen (Standard AUS = Nur Original 1997)")
-	_mp_create_ext_techs_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	chk_row.add_child(_mp_create_ext_techs_chk)
+	_mp_create_ror_chk = UiThemeManagerScript.create_toggle_button("RoR", true, Callable(), "Rise of Rome Erweiterungs-Technologien aktivieren")
+	_mp_create_ror_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chk_row.add_child(_mp_create_ror_chk)
+
+	_mp_create_custom_chk = UiThemeManagerScript.create_toggle_button("Eigene", true, Callable(), "Eigene Remake-Erweiterungen aktivieren")
+	_mp_create_custom_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chk_row.add_child(_mp_create_custom_chk)
 
 	var create_btn := Button.new()
 	create_btn.text = "+  Neue Lobby erstellen"
@@ -5636,8 +5724,11 @@ func _on_create_lobby_pressed() -> void:
 		mp_cfg["fixed_positions"] = _mp_create_fixed_pos_chk.button_pressed
 	if _mp_create_full_tech_chk != null:
 		mp_cfg["full_tech_tree"] = _mp_create_full_tech_chk.button_pressed
-	if _mp_create_ext_techs_chk != null:
-		mp_cfg["extended_techs"] = _mp_create_ext_techs_chk.button_pressed
+	var mp_ror := _mp_create_ror_chk.button_pressed if _mp_create_ror_chk != null else true
+	var mp_custom := _mp_create_custom_chk.button_pressed if _mp_create_custom_chk != null else true
+	mp_cfg["ror_techs"] = mp_ror
+	mp_cfg["custom_techs"] = mp_custom
+	mp_cfg["extended_techs"] = mp_ror or mp_custom
 	var custom_name := _mp_create_name_input.text.strip_edges() if _mp_create_name_input != null else ""
 	if custom_name.is_empty():
 		custom_name = "Gefecht von %s" % (_mp_local_username if not _mp_local_username.is_empty() else "Host")
@@ -6787,7 +6878,7 @@ func _add_sel_stat_pill(icon_key: String, val_text: String, tip: String = "") ->
 	var tex := theme_loader.get_icon(icon_key) if not icon_key.is_empty() else null
 	if tex != null:
 		var tr := TextureRect.new()
-		var isz := roundf(22.0 * _hud_zoom)
+		var isz := roundf(22.0 * _effective_hud_zoom())
 		tr.custom_minimum_size = Vector2(isz, isz)
 		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -6796,7 +6887,7 @@ func _add_sel_stat_pill(icon_key: String, val_text: String, tip: String = "") ->
 	var lbl := Label.new()
 	lbl.text = val_text
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl.add_theme_font_size_override("font_size", int(round(14.0 * _hud_zoom)))
+	lbl.add_theme_font_size_override("font_size", int(round(14.0 * _effective_hud_zoom())))
 	lbl.add_theme_color_override("font_color", Color(0.98, 0.94, 0.82))
 	pill.add_child(lbl)
 	_sel_icons_row.add_child(pill)
@@ -6814,7 +6905,7 @@ func _set_sel_stat_pills(pills: Array) -> void:
 	var sig_parts: PackedStringArray = PackedStringArray()
 	for p in pills:
 		sig_parts.append("%s=%s" % [str(p[0]), str(p[1])])
-	var sig := "|".join(sig_parts) + ("@%.2f" % _hud_zoom)
+	var sig := "|".join(sig_parts) + ("@%.2f" % _effective_hud_zoom())
 	if sig == _last_sel_pills_sig and _sel_icons_row != null and _sel_icons_row.get_child_count() == pills.size():
 		return
 	_last_sel_pills_sig = sig
@@ -7484,7 +7575,9 @@ func _apply_hud_theme_styling() -> void:
 
 func _apply_unified_ui_theme() -> void:
 	var orig := theme_loader.is_sandstone_hud()
-	var built: Dictionary = UiThemeManagerScript.build_theme(orig, _hud_zoom, _is_touch_ui, theme_loader)
+	var eff_z := _effective_hud_zoom()
+	_last_built_theme_zoom = eff_z
+	var built: Dictionary = UiThemeManagerScript.build_theme(orig, eff_z, _is_touch_ui, theme_loader)
 	var th: Theme = built["theme"]
 	var panel_sb: StyleBox = built["panel_sb"]
 	var inner_sb: StyleBox = built["inner_sb"]
@@ -7925,6 +8018,7 @@ func _build_score_overlay() -> void:
 	_score_lbl.bbcode_enabled = true
 	_score_lbl.fit_content = true
 	_score_lbl.scroll_active = false
+	_score_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_score_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	m.add_child(_score_lbl)
 
@@ -7943,25 +8037,35 @@ func _update_score_overlay() -> void:
 		return int(a.get("score", 0)) > int(b.get("score", 0))
 	)
 	var lines: Array[String] = ["[b][color=#f6d776]Punktestand[/color][/b]"]
+	var plain_lines: Array[String] = ["Punktestand"]
 	for p in players:
 		var rgb: Array = p.get("color_rgb", [220, 220, 220])
 		var col := Color(float(rgb[0]) / 255.0, float(rgb[1]) / 255.0, float(rgb[2]) / 255.0)
 		var hex := col.to_html(false)
-		var pname := str(p.get("username", "Spieler")).replace("[", "[lb]").replace("]", "[rb]")
+		var raw_name := str(p.get("username", "Spieler"))
+		var pname := raw_name.replace("[", "[lb]").replace("]", "[rb]")
 		var sc := int(p.get("score", 0))
 		var def := bool(p.get("defeated", false))
 		var team := int(p.get("team", 1))
 		if def:
 			lines.append("[color=#777777]✕ %s (T%d): %d[/color]" % [pname, team, sc])
+			plain_lines.append("✕ %s (T%d): %d" % [raw_name, team, sc])
 		else:
 			lines.append("[color=#%s]■[/color] [b]%s[/b] [color=#c8bfa8](T%d)[/color]  [color=#f6d776]%d[/color]" % [hex, pname, team, sc])
+			plain_lines.append("■ %s (T%d)  %d" % [raw_name, team, sc])
 	_score_lbl.text = "\n".join(lines)
-	_score_panel.reset_size()
 	var z := _effective_hud_zoom()
+	var sfs := int(round(12.5 * z))
+	var fnt: Font = _score_lbl.get_theme_font("normal_font")
+	var max_line_w := roundf(180.0 * z)
+	if fnt != null:
+		for pl in plain_lines:
+			max_line_w = maxf(max_line_w, fnt.get_string_size(pl, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs + 1).x)
 	var bot_h := -bottom_bar.offset_top if bottom_bar != null else roundf(188.0 * _hud_bar_zoom())
-	var max_sw := maxf(240.0, get_viewport_rect().size.x * 0.65)
-	var pw := clampf(roundf(250.0 * z), 210.0, minf(750.0, max_sw))
+	var max_sw := maxf(260.0, get_viewport_rect().size.x * 0.72)
+	var pw := clampf(ceilf(max_line_w + roundf(36.0 * z)), roundf(220.0 * z), max_sw)
 	_score_panel.custom_minimum_size = Vector2(pw, 0.0)
+	_score_panel.reset_size()
 	var ph := maxf(_score_panel.size.y, 40.0)
 	_score_panel.offset_right = -10.0
 	_score_panel.offset_left = -(pw + 10.0)
@@ -8460,32 +8564,26 @@ func _refresh_menu_backdrops() -> void:
 		_loading_bg.texture = theme_loader.get_menu_backdrop("loading")
 	if _summary_bg != null:
 		_summary_bg.texture = theme_loader.get_menu_backdrop("summary")
-	var is_orig := theme_loader.is_original()
+	# Always use the modern Parallax Startscreen (1997 flat startscreen removed per user preference!)
 	if _menu_parallax != null:
-		_menu_parallax.visible = not is_orig
+		_menu_parallax.visible = true
 	if _menu_bg_ambient != null:
-		_menu_bg_ambient.visible = is_orig
-		if is_orig:
-			_menu_bg_ambient.texture = theme_loader.get_menu_backdrop("menu")
+		_menu_bg_ambient.visible = false
 	if _menu_bg != null:
-		_menu_bg.visible = is_orig
-		if is_orig:
-			_menu_bg.texture = theme_loader.get_menu_backdrop("menu")
+		_menu_bg.visible = false
 	if _menu_edge_left != null:
-		_menu_edge_left.visible = is_orig
+		_menu_edge_left.visible = false
 	if _menu_edge_right != null:
-		_menu_edge_right.visible = is_orig
+		_menu_edge_right.visible = false
 	if _menu_hero_title != null:
-		# Original 1997 artwork already has the iconic "AGE of EMPIRES" logo painted in center!
-		_menu_hero_title.visible = not is_orig
+		_menu_hero_title.visible = true
 	if _menu_hero_sub != null:
-		_menu_hero_sub.visible = not is_orig
+		_menu_hero_sub.visible = true
 	if _menu_hero_box != null:
-		var ty := 0.68 if is_orig else 0.50
-		_menu_hero_box.anchor_top = ty
-		_menu_hero_box.anchor_bottom = ty
-		_menu_hero_box.offset_top = -95.0 if is_orig else -175.0
-		_menu_hero_box.offset_bottom = 95.0 if is_orig else 175.0
+		_menu_hero_box.anchor_top = 0.50
+		_menu_hero_box.anchor_bottom = 0.50
+		_menu_hero_box.offset_top = -175.0
+		_menu_hero_box.offset_bottom = 175.0
 	if _menu_assets_import_btn != null:
 		_menu_assets_import_btn.visible = not theme_loader.has_original_assets
 	if _menu_sp_btn != null and _menu_mp_btn != null:
@@ -8495,29 +8593,6 @@ func _refresh_menu_backdrops() -> void:
 					b.remove_theme_stylebox_override(st)
 				for col in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color", "font_disabled_color"]:
 					b.remove_theme_color_override(col)
-		if is_orig:
-			var stone_tex := theme_loader.get_hud_texture("hud_btn_1997")
-			var press_tex := theme_loader.get_hud_texture("hud_btn_1997_pressed")
-			if stone_tex != null:
-				# 1997 Main Menu buttons: identical brightness on hover + uniform +3px outward expansion!
-				var st_n := UiThemeManagerScript.make_tex(stone_tex, Color(1.12, 1.07, 0.98, 1.0), 6, 18, 10, 0.0)
-				var st_h := UiThemeManagerScript.make_tex(stone_tex, Color(1.12, 1.07, 0.98, 1.0), 6, 18, 10, UiThemeManagerScript.HOVER_EXPAND_PX)
-				var st_p := UiThemeManagerScript.make_tex(press_tex if press_tex != null else stone_tex, Color(0.92, 0.86, 0.76, 1.0), 6, 18, 10, 0.0)
-				for b in [_menu_sp_btn, _menu_mp_btn, _menu_load_btn, _menu_replay_btn]:
-					if b != null:
-						b.add_theme_stylebox_override("normal", st_n)
-						b.add_theme_stylebox_override("hover", st_h)
-						b.add_theme_stylebox_override("focus", st_n)
-						b.add_theme_stylebox_override("pressed", st_p)
-						b.add_theme_color_override("font_color", Color(0.05, 0.02, 0.0))
-						b.add_theme_color_override("font_hover_color", Color(0.05, 0.02, 0.0))
-						b.add_theme_color_override("font_pressed_color", Color(0.04, 0.02, 0.0))
-						b.add_theme_color_override("font_focus_color", Color(0.05, 0.02, 0.0))
-				if _menu_sp_btn != null:
-					_menu_sp_btn.modulate = Color(1.04, 1.0, 0.92, 1.0)
-				if _menu_mp_btn != null:
-					_menu_mp_btn.modulate = Color(1.0, 0.98, 0.95, 1.0)
-				return
 		_menu_sp_btn.modulate = Color.WHITE
 		_menu_mp_btn.modulate = Color.WHITE
 		var sp_n := UiThemeManagerScript.make_flat(Color(0.46, 0.30, 0.08, 0.95), Color(1.0, 0.84, 0.38, 1.0), 2, 18, 10, 5)
@@ -8800,7 +8875,6 @@ func _build_settings_panel() -> void:
 		match tkey:
 			ThemeLoader.THEME_ORIGINAL: _settings_theme_opt.add_item("Original AoE (1997)")
 			ThemeLoader.THEME_ORIGINAL_HD: _settings_theme_opt.add_item("Original AoE HD (4×)")
-			ThemeLoader.THEME_0AD: _settings_theme_opt.add_item("0 A.D. Ancient")
 			ThemeLoader.THEME_HQ: _settings_theme_opt.add_item("Enhanced HQ (Nano Banana)")
 			_: _settings_theme_opt.add_item("Classic Pixel")
 	_settings_theme_opt.item_selected.connect(func(idx: int) -> void:
@@ -8904,7 +8978,12 @@ func _build_settings_panel() -> void:
 	_settings_hud_zoom_slider.max_value = HUD_ZOOM_MAX
 	_settings_hud_zoom_slider.step = 0.05
 	_settings_hud_zoom_slider.label_prefix = "HUD- & Cursor-Zoom"
-	_settings_hud_zoom_slider.value_formatter = func(v: float) -> String: return "%d%%" % int(round((v / HUD_ZOOM_BASE) * 100.0))
+	_settings_hud_zoom_slider.value_formatter = func(v: float) -> String:
+		var pct := int(round((v / HUD_ZOOM_BASE) * 100.0))
+		var ds := _display_scale_factor()
+		if ds > 1.05:
+			return "%d%% (Auto ×%.2f)" % [pct, ds]
+		return "%d%%" % pct
 	_settings_hud_zoom_slider.set_value_no_signal(_hud_zoom)
 	_settings_hud_zoom_slider.drag_ended.connect(func(v: float) -> void:
 		_hud_zoom = clampf(v, HUD_ZOOM_MIN, HUD_ZOOM_MAX)
@@ -9197,7 +9276,7 @@ func _build_settings_panel() -> void:
 	upd_m.add_child(upd_v)
 
 	var ver_lbl := Label.new()
-	ver_lbl.text = "Installierte Version: v%s  (GitHub: %s)" % [APP_VERSION, GITHUB_REPO]
+	ver_lbl.text = "Installierte Version: v%s  (GitHub: %s)" % [_app_version(), GITHUB_REPO]
 	upd_v.add_child(ver_lbl)
 
 	_update_status_lbl = Label.new()
@@ -9997,7 +10076,7 @@ func _update_summary_chart() -> void:
 	const METRICS := ["score", "economy_score", "military_score", "tech_score", "population", "resources_total"]
 	var m_idx := clampi(_summary_metric_opt.selected, 0, METRICS.size() - 1)
 	if _summary_chart.has_method("set_ui_scale"):
-		_summary_chart.set_ui_scale(_hud_zoom)
+		_summary_chart.set_ui_scale(_effective_hud_zoom())
 	_summary_chart.set_data(_cached_summary.get("timeline", []), _cached_summary.get("players", []), METRICS[m_idx])
 
 
@@ -10224,7 +10303,6 @@ func _build_theme_quick_panel() -> void:
 		match tkey:
 			ThemeLoader.THEME_ORIGINAL: _theme_quick_gfx_opt.add_item("Original 1997")
 			ThemeLoader.THEME_ORIGINAL_HD: _theme_quick_gfx_opt.add_item("Original 1997 HD (4×)")
-			ThemeLoader.THEME_0AD: _theme_quick_gfx_opt.add_item("0 A.D. Ancient")
 			ThemeLoader.THEME_HQ: _theme_quick_gfx_opt.add_item("Enhanced HQ")
 			_: _theme_quick_gfx_opt.add_item("Classic Pixel")
 	_theme_quick_gfx_opt.item_selected.connect(func(idx: int) -> void:
@@ -10321,6 +10399,35 @@ func _build_desktop_toast() -> void:
 	_desktop_toast_panel.add_child(_desktop_toast_lbl)
 
 
+func _sync_desktop_toast_layout() -> void:
+	if _desktop_toast_panel == null or _desktop_toast_lbl == null:
+		return
+	var z := _effective_hud_zoom()
+	var vp_w := get_viewport().get_visible_rect().size.x if get_viewport() != null else 1280.0
+	var top_h := top_bar_bg.offset_bottom if (top_bar_bg != null and top_bar_bg.visible) else roundf(44.0 * _hud_bar_zoom())
+	if _replay_bar_panel != null and _replay_bar_panel.visible:
+		top_h = maxf(top_h, _replay_bar_panel.offset_bottom + 4.0)
+	var tw := clampf(roundf(560.0 * z), 320.0, maxf(300.0, vp_w - 24.0))
+	var pad_x := maxi(10, int(round(14.0 * z)))
+	var pad_y := maxi(6, int(round(8.0 * z)))
+	_desktop_toast_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.08, 0.07, 0.05, 0.94), Color(0.95, 0.78, 0.34, 0.96), maxi(2, int(round(2.0 * z))), pad_x))
+	var sb := _desktop_toast_panel.get_theme_stylebox("panel") as StyleBoxFlat
+	if sb != null:
+		sb.content_margin_left = float(pad_x)
+		sb.content_margin_right = float(pad_x)
+		sb.content_margin_top = float(pad_y)
+		sb.content_margin_bottom = float(pad_y)
+	_desktop_toast_lbl.add_theme_font_size_override("font_size", int(round(14.5 * z)))
+	_desktop_toast_panel.custom_minimum_size = Vector2(tw, roundf(36.0 * z))
+	_desktop_toast_panel.offset_left = -tw * 0.5
+	_desktop_toast_panel.offset_right = tw * 0.5
+	_desktop_toast_panel.offset_top = top_h + roundf(10.0 * z)
+	_desktop_toast_panel.offset_bottom = _desktop_toast_panel.offset_top + roundf(36.0 * z)
+	_desktop_toast_panel.reset_size()
+	var rh := maxf(_desktop_toast_panel.size.y, roundf(36.0 * z))
+	_desktop_toast_panel.offset_bottom = _desktop_toast_panel.offset_top + rh
+
+
 func _show_toast(msg: String) -> void:
 	if _is_touch_ui:
 		_show_touch_toast(msg)
@@ -10328,6 +10435,7 @@ func _show_toast(msg: String) -> void:
 	if _desktop_toast_panel == null or _desktop_toast_lbl == null:
 		return
 	_desktop_toast_lbl.text = msg
+	_sync_desktop_toast_layout()
 	_desktop_toast_panel.visible = true
 	_desktop_toast_until_ms = Time.get_ticks_msec() + 3600
 
@@ -10796,7 +10904,8 @@ func _migrate_offline_stats_if_needed(username: String) -> void:
 # ---------------------------------------------------------------------------
 
 func _build_assets_import_panel() -> void:
-	_assets_import_panel = _make_modal_panel(360.0, 235.0)
+	_assets_import_panel = _make_modal_panel(380.0, 270.0)
+	_assets_import_mutex = Mutex.new()
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 16)
 	m.add_theme_constant_override("margin_right", 16)
@@ -10819,26 +10928,31 @@ func _build_assets_import_panel() -> void:
 	t.text = "Original 1997 Assets importieren"
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t.set_meta("_modal_title", true)
-	t.add_theme_font_size_override("font_size", int(round(20.0 * _hud_zoom)))
+	t.add_theme_font_size_override("font_size", int(round(20.0 * _effective_hud_zoom())))
 	v.add_child(t)
 
 	var info := Label.new()
 	if OS.has_feature("android"):
-		info.text = "Wähle 'AoE-Original-1997-Assets-Addon.zip' über die Android-System-Dateiauswahl (SAF — funktioniert auch auf GrapheneOS!), per Downloads-Suche oder per LAN-URL. Daten werden sicher nach user://original_assets/ entpackt."
+		info.text = "Wähle 'AoE-Original-1997-Assets-Addon.zip' über die Android-System-Dateiauswahl (SAF — funktioniert auch auf GrapheneOS!), per Downloads-Suche oder per LAN-URL. Daten werden im Hintergrund nach user://original_assets/ entpackt."
 	else:
-		info.text = "Wähle 'AoE-Original-1997-Assets-Addon.zip' aus Downloads, per Dateiauswahl oder direkt per LAN-URL. Die Daten werden sicher nach user://original_assets/ entpackt."
+		info.text = "Wähle 'AoE-Original-1997-Assets-Addon.zip' aus Downloads, per Dateiauswahl oder direkt per LAN-URL. Die Daten werden im Hintergrund nach user://original_assets/ entpackt."
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(info)
+
+	_assets_import_action_btns.clear()
 
 	var pick_btn := Button.new()
 	pick_btn.text = ".zip Datei auswählen (Empfohlen / SAF)..." if OS.has_feature("android") else ".zip Datei auswählen..."
 	pick_btn.custom_minimum_size = Vector2(0, 44)
 	pick_btn.pressed.connect(func() -> void:
+		if _assets_import_active or _assets_import_downloading:
+			return
 		if DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
 			var start_dir := OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
 			var cb := func(status: bool, selected_paths: PackedStringArray, _filter_idx: int) -> void:
 				if status and selected_paths.size() > 0:
-					_import_original_assets_zip(selected_paths[0])
+					# Defer out of native Android/OS dialog callback so the GL surface resumes cleanly (no black screen)!
+					call_deferred("_import_original_assets_zip", selected_paths[0])
 			DisplayServer.file_dialog_show(
 				"AoE 1997 Asset-Paket (.zip) auswählen",
 				start_dir,
@@ -10853,6 +10967,7 @@ func _build_assets_import_panel() -> void:
 			_assets_import_file_dlg.popup_centered_ratio(0.85)
 	)
 	v.add_child(pick_btn)
+	_assets_import_action_btns.append(pick_btn)
 
 	if OS.has_feature("android"):
 		var perm_btn := Button.new()
@@ -10866,14 +10981,18 @@ func _build_assets_import_panel() -> void:
 				_assets_import_status_lbl.text = "Berechtigung angefordert. Tipp für GrapheneOS: Apps → AoE Remake → Berechtigungen → Speicher-Bereiche (Storage Scopes) → Downloads-Ordner freigeben — oder direkt '.zip Datei auswählen' / LAN-URL nutzen!"
 		)
 		v.add_child(perm_btn)
+		_assets_import_action_btns.append(perm_btn)
 
 	var scan_btn := Button.new()
 	scan_btn.text = "Downloads & App-Ordner durchsuchen"
 	scan_btn.custom_minimum_size = Vector2(0, 42)
 	scan_btn.pressed.connect(func() -> void:
+		if _assets_import_active or _assets_import_downloading:
+			return
 		_scan_and_import_assets_zip()
 	)
 	v.add_child(scan_btn)
+	_assets_import_action_btns.append(scan_btn)
 
 	var url_row := HBoxContainer.new()
 	url_row.add_theme_constant_override("separation", 6)
@@ -10885,38 +11004,105 @@ func _build_assets_import_panel() -> void:
 	var dl_btn := Button.new()
 	dl_btn.text = "Laden"
 	dl_btn.pressed.connect(func() -> void:
+		if _assets_import_active or _assets_import_downloading:
+			return
 		var u := _assets_import_url_input.text.strip_edges()
 		if u.is_empty() or (not u.begins_with("http://") and not u.begins_with("https://")):
 			_assets_import_status_lbl.text = "Bitte gültige http:// oder https:// URL eingeben."
 			return
 		var target := OS.get_user_data_dir().path_join("import_tmp.zip")
 		_assets_import_http.download_file = target
-		_assets_import_status_lbl.text = "Lade Paket herunter..."
+		_assets_import_downloading = true
+		_assets_import_started_ms = Time.get_ticks_msec()
+		_assets_import_stage = "download"
+		_assets_import_pct = 0.0
+		_set_assets_import_busy(true)
+		_show_assets_import_progress(true, "◐ Verbinde & lade Asset-Paket…", 0.0, u)
 		var err := _assets_import_http.request(u)
 		if err != OK:
+			_assets_import_downloading = false
+			_set_assets_import_busy(false)
+			_show_assets_import_progress(false)
 			_assets_import_status_lbl.text = "Download konnte nicht gestartet werden (Code %d)." % err
 	)
 	url_row.add_child(dl_btn)
+	_assets_import_action_btns.append(dl_btn)
+
+	# Dedicated animated loading & progress card (visible during download, Android SAF copy, extract & reload!)
+	_assets_import_prog_panel = PanelContainer.new()
+	_assets_import_prog_panel.visible = false
+	_assets_import_prog_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.09, 0.08, 0.05, 0.96), Color(0.92, 0.76, 0.34, 0.95), 2, 8))
+	v.add_child(_assets_import_prog_panel)
+
+	var pm := MarginContainer.new()
+	pm.add_theme_constant_override("margin_left", 10)
+	pm.add_theme_constant_override("margin_right", 10)
+	pm.add_theme_constant_override("margin_top", 8)
+	pm.add_theme_constant_override("margin_bottom", 8)
+	_assets_import_prog_panel.add_child(pm)
+
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 6)
+	pm.add_child(pv)
+
+	_assets_import_spinner_lbl = Label.new()
+	_assets_import_spinner_lbl.text = "◐ Bereite Import vor…  0%"
+	_assets_import_spinner_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.52))
+	_assets_import_spinner_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pv.add_child(_assets_import_spinner_lbl)
+
+	_assets_import_progress = ProgressBar.new()
+	_assets_import_progress.min_value = 0.0
+	_assets_import_progress.max_value = 100.0
+	_assets_import_progress.value = 0.0
+	_assets_import_progress.show_percentage = false
+	_assets_import_progress.custom_minimum_size = Vector2(0, 22)
+	var pbg := StyleBoxFlat.new()
+	pbg.bg_color = Color(0.16, 0.14, 0.10, 1.0)
+	pbg.border_color = Color(0.55, 0.44, 0.22, 0.9)
+	pbg.set_border_width_all(1)
+	pbg.set_corner_radius_all(4)
+	var pfill := StyleBoxFlat.new()
+	pfill.bg_color = Color(0.92, 0.74, 0.26, 1.0)
+	pfill.set_corner_radius_all(4)
+	_assets_import_progress.add_theme_stylebox_override("background", pbg)
+	_assets_import_progress.add_theme_stylebox_override("fill", pfill)
+	pv.add_child(_assets_import_progress)
+
+	_assets_import_detail_lbl = Label.new()
+	_assets_import_detail_lbl.text = ""
+	_assets_import_detail_lbl.clip_text = true
+	_assets_import_detail_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_assets_import_detail_lbl.add_theme_color_override("font_color", Color(0.86, 0.82, 0.72))
+	pv.add_child(_assets_import_detail_lbl)
 
 	_assets_import_status_lbl = Label.new()
 	_assets_import_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_assets_import_status_lbl.text = "Bereit."
 	v.add_child(_assets_import_status_lbl)
 
-	var close_b := Button.new()
-	close_b.text = "Schließen"
-	close_b.pressed.connect(func() -> void:
+	_assets_import_close_btn = Button.new()
+	_assets_import_close_btn.text = "Schließen"
+	_assets_import_close_btn.pressed.connect(func() -> void:
+		if _assets_import_active or _assets_import_downloading:
+			return
 		_assets_import_panel.visible = false
 		_sync_modal_backdrop()
 	)
-	v.add_child(close_b)
+	v.add_child(_assets_import_close_btn)
 
 	_assets_import_http = HTTPRequest.new()
 	_assets_import_http.request_completed.connect(func(result: int, code: int, _hdrs: PackedStringArray, _body: PackedByteArray) -> void:
+		_assets_import_downloading = false
+		var dl_file := _assets_import_http.download_file
+		_assets_import_http.download_file = ""
 		if result != HTTPRequest.RESULT_SUCCESS or code >= 400:
+			_set_assets_import_busy(false)
+			_show_assets_import_progress(false)
 			_assets_import_status_lbl.text = "Download fehlgeschlagen (HTTP %d, Result %d)." % [code, result]
 			return
-		_import_original_assets_zip(_assets_import_http.download_file)
+		_assets_import_cleanup_zip = dl_file
+		_import_original_assets_zip(dl_file)
 	)
 	add_child(_assets_import_http)
 
@@ -10926,9 +11112,31 @@ func _build_assets_import_panel() -> void:
 	_assets_import_file_dlg.use_native_dialog = true
 	_assets_import_file_dlg.filters = PackedStringArray(["*.zip ; Asset-Pakete ; application/zip"])
 	_assets_import_file_dlg.file_selected.connect(func(path: String) -> void:
-		_import_original_assets_zip(path)
+		call_deferred("_import_original_assets_zip", path)
 	)
 	canvas_layer.add_child(_assets_import_file_dlg)
+
+
+func _set_assets_import_busy(busy: bool) -> void:
+	for b in _assets_import_action_btns:
+		if b != null:
+			b.disabled = busy
+	if _assets_import_url_input != null:
+		_assets_import_url_input.editable = not busy
+	if _assets_import_close_btn != null:
+		_assets_import_close_btn.disabled = busy
+		_assets_import_close_btn.text = "Import läuft…" if busy else "Schließen"
+
+
+func _show_assets_import_progress(vis: bool, headline: String = "", pct: float = 0.0, detail: String = "") -> void:
+	if _assets_import_prog_panel != null:
+		_assets_import_prog_panel.visible = vis
+	if _assets_import_spinner_lbl != null and not headline.is_empty():
+		_assets_import_spinner_lbl.text = headline
+	if _assets_import_progress != null:
+		_assets_import_progress.value = clampf(pct, 0.0, 100.0)
+	if _assets_import_detail_lbl != null:
+		_assets_import_detail_lbl.text = detail
 
 
 func _zip_has_asset_manifest(zip_path: String) -> bool:
@@ -10948,18 +11156,12 @@ func _zip_has_asset_manifest(zip_path: String) -> bool:
 func _scan_and_import_assets_zip() -> void:
 	if OS.has_feature("android"):
 		OS.request_permissions()
-	# 1. Already unpacked inside app-private user://original_assets?
 	var unpacked_manifest := OS.get_user_data_dir().path_join("original_assets/manifest.json")
 	if FileAccess.file_exists(unpacked_manifest):
-		if theme_loader.reload_original_assets():
-			_refresh_classic_setup()
-			audio_mgr.set_original_assets_root(theme_loader.original_assets_root)
-			audio_mgr.set_audio_theme(ThemeLoader.THEME_ORIGINAL)
-			_sync_theme_everywhere()
-			_save_encrypted_settings()
-			_assets_import_status_lbl.text = "✓ Vorhandene 1997-Assets in user://original_assets/ aktiviert!"
-			return
-	# 2. Check known exact filenames first
+		_assets_import_started_ms = Time.get_ticks_msec()
+		_set_assets_import_busy(true)
+		_finalize_assets_import(1)
+		return
 	var dirs: Array[String] = [
 		OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS),
 		OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS).path_join("AoE-Original-Assets"),
@@ -11004,59 +11206,283 @@ func _open_assets_import_panel() -> void:
 	if _assets_import_panel == null:
 		return
 	_close_all_modals()
-	_assets_import_status_lbl.text = "Bereit. (Aktuell: %s)" % theme_loader.original_assets_source_label()
+	if not _assets_import_active and not _assets_import_downloading:
+		_show_assets_import_progress(false)
+		_assets_import_status_lbl.text = "Bereit. (Aktuell: %s)" % theme_loader.original_assets_source_label()
 	_assets_import_panel.visible = true
 	_sync_modal_backdrop()
 
 
 func _import_original_assets_zip(zip_path: String) -> void:
-	_assets_import_status_lbl.text = "Entpacke '%s'..." % zip_path.get_file()
-	var zr := ZIPReader.new()
-	var err := zr.open(zip_path)
-	if err != OK:
-		_assets_import_status_lbl.text = "ZIP konnte nicht geöffnet werden (Fehler %d)." % err
+	if _assets_import_active or _assets_import_finalizing:
 		return
-	var dest_root := OS.get_user_data_dir().path_join("original_assets")
+	if _assets_import_panel != null:
+		_assets_import_panel.visible = true
+		_sync_modal_backdrop()
+	_assets_import_active = true
+	_assets_import_cancel = false
+	_assets_import_started_ms = Time.get_ticks_msec()
+	_assets_import_spin_accum = 0.0
+	_assets_import_files_done = 0
+	_assets_import_files_total = 0
+	_assets_import_bytes_done = 0
+	_assets_import_bytes_total = 0
+	_assets_import_cur_file = ""
+	_assets_import_err = ""
+	_set_assets_import_busy(true)
+	_assets_import_status_lbl.text = "Starte Import von '%s'…" % zip_path.get_file()
+
+	# On Android SAF, `content://` URIs MUST be streamed sequentially once into local app-private storage!
+	# Calling ZIPReader directly on `content://` either fails or does 1,500+ JNI Binder seeks (>5 min freeze / black screen).
+	var needs_stage := zip_path.begins_with("content://")
+	if not needs_stage and OS.has_feature("android"):
+		var test_zr := ZIPReader.new()
+		if test_zr.open(zip_path) != OK:
+			needs_stage = true
+		else:
+			test_zr.close()
+
+	if needs_stage:
+		_assets_stage_src = FileAccess.open(zip_path, FileAccess.READ)
+		if _assets_stage_src == null:
+			_assets_import_active = false
+			_set_assets_import_busy(false)
+			_show_assets_import_progress(false)
+			_assets_import_status_lbl.text = "Datei konnte nicht geöffnet werden (Android-Zugriff verweigert). Tipp: Datei über '.zip Datei auswählen (SAF)' oder LAN-URL laden!"
+			return
+		_assets_stage_out_path = OS.get_user_data_dir().path_join("import_stage.zip")
+		_assets_stage_dst = FileAccess.open(_assets_stage_out_path, FileAccess.WRITE)
+		if _assets_stage_dst == null:
+			_assets_stage_src.close()
+			_assets_stage_src = null
+			_assets_import_active = false
+			_set_assets_import_busy(false)
+			_show_assets_import_progress(false)
+			_assets_import_status_lbl.text = "Zwischenspeicher in user:// konnte nicht angelegt werden (Speicherplatz prüfen)."
+			return
+		_assets_import_bytes_total = _assets_stage_src.get_length()
+		_assets_import_bytes_done = 0
+		_assets_import_cleanup_zip = _assets_stage_out_path
+		_assets_import_stage = "stage_copy"
+		_assets_import_pct = 1.0
+		_show_assets_import_progress(true, "◐ Kopiere Archiv aus Android-Speicher…  0%", 1.0, "0,0 MB gelesen")
+		return
+
+	_launch_extract_thread(zip_path)
+
+
+func _launch_extract_thread(local_zip_path: String) -> void:
+	_assets_import_mutex.lock()
+	_assets_import_stage = "extract"
+	_assets_import_pct = 20.0 if not _assets_stage_out_path.is_empty() else 2.0
+	_assets_import_files_done = 0
+	_assets_import_files_total = 0
+	_assets_import_cur_file = local_zip_path.get_file()
+	_assets_import_err = ""
+	_assets_import_mutex.unlock()
+	_show_assets_import_progress(true, "◐ Entpacke Original-1997-Assets…", _assets_import_pct, "Analysiere ZIP-Inhaltsverzeichnis…")
+
+	_assets_import_thread = Thread.new()
+	var dest_orig := OS.get_user_data_dir().path_join("original_assets")
+	var dest_hd := OS.get_user_data_dir().path_join("original_assets_hd")
+	var pct_base := 20.0 if not _assets_stage_out_path.is_empty() else 0.0
+	var err := _assets_import_thread.start(_assets_extract_worker.bind(local_zip_path, dest_orig, dest_hd, pct_base))
+	if err != OK:
+		_assets_import_thread = null
+		# Synchronous fallback if Thread creation is unavailable on an exotic device
+		_assets_extract_worker(local_zip_path, dest_orig, dest_hd, pct_base)
+
+
+func _assets_extract_worker(local_zip_path: String, dest_root: String, hd_root: String, pct_base: float) -> void:
+	var zr := ZIPReader.new()
+	var err := zr.open(local_zip_path)
+	if err != OK:
+		_assets_import_mutex.lock()
+		_assets_import_stage = "error"
+		_assets_import_err = "ZIP konnte nicht geöffnet werden (Fehler %d)." % err
+		_assets_import_mutex.unlock()
+		return
+
 	DirAccess.make_dir_recursive_absolute(dest_root)
-	var files := zr.get_files()
+	var all_entries := zr.get_files()
+	var entries: PackedStringArray = PackedStringArray()
+	for raw_e in all_entries:
+		if raw_e.ends_with("/"):
+			continue
+		var norm := raw_e.replace("\\", "/")
+		if norm.contains(".."):
+			continue
+		entries.append(raw_e)
+
+	var total := entries.size()
+	if total == 0:
+		zr.close()
+		_assets_import_mutex.lock()
+		_assets_import_stage = "error"
+		_assets_import_err = "Keine Dateien im ZIP-Archiv gefunden."
+		_assets_import_mutex.unlock()
+		return
+
+	_assets_import_mutex.lock()
+	_assets_import_files_total = total
+	_assets_import_mutex.unlock()
+
+	var created_dirs: Dictionary = {}
+	created_dirs[dest_root] = true
 	var extracted := 0
-	for raw_entry in files:
-		if raw_entry.ends_with("/"):
-			continue
+	var pct_span := 94.0 - pct_base
+
+	for i in range(total):
+		if _assets_import_cancel:
+			break
+		var raw_entry := entries[i]
 		var rel := raw_entry.replace("\\", "/")
-		if rel.contains(".."):
-			continue
-		# Route optional "original_assets_hd/" entries to the sibling HD folder; strip "original_assets/" prefix
 		var out_path := ""
 		if rel.begins_with("original_assets_hd/"):
-			var hd_root := OS.get_user_data_dir().path_join("original_assets_hd")
-			DirAccess.make_dir_recursive_absolute(hd_root)
 			out_path = hd_root.path_join(rel.substr("original_assets_hd/".length()))
 		else:
 			if rel.begins_with("original_assets/"):
 				rel = rel.substr("original_assets/".length())
 			out_path = dest_root.path_join(rel)
-		DirAccess.make_dir_recursive_absolute(out_path.get_base_dir())
+		var base_dir := out_path.get_base_dir()
+		if not created_dirs.has(base_dir):
+			DirAccess.make_dir_recursive_absolute(base_dir)
+			created_dirs[base_dir] = true
 		var bytes := zr.read_file(raw_entry)
 		var f := FileAccess.open(out_path, FileAccess.WRITE)
 		if f != null:
 			f.store_buffer(bytes)
 			f.close()
 			extracted += 1
+		if (i % 8) == 0 or i == total - 1:
+			_assets_import_mutex.lock()
+			_assets_import_files_done = extracted
+			_assets_import_pct = pct_base + (float(i + 1) / float(total)) * pct_span
+			_assets_import_cur_file = rel
+			_assets_import_mutex.unlock()
+
 	zr.close()
-	if extracted == 0:
-		_assets_import_status_lbl.text = "Keine Dateien im Archiv gefunden."
+	_assets_import_mutex.lock()
+	_assets_import_files_done = extracted
+	_assets_import_pct = 95.0
+	_assets_import_stage = "done" if not _assets_import_cancel else "error"
+	if _assets_import_cancel:
+		_assets_import_err = "Import abgebrochen."
+	_assets_import_mutex.unlock()
+
+
+func _poll_assets_import(delta: float) -> void:
+	const SPIN_FRAMES: PackedStringArray = ["◐", "◓", "◑", "◒"]
+	_assets_import_spin_accum += delta
+	if _assets_import_spin_accum >= 0.12:
+		_assets_import_spin_accum = 0.0
+		_assets_import_spin_idx = (_assets_import_spin_idx + 1) % SPIN_FRAMES.size()
+	var sp := SPIN_FRAMES[_assets_import_spin_idx]
+	var elapsed_s := int((Time.get_ticks_msec() - _assets_import_started_ms) / 1000)
+	var time_s := _format_replay_time(elapsed_s)
+
+	# 1. Live LAN-URL HTTP Download progress
+	if _assets_import_downloading and _assets_import_http != null:
+		var got := _assets_import_http.get_downloaded_bytes()
+		var tot := _assets_import_http.get_body_size()
+		var pct := (float(got) / float(tot)) * 100.0 if tot > 0 else fmod(float(elapsed_s) * 12.0, 95.0)
+		var detail := "%.1f / %.1f MB · %s" % [float(got) / 1048576.0, float(tot) / 1048576.0, time_s] if tot > 0 else ("%.1f MB geladen · %s" % [float(got) / 1048576.0, time_s])
+		_show_assets_import_progress(true, "%s Lade Asset-Paket herunter…  %d%%" % [sp, int(round(pct))], pct, detail)
 		return
+
+	if not _assets_import_active:
+		return
+
+	# 2. Non-blocking chunked copy for Android SAF `content://` URIs (~12 ms frame budget -> smooth 60 FPS, zero black screen!)
+	if _assets_import_stage == "stage_copy":
+		if _assets_stage_src == null or _assets_stage_dst == null:
+			_assets_import_stage = "error"
+			_assets_import_err = "SAF-Lesezugriff unterbrochen."
+		else:
+			var t0 := Time.get_ticks_msec()
+			var chunk_bytes := 1048576  # 1 MB sequential chunks
+			var eof_hit := false
+			while Time.get_ticks_msec() - t0 < 12:
+				var buf := _assets_stage_src.get_buffer(chunk_bytes)
+				if buf.is_empty():
+					eof_hit = true
+					break
+				_assets_stage_dst.store_buffer(buf)
+				_assets_import_bytes_done += buf.size()
+				if _assets_stage_src.eof_reached():
+					eof_hit = true
+					break
+			var ratio := clampf(float(_assets_import_bytes_done) / maxf(float(_assets_import_bytes_total), 1.0), 0.0, 1.0) if _assets_import_bytes_total > 0 else 0.5
+			var pct := 1.0 + ratio * 19.0
+			var mb_done := float(_assets_import_bytes_done) / 1048576.0
+			var mb_tot := float(_assets_import_bytes_total) / 1048576.0
+			var det := "%.1f / %.1f MB kopiert · %s" % [mb_done, mb_tot, time_s] if _assets_import_bytes_total > 0 else ("%.1f MB kopiert · %s" % [mb_done, time_s])
+			_show_assets_import_progress(true, "%s Kopiere Archiv aus Android-Speicher…  %d%%" % [sp, int(round(pct))], pct, det)
+			if eof_hit:
+				_assets_stage_src.close()
+				_assets_stage_dst.close()
+				_assets_stage_src = null
+				_assets_stage_dst = null
+				_launch_extract_thread(_assets_stage_out_path)
+		return
+
+	# 3. Poll background extraction worker thread
+	_assets_import_mutex.lock()
+	var st := _assets_import_stage
+	var pct_now := _assets_import_pct
+	var done_n := _assets_import_files_done
+	var tot_n := _assets_import_files_total
+	var cur_f := _assets_import_cur_file
+	var err_s := _assets_import_err
+	_assets_import_mutex.unlock()
+
+	if st == "extract":
+		var det := "%d / %d Dateien · %s · %s" % [done_n, tot_n, time_s, cur_f] if tot_n > 0 else ("Öffne Archiv… · %s" % time_s)
+		_show_assets_import_progress(true, "%s Entpacke Original-1997-Assets…  %d%%" % [sp, int(round(pct_now))], pct_now, det)
+	elif st == "done":
+		_assets_import_active = false
+		if _assets_import_thread != null and _assets_import_thread.is_started():
+			_assets_import_thread.wait_to_finish()
+		_assets_import_thread = null
+		_cleanup_temp_import_zip()
+		_finalize_assets_import(done_n)
+	elif st == "error":
+		_assets_import_active = false
+		if _assets_import_thread != null and _assets_import_thread.is_started():
+			_assets_import_thread.wait_to_finish()
+		_assets_import_thread = null
+		_cleanup_temp_import_zip()
+		_set_assets_import_busy(false)
+		_show_assets_import_progress(false)
+		_assets_import_status_lbl.text = "✗ " + err_s
+
+
+func _cleanup_temp_import_zip() -> void:
+	if not _assets_import_cleanup_zip.is_empty():
+		DirAccess.remove_absolute(_assets_import_cleanup_zip)
+		_assets_import_cleanup_zip = ""
+	_assets_stage_out_path = ""
+
+
+func _finalize_assets_import(extracted: int) -> void:
+	_assets_import_finalizing = true
+	_show_assets_import_progress(true, "◐ Aktiviere Original-1997-Grafik & Audio…  97%", 97.0, "%d Dateien entpackt — lade Manifest & Sound-Katalog…" % extracted)
+	await get_tree().process_frame
+	await get_tree().process_frame
 	if theme_loader.reload_original_assets():
 		_refresh_classic_setup()
 		audio_mgr.set_original_assets_root(theme_loader.original_assets_root)
 		audio_mgr.set_audio_theme(ThemeLoader.THEME_ORIGINAL)
 		_sync_theme_everywhere()
 		_save_encrypted_settings()
+		_show_assets_import_progress(true, "✓ Import abgeschlossen!  100%", 100.0, "%d Dateien geladen — Original-1997-Theme aktiv." % extracted)
 		_assets_import_status_lbl.text = "✓ %d Dateien importiert! Original-1997-Theme aktiv." % extracted
 		_show_toast("1997-Assets erfolgreich importiert (%d Dateien)!" % extracted)
 	else:
-		_assets_import_status_lbl.text = "Entpackt (%d Dateien), aber manifest.json fehlt!" % extracted
+		_show_assets_import_progress(false)
+		_assets_import_status_lbl.text = "Entpackt (%d Dateien), aber manifest.json fehlt im Archiv!" % extracted
+	_assets_import_finalizing = false
+	_set_assets_import_busy(false)
 
 
 # ---------------------------------------------------------------------------
@@ -11215,17 +11641,51 @@ func _apply_video_settings() -> void:
 			UiThemeManagerScript.set_toggle_state(_settings_zoom_cursor_btn, camera.zoom_to_cursor)
 
 
+func _app_version() -> String:
+	if bridge != null and bridge.has_method("get_app_version"):
+		var v := str(bridge.get_app_version()).strip_edges()
+		if not v.is_empty():
+			return v
+	return APP_VERSION
+
+
+## Automatic resolution / DPI display scale factor relative to Full HD (1920x1080 = 1.0x).
+## On 1440p -> ~1.33x, on 4K (3840x2160) -> 2.0x so UI & cursors stay crisp and never microscopic!
+func _display_scale_factor() -> float:
+	if _is_touch_ui:
+		return 1.0
+	var scale_f := 1.0
+	if get_viewport() != null:
+		var vp := get_viewport().get_visible_rect().size
+		if vp.x > 100.0 and vp.y > 100.0:
+			scale_f = maxf(scale_f, minf(vp.x / 1920.0, vp.y / 1080.0))
+	if scale_f < 1.05:
+		var scr := DisplayServer.window_get_current_screen()
+		var os_s := DisplayServer.screen_get_scale(scr)
+		if os_s > 1.05 and get_viewport() != null:
+			# On HiDPI platforms where viewport stays logical, check physical screen height
+			var scr_sz := DisplayServer.screen_get_size(scr)
+			var vp_h := get_viewport().get_visible_rect().size.y
+			if float(scr_sz.y) > vp_h * 1.35:
+				scale_f = maxf(scale_f, 1.0)
+			else:
+				scale_f = maxf(scale_f, os_s)
+	return clampf(scale_f, 1.0, 2.5)
+
+
 func _effective_hud_zoom() -> float:
-	return clampf(_hud_zoom, HUD_ZOOM_MIN, HUD_ZOOM_MAX)
+	var ds := _display_scale_factor()
+	return clampf(_hud_zoom * ds, HUD_ZOOM_MIN, HUD_ZOOM_MAX * ds)
 
 
 func _hud_bar_zoom() -> float:
+	var ds := _display_scale_factor()
 	var z := _effective_hud_zoom()
 	if get_viewport() != null:
 		var vp_h := get_viewport().get_visible_rect().size.y
 		if vp_h > 100.0:
-			# Allow full 200% (3.00x) on 1080p+, while preserving map playability on smaller windows.
-			z = minf(z, clampf((vp_h * 0.76) / 232.0, HUD_ZOOM_MIN, HUD_ZOOM_MAX))
+			# Allow full 200% on 1080p/4K+, while preserving map playability on smaller windows.
+			z = minf(z, clampf((vp_h * 0.76) / 232.0, HUD_ZOOM_MIN, HUD_ZOOM_MAX * ds))
 	return z
 
 
@@ -11272,6 +11732,8 @@ func _sync_top_bar_rows(two_row: bool) -> void:
 func _apply_hud_zoom() -> void:
 	var z := _effective_hud_zoom()
 	var bar_z := _hud_bar_zoom()
+	if _last_built_theme_zoom > 0.0 and absf(z - _last_built_theme_zoom) > 0.02:
+		_apply_unified_ui_theme()
 	if _settings_hud_zoom_slider != null and absf(_settings_hud_zoom_slider.value - _hud_zoom) > 0.01:
 		_settings_hud_zoom_slider.set_value_no_signal(_hud_zoom)
 
@@ -11433,14 +11895,17 @@ func _apply_hud_zoom() -> void:
 				for sub in ab.get_children():
 					if sub is Label and sub.has_meta("_tile_badge"):
 						var bl := sub as Label
-						bl.offset_left = -roundf(28.0 * z)
+						bl.offset_left = -roundf(42.0 * z)
 						bl.offset_right = -roundf(3.0 * z)
-						bl.offset_top = roundf(2.0 * z)
-						bl.offset_bottom = roundf(22.0 * z)
-						bl.add_theme_font_size_override("font_size", tile_fs)
-						bl.add_theme_constant_override("outline_size", maxi(2, int(round(2.5 * z))))
+						bl.offset_top = roundf(1.0 * z)
+						bl.offset_bottom = roundf(30.0 * z)
+						bl.add_theme_font_size_override("font_size", int(round(18.0 * z)))
+						bl.add_theme_constant_override("outline_size", maxi(3, int(round(3.5 * z))))
 		_sync_action_grid_columns()
 	_refresh_selection_portrait()
+
+	# Scale Desktop Toast dynamically below TopBar / ReplayBar (never overlaps status bar!)
+	_sync_desktop_toast_layout()
 
 	# Scale Chat Feed + Chat Bar dynamically above bottom HUD (never overlaps!)
 	_sync_chat_feed_layout()
@@ -11484,7 +11949,8 @@ func _apply_hud_zoom() -> void:
 
 
 func _get_scaled_cursor(cursor_key: String) -> Dictionary:
-	var scale_f := clampf(_effective_hud_zoom(), HUD_ZOOM_MIN, HUD_ZOOM_MAX)
+	var ds := _display_scale_factor()
+	var scale_f := clampf(_effective_hud_zoom(), HUD_ZOOM_MIN, HUD_ZOOM_MAX * ds)
 	if absf(scale_f - _scaled_cursors_zoom) > 0.02:
 		_scaled_cursors.clear()
 		_scaled_cursors_zoom = scale_f
@@ -11500,8 +11966,8 @@ func _get_scaled_cursor(cursor_key: String) -> Dictionary:
 	var img := tex.get_image()
 	if img == null or img.is_empty():
 		return raw
-	var nw := clampi(int(round(float(img.get_width()) * scale_f)), 16, 128)
-	var nh := clampi(int(round(float(img.get_height()) * scale_f)), 16, 128)
+	var nw := clampi(int(round(float(img.get_width()) * scale_f)), 16, 192)
+	var nh := clampi(int(round(float(img.get_height()) * scale_f)), 16, 192)
 	var scaled_img := img.duplicate()
 	scaled_img.resize(nw, nh, Image.INTERPOLATE_NEAREST)
 	var out := {
@@ -11612,7 +12078,7 @@ func _check_for_github_updates(silent: bool) -> void:
 		_update_check_btn.disabled = true
 	var hdrs := PackedStringArray([
 		"Accept: application/vnd.github+json",
-		"User-Agent: AoE-Remake-Updater/" + APP_VERSION,
+		"User-Agent: AoE-Remake-Updater/" + _app_version(),
 	])
 	var err := _update_http.request(GITHUB_RELEASES_API, hdrs)
 	if err != OK:
@@ -11695,7 +12161,8 @@ func _on_github_release_checked(result: int, code: int, _hdrs: PackedStringArray
 	_latest_asset_url = str(chosen.get("browser_download_url", ""))
 	_latest_asset_name = str(chosen.get("name", ""))
 
-	var newer := _is_newer_version(_latest_release_tag, APP_VERSION)
+	var local_ver := _app_version()
+	var newer := _is_newer_version(_latest_release_tag, local_ver)
 	_last_release_markdown = "## GitHub-Release %s\n**Paket:** `%s`\n\n---\n\n%s" % [
 		_latest_release_tag if not _latest_release_tag.is_empty() else "unbekannt",
 		_latest_asset_name if not _latest_asset_name.is_empty() else "(kein Plattform-Asset)",
@@ -11704,7 +12171,7 @@ func _on_github_release_checked(result: int, code: int, _hdrs: PackedStringArray
 	_render_update_notes_markdown()
 	if newer:
 		if _update_status_lbl != null:
-			_update_status_lbl.text = "✓ Neues Update verfügbar: %s (aktuell: v%s)!" % [_latest_release_tag, APP_VERSION]
+			_update_status_lbl.text = "✓ Neues Update verfügbar: %s (aktuell: v%s)!" % [_latest_release_tag, local_ver]
 		if _update_dl_btn != null:
 			_update_dl_btn.visible = not _latest_asset_url.is_empty()
 		if _menu_update_btn != null:
@@ -11712,7 +12179,7 @@ func _on_github_release_checked(result: int, code: int, _hdrs: PackedStringArray
 			_menu_update_btn.visible = true
 	else:
 		if _update_status_lbl != null:
-			_update_status_lbl.text = "✓ Du spielst bereits die neueste Version (v%s, GitHub: %s)." % [APP_VERSION, _latest_release_tag]
+			_update_status_lbl.text = "✓ Du spielst bereits die neueste Version (v%s, GitHub: %s)." % [local_ver, _latest_release_tag]
 		if _update_dl_btn != null:
 			_update_dl_btn.visible = not _latest_asset_url.is_empty()
 			_update_dl_btn.text = "⬇ %s erneut laden" % _latest_release_tag
@@ -11734,7 +12201,7 @@ func _start_github_update_download() -> void:
 		_update_dl_btn.disabled = true
 	if _update_status_lbl != null:
 		_update_status_lbl.text = "Lade %s von GitHub herunter..." % fname
-	var hdrs := PackedStringArray(["User-Agent: AoE-Remake-Updater/" + APP_VERSION])
+	var hdrs := PackedStringArray(["User-Agent: AoE-Remake-Updater/" + _app_version()])
 	var err := _update_dl_http.request(_latest_asset_url, hdrs)
 	if err != OK:
 		_update_downloading = false
@@ -11786,9 +12253,30 @@ func _on_github_update_downloaded(result: int, code: int, _hdrs: PackedStringArr
 			OS.shell_open("file://" + stage_dir)
 			return
 	elif OS.has_feature("windows") and dl_path.to_lower().ends_with(".msi"):
+		# Ensure HTTPRequest releases the download file handle before Windows Installer opens it!
+		_update_dl_http.download_file = ""
+		var valid_msi := false
+		if FileAccess.file_exists(dl_path):
+			var mf := FileAccess.open(dl_path, FileAccess.READ)
+			if mf != null:
+				var mlen := mf.get_length()
+				var hdr := mf.get_buffer(4)
+				mf.close()
+				# Valid Windows Installer (.msi) is an OLE Compound File starting with D0 CF 11 E0
+				valid_msi = mlen >= 65536 and hdr.size() == 4 and hdr[0] == 0xD0 and hdr[1] == 0xCF and hdr[2] == 0x11 and hdr[3] == 0xE0
+		if not valid_msi:
+			if _update_status_lbl != null:
+				_update_status_lbl.text = "Fehler: Geladene MSI-Datei ist unvollständig oder ungültig — bitte über GitHub laden."
+			if not _latest_release_url.is_empty():
+				OS.shell_open(_latest_release_url)
+			return
+		# Windows msiexec.exe REQUIRES native backslashes (\) instead of forward slashes (/)!
+		var win_path := ProjectSettings.globalize_path(dl_path).replace("/", "\\")
 		if _update_status_lbl != null:
-			_update_status_lbl.text = "✓ MSI-Installer geladen — starte Installation..."
-		OS.create_process("msiexec.exe", PackedStringArray(["/i", dl_path]))
+			_update_status_lbl.text = "✓ MSI-Installer geladen — starte Installation...\n(%s)" % win_path
+		var pid := OS.create_process("msiexec.exe", PackedStringArray(["/i", win_path]))
+		if pid <= 0:
+			OS.shell_open(win_path)
 		return
 	elif OS.has_feature("windows") and dl_path.ends_with(".zip"):
 		var zr := ZIPReader.new()

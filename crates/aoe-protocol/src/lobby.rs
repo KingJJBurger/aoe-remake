@@ -478,9 +478,15 @@ pub struct LobbyConfig {
     /// Original AoE 1 "Feste Positionen": when true, players spawn in fixed slot order instead of shuffled.
     #[serde(default)]
     pub fixed_positions: bool,
-    /// When false (default), only authentic 1997 CD upgrades are enabled; when true, distinct extended upgrades are enabled.
-    #[serde(default)]
+    /// Legacy combined flag (true when either `ror_techs` or `custom_techs` is enabled).
+    #[serde(default = "default_tech_ext_enabled")]
     pub extended_techs: bool,
+    /// Rise of Rome (1998) technologies enabled (default ON).
+    #[serde(default = "default_tech_ext_enabled")]
+    pub ror_techs: bool,
+    /// Custom remake technologies enabled (default ON).
+    #[serde(default = "default_tech_ext_enabled")]
+    pub custom_techs: bool,
 }
 
 const fn default_cheats_enabled() -> bool {
@@ -488,6 +494,10 @@ const fn default_cheats_enabled() -> bool {
 }
 
 const fn default_auto_reseed_allowed() -> bool {
+    true
+}
+
+const fn default_tech_ext_enabled() -> bool {
     true
 }
 
@@ -512,7 +522,9 @@ impl Default for LobbyConfig {
             map_generator: MapGeneratorStyle::ModernNoise,
             fill_with_ai: false,
             fixed_positions: false,
-            extended_techs: false,
+            extended_techs: true,
+            ror_techs: true,
+            custom_techs: true,
         }
     }
 }

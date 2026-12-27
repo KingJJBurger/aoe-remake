@@ -139,7 +139,12 @@ impl SimWorld {
             Research::Tech(id) if p.has_tech(id) => return Done,
             Research::Tech(id)
                 if crate::data::is_removed_redundant_tech(id)
-                    || (!self.extended_techs && !crate::data::is_original_cd_tech(id)) =>
+                    || (!self.ror_techs && crate::data::is_ror_tech(id))
+                    || (!self.custom_techs && crate::data::is_custom_tech(id))
+                    || (!self.ror_techs
+                        && !self.custom_techs
+                        && !self.extended_techs
+                        && !crate::data::is_original_cd_tech(id)) =>
             {
                 return Unavailable;
             }

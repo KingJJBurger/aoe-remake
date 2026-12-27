@@ -67,7 +67,9 @@ mod tests {
             auto_reseed_allowed: true,
             map_generator: MapGeneratorStyle::ModernNoise,
             fixed_positions: false,
-            extended_techs: false,
+            extended_techs: true,
+            ror_techs: true,
+            custom_techs: true,
             ticks_per_turn: 2,
             turn_delay: 2,
             players,
@@ -830,7 +832,9 @@ mod tests {
             auto_reseed_allowed: true,
             map_generator: MapGeneratorStyle::ModernNoise,
             fixed_positions: false,
-            extended_techs: false,
+            extended_techs: true,
+            ror_techs: true,
+            custom_techs: true,
             ticks_per_turn: 2,
             turn_delay: 0,
             players: vec![
@@ -1006,7 +1010,9 @@ mod tests {
             auto_reseed_allowed: true,
             map_generator: MapGeneratorStyle::ModernNoise,
             fixed_positions: false,
-            extended_techs: false,
+            extended_techs: true,
+            ror_techs: true,
+            custom_techs: true,
             ticks_per_turn: 2,
             turn_delay: 2,
             players: vec![
@@ -3387,11 +3393,11 @@ mod tests {
             );
         }
 
-        // 4. Extended tech mode defaults to Original 1997 CD only, and redundant TowerShield is always excluded
+        // 4. Granular RoR & Custom tech flags default to enabled, can be toggled independently, and redundant TowerShield stays excluded
         let mut t_world = research_world();
         assert!(
-            !t_world.extended_techs,
-            "Default extended_techs must be false (Original 1997 only)"
+            t_world.ror_techs && t_world.custom_techs,
+            "Default ror_techs and custom_techs must be true"
         );
         t_world.players.get_mut(&0).unwrap().age = Age::Iron;
         t_world
@@ -3404,8 +3410,50 @@ mod tests {
         add_host(&mut t_world, BuildingKind::StoragePit, 998_002);
         assert_eq!(
             t_world.research_status(0, None, crate::research::Research::Tech(TechId::Medicine)),
+            crate::research::ResearchStatus::Ready,
+            "RoR Medicine must be Ready by default (ror_techs=true)"
+        );
+        assert_eq!(
+            t_world.research_status(
+                0,
+                None,
+                crate::research::Research::Tech(TechId::HuntingDogs)
+            ),
+            crate::research::ResearchStatus::Ready,
+            "Custom HuntingDogs must be Ready by default (custom_techs=true)"
+        );
+        assert_eq!(
+            t_world.research_status(
+                0,
+                None,
+                crate::research::Research::Tech(TechId::TowerShield)
+            ),
             crate::research::ResearchStatus::Unavailable,
-            "Non-original Medicine must be Unavailable in default Original-only mode"
+            "Redundant TowerShield must stay excluded even when RoR/Custom enabled"
+        );
+        // Disable RoR only -> Medicine unavailable, HuntingDogs stays Ready
+        t_world.ror_techs = false;
+        assert_eq!(
+            t_world.research_status(0, None, crate::research::Research::Tech(TechId::Medicine)),
+            crate::research::ResearchStatus::Unavailable,
+            "RoR Medicine must be Unavailable when ror_techs=false"
+        );
+        assert_eq!(
+            t_world.research_status(
+                0,
+                None,
+                crate::research::Research::Tech(TechId::HuntingDogs)
+            ),
+            crate::research::ResearchStatus::Ready,
+            "Custom HuntingDogs must remain Ready when only ror_techs=false"
+        );
+        // Disable Custom only -> HuntingDogs unavailable, Medicine Ready
+        t_world.ror_techs = true;
+        t_world.custom_techs = false;
+        assert_eq!(
+            t_world.research_status(0, None, crate::research::Research::Tech(TechId::Medicine)),
+            crate::research::ResearchStatus::Ready,
+            "RoR Medicine must be Ready when ror_techs=true"
         );
         assert_eq!(
             t_world.research_status(
@@ -3414,31 +3462,7 @@ mod tests {
                 crate::research::Research::Tech(TechId::HuntingDogs)
             ),
             crate::research::ResearchStatus::Unavailable,
-            "Non-original HuntingDogs must be Unavailable in default Original-only mode"
-        );
-        assert_eq!(
-            t_world.research_status(
-                0,
-                None,
-                crate::research::Research::Tech(TechId::TowerShield)
-            ),
-            crate::research::ResearchStatus::Unavailable,
-            "Redundant TowerShield must be Unavailable"
-        );
-        t_world.extended_techs = true;
-        assert_eq!(
-            t_world.research_status(0, None, crate::research::Research::Tech(TechId::Medicine)),
-            crate::research::ResearchStatus::Ready,
-            "Distinct extended Medicine must be Ready when extended_techs=true"
-        );
-        assert_eq!(
-            t_world.research_status(
-                0,
-                None,
-                crate::research::Research::Tech(TechId::TowerShield)
-            ),
-            crate::research::ResearchStatus::Unavailable,
-            "Redundant TowerShield must stay excluded even when extended_techs=true"
+            "Custom HuntingDogs must be Unavailable when custom_techs=false"
         );
     }
 }

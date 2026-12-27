@@ -70,7 +70,11 @@ struct SkirmishSetupJson {
     #[serde(default)]
     fixed_positions: bool,
     #[serde(default)]
-    extended_techs: bool,
+    extended_techs: Option<bool>,
+    #[serde(default)]
+    ror_techs: Option<bool>,
+    #[serde(default)]
+    custom_techs: Option<bool>,
 }
 
 const fn default_cheats_enabled() -> bool {
@@ -164,6 +168,12 @@ impl INode for AoeGameBridge {
 
 #[godot_api]
 impl AoeGameBridge {
+    /// Returns the exact compiled workspace version from `Cargo.toml` so client & updater never drift.
+    #[func]
+    fn get_app_version(&self) -> GString {
+        GString::from(env!("CARGO_PKG_VERSION"))
+    }
+
     #[func]
     fn start_local_sandbox(&mut self, map_size_idx: i32, player_count: i32, seed: i64) {
         let cfg = serde_json::json!({
@@ -201,7 +211,9 @@ impl AoeGameBridge {
                 map_generator: 1,
                 fill_with_ai: false,
                 fixed_positions: false,
-                extended_techs: false,
+                extended_techs: Some(true),
+                ror_techs: Some(true),
+                custom_techs: Some(true),
             });
 
         use aoe_sim::skirmish::{AiController, LocalSetup, OrderCatalog, Scenario};
@@ -211,6 +223,8 @@ impl AoeGameBridge {
         let catalog = serde_json::from_str::<OrderCatalog>(&cfg.orders_json).unwrap_or_default();
         let limit = template.as_ref().map_or(8, Scenario::slots);
         let map_size = match template.as_ref().map(|m| m.side) {
+            Some(48 | 72) => MapSize::Tiny,
+            Some(96) => MapSize::Small,
             Some(120) => MapSize::Medium,
             Some(144) => MapSize::Large,
             Some(200) => MapSize::Huge,
@@ -297,7 +311,14 @@ impl AoeGameBridge {
             auto_reseed_allowed: cfg.auto_reseed_allowed,
             map_generator: map_generator_from_index(cfg.map_generator),
             fixed_positions: cfg.fixed_positions,
-            extended_techs: cfg.extended_techs,
+            extended_techs: cfg.ror_techs.unwrap_or(cfg.extended_techs.unwrap_or(true))
+                || cfg
+                    .custom_techs
+                    .unwrap_or(cfg.extended_techs.unwrap_or(true)),
+            ror_techs: cfg.ror_techs.unwrap_or(cfg.extended_techs.unwrap_or(true)),
+            custom_techs: cfg
+                .custom_techs
+                .unwrap_or(cfg.extended_techs.unwrap_or(true)),
             ticks_per_turn: 2,
             turn_delay: 0,
             players,
@@ -531,7 +552,9 @@ impl AoeGameBridge {
                 map_generator: 1,
                 fill_with_ai: false,
                 fixed_positions: false,
-                extended_techs: false,
+                extended_techs: Some(true),
+                ror_techs: Some(true),
+                custom_techs: Some(true),
             });
         self.send_net(ClientMessage::CreateLobby {
             config: LobbyConfig {
@@ -553,7 +576,14 @@ impl AoeGameBridge {
                 map_generator: map_generator_from_index(cfg.map_generator),
                 fill_with_ai: cfg.fill_with_ai,
                 fixed_positions: cfg.fixed_positions,
-                extended_techs: cfg.extended_techs,
+                extended_techs: cfg.ror_techs.unwrap_or(cfg.extended_techs.unwrap_or(true))
+                    || cfg
+                        .custom_techs
+                        .unwrap_or(cfg.extended_techs.unwrap_or(true)),
+                ror_techs: cfg.ror_techs.unwrap_or(cfg.extended_techs.unwrap_or(true)),
+                custom_techs: cfg
+                    .custom_techs
+                    .unwrap_or(cfg.extended_techs.unwrap_or(true)),
             },
         })
     }
@@ -1047,6 +1077,8 @@ impl AoeGameBridge {
                 "status": w.research_status(pid, host, target), "missing": missing,
                 "choices": choices, "built": built, "active": active.map(|b| b.id),
                 "original": tech.is_none_or(aoe_sim::data::is_original_cd_tech),
+                "ror": tech.is_some_and(aoe_sim::data::is_ror_tech),
+                "custom": tech.is_some_and(aoe_sim::data::is_custom_tech),
                 "removed": tech.is_some_and(aoe_sim::data::is_removed_redundant_tech),
             }));
         }

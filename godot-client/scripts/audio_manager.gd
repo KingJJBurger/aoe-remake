@@ -440,16 +440,11 @@ func _load_audio_assets() -> void:
 				var s: AudioStream = _cached_load.call(original_assets_root + str(rel))
 				if s != null and not pool.has(s):
 					pool.append(s)
-		elif sfx_theme == "pixel_classic":
-			var fb_key: String = _fallback_key_for(str(key))
-			if SFX_FALLBACK_PATHS.has(fb_key):
-				var s: AudioStream = _cached_load.call(SFX_FALLBACK_PATHS[fb_key])
-				if s != null:
-					pool.append(s)
 
 		if pool.is_empty():
 			var fb_key: String = _fallback_key_for(str(key))
-			if (sfx_theme == "0ad_ancient" or sfx_theme == "original_1997") and SFX_0AD_PATHS.has(fb_key):
+			# Default SFX for HQ, Pixel Classic, and fallback: authentic ancient 0 A.D. SFX!
+			if sfx_theme != "pixel_synth" and SFX_0AD_PATHS.has(fb_key):
 				var s: AudioStream = _cached_load.call(SFX_0AD_PATHS[fb_key])
 				if s != null:
 					pool.append(s)
@@ -540,24 +535,25 @@ func _start_music() -> void:
 			_append_1997_music_tracks()
 			if _music_tracks.is_empty():
 				_append_0ad_music_tracks()
-		"pixel_classic":
-			_append_pixel_music_tracks()
-		"0ad_ancient", "hq_generated":
+		"pixel_classic", "0ad_ancient", "hq_generated":
+			# Default music for BOTH Classic Pixel and Enhanced HQ: 0 A.D. ancient soundtrack!
 			_append_0ad_music_tracks()
+		"pixel_ambient":
+			_append_pixel_music_tracks()
 		"1997_plus_pixel":
 			_append_1997_music_tracks()
 			_append_pixel_music_tracks()
 		"all_mix":
 			_append_1997_music_tracks()
-			_append_pixel_music_tracks()
 			_append_0ad_music_tracks()
+			_append_pixel_music_tracks()
 		"playlist":
 			if bool(music_playlist_sources.get("original_1997", true)):
 				_append_1997_music_tracks()
+			if bool(music_playlist_sources.get("0ad_ancient", true)):
+				_append_0ad_music_tracks()
 			if bool(music_playlist_sources.get("pixel_classic", true)):
 				_append_pixel_music_tracks()
-			if bool(music_playlist_sources.get("0ad_ancient", false)):
-				_append_0ad_music_tracks()
 		_:
 			_append_0ad_music_tracks()
 

@@ -803,7 +803,11 @@ impl AppState {
             auto_reseed_allowed: room.state.config.auto_reseed_allowed,
             map_generator: room.state.config.map_generator,
             fixed_positions: room.state.config.fixed_positions,
-            extended_techs: room.state.config.extended_techs,
+            extended_techs: room.state.config.ror_techs
+                || room.state.config.custom_techs
+                || room.state.config.extended_techs,
+            ror_techs: room.state.config.ror_techs,
+            custom_techs: room.state.config.custom_techs,
             ticks_per_turn: 2,
             turn_delay: 2,
             players: players.clone(),

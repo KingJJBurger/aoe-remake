@@ -550,9 +550,15 @@ pub struct MatchInit {
     pub map_generator: MapGeneratorStyle,
     #[serde(default)]
     pub fixed_positions: bool,
-    /// When false (default), only original 1997 CD technologies are available; when true, distinct RoR/custom additions are enabled.
-    #[serde(default)]
+    /// Legacy combined flag (true when either `ror_techs` or `custom_techs` is enabled).
+    #[serde(default = "default_match_tech_ext")]
     pub extended_techs: bool,
+    /// Rise of Rome (1998) expansion technologies (Medicine, Logistics, Martyrdom, Scythe Chariot, Armored Elephant). Default ON.
+    #[serde(default = "default_match_tech_ext")]
+    pub ror_techs: bool,
+    /// Custom remake additions (Hunting Dogs). Default ON.
+    #[serde(default = "default_match_tech_ext")]
+    pub custom_techs: bool,
     /// Number of simulation ticks per lockstep turn (e.g., 2 ticks @ 20Hz = 10 turns/sec).
     pub ticks_per_turn: u8,
     /// Lockstep command delay in turns (e.g., 2 turns = 200ms).
@@ -565,6 +571,10 @@ const fn default_match_cheats() -> bool {
 }
 
 const fn default_match_auto_reseed() -> bool {
+    true
+}
+
+const fn default_match_tech_ext() -> bool {
     true
 }
 

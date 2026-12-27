@@ -45,6 +45,10 @@ use crate::research::Research;
 /// Simulation ticks executed per second (20 Hz).
 pub const SIM_TICKS_PER_SECOND: u64 = 20;
 
+const fn default_world_tech_ext() -> bool {
+    true
+}
+
 /// Base ticks required for a villager/fishing boat to harvest 1 unit of resource.
 const BASE_GATHER_TICKS: u16 = 8;
 
@@ -351,8 +355,12 @@ pub struct RenderSnapshot {
     pub map_generator: MapGeneratorStyle,
     #[serde(default)]
     pub fixed_positions: bool,
-    #[serde(default)]
+    #[serde(default = "default_world_tech_ext")]
     pub extended_techs: bool,
+    #[serde(default = "default_world_tech_ext")]
+    pub ror_techs: bool,
+    #[serde(default = "default_world_tech_ext")]
+    pub custom_techs: bool,
     pub speed_cheat_mult: u8,
     pub state_hash: [u8; 32],
     pub finished: bool,
@@ -424,8 +432,12 @@ pub struct SimWorld {
     pub map_generator: MapGeneratorStyle,
     #[serde(default)]
     pub fixed_positions: bool,
-    #[serde(default)]
+    #[serde(default = "default_world_tech_ext")]
     pub extended_techs: bool,
+    #[serde(default = "default_world_tech_ext")]
+    pub ror_techs: bool,
+    #[serde(default = "default_world_tech_ext")]
+    pub custom_techs: bool,
     pub speed_cheat_mult: u8,
     pub ticks_per_turn: u8,
     pub tick: u64,
@@ -521,7 +533,9 @@ impl SimWorld {
             auto_reseed_allowed: init.auto_reseed_allowed,
             map_generator: init.map_generator,
             fixed_positions: init.fixed_positions,
-            extended_techs: init.extended_techs,
+            extended_techs: init.ror_techs || init.custom_techs || init.extended_techs,
+            ror_techs: init.ror_techs,
+            custom_techs: init.custom_techs,
             speed_cheat_mult: 1,
             ticks_per_turn: init.ticks_per_turn.max(1),
             tick: 0,
@@ -7385,7 +7399,9 @@ impl SimWorld {
             auto_reseed_allowed: self.auto_reseed_allowed,
             map_generator: self.map_generator,
             fixed_positions: self.fixed_positions,
-            extended_techs: self.extended_techs,
+            extended_techs: self.ror_techs || self.custom_techs || self.extended_techs,
+            ror_techs: self.ror_techs,
+            custom_techs: self.custom_techs,
             speed_cheat_mult: self.speed_cheat_mult,
             state_hash: self.state_hash(),
             finished: self.finished,

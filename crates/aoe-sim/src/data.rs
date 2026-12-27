@@ -1568,6 +1568,25 @@ pub const fn is_original_cd_tech(tech: TechId) -> bool {
     (crate::classic::CD_TECHS & (1u128 << (tech as u8))) != 0
 }
 
+/// Returns true if a technology was introduced in the 1998 *The Rise of Rome* (RoR) expansion.
+#[must_use]
+pub const fn is_ror_tech(tech: TechId) -> bool {
+    matches!(
+        tech,
+        TechId::Medicine
+            | TechId::ScytheChariot
+            | TechId::ArmoredElephant
+            | TechId::Martyrdom
+            | TechId::Logistics
+    )
+}
+
+/// Returns true if a technology is a custom remake addition (not on 1997 CD or RoR).
+#[must_use]
+pub const fn is_custom_tech(tech: TechId) -> bool {
+    matches!(tech, TechId::HuntingDogs)
+}
+
 /// Returns true for redundant non-original technologies permanently excluded because they
 /// duplicate existing original upgrade tiers (`TowerShield` duplicates `BronzeShield`/`IronShield`).
 #[must_use]

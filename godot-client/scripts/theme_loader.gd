@@ -9,11 +9,11 @@ extends RefCounted
 
 const THEME_ORIGINAL := "original_1997"
 const THEME_ORIGINAL_HD := "original_1997_hd"
-const THEME_0AD := "0ad_ancient"
+const THEME_0AD := "0ad_ancient"  # Deprecated graphic theme alias -> redirects to THEME_HQ
 const THEME_HQ := "hq_generated"
 const THEME_PIXEL_CLASSIC := "pixel_classic"
 
-var active_theme: String = THEME_0AD
+var active_theme: String = THEME_HQ
 var hud_style: String = "auto"  # "auto", "original_1997", "modern_dark"
 var _tile_cache: Dictionary = {}
 var _tile_image_cache: Dictionary = {}
@@ -429,15 +429,16 @@ func available_themes() -> Array[String]:
 	if has_original_assets:
 		list.append(THEME_ORIGINAL)
 		list.append(THEME_ORIGINAL_HD)
-	list.append(THEME_0AD)
 	list.append(THEME_HQ)
 	list.append(THEME_PIXEL_CLASSIC)
 	return list
 
 
 func set_theme(theme_key: String) -> String:
+	if theme_key == THEME_0AD:
+		theme_key = THEME_HQ
 	if (theme_key == THEME_ORIGINAL or theme_key == THEME_ORIGINAL_HD) and not has_original_assets:
-		theme_key = THEME_0AD
+		theme_key = THEME_HQ
 	active_theme = theme_key
 	clear_cache()
 	return active_theme
@@ -458,7 +459,6 @@ func theme_display_label() -> String:
 	match active_theme:
 		THEME_ORIGINAL: return "Theme: Original AoE (1997)"
 		THEME_ORIGINAL_HD: return "Theme: Original AoE HD (4×)"
-		THEME_0AD: return "Theme: 0 A.D. Ancient"
 		THEME_HQ: return "Theme: Enhanced HQ"
 		_: return "Theme: Classic Pixel"
 
@@ -477,7 +477,7 @@ func clear_cache() -> void:
 
 
 func is_smooth_filtered() -> bool:
-	return active_theme == THEME_0AD or active_theme == THEME_HQ or active_theme == THEME_ORIGINAL_HD
+	return active_theme == THEME_HQ or active_theme == THEME_ORIGINAL_HD
 
 
 func is_original() -> bool:
@@ -496,20 +496,16 @@ func _theme_dirs() -> Array[String]:
 				dirs.append(original_hd_assets_root)
 			if not original_assets_root.is_empty():
 				dirs.append(original_assets_root)
-			dirs.append("res://assets/themes/0ad/")
 			dirs.append("res://assets/themes/hq/")
 			return dirs
 		THEME_ORIGINAL:
 			var dirs: Array[String] = []
 			if not original_assets_root.is_empty():
 				dirs.append(original_assets_root)
-			dirs.append("res://assets/themes/0ad/")
 			dirs.append("res://assets/themes/hq/")
 			return dirs
-		THEME_0AD:
-			return ["res://assets/themes/0ad/", "res://assets/themes/hq/"]
 		THEME_HQ:
-			return ["res://assets/themes/hq/", "res://assets/themes/0ad/"]
+			return ["res://assets/themes/hq/"]
 		_:
 			return []
 
@@ -954,9 +950,9 @@ func get_icon(icon_key: String) -> Texture2D:
 	return tex
 
 
-## Returns an animated sprite sheet descriptor for `sprite_id` (Original 1997 5-angle or 0 A.D. 4x4).
+## Returns an animated sprite sheet descriptor for `sprite_id` (Original 1997 5-angle).
 func get_unit_sheet(sprite_id: int, tier: int = 0) -> Dictionary:
-	if (active_theme != THEME_0AD and not is_original()) or not SPRITE_STEMS.has(sprite_id):
+	if not is_original() or not SPRITE_STEMS.has(sprite_id):
 		return {}
 	var stem: String = SPRITE_STEMS[sprite_id]
 	if tier > 0 and is_original():

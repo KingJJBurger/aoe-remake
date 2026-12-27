@@ -5,7 +5,7 @@ extends Camera2D
 ## + Touch/Trackpad pinch-to-zoom and drag panning.
 
 @export var min_zoom: float = 0.35
-@export var max_zoom: float = 4.0
+@export var max_zoom: float = 5.0
 @export var zoom_step: float = 1.12
 @export var pan_speed: float = 650.0
 @export var edge_scroll_speed: float = 720.0
