@@ -238,6 +238,32 @@ impl Trigger {
 
 type Object = (u16, u16, u16);
 
+fn de_stockpiles<'de, D>(de: D) -> Result<Vec<[u32; 4]>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw: Vec<[f64; 4]> = Vec::deserialize(de)?;
+    Ok(raw
+        .into_iter()
+        .map(|row| row.map(|v| v.max(0.0).round() as u32))
+        .collect())
+}
+
+fn de_diplomacy<'de, D>(de: D) -> Result<Vec<Vec<u8>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw: Vec<Vec<f64>> = Vec::deserialize(de)?;
+    Ok(raw
+        .into_iter()
+        .map(|row| {
+            row.into_iter()
+                .map(|v| v.clamp(0.0, 255.0).round() as u8)
+                .collect()
+        })
+        .collect())
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Scenario {
     #[serde(default)]
@@ -249,6 +275,23 @@ pub struct Scenario {
     height: Vec<u8>,
     gaia: Vec<Object>,
     players: Vec<Vec<Object>>,
+    /// Authentic `.SCN` starting stockpiles per slot (`[food, wood, gold, stone]`).
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "de_stockpiles"
+    )]
+    pub stockpiles: Vec<[u32; 4]>,
+    /// Authentic `.SCN` initial diplomacy matrix (`2=Ally, 3=Enemy, 4=Neutral`).
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "de_diplomacy"
+    )]
+    pub diplomacy: Vec<Vec<u8>>,
+    /// Authentic `.SCN` initial camera focus `[x, y]` per slot.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cameras: Vec<[f32; 2]>,
 }
 
 impl Scenario {
@@ -260,7 +303,7 @@ impl Scenario {
     #[must_use]
     pub fn valid(&self) -> bool {
         let n = usize::from(self.side).pow(2);
-        matches!(self.side, 120 | 144 | 200)
+        matches!(self.side, 48 | 72 | 96 | 120 | 144 | 200)
             && self.triggers.len() <= 24
             && self.triggers.iter().all(|t| t.valid(self.slots()))
             && self.terrain.len() == n
@@ -310,7 +353,12 @@ impl Scenario {
         }
     }
 
-    pub(crate) fn populate(&self, world: &mut SimWorld, owners: impl Iterator<Item = PlayerId>) {
+    pub(crate) fn populate(
+        &self,
+        world: &mut SimWorld,
+        owners: impl Iterator<Item = PlayerId>,
+        apply_default_stockpiles: bool,
+    ) {
         use ResourceKind::{Food, Gold, Stone, Wood};
         use SpriteId::{
             ResourceBerryBush, ResourceElephant, ResourceFish, ResourceGazelle, ResourceGoldMine,
@@ -461,7 +509,48 @@ impl Scenario {
             world.shuffle_indices(&mut chosen_slots);
         }
 
-        for (slot_idx, owner) in chosen_slots.into_iter().zip(owner_list) {
+        let slot_to_owner: Vec<(usize, PlayerId)> =
+            chosen_slots.into_iter().zip(owner_list).collect();
+
+        // Apply authentic `.SCN` diplomacy matrix when present (2=Ally, 3=Enemy, 4=Neutral)
+        if !self.diplomacy.is_empty() {
+            use aoe_protocol::sim_types::DiplomaticStance;
+            for &(s_a, pid_a) in &slot_to_owner {
+                if let Some(row) = self.diplomacy.get(s_a) {
+                    for &(s_b, pid_b) in &slot_to_owner {
+                        if pid_a == pid_b {
+                            continue;
+                        }
+                        if let Some(&rel) = row.get(s_b) {
+                            let stance = match rel {
+                                2 => Some(DiplomaticStance::Ally),
+                                4 => Some(DiplomaticStance::Neutral),
+                                3 => Some(DiplomaticStance::Enemy),
+                                _ => None,
+                            };
+                            if let Some(st) = stance
+                                && let Some(p) = world.players.get_mut(&pid_a)
+                            {
+                                p.diplomacy.insert(pid_b, st);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        for (slot_idx, owner) in slot_to_owner {
+            // Apply authentic `.SCN` starting stockpiles when using Default starting resources
+            if apply_default_stockpiles
+                && let Some(&[f, w, g, s]) = self.stockpiles.get(slot_idx)
+                && (f > 0 || w > 0 || g > 0 || s > 0)
+                && let Some(p) = world.players.get_mut(&owner)
+            {
+                p.food = f;
+                p.wood = w;
+                p.gold = g;
+                p.stone = s;
+            }
             let objects = &self.players[slot_idx];
             // Free skirmishes need a town center even on nomad scenario maps.
             let (_, x, y) = objects
@@ -492,24 +581,69 @@ impl Scenario {
             world.spawn_building(owner, BuildingKind::TownCenter, spot, true);
             for &(id, x, y) in objects {
                 let t = TileCoord::new(x.into(), y.into());
-                match id {
-                    70 | 162 => {
-                        let corner = TileCoord::new(t.x - 1, t.y - 1);
-                        if world.can_place_building_footprint(corner, 2) {
-                            world.spawn_building(owner, BuildingKind::House, corner, true);
-                        }
+                if let Some(bkind) = Self::scn_building_kind(id) {
+                    let fp = i32::from(crate::data::building_stats(bkind).footprint);
+                    let corner = TileCoord::new(t.x - fp / 2, t.y - fp / 2);
+                    if world.can_place_building_footprint(corner, fp as u8) {
+                        world.spawn_building(owner, bkind, corner, true);
                     }
-                    83 | 17 | 299 => {
-                        let kind = match id {
-                            17 => UnitKind::TransportShip,
-                            299 => UnitKind::Scout,
-                            _ => UnitKind::Villager,
-                        };
-                        world.spawn_unit(owner, kind, t);
-                    }
-                    _ => {}
+                } else if let Some(ukind) = Self::scn_unit_kind(id) {
+                    world.spawn_unit(owner, ukind, t);
                 }
             }
+        }
+    }
+
+    /// Maps authentic `EMPIRES.DAT VER 3.7` building IDs from `.SCN` player object lists.
+    const fn scn_building_kind(id: u16) -> Option<BuildingKind> {
+        match id {
+            70 | 154 | 162 => Some(BuildingKind::House),
+            12 | 132 => Some(BuildingKind::Barracks),
+            87 => Some(BuildingKind::ArcheryRange),
+            86 | 101 => Some(BuildingKind::Stable),
+            45 | 133 => Some(BuildingKind::Dock),
+            68 => Some(BuildingKind::Granary),
+            103 | 105 => Some(BuildingKind::StoragePit),
+            84 | 116 => Some(BuildingKind::Market),
+            104 => Some(BuildingKind::Temple),
+            0 => Some(BuildingKind::Academy),
+            49 => Some(BuildingKind::SiegeWorkshop),
+            82 => Some(BuildingKind::GovernmentCenter),
+            79 | 199 | 69 | 278 => Some(BuildingKind::WatchTower),
+            72 | 117 | 155 => Some(BuildingKind::StoneWall),
+            50 => Some(BuildingKind::Farm),
+            276 => Some(BuildingKind::Wonder),
+            _ => None,
+        }
+    }
+
+    /// Maps authentic `EMPIRES.DAT VER 3.7` unit IDs from `.SCN` player object lists.
+    const fn scn_unit_kind(id: u16) -> Option<UnitKind> {
+        match id {
+            83 | 119 | 120 | 122 | 123 | 124 | 251 => Some(UnitKind::Villager),
+            73 => Some(UnitKind::Clubman),
+            74 => Some(UnitKind::Axeman),
+            75..=77 | 282 => Some(UnitKind::Swordsman),
+            4 | 5 => Some(UnitKind::Bowman),
+            6 => Some(UnitKind::CompositeBowman),
+            299 => Some(UnitKind::Scout),
+            37 | 38 | 283 => Some(UnitKind::Cavalry),
+            40 => Some(UnitKind::Chariot),
+            41 => Some(UnitKind::ChariotArcher),
+            39 | 281 => Some(UnitKind::HorseArcher),
+            46 => Some(UnitKind::WarElephant),
+            25 => Some(UnitKind::ElephantArcher),
+            93 | 94 => Some(UnitKind::Hoplite),
+            125 => Some(UnitKind::Priest),
+            35 | 36 | 280 => Some(UnitKind::Catapult),
+            11 | 279 => Some(UnitKind::Ballista),
+            13 | 14 => Some(UnitKind::FishingBoat),
+            15 | 16 => Some(UnitKind::TradeBoat),
+            17 | 18 => Some(UnitKind::TransportShip),
+            19 | 20 => Some(UnitKind::WarGalley),
+            21 => Some(UnitKind::Trireme),
+            250 | 277 => Some(UnitKind::CatapultTrireme),
+            _ => None,
         }
     }
 }

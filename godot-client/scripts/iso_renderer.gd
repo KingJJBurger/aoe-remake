@@ -1056,6 +1056,49 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 	return chunk_dict
 
 
+var _tileedge_rank: PackedByteArray = PackedByteArray()
+
+
+## Builds the exact 256 -> 0..46 TILEEDGE.DAT neighbor-mask reduction table (docs/cd/darstellung.md §4.2).
+func _ensure_tileedge_rank() -> void:
+	if _tileedge_rank.size() == 256:
+		return
+	_tileedge_rank.resize(256)
+	var valid_idx: Dictionary = {}
+	var rank_val := 0
+	for m in range(256):
+		var r := m
+		if (r & 128) != 0: r &= ~9
+		if (r & 64) != 0: r &= ~12
+		if (r & 32) != 0: r &= ~6
+		if (r & 16) != 0: r &= ~3
+		if r == m:
+			valid_idx[m] = rank_val
+			rank_val += 1
+	for m in range(256):
+		var r := m
+		if (r & 128) != 0: r &= ~9
+		if (r & 64) != 0: r &= ~12
+		if (r & 32) != 0: r &= ~6
+		if (r & 16) != 0: r &= ~3
+		_tileedge_rank[m] = int(valid_idx.get(r, 0))
+
+
+## Computes the exact TILEEDGE.DAT 8-neighbor bitmask (verified pixel-for-pixel from INTERFAC.DRS #50800)
+## of neighbors whose fog value is strictly less than `threshold` (e.g. `1` for shroud, `2` for explored).
+func _fog_edge_mask(tx: int, ty: int, threshold: int) -> int:
+	var m := 0
+	if _fog_at(tx - 1, ty) < threshold: m |= 128     # NW edge
+	if _fog_at(tx, ty - 1) < threshold: m |= 64      # NE edge
+	if _fog_at(tx + 1, ty) < threshold: m |= 32      # SE edge
+	if _fog_at(tx, ty + 1) < threshold: m |= 16      # SW edge
+	if _fog_at(tx - 1, ty - 1) < threshold: m |= 8   # N tip
+	if _fog_at(tx + 1, ty - 1) < threshold: m |= 4   # E tip
+	if _fog_at(tx + 1, ty + 1) < threshold: m |= 2   # S tip
+	if _fog_at(tx - 1, ty + 1) < threshold: m |= 1   # W tip
+	return m
+
+
 func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
 	var key := Vector2i(cx, cy)
 	var b := _chunk_bounds(cx, cy)
@@ -1064,11 +1107,12 @@ func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
 	var cw: int = b["cw"]
 	var ch: int = b["ch"]
 
-	# Super fast checksum over this chunk's <= 256 fog bytes
+	# Super fast checksum over this chunk's <= 256 fog bytes + 1-tile border for seamless 47-mask TILEEDGE seams
 	var h: int = 17
 	var vis_cnt := 0
 	var unexp_cnt := 0
 	var total := cw * ch
+	var border_has_darker := false
 	if fog_grid.is_empty():
 		vis_cnt = total
 	else:
@@ -1081,12 +1125,27 @@ func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
 					vis_cnt += 1
 				elif fv == 0:
 					unexp_cnt += 1
+		# Hash 1-tile outer perimeter so adjacent chunk fog/shroud transitions trigger clean TILEEDGE updates
+		for bx in range(x0 - 1, x0 + cw + 1):
+			var ft := _fog_at(bx, y0 - 1)
+			var fb := _fog_at(bx, y0 + ch)
+			h = ((h * 31) + ft) & 0x7FFFFFFF
+			h = ((h * 31) + fb) & 0x7FFFFFFF
+			if ft < 2 or fb < 2:
+				border_has_darker = true
+		for by in range(y0, y0 + ch):
+			var fl := _fog_at(x0 - 1, by)
+			var fr := _fog_at(x0 + cw, by)
+			h = ((h * 31) + fl) & 0x7FFFFFFF
+			h = ((h * 31) + fr) & 0x7FFFFFFF
+			if fl < 2 or fr < 2:
+				border_has_darker = true
 
 	var existing: Dictionary = _fog_chunks.get(key, {})
 	if not existing.is_empty() and int(existing["hash"]) == h:
 		return existing
 
-	if vis_cnt == total:
+	if vis_cnt == total and not border_has_darker:
 		var clear_entry := {"hash": h, "mode": "clear"}
 		_fog_chunks[key] = clear_entry
 		return clear_entry
@@ -1110,6 +1169,14 @@ func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
 		return solid_entry
 
 	_ensure_fog_stamps()
+	_ensure_tileedge_rank()
+	var te_shroud_dict: Dictionary = theme_loader.get_tileedge_atlas("shroud") if theme_loader.is_original() else {}
+	var te_fog_dict: Dictionary = theme_loader.get_tileedge_atlas("fog") if theme_loader.is_original() else {}
+	var te_shroud_img: Image = te_shroud_dict.get("image", null)
+	var te_fog_img: Image = te_fog_dict.get("image", null)
+	var te_cw: int = int(te_shroud_dict.get("cell_w", 65))
+	var te_ch: int = int(te_shroud_dict.get("cell_h", 33))
+
 	var img: Image = existing.get("img", null)
 	if img == null or img.get_width() != b["w"] or img.get_height() != b["h"]:
 		img = Image.create(b["w"], b["h"], false, Image.FORMAT_RGBA8)
@@ -1120,14 +1187,12 @@ func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
 	var shr_stamp_r := Rect2i(0, 0, 67, 35)
 	var deferred_shroud: Array[Vector2i] = []
 
-	# Pass 1: Explored tiles (fv == 1) using exact disjoint 64x32 C++ blend_rect (100x faster, ZERO 1px seams!)
+	# Pass 1: Explored tiles (fv == 1) + authentic 47-mask TILEEDGE.DAT fog/shroud transitions on visible/explored tiles!
 	for ly in range(ch):
 		var ty := y0 + ly
 		var row_off := ty * map_width + x0
 		for lx in range(cw):
 			var fv: int = fog_grid[row_off + lx]
-			if fv == 2:
-				continue
 			if fv == 0:
 				deferred_shroud.append(Vector2i(lx, ly))
 				continue
@@ -1141,15 +1206,34 @@ func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
 			var is_sloped := (not video_fast_slopes) and (absf(hN - hE) > 0.01 or absf(hN - hS) > 0.01 or absf(hN - hW) > 0.01)
 			var cx_px := (tx - ty) * int(HALF_W) - origin.x
 			var base_y := (tx + ty) * int(HALF_H) - origin.y
-			if is_sloped:
-				var pN := Vector2(float(cx_px), float(base_y) - 16.0 - hN * ELEV_STEP)
-				var pE := Vector2(float(cx_px) + 32.0, float(base_y) - hE * ELEV_STEP)
-				var pS := Vector2(float(cx_px), float(base_y) + 16.0 - hS * ELEV_STEP)
-				var pW := Vector2(float(cx_px) - 32.0, float(base_y) - hW * ELEV_STEP)
-				_fill_fog_quad_into_image(img, pN, pE, pS, pW, exp_col, 0.5, absf(hN - hS) > absf(hW - hE))
-			else:
+			if fv == 1:
+				if is_sloped:
+					var pN := Vector2(float(cx_px), float(base_y) - 16.0 - hN * ELEV_STEP)
+					var pE := Vector2(float(cx_px) + 32.0, float(base_y) - hE * ELEV_STEP)
+					var pS := Vector2(float(cx_px), float(base_y) + 16.0 - hS * ELEV_STEP)
+					var pW := Vector2(float(cx_px) - 32.0, float(base_y) - hW * ELEV_STEP)
+					_fill_fog_quad_into_image(img, pN, pE, pS, pW, exp_col, 0.5, absf(hN - hS) > absf(hW - hE))
+				else:
+					var cy_px := base_y - int(round(hN * ELEV_STEP))
+					img.blend_rect(_fog_explored_img, exp_stamp_r, Vector2i(cx_px - 32, cy_px - 16))
+					if te_shroud_img != null:
+						var sm := _fog_edge_mask(tx, ty, 1)
+						if sm != 0:
+							var spair := int(_tileedge_rank[sm])
+							img.blend_rect(te_shroud_img, Rect2i(spair * te_cw, 0, te_cw, te_ch), Vector2i(cx_px - 32, cy_px - 16))
+			elif not is_sloped and (te_fog_img != null or te_shroud_img != null):
+				# Visible tile (fv == 2): apply organic 47-mask TILEEDGE fog/shroud edge from darker neighbors
 				var cy_px := base_y - int(round(hN * ELEV_STEP))
-				img.blend_rect(_fog_explored_img, exp_stamp_r, Vector2i(cx_px - 32, cy_px - 16))
+				if te_fog_img != null:
+					var fm := _fog_edge_mask(tx, ty, 2)
+					if fm != 0:
+						var fpair := int(_tileedge_rank[fm])
+						img.blend_rect(te_fog_img, Rect2i(fpair * te_cw, 0, te_cw, te_ch), Vector2i(cx_px - 32, cy_px - 16))
+				if te_shroud_img != null:
+					var sm2 := _fog_edge_mask(tx, ty, 1)
+					if sm2 != 0:
+						var spair2 := int(_tileedge_rank[sm2])
+						img.blend_rect(te_shroud_img, Rect2i(spair2 * te_cw, 0, te_cw, te_ch), Vector2i(cx_px - 32, cy_px - 16))
 
 	# Pass 2: Unexplored solid black shroud (fv == 0) stamped on top so black shroud cleanly seals edges!
 	for dpos in deferred_shroud:

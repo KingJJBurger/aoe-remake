@@ -1734,6 +1734,40 @@ def main() -> None:
             meta_fx["file"] = f"fx/fx_{fx_key}.png"
             manifest["fx"][fx_key] = meta_fx
 
+    # 4b. Authentic 1997 TILEEDGE.DAT (INTERFAC.DRS #50800): 47 reduced neighbor-mask shroud & fog edge strips!
+    te_blob = interfac.get(50800)
+    if te_blob and len(te_blob) >= 68:
+        f0_off = struct.unpack_from("<I", te_blob, 0)[0]
+        cw_te, ch_te = 65, 33
+        shroud_strip = Image.new("RGBA", (47 * cw_te, ch_te), (0, 0, 0, 0))
+        fog_strip = Image.new("RGBA", (47 * cw_te, ch_te), (0, 0, 0, 0))
+        sh_px = shroud_strip.load()
+        fg_px = fog_strip.load()
+        for pair_i in range(47):
+            _p0, p1 = struct.unpack_from("<II", te_blob, f0_off + pair_i * 8)
+            if p1 == 0 or p1 >= len(te_blob):
+                continue
+            q = p1
+            ox = pair_i * cw_te
+            while q + 3 <= len(te_blob):
+                yy, lx, rx = te_blob[q], te_blob[q + 1], te_blob[q + 2]
+                if yy == 255 and lx == 255 and rx == 255:
+                    break
+                if 0 <= yy < ch_te:
+                    for xx in range(max(0, lx), min(cw_te, rx + 1)):
+                        sh_px[ox + xx, yy] = (5, 8, 13, 255)
+                        fg_px[ox + xx, yy] = (13, 20, 36, 118)
+                q += 3
+        shroud_strip.save(fx_dir / "fx_tileedge_shroud.png", "PNG")
+        fog_strip.save(fx_dir / "fx_tileedge_fog.png", "PNG")
+        manifest["tileedge"] = {
+            "shroud": "fx/fx_tileedge_shroud.png",
+            "fog": "fx/fx_tileedge_fog.png",
+            "count": 47,
+            "cell_w": cw_te,
+            "cell_h": ch_te,
+        }
+
     # 5. All Animated 5-Direction (8-Way) Units, Villager Roles, 6 Villager Carry Sheets, 5 Naval Ships, Wildlife & Rolling Artifacts!
     print("==> Extracting full 5-direction (8-way) animated sprite sheets (incl. Villager Roles, 6 Carry Sheets, Wildlife & Rolling Artifacts)...")
     # Format: stem -> (idle_slp, walk_slp, act_slp, die_slp, tint_or_None)

@@ -801,6 +801,20 @@ impl AoeGameBridge {
     }
 
     #[func]
+    fn issue_set_trade_resource(&mut self, boat_ids: PackedInt32Array, resource_idx: i32) {
+        let ids: Vec<u32> = boat_ids.as_slice().iter().map(|&v| v as u32).collect();
+        let resource = match resource_idx {
+            0 => ResourceKind::Food,
+            2 => ResourceKind::Stone,
+            _ => ResourceKind::Wood,
+        };
+        self.dispatch_command(PlayerCommand::SetTradeResource {
+            boat_ids: ids,
+            resource,
+        });
+    }
+
+    #[func]
     fn issue_load_transport(&mut self, unit_ids: PackedInt32Array, transport_id: i32) {
         let ids: Vec<u32> = unit_ids.as_slice().iter().map(|&v| v as u32).collect();
         self.dispatch_command(PlayerCommand::LoadTransport {

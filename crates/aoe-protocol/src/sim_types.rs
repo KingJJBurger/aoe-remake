@@ -381,6 +381,11 @@ pub enum PlayerCommand {
         boat_ids: Vec<EntityId>,
         dock_id: EntityId,
     },
+    /// Choose which cargo resource (`Wood`, `Food`, or `Stone`) selected Trade Boats exchange for Gold.
+    SetTradeResource {
+        boat_ids: Vec<EntityId>,
+        resource: ResourceKind,
+    },
     /// Order land units to board a friendly Transport Ship.
     LoadTransport {
         unit_ids: Vec<EntityId>,

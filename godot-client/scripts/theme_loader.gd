@@ -559,6 +559,34 @@ func get_shallows_overlay() -> Dictionary:
 	return entry
 
 
+## Returns raw 47-frame Image strip for Original 1997 TILEEDGE.DAT (INTERFAC.DRS #50800) shroud/fog edges.
+func get_tileedge_atlas(kind: String) -> Dictionary:
+	var key := "tileedge_" + kind
+	if _atlas_cache.has(key):
+		return _atlas_cache[key]
+	if active_theme != THEME_ORIGINAL or original_assets_root.is_empty():
+		return {}
+	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
+	var meta: Dictionary = manifest.get("tileedge", {})
+	if meta.is_empty() or not meta.has(kind):
+		_atlas_cache[key] = {}
+		return {}
+	var img := _load_png_image(original_assets_root + str(meta.get(kind, "")))
+	if img == null:
+		_atlas_cache[key] = {}
+		return {}
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	var entry := {
+		"image": img,
+		"cell_w": int(meta.get("cell_w", 65)),
+		"cell_h": int(meta.get("cell_h", 33)),
+		"count": int(meta.get("count", 47)),
+	}
+	_atlas_cache[key] = entry
+	return entry
+
+
 ## Returns an animated horizontal FX strip (`fire_small`, `fire_med`, `fire_large`, `smoke`, `rally_flag`, `move_click`, etc.).
 func get_fx_strip(fx_key: String) -> Dictionary:
 	if _fx_cache.has(fx_key):

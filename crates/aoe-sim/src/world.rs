@@ -26,9 +26,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::ai::compute_ai_commands;
 use crate::data::{
-    accepts_dropoff, bonus_damage_vs_unit, building_stats, can_train, civ_allows_unit,
-    civ_attack_cooldown, civ_building_cost, civ_unit_cost, civ_unit_max_hp, civ_unit_speed,
-    damage_vs_building, next_age, unit_display_name, unit_stats, unit_upgrade_bonuses,
+    accepts_dropoff, building_stats, can_train, civ_allows_unit, civ_attack_cooldown,
+    civ_building_cost, civ_unit_cost, civ_unit_max_hp, civ_unit_speed, damage_vs_building,
+    next_age, resolve_class_damage, unit_accuracy_pct, unit_armor_for_class, unit_attack_classes,
+    unit_base_armor, unit_conversion_resistance, unit_display_name, unit_stats,
+    unit_upgrade_bonuses,
 };
 use crate::entity::{
     Artifact, Building, Corpse, PlayerState, Projectile, ResourceNode, RubbleMarker, Ruin,
@@ -151,10 +153,20 @@ pub struct RenderUnit {
     pub upgrade_tier: u8,
     #[serde(default)]
     pub faith: u16,
+    /// Configured cargo resource for `TradeBoat` Dock-to-Dock routes.
+    #[serde(default = "default_render_trade_res")]
+    pub trade_resource: ResourceKind,
+    /// Onboard gold currently carried back to home dock by a `TradeBoat`.
+    #[serde(default)]
+    pub trade_gold: u32,
     #[serde(default)]
     pub attack_elapsed_ms: u32,
     #[serde(default)]
     pub attack_cooldown_ms: u32,
+}
+
+const fn default_render_trade_res() -> ResourceKind {
+    ResourceKind::Wood
 }
 
 /// Read-only render record for a fading fallen unit playing its death animation.
@@ -652,7 +664,11 @@ impl SimWorld {
         }
 
         if let Some(template) = scenario {
-            template.populate(&mut world, init.players.iter().map(|p| p.player_id));
+            template.populate(
+                &mut world,
+                init.players.iter().map(|p| p.player_id),
+                init.starting_resources == StartingResources::Default,
+            );
         } else if world.is_nomad() {
             // Nomad mode: generate all wild resources FIRST so scattered villagers never spawn inside forests!
             world.spawn_wild_resources_and_objectives();
@@ -1554,7 +1570,14 @@ impl SimWorld {
         let range_bonus = self.effective_unit_range(owner, kind).raw()
             - unit_stats(kind).range.raw()
             - upgrade.range_milli_bonus;
+        let scout_age_los = if kind == UnitKind::Scout {
+            // EMPIRES.DAT effects 95/96/97: Scout gets +2 LOS on Tool, Bronze, and Iron Age!
+            (p.age as u8) * 2
+        } else {
+            0
+        };
         base + upgrade.los_bonus
+            + scout_age_los
             + (range_bonus.max(0) / 1000) as u8
             + if p.civ == CivilizationId::Macedonian {
                 2
@@ -1646,6 +1669,7 @@ impl SimWorld {
                 passengers: Vec::new(),
                 medusa_stage: 0,
                 faith: 1_000,
+                trade_resource: ResourceKind::Wood,
             },
         );
         id
@@ -2343,16 +2367,43 @@ impl SimWorld {
                         && u.owner == player_id
                         && u.kind == UnitKind::TradeBoat
                     {
+                        let trade_res = u.trade_resource;
+                        let mut loaded_cargo = 0u32;
+                        if let Some(p) = self.players.get_mut(&player_id) {
+                            let stock = match trade_res {
+                                ResourceKind::Food => &mut p.food,
+                                ResourceKind::Stone => &mut p.stone,
+                                ResourceKind::Wood | ResourceKind::Gold => &mut p.wood,
+                            };
+                            if *stock >= 20 {
+                                *stock -= 20;
+                                loaded_cargo = 20;
+                            }
+                        }
                         let path = self.map.find_path_mode(u.pos.to_tile(), dock_tile, true);
                         if let Some(u_mut) = self.units.get_mut(&bid) {
                             u_mut.order = UnitOrder::TradeDock {
                                 home_dock_id: home_id,
                                 target_dock_id: *dock_id,
                                 carrying_gold: 0,
+                                carrying_cargo: loaded_cargo,
                                 going_to_target: true,
                             };
                             u_mut.path = path;
                         }
+                    }
+                }
+            }
+            PlayerCommand::SetTradeResource { boat_ids, resource } => {
+                if *resource == ResourceKind::Gold {
+                    return;
+                }
+                for &bid in boat_ids {
+                    if let Some(u) = self.units.get_mut(&bid)
+                        && u.owner == player_id
+                        && u.kind == UnitKind::TradeBoat
+                    {
+                        u.trade_resource = *resource;
                     }
                 }
             }
@@ -2464,7 +2515,17 @@ impl SimWorld {
                 target_id,
             } => {
                 let (is_enemy, target_tile) = if let Some(tu) = self.units.get(target_id) {
-                    (self.are_enemies(player_id, tu.owner), tu.pos.to_tile())
+                    let enemy = self.are_enemies(player_id, tu.owner);
+                    if enemy && tu.kind == UnitKind::Priest {
+                        let has_mono = self
+                            .players
+                            .get(&player_id)
+                            .is_some_and(|p| p.has_tech(TechId::Monotheism));
+                        if !has_mono {
+                            return;
+                        }
+                    }
+                    (enemy, tu.pos.to_tile())
                 } else if let Some(tb) = self.buildings.get(target_id) {
                     let has_mono = self
                         .players
@@ -3754,7 +3815,7 @@ impl SimWorld {
                             + i32::from(p.has_tech(TechId::IronShield))
                             + i32::from(p.has_tech(TechId::TowerShield))
                     }
-                    _ => 0,
+                    _ => unit_base_armor(kind),
                 };
             }
             let line = match kind {
@@ -4302,6 +4363,7 @@ impl SimWorld {
                     home_dock_id,
                     target_dock_id,
                     carrying_gold,
+                    carrying_cargo,
                     going_to_target,
                 } => {
                     let dest_id = if going_to_target {
@@ -4331,36 +4393,29 @@ impl SimWorld {
                         Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
                         next_unit.anim_state = UnitAnimState::Walk;
                     } else if going_to_target {
-                        // Authentic AoE 1 Dock-to-Dock trade: exchange 20 Wood/Food/Stone (from largest stock >= 20)
-                        // for distance-scaled Gold (MerchantShip +20%, Palmyran +20%; still yields base gold if stockpile empty)
+                        // Authentic AoE 1 Dock-to-Dock trade: exchange loaded cargo (20 Wood/Food/Stone)
+                        // for distance-scaled Gold (MerchantShip +20%, Palmyran +20%)!
                         let home_pos = self
                             .buildings
                             .get(&home_dock_id)
                             .map_or(next_unit.pos, Building::center);
                         let dist_tiles = (home_pos.distance(d_center).raw() / 1000).clamp(6, 120);
-                        let mut exchanged_cargo = false;
-                        if let Some(p) = self.players.get_mut(&next_unit.owner) {
-                            let best_res = [
-                                (ResourceKind::Wood, p.wood),
-                                (ResourceKind::Food, p.food),
-                                (ResourceKind::Stone, p.stone),
-                            ]
-                            .into_iter()
-                            .max_by_key(|&(_, amt)| amt);
-                            if let Some((rk, amt)) = best_res
-                                && amt >= 20
-                            {
-                                match rk {
-                                    ResourceKind::Wood => p.wood -= 20,
-                                    ResourceKind::Food => p.food -= 20,
-                                    ResourceKind::Stone => p.stone -= 20,
-                                    ResourceKind::Gold => {}
-                                }
-                                exchanged_cargo = true;
+                        let mut cargo = carrying_cargo;
+                        if cargo == 0
+                            && let Some(p) = self.players.get_mut(&next_unit.owner)
+                        {
+                            let stock = match next_unit.trade_resource {
+                                ResourceKind::Food => &mut p.food,
+                                ResourceKind::Stone => &mut p.stone,
+                                ResourceKind::Wood | ResourceKind::Gold => &mut p.wood,
+                            };
+                            if *stock >= 20 {
+                                *stock -= 20;
+                                cargo = 20;
                             }
                         }
-                        let mut gold_yield = if exchanged_cargo {
-                            (dist_tiles as u32 * 3 / 2 + 10).clamp(20, 140)
+                        let mut gold_yield = if cargo > 0 {
+                            (dist_tiles as u32 * 3 / 2 + 12).clamp(22, 145)
                         } else {
                             (dist_tiles as u32).clamp(10, 75)
                         };
@@ -4376,6 +4431,7 @@ impl SimWorld {
                             home_dock_id,
                             target_dock_id,
                             carrying_gold: gold_yield,
+                            carrying_cargo: 0,
                             going_to_target: false,
                         };
                         next_unit.path = self.map.find_path_mode(
@@ -4394,6 +4450,19 @@ impl SimWorld {
                                 Some(next_unit.owner),
                             ));
                         }
+                        // Load next outbound 20-unit cargo from home dock stockpile for the new leg
+                        let mut next_cargo = 0u32;
+                        if let Some(p) = self.players.get_mut(&next_unit.owner) {
+                            let stock = match next_unit.trade_resource {
+                                ResourceKind::Food => &mut p.food,
+                                ResourceKind::Stone => &mut p.stone,
+                                ResourceKind::Wood | ResourceKind::Gold => &mut p.wood,
+                            };
+                            if *stock >= 20 {
+                                *stock -= 20;
+                                next_cargo = 20;
+                            }
+                        }
                         let target_pos = self
                             .buildings
                             .get(&target_dock_id)
@@ -4402,6 +4471,7 @@ impl SimWorld {
                             home_dock_id,
                             target_dock_id,
                             carrying_gold: 0,
+                            carrying_cargo: next_cargo,
                             going_to_target: true,
                         };
                         next_unit.path = self.map.find_path_mode(
@@ -4602,14 +4672,26 @@ impl SimWorld {
                                     } else {
                                         4
                                     };
+                                let hit_roll = self.rng.next_u32() % 100;
+                                let hit = hit_roll < unit_accuracy_pct(UnitKind::Villager);
+                                let aim_res_pos = if hit {
+                                    res_pos
+                                } else {
+                                    let ox = i64::from(self.rng.next_u32() % 900) - 450;
+                                    let oy = i64::from(self.rng.next_u32() % 900) - 450;
+                                    FixedVec2::new(
+                                        Fixed::from_milli(res_pos.x.raw() + ox),
+                                        Fixed::from_milli(res_pos.y.raw() + oy),
+                                    )
+                                };
                                 projectile_spawns.push((
                                     next_unit.owner,
                                     UnitKind::Villager,
                                     ProjectileKind::Spear,
                                     next_unit.pos,
                                     resource_id,
-                                    res_pos,
-                                    spear_dmg,
+                                    aim_res_pos,
+                                    if hit { spear_dmg } else { 0 },
                                     0,
                                 ));
                                 next_unit.action_timer = 22;
@@ -4978,16 +5060,24 @@ impl SimWorld {
                     mut progress,
                 } => {
                     let target_info = if let Some(t) = self.units.get(&target_id) {
-                        let resistant = self
+                        let has_mono = self
                             .players
-                            .get(&t.owner)
-                            .is_some_and(|p| p.civ == CivilizationId::Macedonian);
-                        Some((
-                            t.pos,
-                            self.are_enemies(next_unit.owner, t.owner),
-                            resistant,
-                            false,
-                        ))
+                            .get(&next_unit.owner)
+                            .is_some_and(|p| p.has_tech(TechId::Monotheism));
+                        if t.kind == UnitKind::Priest && !has_mono {
+                            None
+                        } else {
+                            let resistant = self
+                                .players
+                                .get(&t.owner)
+                                .is_some_and(|p| p.civ == CivilizationId::Macedonian);
+                            Some((
+                                t.pos,
+                                self.are_enemies(next_unit.owner, t.owner),
+                                resistant,
+                                unit_conversion_resistance(t.kind),
+                            ))
+                        }
                     } else if let Some(b) = self.buildings.get(&target_id) {
                         let has_mono = self
                             .players
@@ -5000,7 +5090,7 @@ impl SimWorld {
                                 b.center(),
                                 self.are_enemies(next_unit.owner, b.owner),
                                 false,
-                                true,
+                                2,
                             ))
                         } else {
                             None
@@ -5008,7 +5098,7 @@ impl SimWorld {
                     } else {
                         None
                     };
-                    let Some((tpos, still_enemy, macedonian_resist, is_building)) = target_info
+                    let Some((tpos, still_enemy, macedonian_resist, class_resist)) = target_info
                     else {
                         next_unit.order = UnitOrder::Idle;
                         next_unit.anim_state = UnitAnimState::Idle;
@@ -5035,12 +5125,13 @@ impl SimWorld {
                                 ));
                             }
                             progress += 1;
-                            let mut threshold: u16 = if self
+                            // Authentic 1997 AoE 1 Priest Conversion: per-class resistance + min/max stochastic window (33% roll / 20 ticks)!
+                            let mut min_ticks: u32 = if self
                                 .players
                                 .get(&next_unit.owner)
                                 .is_some_and(|p| p.has_tech(TechId::Medicine))
                             {
-                                55
+                                56
                             } else {
                                 80
                             };
@@ -5049,15 +5140,22 @@ impl SimWorld {
                                 .get(&next_unit.owner)
                                 .is_some_and(|p| p.has_tech(TechId::Astrology))
                             {
-                                threshold = (u32::from(threshold) * 70 / 100).max(20) as u16;
+                                min_ticks = (min_ticks * 70 / 100).max(20);
                             }
-                            if is_building {
-                                threshold += 50;
-                            }
+                            min_ticks = min_ticks.saturating_mul(u32::from(class_resist.max(1)));
                             if macedonian_resist {
-                                threshold *= 2;
+                                min_ticks = min_ticks.saturating_mul(4);
                             }
-                            if progress >= threshold {
+                            let min_t = min_ticks.min(600) as u16;
+                            let max_t = ((u32::from(min_t) * 5) / 2).min(900) as u16;
+                            let converted = if progress >= max_t {
+                                true
+                            } else if progress >= min_t && (progress - min_t).is_multiple_of(20) {
+                                (self.rng.next_u32() % 100) < unit_accuracy_pct(UnitKind::Priest)
+                            } else {
+                                false
+                            };
+                            if converted {
                                 convert_events.push((target_id, next_unit.owner, tpos.to_tile()));
                                 next_unit.faith = 0;
                                 next_unit.order = UnitOrder::Idle;
@@ -5342,6 +5440,35 @@ impl SimWorld {
                         Fixed::from_milli((target_pos.x.raw() + lead_x).clamp(100, max_x)),
                         Fixed::from_milli((target_pos.y.raw() + lead_y).clamp(100, max_y)),
                     );
+                }
+            }
+            // Authentic long-range dispersion for volleys (> 4 tiles) without Ballistics on moving/distant units
+            if !target_is_building
+                && !is_guided_cheat
+                && matches!(
+                    kind,
+                    ProjectileKind::Arrow | ProjectileKind::Bolt | ProjectileKind::Boulder
+                )
+            {
+                let dist_milli = start.distance(target_pos).raw();
+                if dist_milli > 4_000 {
+                    let spread_base = ((dist_milli - 4_000) / 25).min(360);
+                    let spread = if has_ballistics {
+                        spread_base / 3
+                    } else {
+                        spread_base
+                    };
+                    if spread > 10 {
+                        let span = (spread * 2 + 1) as u32;
+                        let jx = i64::from(self.rng.next_u32() % span) - spread;
+                        let jy = i64::from(self.rng.next_u32() % span) - spread;
+                        let max_x = i64::from(self.map.width) * 1000 - 100;
+                        let max_y = i64::from(self.map.height) * 1000 - 100;
+                        aim_pos = FixedVec2::new(
+                            Fixed::from_milli((aim_pos.x.raw() + jx).clamp(100, max_x)),
+                            Fixed::from_milli((aim_pos.y.raw() + jy).clamp(100, max_y)),
+                        );
+                    }
                 }
             }
             let ballistic_aim = target_is_building || is_guided_cheat;
@@ -5679,20 +5806,28 @@ impl SimWorld {
         }
 
         for (target_id, attacker_owner, attacker_kind, raw_damage, hit_tile) in all_hits {
+            if raw_damage <= 0 {
+                continue;
+            }
             if let Some((victim_owner, victim_kind)) =
                 self.units.get(&target_id).map(|u| (u.owner, u.kind))
             {
                 if self.players.get(&victim_owner).is_some_and(|p| p.god_mode) {
                     continue;
                 }
-                let armor = self.effective_unit_armor(
-                    victim_owner,
-                    victim_kind,
-                    unit_stats(attacker_kind).projectile.is_some()
-                        && attacker_kind != UnitKind::Catapult,
+                let siegecraft = self
+                    .players
+                    .get(&attacker_owner)
+                    .is_some_and(|p| p.has_tech(TechId::Siegecraft));
+                let melee_arm = self.effective_unit_armor(victim_owner, victim_kind, false);
+                let pierce_arm = self.effective_unit_armor(victim_owner, victim_kind, true);
+                let attacks = unit_attack_classes(attacker_kind, raw_damage, siegecraft);
+                let dmg = resolve_class_damage(
+                    attacks,
+                    |cls| unit_armor_for_class(victim_kind, cls, melee_arm, pierce_arm),
+                    1,
+                    1,
                 );
-                let bonus = bonus_damage_vs_unit(attacker_kind, victim_kind);
-                let dmg = (raw_damage + bonus - armor).max(1);
                 if attacker_owner != victim_owner {
                     let should_alarm = self
                         .last_under_attack_tick
@@ -6939,6 +7074,11 @@ impl SimWorld {
                         .get(&u.owner)
                         .map_or(0, |p| unit_upgrade_bonuses(u.kind, &p.techs).tier),
                     faith: u.faith,
+                    trade_resource: u.trade_resource,
+                    trade_gold: match u.order {
+                        UnitOrder::TradeDock { carrying_gold, .. } => carrying_gold,
+                        _ => 0,
+                    },
                     attack_elapsed_ms,
                     attack_cooldown_ms,
                 }

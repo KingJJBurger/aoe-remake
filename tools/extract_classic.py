@@ -104,9 +104,14 @@ def scenario(path):
         raise ValueError(f'Missing terrain: {path}')
     terrain = list(raw[start+8:end:3])
     height = list(raw[start+9:end:3])
-    # Nine object lists follow eight player stockpiles of four floats each.
-    pos = end+4+8*16
+    # Nine object lists follow eight player stockpiles of four floats each (Food, Wood, Gold, Stone).
+    stockpiles = []
+    for p_i in range(8):
+        vals = struct.unpack_from('<ffff', raw, end + 4 + p_i * 16)
+        stockpiles.append([max(0, int(round(v))) for v in vals])
+    pos = end + 4 + 8 * 16
     gaia, players = [], []
+    slot_indices = []
     for owner in range(9):
         count, = struct.unpack_from('<I',raw,pos)
         pos += 4
@@ -120,11 +125,47 @@ def scenario(path):
             gaia = objects
         elif any(k in (109,83) for k,x,y in objects):
             players.append(objects)
+            slot_indices.append(owner - 1)
+    # Parse footer player blocks (docs/cd/spieler.md): diplomacy (9 int32) and initial camera (F12, F16)
+    diplomacy = []
+    cameras = []
+    try:
+        p_foot = pos + 4  # u32 player count (=9)
+        for p_i in range(8):
+            if p_foot + 80 > len(raw):
+                break
+            cam_x, cam_y = struct.unpack_from('<ff', raw, p_foot + 12)
+            # 9 int32 diplomacy relations at offset +36 (0=Gaia, 1=Self, 2=Ally, 3=Enemy, 4=Neutral)
+            rels = list(struct.unpack_from('<9i', raw, p_foot + 36))
+            extra_cnt, = struct.unpack_from('<I', raw, p_foot + 76)
+            cameras.append([round(cam_x, 2), round(cam_y, 2)])
+            diplomacy.append([r for r in rels[1:9]])
+            p_foot += 89 + extra_cnt * 44
+    except struct.error:
+        diplomacy = []
+        cameras = []
     if limit:
-        players = players[:int(limit[1])]
+        nlim = int(limit[1])
+        players = players[:nlim]
+        slot_indices = slot_indices[:nlim]
     if not 2 <= len(players) <= 8:
         raise ValueError((path, len(players)))
-    return title, dict(side=side, terrain=terrain, height=height, gaia=gaia, players=players), dict(
+    player_stockpiles = [stockpiles[i] for i in slot_indices if i < len(stockpiles)]
+    player_diplomacy = [
+        [diplomacy[i][j] if j < len(diplomacy[i]) else 3 for j in slot_indices]
+        for i in slot_indices
+    ] if len(diplomacy) >= max(slot_indices, default=0) + 1 else []
+    player_cameras = [cameras[i] for i in slot_indices if i < len(cameras)]
+    return title, dict(
+        side=side,
+        terrain=terrain,
+        height=height,
+        gaia=gaia,
+        players=players,
+        stockpiles=player_stockpiles,
+        diplomacy=player_diplomacy,
+        cameras=player_cameras,
+    ), dict(
         header=base64.b64encode(blob[:offset]).decode(),
         body=base64.b64encode(zlib.compress(raw)).decode(), size=len(raw), start=start+8)
 
@@ -153,7 +194,7 @@ def extract():
 
 def import_scenario(path, folder):
     title, data, source = scenario(path)
-    if (data['side'] not in (120, 144, 200) or len(data['gaia']) > 2 * data['side']**2
+    if (data['side'] not in (48, 72, 96, 120, 144, 200) or len(data['gaia']) > 2 * data['side']**2
             or any(len(group) > 1000 for group in data['players'])):
         raise ValueError('Unsupported dimensions or object count')
     folder.mkdir(parents=True, exist_ok=True)

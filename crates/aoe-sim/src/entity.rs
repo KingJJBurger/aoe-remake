@@ -39,6 +39,8 @@ pub enum UnitOrder {
         home_dock_id: EntityId,
         target_dock_id: EntityId,
         carrying_gold: u32,
+        #[serde(default)]
+        carrying_cargo: u32,
         going_to_target: bool,
     },
     BoardTransport {
@@ -97,10 +99,17 @@ pub struct Unit {
     /// Priest Faith meter (`0..=1000`, 1000 = ready to convert; recharges faster with Fanaticism).
     #[serde(default = "default_priest_faith")]
     pub faith: u16,
+    /// Resource type traded by a `TradeBoat` (authentic 1997 Dock trade: Wood, Food, or Stone -> Gold).
+    #[serde(default = "default_trade_resource")]
+    pub trade_resource: ResourceKind,
 }
 
 const fn default_priest_faith() -> u16 {
     1_000
+}
+
+const fn default_trade_resource() -> ResourceKind {
+    ResourceKind::Wood
 }
 
 /// Fading fallen unit playing its 0 A.D. death animation before decaying.

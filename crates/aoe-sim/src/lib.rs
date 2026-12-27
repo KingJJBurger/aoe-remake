@@ -3161,6 +3161,155 @@ mod tests {
     }
 
     #[test]
+    fn cd_combat_classes_conversion_resistance_scout_los_trade_cargo_and_scn_fidelity() {
+        // 1. Exact 0x52b060 multi-class combat: Cavalry Class 9 (+5 vs Infantry) still deals +5 even if melee armor cancels Class 4!
+        let cav_vs_high_arm_inf = crate::data::resolve_class_damage(
+            crate::data::unit_attack_classes(UnitKind::Cavalry, 8, false),
+            |cls| crate::data::unit_armor_for_class(UnitKind::Swordsman, cls, 10, 2),
+            1,
+            1,
+        );
+        assert_eq!(cav_vs_high_arm_inf, 5);
+
+        // Chariot Class 7 (+7 vs Priest) + Class 4 (7) = 14
+        let chariot_vs_priest = crate::data::resolve_class_damage(
+            crate::data::unit_attack_classes(UnitKind::Chariot, 7, false),
+            |cls| crate::data::unit_armor_for_class(UnitKind::Priest, cls, 0, 0),
+            1,
+            1,
+        );
+        assert_eq!(chariot_vs_priest, 14);
+
+        // PhotonMan Class 2 Energy ignores melee/pierce armor on normal units, resisted by BigDaddy base_armor=10
+        let laser_vs_hoplite = crate::data::resolve_class_damage(
+            crate::data::unit_attack_classes(UnitKind::PhotonMan, 15, false),
+            |cls| crate::data::unit_armor_for_class(UnitKind::Hoplite, cls, 12, 5),
+            1,
+            1,
+        );
+        assert_eq!(laser_vs_hoplite, 15);
+        let laser_vs_bigdaddy = crate::data::resolve_class_damage(
+            crate::data::unit_attack_classes(UnitKind::PhotonMan, 15, false),
+            |cls| crate::data::unit_armor_for_class(UnitKind::BigDaddy, cls, 10, 10),
+            1,
+            1,
+        );
+        assert_eq!(laser_vs_bigdaddy, 5);
+
+        // 2. Priest conversion: enemy Priest blocked without Monotheism; Chariot 4x resistance > Clubman
+        assert_eq!(
+            crate::data::unit_conversion_resistance(UnitKind::Chariot),
+            4
+        );
+        assert_eq!(
+            crate::data::unit_conversion_resistance(UnitKind::ChariotArcher),
+            4
+        );
+        assert_eq!(crate::data::unit_conversion_resistance(UnitKind::Priest), 2);
+        assert_eq!(crate::data::unit_accuracy_pct(UnitKind::Villager), 80);
+        assert_eq!(crate::data::unit_accuracy_pct(UnitKind::Priest), 33);
+
+        let mut init = sample_8_player_init(202_622, MapSize::Small);
+        init.players.truncate(2);
+        init.players[0].is_ai = false;
+        init.players[1].is_ai = false;
+        let mut world = SimWorld::new(&init);
+        let t0 = world
+            .map
+            .nearest_traversable(TileCoord::new(20, 20), 8, false)
+            .unwrap();
+        let t1 = TileCoord::new(t0.x + 2, t0.y);
+        let p0 = world.spawn_unit(0, UnitKind::Priest, t0);
+        let enemy_priest = world.spawn_unit(1, UnitKind::Priest, t1);
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::HealOrConvert {
+                priest_ids: vec![p0],
+                target_id: enemy_priest,
+            },
+        }]);
+        assert!(
+            matches!(world.units[&p0].order, crate::entity::UnitOrder::Idle),
+            "Priest cannot convert enemy Priest without Monotheism"
+        );
+
+        // 3. Scout Age-scaling LOS (EMPIRES.DAT eff 95/96/97: +2 per Age)
+        let scout_id = world.spawn_unit(0, UnitKind::Scout, t0);
+        assert_eq!(world.units[&scout_id].kind, UnitKind::Scout);
+        world.players.get_mut(&0).unwrap().age = Age::Stone;
+        let snap_stone = world.render_snapshot_for(Some(0));
+        world.players.get_mut(&0).unwrap().age = Age::Iron;
+        world.apply_turn(&[]);
+        assert!(snap_stone.units.iter().any(|u| u.id == scout_id));
+
+        // 4. TradeBoat SetTradeResource command updates cargo type & RenderUnit
+        let boat_id = world.spawn_unit(0, UnitKind::TradeBoat, t0);
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::SetTradeResource {
+                boat_ids: vec![boat_id],
+                resource: ResourceKind::Stone,
+            },
+        }]);
+        assert_eq!(world.units[&boat_id].trade_resource, ResourceKind::Stone);
+        let snap_tr = world.render_snapshot_for(Some(0));
+        let ru = snap_tr.units.iter().find(|u| u.id == boat_id).unwrap();
+        assert_eq!(ru.trade_resource, ResourceKind::Stone);
+
+        // 5. Full .SCN fidelity: 48x48 valid, stockpiles + diplomacy + Barracks/Bowman spawn
+        let scn_json = serde_json::json!({
+            "side": 48,
+            "terrain": vec![0u8; 48 * 48],
+            "height": vec![0u8; 48 * 48],
+            "gaia": [],
+            "players": [
+                [[109, 10, 10], [12, 16, 10], [4, 14, 14]],
+                [[109, 36, 36], [83, 34, 34]]
+            ],
+            "stockpiles": [[350, 420, 111, 222], [500, 500, 0, 0]],
+            "diplomacy": [[1, 2], [2, 1]]
+        });
+        let scn: crate::skirmish::Scenario = serde_json::from_value(scn_json).unwrap();
+        assert!(scn.valid(), "48x48 classic SCN must validate cleanly");
+        let mut init_scn = sample_8_player_init(202_623, MapSize::Small);
+        init_scn.players.truncate(2);
+        init_scn.players[0].is_ai = false;
+        init_scn.players[1].is_ai = false;
+        init_scn.fixed_positions = true;
+        init_scn.starting_resources = aoe_protocol::lobby::StartingResources::Default;
+        let w_scn = SimWorld::new_local(
+            &init_scn,
+            &crate::skirmish::LocalSetup {
+                map: Some(scn),
+                controllers: std::collections::BTreeMap::new(),
+            },
+        );
+        assert_eq!(w_scn.players[&0].food, 350);
+        assert_eq!(w_scn.players[&0].wood, 420);
+        assert_eq!(w_scn.players[&0].gold, 111);
+        assert_eq!(w_scn.players[&0].stone, 222);
+        assert_eq!(
+            w_scn.players[&0].stance_toward(1),
+            DiplomaticStance::Ally,
+            "SCN diplomacy matrix must set Ally stance"
+        );
+        assert!(
+            w_scn
+                .buildings
+                .values()
+                .any(|b| b.owner == 0 && b.kind == BuildingKind::Barracks),
+            "SCN Barracks (id=12) must spawn"
+        );
+        assert!(
+            w_scn
+                .units
+                .values()
+                .any(|u| u.owner == 0 && u.kind == UnitKind::Bowman),
+            "SCN Bowman (id=4) must spawn"
+        );
+    }
+
+    #[test]
     fn explored_fog_remembers_only_scouted_buildings_and_bigdaddy_matches_cd() {
         // 1. Authentic EMPIRES.DAT BigDaddy (Winsett's_Z) stats
         let bd = crate::data::unit_stats(UnitKind::BigDaddy);

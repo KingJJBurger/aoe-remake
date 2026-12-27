@@ -3194,6 +3194,14 @@ func _rebuild_action_panel(force: bool) -> void:
 			ctx = "priest:%d" % renderer.selected_unit_ids.size()
 		elif not _selected_unit_ids_of("TransportShip").is_empty():
 			ctx = "transport:%d" % renderer.selected_unit_ids.size()
+		elif not _selected_unit_ids_of("TradeBoat").is_empty():
+			var tr_res := "Wood"
+			var tr_ids := _selected_unit_ids_of("TradeBoat")
+			for u in _latest_snapshot.get("units", []):
+				if int(u["id"]) == tr_ids[0]:
+					tr_res = str(u.get("trade_resource", "Wood"))
+					break
+			ctx = "trader:%d:%s" % [renderer.selected_unit_ids.size(), tr_res]
 		elif not sel_art.is_empty() and sel_art.size() == renderer.selected_unit_ids.size():
 			ctx = "artifact:%d" % sel_art.size()
 		else:
@@ -3323,6 +3331,23 @@ func _rebuild_action_panel(force: bool) -> void:
 		selection_label.text = "Transportschiff (%d)" % renderer.selected_unit_ids.size()
 		hint_label.text = "Landeinheit wählen & Schiff antippen zum Einsteigen | 'Ausladen' für Küste" if _is_touch_ui else "Landeinheiten rechtsklicken auf Schiff | 'Ausladen' für Küste"
 		_add_action_button("Truppen\nausladen", func() -> void: _command_mode = "unload", "cmd_unload")
+		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: bridge.issue_stop_units(packed_sel), "cmd_stop")
+		if _is_touch_ui:
+			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= _delete_confirm_until_ms else "Löschen"
+			_add_action_button(del_txt, func() -> void: _trigger_delete_selected_with_confirm(), "cmd_delete")
+	elif ctx.begins_with("trader:"):
+		var tr_cur := ctx.split(":")[2] if ctx.split(":").size() > 2 else "Wood"
+		selection_label.text = "Handelsboot (%d)" % renderer.selected_unit_ids.size()
+		hint_label.text = "Tippe fremden/eigenen Hafen für Handelsroute | Fracht wählen" if _is_touch_ui else "Rechtsklick auf fremden oder zweiten eigenen Hafen = Handelsroute | Fracht wählen"
+		_add_action_button(("✓ Holz" if tr_cur == "Wood" else "Holz") + "\nhandeln", func() -> void:
+			bridge.issue_set_trade_resource(packed_sel, 1)
+			_rebuild_action_panel(true), "res_wood", "20 Holz gegen Gold am Zielhafen tauschen (Original 1997)")
+		_add_action_button(("✓ Nahrung" if tr_cur == "Food" else "Nahrung") + "\nhandeln", func() -> void:
+			bridge.issue_set_trade_resource(packed_sel, 0)
+			_rebuild_action_panel(true), "res_food", "20 Nahrung gegen Gold am Zielhafen tauschen (Original 1997)")
+		_add_action_button(("✓ Stein" if tr_cur == "Stone" else "Stein") + "\nhandeln", func() -> void:
+			bridge.issue_set_trade_resource(packed_sel, 2)
+			_rebuild_action_panel(true), "res_stone", "20 Stein gegen Gold am Zielhafen tauschen (Original 1997)")
 		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: bridge.issue_stop_units(packed_sel), "cmd_stop")
 		if _is_touch_ui:
 			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= _delete_confirm_until_ms else "Löschen"
@@ -6858,6 +6883,14 @@ func _refresh_selection_portrait() -> void:
 					var my_t: Array = me_d.get("techs", [])
 					var t_cap := 10 if my_t.has("HeavyTransport") else 5
 					pills.append(["res_pop", "%d/%d" % [int(u.get("passengers", 0)), t_cap], "Passagiere an Bord"])
+				elif ukind == "TradeBoat":
+					var tr_r := str(u.get("trade_resource", "Wood"))
+					var tr_icon := "res_food" if tr_r == "Food" else ("res_stone" if tr_r == "Stone" else "res_wood")
+					var tr_de := "Nahrung" if tr_r == "Food" else ("Stein" if tr_r == "Stone" else "Holz")
+					pills.append([tr_icon, tr_de, "Ausgewählte Handelsfracht (20 Einheiten)"])
+					var tg := int(u.get("trade_gold", 0))
+					if tg > 0:
+						pills.append(["res_gold", "+%d" % tg, "Gold an Bord für Heimathafen"])
 				if sel_cnt > 1:
 					pills.append(["res_pop", "×%d" % sel_cnt, "Ausgewählte Einheiten"])
 				_set_sel_stat_pills(pills)
