@@ -408,6 +408,7 @@ var _orig_bot_left_tex: ImageTexture
 var _orig_bot_mid_tex: ImageTexture
 var _orig_bot_right_tex: ImageTexture
 var _orig_hud_slices_built: bool = false
+var _orig_hud_slices_style: int = -1
 var _last_release_markdown: String = ""
 var _keybindings: Dictionary = {}
 var _keybind_buttons: Dictionary = {}
@@ -1629,6 +1630,10 @@ func _update_hud(snap: Dictionary) -> void:
 					_age_short_label(str(p["age"])), mm, ss,
 				]
 			_refresh_selection_portrait()
+			if theme_loader.is_sandstone_hud():
+				var want_hud_s := theme_loader.resolve_original_hud_style_index(str(p.get("civ", "Greek")), str(p.get("age", "Stone")))
+				if want_hud_s != _orig_hud_slices_style:
+					_apply_hud_theme_styling()
 			if bool(snap.get("finished", false)) or bool(p.get("defeated", false)):
 				banner_label.visible = false
 				_sync_postgame_ui()
@@ -4846,7 +4851,7 @@ func _sync_theme_everywhere() -> void:
 		UiThemeManagerScript.set_toggle_state(_settings_pl_shuffle_btn, audio_mgr.music_shuffle)
 	if _settings_colorblind_btn != null:
 		UiThemeManagerScript.set_toggle_state(_settings_colorblind_btn, _colorblind_mode)
-	var hud_idx := 0 if theme_loader.hud_style == "auto" else (1 if theme_loader.hud_style == "original_1997" else 2)
+	var hud_idx := 0 if theme_loader.hud_style == "auto" else (1 if theme_loader.hud_style == "original_1997" else (2 if theme_loader.hud_style == "original_1997_age" else 3))
 	if _theme_quick_hud_opt != null:
 		_theme_quick_hud_opt.selected = hud_idx
 	if _settings_hud_opt != null:
@@ -7036,18 +7041,27 @@ func _building_kind_to_icon(bkind: String) -> String:
 		_: return "bldg_town_center"
 
 
-func _ensure_orig_hud_slices() -> void:
-	if _orig_hud_slices_built:
+func _current_orig_hud_style_index() -> int:
+	var me := _local_player_dict()
+	var civ_s := str(me.get("civ", "Egyptian")) if not me.is_empty() else "Egyptian"
+	var age_s := str(me.get("age", "Stone")) if not me.is_empty() else "Stone"
+	return theme_loader.resolve_original_hud_style_index(civ_s, age_s)
+
+
+func _ensure_orig_hud_slices(style_idx: int = -1) -> void:
+	var si := _current_orig_hud_style_index() if style_idx < 0 else clampi(style_idx, 0, 3)
+	if _orig_hud_slices_built and _orig_hud_slices_style == si:
 		return
-	var top_tex := theme_loader.get_hud_texture("hud_top_1997")
-	var bot_tex := theme_loader.get_hud_texture("hud_bottom_1997")
+	var top_tex := theme_loader.get_hud_style_texture("top", si)
+	var bot_tex := theme_loader.get_hud_style_texture("bottom", si)
 	if top_tex == null and bot_tex == null:
 		return
 	_orig_hud_slices_built = true
+	_orig_hud_slices_style = si
 	if top_tex != null:
 		var timg := top_tex.get_image()
 		if timg != null and timg.get_width() >= 512:
-			# Right 768px (x=256..1024) of hud_top_1997.png is 100% pure sandstone with ZERO baked-in icons!
+			# Right 768px (x=256..1024) of hud_top_s0..s3.png is 100% pure border texture with ZERO baked-in icons!
 			var sx := mini(256, timg.get_width() - 256)
 			var sw := timg.get_width() - sx
 			var clean_top := timg.get_region(Rect2i(sx, 0, sw, timg.get_height()))
@@ -7059,7 +7073,7 @@ func _ensure_orig_hud_slices() -> void:
 			# Segment 1: Left embossed selection frame (x=0..136)
 			var left_img := bimg.get_region(Rect2i(0, 0, 136, bh))
 			_orig_bot_left_tex = ImageTexture.create_from_image(left_img)
-			# Segment 2: Middle tileable 3-Pharaoh relief (x=136..784)
+			# Segment 2: Middle tileable culture relief (x=136..784)
 			var mid_img := bimg.get_region(Rect2i(136, 0, 648, bh))
 			_orig_bot_mid_tex = ImageTexture.create_from_image(mid_img)
 			# Segment 3: Right Minimap housing (x=784..1024, 240x126) with magenta chroma-key cleaned to dark backing!
@@ -7206,23 +7220,26 @@ func _apply_hud_theme_styling() -> void:
 		top_bar_bg.add_child(_top_bar_tex)
 	var hbox := bottom_bar.get_node_or_null("HBox") as HBoxContainer if bottom_bar != null else null
 	if orig:
-		_ensure_orig_hud_slices()
-		var top_tex: Texture2D = _orig_top_clean_tex if _orig_top_clean_tex != null else theme_loader.get_hud_texture("hud_top_1997")
-		var btn_tex := theme_loader.get_hud_texture("hud_btn_1997")
-		var btn_p_tex := theme_loader.get_hud_texture("hud_btn_1997_pressed")
+		var hud_si := _current_orig_hud_style_index()
+		var is_dark_orig := (hud_si == 2 or hud_si == 3)  # Babylonian Dark Stone & Asian Timber need bright text!
+		_ensure_orig_hud_slices(hud_si)
+		var top_tex: Texture2D = _orig_top_clean_tex if _orig_top_clean_tex != null else theme_loader.get_hud_style_texture("top", hud_si)
+		var btn_tex := theme_loader.get_hud_style_texture("btn", hud_si)
+		var btn_p_tex := theme_loader.get_hud_style_texture("btn_pressed", hud_si)
+		var tex_mod := Color(1.06, 1.05, 1.03, 1.0) if hud_si == 1 else (Color(1.08, 1.06, 1.04, 1.0) if is_dark_orig else Color(1.10, 1.07, 1.02, 1.0))
 		if _top_bar_tex != null:
 			if top_tex != null:
-				# Pure cropped sandstone strip: tile horizontally, stretch vertically -> ZERO stripe lines & ZERO ghost icons!
+				# Pure cropped 1997 strip: tile horizontally, stretch vertically -> ZERO stripe lines & ZERO ghost icons!
 				var top_sb := StyleBoxTexture.new()
 				top_sb.texture = top_tex
 				top_sb.texture_margin_top = 3.0
 				top_sb.texture_margin_bottom = 3.0
 				top_sb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_TILE
 				top_sb.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
-				top_sb.modulate_color = Color(1.10, 1.07, 1.02, 1.0)
+				top_sb.modulate_color = tex_mod
 				_top_bar_tex.add_theme_stylebox_override("panel", top_sb)
 			_top_bar_tex.visible = (top_tex != null)
-		top_bar_bg.color = Color(0.88, 0.79, 0.62, 0.99)
+		top_bar_bg.color = Color(0.22, 0.21, 0.20, 0.99) if hud_si == 2 else (Color(0.42, 0.30, 0.16, 0.99) if hud_si == 3 else (Color(0.80, 0.81, 0.82, 0.99) if hud_si == 1 else Color(0.88, 0.79, 0.62, 0.99)))
 		if hbox != null:
 			hbox.add_theme_constant_override("separation", 0)
 		if _orig_bot_mid_tex != null and _bot_mid_orig_bg != null:
@@ -7233,7 +7250,7 @@ func _apply_hud_theme_styling() -> void:
 		elif _orig_bot_mid_tex != null:
 			var bot_sb := StyleBoxTexture.new()
 			bot_sb.texture = _orig_bot_mid_tex
-			bot_sb.modulate_color = Color(1.10, 1.07, 1.02, 1.0)
+			bot_sb.modulate_color = tex_mod
 			bot_sb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_TILE
 			bot_sb.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
 			bottom_bar.add_theme_stylebox_override("panel", bot_sb)
@@ -7241,19 +7258,21 @@ func _apply_hud_theme_styling() -> void:
 			if _bot_mid_orig_bg != null:
 				_bot_mid_orig_bg.visible = false
 			bottom_bar.add_theme_stylebox_override("panel", _make_card_style(Color(0.88, 0.79, 0.62, 0.99), Color(0.42, 0.30, 0.14, 1.0), 3, 2))
-		# TopBar 4-zone visual separation (carved sandstone recesses for Resources, Age & Clock!)
-		var z_sb_sand := UiThemeManagerScript.make_flat(Color(0.84, 0.74, 0.54, 0.62), Color(0.42, 0.29, 0.13, 0.90), 1, 9, 2, 3)
+		# TopBar 4-zone visual separation matching active 1997 culture/age palette!
+		var z_bg_col := Color(0.14, 0.14, 0.15, 0.72) if hud_si == 2 else (Color(0.24, 0.16, 0.09, 0.68) if hud_si == 3 else (Color(0.76, 0.77, 0.79, 0.62) if hud_si == 1 else Color(0.84, 0.74, 0.54, 0.62)))
+		var z_bd_col := Color(0.54, 0.46, 0.34, 0.90) if is_dark_orig else (Color(0.32, 0.34, 0.38, 0.90) if hud_si == 1 else Color(0.42, 0.29, 0.13, 0.90))
+		var z_sb_sand := UiThemeManagerScript.make_flat(z_bg_col, z_bd_col, 1, 9, 2, 3)
 		for zp in [_top_zone_res, _top_zone_age, _top_zone_clock]:
 			if zp != null:
 				zp.add_theme_stylebox_override("panel", z_sb_sand)
 		if _top_btns_sep != null:
-			_top_btns_sep.color = Color(0.36, 0.24, 0.10, 0.85)
+			_top_btns_sep.color = z_bd_col
 		# Segment 1: Authentic 1997 carved left selection frame wrapping _sel_card_panel pixel-exact inside the recess!
 		if _bot_left_orig_wrap != null:
 			if _orig_bot_left_tex != null:
 				var lsb := StyleBoxTexture.new()
 				lsb.texture = _orig_bot_left_tex
-				lsb.modulate_color = Color(1.10, 1.07, 1.02, 1.0)
+				lsb.modulate_color = tex_mod
 				lsb.texture_margin_left = 8.0
 				lsb.texture_margin_right = 8.0
 				lsb.texture_margin_top = 9.0
@@ -7275,7 +7294,7 @@ func _apply_hud_theme_styling() -> void:
 		# Segment 3: Authentic 1997 right minimap housing (240x126 aspect locked, cutout anchored at exact 12..231, 7..116!)
 		if _minimap_orig_bg != null:
 			_minimap_orig_bg.texture = _orig_bot_right_tex
-			_minimap_orig_bg.modulate = Color(1.10, 1.07, 1.02, 1.0)
+			_minimap_orig_bg.modulate = tex_mod
 			_minimap_orig_bg.visible = (_orig_bot_right_tex != null)
 		if minimap != null:
 			if _orig_bot_right_tex != null:
@@ -7290,11 +7309,14 @@ func _apply_hud_theme_styling() -> void:
 			else:
 				minimap.set_anchors_preset(Control.PRESET_FULL_RECT)
 			minimap.queue_redraw()
+		var orig_txt_col := Color(0.97, 0.93, 0.80) if is_dark_orig else Color(0.05, 0.02, 0.0)
+		var orig_shd_col := Color(0.0, 0.0, 0.0, 0.92) if is_dark_orig else Color(1.0, 0.97, 0.86, 0.90)
+		var orig_out_col := Color(0.04, 0.03, 0.02, 0.90) if is_dark_orig else Color(0.97, 0.92, 0.79, 0.88)
 		for k in _res_val_labels:
 			var rlbl := _res_val_labels[k] as Label
-			rlbl.add_theme_color_override("font_color", Color(0.05, 0.02, 0.0))
-			rlbl.add_theme_color_override("font_shadow_color", Color(1.0, 0.97, 0.86, 0.90))
-			rlbl.add_theme_color_override("font_outline_color", Color(0.97, 0.92, 0.79, 0.88))
+			rlbl.add_theme_color_override("font_color", orig_txt_col)
+			rlbl.add_theme_color_override("font_shadow_color", orig_shd_col)
+			rlbl.add_theme_color_override("font_outline_color", orig_out_col)
 			rlbl.add_theme_constant_override("outline_size", 2)
 			rlbl.add_theme_constant_override("shadow_offset_x", 1)
 			rlbl.add_theme_constant_override("shadow_offset_y", 1)
@@ -7311,9 +7333,9 @@ func _apply_hud_theme_styling() -> void:
 				var hpad := 7 if b == _theme_drop_btn else 11
 				if btn_tex != null:
 					# Authentic 1997 design: hover keeps identical brightness & expands uniformly by +3px on ALL 4 sides!
-					var st_n := UiThemeManagerScript.make_tex(btn_tex, Color(1.10, 1.06, 0.98, 1.0), 4, hpad, 3, 0.0)
-					var st_h := UiThemeManagerScript.make_tex(btn_tex, Color(1.10, 1.06, 0.98, 1.0), 4, hpad, 3, UiThemeManagerScript.HOVER_EXPAND_PX)
-					var st_p := UiThemeManagerScript.make_tex(btn_p_tex if btn_p_tex != null else btn_tex, Color(0.94, 0.88, 0.78, 1.0), 4, hpad, 3, 0.0)
+					var st_n := UiThemeManagerScript.make_tex(btn_tex, tex_mod, 4, hpad, 3, 0.0)
+					var st_h := UiThemeManagerScript.make_tex(btn_tex, tex_mod, 4, hpad, 3, UiThemeManagerScript.HOVER_EXPAND_PX)
+					var st_p := UiThemeManagerScript.make_tex(btn_p_tex if btn_p_tex != null else btn_tex, Color(0.92, 0.88, 0.82, 1.0), 4, hpad, 3, 0.0)
 					b.add_theme_stylebox_override("normal", st_n)
 					b.add_theme_stylebox_override("hover", st_h)
 					b.add_theme_stylebox_override("focus", st_n)
@@ -7326,13 +7348,13 @@ func _apply_hud_theme_styling() -> void:
 					b.add_theme_stylebox_override("hover", st_fh)
 					b.add_theme_stylebox_override("focus", st_f)
 					b.add_theme_stylebox_override("pressed", st_fp)
-				b.add_theme_color_override("font_color", Color(0.05, 0.02, 0.0))
-				b.add_theme_color_override("font_hover_color", Color(0.05, 0.02, 0.0))
-				b.add_theme_color_override("font_pressed_color", Color(0.04, 0.02, 0.0))
-				b.add_theme_color_override("font_focus_color", Color(0.05, 0.02, 0.0))
+				b.add_theme_color_override("font_color", orig_txt_col)
+				b.add_theme_color_override("font_hover_color", orig_txt_col)
+				b.add_theme_color_override("font_pressed_color", orig_txt_col)
+				b.add_theme_color_override("font_focus_color", orig_txt_col)
 		if hover_panel != null and hover_label != null:
-			hover_panel.add_theme_stylebox_override("panel", _make_button_style(Color(0.93, 0.87, 0.72, 0.98), Color(0.38, 0.25, 0.10, 1.0), 2, 8, 5))
-			hover_label.add_theme_color_override("font_color", Color(0.06, 0.03, 0.01))
+			hover_panel.add_theme_stylebox_override("panel", _make_button_style(Color(0.14, 0.13, 0.12, 0.97) if is_dark_orig else Color(0.93, 0.87, 0.72, 0.98), z_bd_col, 2, 8, 5))
+			hover_label.add_theme_color_override("font_color", Color(0.96, 0.92, 0.82) if is_dark_orig else Color(0.06, 0.03, 0.01))
 	else:
 		# Sleek dark ancient bronze-gold palette for 0 A.D. / Enhanced HQ / Classic Pixel (strictly zero 1997 leftovers!)
 		if _top_bar_tex != null:
@@ -8749,11 +8771,12 @@ func _build_settings_panel() -> void:
 	gfx_grid.add_child(hud_lbl)
 	_settings_hud_opt = OptionButton.new()
 	_settings_hud_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_settings_hud_opt.add_item("Auto (passend zum Theme)")
-	_settings_hud_opt.add_item("Original Sandstein (1997)")
+	_settings_hud_opt.add_item("Auto (Original 1997 Kulturkreis)")
+	_settings_hud_opt.add_item("1997 Kulturkreis (immer)")
+	_settings_hud_opt.add_item("1997 nach Zeitalter (Altstein→Eisen)")
 	_settings_hud_opt.add_item("Modern Dunkel")
 	_settings_hud_opt.item_selected.connect(func(idx: int) -> void:
-		theme_loader.hud_style = "auto" if idx == 0 else ("original_1997" if idx == 1 else "modern_dark")
+		theme_loader.hud_style = "auto" if idx == 0 else ("original_1997" if idx == 1 else ("original_1997_age" if idx == 2 else "modern_dark"))
 		_sync_theme_everywhere()
 		_save_encrypted_settings()
 	)
@@ -10043,11 +10066,12 @@ func _build_theme_quick_panel() -> void:
 	var lh := Label.new(); lh.text = "HUD:"; g.add_child(lh)
 	_theme_quick_hud_opt = OptionButton.new()
 	_prep_opt.call(_theme_quick_hud_opt)
-	_theme_quick_hud_opt.add_item("Auto")
-	_theme_quick_hud_opt.add_item("Sandstein (1997)")
+	_theme_quick_hud_opt.add_item("Auto (1997 Kulturkreis)")
+	_theme_quick_hud_opt.add_item("1997 Kulturkreis")
+	_theme_quick_hud_opt.add_item("1997 nach Zeitalter")
 	_theme_quick_hud_opt.add_item("Modern Dunkel")
 	_theme_quick_hud_opt.item_selected.connect(func(idx: int) -> void:
-		theme_loader.hud_style = "auto" if idx == 0 else ("original_1997" if idx == 1 else "modern_dark")
+		theme_loader.hud_style = "auto" if idx == 0 else ("original_1997" if idx == 1 else ("original_1997_age" if idx == 2 else "modern_dark"))
 		_sync_theme_everywhere()
 		_save_encrypted_settings()
 	)

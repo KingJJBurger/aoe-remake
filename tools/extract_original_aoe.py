@@ -1101,10 +1101,12 @@ def extract_sheets(graphics, pal_game, manifest):
         "unit_saint_francis":        (443, 685, 634, 341, (1.28, 1.14, 0.65)),
         "unit_dragon_bird":          (405, 405, 405, 405, (1.28, 0.85, 0.58)),
         "unit_laser_bear":           (497, 528, 222, 336, (1.35, 0.72, 0.68)),
-        # Animated Wildlife (Idle/Graze, Walk/Flee, Attack/Die, Dead Carcass!)
-        "resource_gazelle":          (479, 480, 331, 392, None),
+        # Animated Wildlife (Idle/Graze, Calm Walk, Attack/Die, Dead Carcass!) + Sprint/Run sheets
+        "resource_gazelle":          (479, 478, 331, 392, None),
+        "resource_gazelle_run":      (479, 480, 331, 392, None),
         "resource_elephant":         (428, 667, 215, 386, None),
-        "resource_lion":             (497, 528, 222, 336, None),
+        "resource_lion":             (497, 680, 222, 336, None),
+        "resource_lion_run":         (497, 528, 222, 336, None),
         "resource_crocodile":        (433, 673, 217, 330, None),
     }
     for stem, (idle_s, walk_s, act_s, die_s, tint) in unit_sheets.items():
@@ -1462,8 +1464,10 @@ def main() -> None:
         if interfac.get(slp_id):
             save_single_slp(interfac, slp_id, pal_ui, OUT_THEME / out_name, frame_idx=0, encode_pcol_alpha=False)
 
-    # 2b. Original 1997 In-Game HUD Panels & Stone Buttons (INTERFAC.DRS)
-    print("==> Extracting original 1997 HUD background & button textures (INTERFAC.DRS)...")
+    # 2b. Original 1997 In-Game HUD Panels & Buttons across ALL 4 Culture Styles (INTERFAC.DRS 50741..50744 & 50747..50750)
+    # Style 0 = Egyptian Sandstone (50741/50747), Style 1 = Greek Marble (50742/50748),
+    # Style 2 = Babylonian Dark Stone Lions (50743/50749), Style 3 = Asian Wood & Rivets (50744/50750)
+    print("==> Extracting ALL 4 original 1997 HUD background & button sets (INTERFAC.DRS)...")
     hud_ui_map = [
         (50741, 0, "hud_top_1997.png"),
         (50741, 1, "hud_bottom_1997.png"),
@@ -1471,6 +1475,13 @@ def main() -> None:
         (50747, 1, "hud_btn_1997_pressed.png"),
         (50746, 0, "hud_btn_stone_1997.png"),
     ]
+    for s_idx in range(4):
+        hud_ui_map.extend([
+            (50741 + s_idx, 0, f"hud_top_s{s_idx}.png"),
+            (50741 + s_idx, 1, f"hud_bottom_s{s_idx}.png"),
+            (50747 + s_idx, 0, f"hud_btn_s{s_idx}.png"),
+            (50747 + s_idx, 1, f"hud_btn_s{s_idx}_pressed.png"),
+        ])
     manifest["hud_textures"] = {}
     for slp_id, fi, out_name in hud_ui_map:
         if interfac.get(slp_id):

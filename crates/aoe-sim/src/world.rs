@@ -4021,7 +4021,12 @@ impl SimWorld {
                             r.pos = next_pos;
                             r.tile = next_tile;
                             r.facing_dir = fdir;
-                            r.anim_state = 1;
+                            // Authentic 1997 Lion Run (`SLP 528 r_lion`, state 4) while chasing prey!
+                            r.anim_state = if sprite == SpriteId::ResourceLion {
+                                4
+                            } else {
+                                1
+                            };
                         }
                     }
                     continue;
@@ -4063,7 +4068,12 @@ impl SimWorld {
                             r.pos = next_pos;
                             r.tile = next_tile;
                             r.facing_dir = fdir;
-                            r.anim_state = 1;
+                            // Authentic 1997 Lion Run (`SLP 528 r_lion`, state 4) while chasing prey!
+                            r.anim_state = if sprite == SpriteId::ResourceLion {
+                                4
+                            } else {
+                                1
+                            };
                         }
                     }
                     continue;
@@ -4102,7 +4112,12 @@ impl SimWorld {
                     r.pos = next_pos;
                     r.tile = next_tile;
                     r.facing_dir = fdir;
-                    r.anim_state = 1;
+                    // Authentic 1997 Gazelle Leap (`SLP 480`, state 4) when fleeing wounded; calm Walk (`SLP 478`/`680`, state 1) when strolling!
+                    r.anim_state = if hp < max_hp && sprite == SpriteId::ResourceGazelle {
+                        4
+                    } else {
+                        1
+                    };
                 }
             } else if (self.tick + u64::from(hid) * 7).is_multiple_of(110) {
                 let being_hunted = self.units.values().any(

@@ -13,7 +13,7 @@ const THEME_HQ := "hq_generated"
 const THEME_PIXEL_CLASSIC := "pixel_classic"
 
 var active_theme: String = THEME_0AD
-var hud_style: String = "auto"  # "auto", "original_1997", "modern_dark"
+var hud_style: String = "auto"  # "auto", "original_1997", "original_1997_age", "modern_dark"
 var _tile_cache: Dictionary = {}
 var _tile_image_cache: Dictionary = {}
 var _sprite_cache: Dictionary = {}
@@ -221,11 +221,73 @@ func get_intro_video_path() -> String:
 
 
 func is_sandstone_hud() -> bool:
-	if hud_style == "original_1997":
+	if hud_style == "original_1997" or hud_style == "original_1997_age":
 		return true
 	if hud_style == "modern_dark":
 		return false
 	return active_theme == THEME_ORIGINAL
+
+
+## Maps a civilization name to its exact EMPIRES.DAT / EMPIRES.EXE (`0x43dd95`) HUD style index `0..3`:
+## 0 = Egyptian Sandstone, 1 = Greek Marble, 2 = Babylonian Dark Lions, 3 = Asian Wood & Rivets.
+func hud_style_index_for_civ(civ_name: String) -> int:
+	match civ_name:
+		"Egyptian", "Assyrian", "Sumerian":
+			return 0
+		"Greek", "Minoan", "Phoenician", "Roman", "Carthaginian", "Macedonian":
+			return 1
+		"Babylonian", "Hittite", "Persian", "Palmyran":
+			return 2
+		"Shang", "Yamato", "Choson":
+			return 3
+		_:
+			return 0
+
+
+## Maps a player Age string to a progressive 4-stage 1997 HUD style (`Stone -> Wood/Iron, Tool -> Dark Stone, Bronze -> Sandstone, Iron -> Marble`).
+func hud_style_index_for_age(age_name: String) -> int:
+	match age_name:
+		"Stone":
+			return 3
+		"Tool":
+			return 2
+		"Bronze":
+			return 0
+		"Iron":
+			return 1
+		_:
+			return 3
+
+
+## Returns the resolved original 1997 HUD style index (`0..3`) for the active player.
+func resolve_original_hud_style_index(civ_name: String, age_name: String) -> int:
+	if hud_style == "original_1997_age":
+		return hud_style_index_for_age(age_name)
+	return hud_style_index_for_civ(civ_name)
+
+
+## Loads a style-specific original 1997 HUD texture (`hud_top_s0..s3`, `hud_bottom_s0..s3`, `hud_btn_s0..s3`, `hud_btn_s0..s3_pressed`) with fallback to Style 0.
+func get_hud_style_texture(kind: String, style_idx: int) -> Texture2D:
+	var si := clampi(style_idx, 0, 3)
+	var name_styled := ""
+	var name_fallback := ""
+	match kind:
+		"top":
+			name_styled = "hud_top_s%d" % si
+			name_fallback = "hud_top_1997"
+		"bottom":
+			name_styled = "hud_bottom_s%d" % si
+			name_fallback = "hud_bottom_1997"
+		"btn":
+			name_styled = "hud_btn_s%d" % si
+			name_fallback = "hud_btn_1997"
+		"btn_pressed":
+			name_styled = "hud_btn_s%d_pressed" % si
+			name_fallback = "hud_btn_1997_pressed"
+		_:
+			return get_hud_texture(kind)
+	var tex := get_hud_texture(name_styled)
+	return tex if tex != null else get_hud_texture(name_fallback)
 
 
 func reload_original_assets() -> bool:
@@ -829,6 +891,20 @@ func get_wildlife_sheet(sprite_id: int) -> Dictionary:
 	if active_theme != THEME_ORIGINAL or not SPRITE_STEMS.has(sprite_id):
 		return {}
 	return _load_named_sheet(SPRITE_STEMS[sprite_id], sprite_id)
+
+
+## Returns the authentic 1997 sprint/run sheet for chasing Lions (`SLP 528 r_lion`) and fleeing Gazelles (`SLP 480 gazleap`).
+func get_wildlife_run_sheet(sprite_id: int) -> Dictionary:
+	if active_theme != THEME_ORIGINAL or not SPRITE_STEMS.has(sprite_id):
+		return {}
+	var run_stem := ""
+	if sprite_id == 309:
+		run_stem = "resource_lion_run"
+	elif sprite_id == 304:
+		run_stem = "resource_gazelle_run"
+	if run_stem.is_empty():
+		return {}
+	return _load_named_sheet(run_stem, sprite_id)
 
 
 func _load_named_sheet(stem: String, sprite_id: int) -> Dictionary:

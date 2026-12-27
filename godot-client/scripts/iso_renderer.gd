@@ -2146,11 +2146,15 @@ func _draw_resource(r: Dictionary, tint: Color) -> void:
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			return
 
-	# Animated 5-direction Gazelles, Elephants, Lions & Crocodiles (live run/attack/graze!)
+	# Animated 5-direction Gazelles, Elephants, Lions & Crocodiles (calm Walk vs active Run/Leap!)
 	if is_huntable:
-		var wsheet := theme_loader.get_wildlife_sheet(sprite_id)
+		var raw_anim := int(r.get("anim_state", 0 if alive else 3))
+		var is_sprinting := alive and raw_anim == 4
+		var wsheet := theme_loader.get_wildlife_run_sheet(sprite_id) if is_sprinting else {}
+		if wsheet.is_empty():
+			wsheet = theme_loader.get_wildlife_sheet(sprite_id)
 		if not wsheet.is_empty():
-			var state_idx := clampi(int(r.get("anim_state", 0 if alive else 3)), 0, 3)
+			var state_idx := 1 if is_sprinting else clampi(raw_anim, 0, 3)
 			var fdir := int(r.get("facing_dir", 1))
 			var mapped := _facing_to_5angle(fdir)
 			var angles: int = int(wsheet.get("angles", 5))
@@ -2159,7 +2163,7 @@ func _draw_resource(r: Dictionary, tint: Color) -> void:
 			var cols: int = int(wsheet["cols"])
 			var col_idx := cols - 1 if wsheet["state_frames"].is_empty() else int(wsheet["state_frames"][state_idx]) - 1
 			if alive:
-				var fps := 8.5 if state_idx == 1 else (7.0 if state_idx == 2 else 2.2)
+				var fps := 10.5 if is_sprinting else (6.5 if state_idx == 1 else (7.0 if state_idx == 2 else 2.2))
 				col_idx = _clip_frame(wsheet, state_idx, rid, fps)
 			var pivot: Vector2 = wsheet["pivot"]
 			draw_set_transform(world_p, 0.0, Vector2(flip_x, 1.0))
