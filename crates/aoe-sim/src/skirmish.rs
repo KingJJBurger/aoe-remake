@@ -238,14 +238,28 @@ impl Trigger {
 
 type Object = (u16, u16, u16);
 
+fn json_num_to_u32(n: &serde_json::Number) -> u32 {
+    if let Some(u) = n.as_u64() {
+        return u32::try_from(u).unwrap_or(u32::MAX);
+    }
+    if let Some(i) = n.as_i64() {
+        return u32::try_from(i.max(0)).unwrap_or(u32::MAX);
+    }
+    let s = n.to_string();
+    let int_part = s.split('.').next().unwrap_or("0");
+    int_part
+        .parse::<i64>()
+        .map_or(0, |v| u32::try_from(v.max(0)).unwrap_or(u32::MAX))
+}
+
 fn de_stockpiles<'de, D>(de: D) -> Result<Vec<[u32; 4]>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    let raw: Vec<[f64; 4]> = Vec::deserialize(de)?;
+    let raw: Vec<[serde_json::Number; 4]> = Vec::deserialize(de)?;
     Ok(raw
         .into_iter()
-        .map(|row| row.map(|v| v.max(0.0).round() as u32))
+        .map(|row| row.map(|v| json_num_to_u32(&v)))
         .collect())
 }
 
@@ -253,14 +267,25 @@ fn de_diplomacy<'de, D>(de: D) -> Result<Vec<Vec<u8>>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    let raw: Vec<Vec<f64>> = Vec::deserialize(de)?;
+    let raw: Vec<Vec<serde_json::Number>> = Vec::deserialize(de)?;
     Ok(raw
         .into_iter()
         .map(|row| {
             row.into_iter()
-                .map(|v| v.clamp(0.0, 255.0).round() as u8)
+                .map(|v| json_num_to_u32(&v).min(255) as u8)
                 .collect()
         })
+        .collect())
+}
+
+fn de_cameras<'de, D>(de: D) -> Result<Vec<[u16; 2]>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw: Vec<[serde_json::Number; 2]> = Vec::deserialize(de)?;
+    Ok(raw
+        .into_iter()
+        .map(|row| row.map(|v| json_num_to_u32(&v).min(u32::from(u16::MAX)) as u16))
         .collect())
 }
 
@@ -289,9 +314,13 @@ pub struct Scenario {
         deserialize_with = "de_diplomacy"
     )]
     pub diplomacy: Vec<Vec<u8>>,
-    /// Authentic `.SCN` initial camera focus `[x, y]` per slot.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub cameras: Vec<[f32; 2]>,
+    /// Authentic `.SCN` initial camera focus `[x, y]` per slot (integer tile coordinates).
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "de_cameras"
+    )]
+    pub cameras: Vec<[u16; 2]>,
 }
 
 impl Scenario {

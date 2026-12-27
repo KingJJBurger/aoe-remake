@@ -5163,13 +5163,11 @@ impl SimWorld {
                             }
                             let min_t = min_ticks.min(600) as u16;
                             let max_t = ((u32::from(min_t) * 5) / 2).min(900) as u16;
-                            let converted = if progress >= max_t {
-                                true
-                            } else if progress >= min_t && (progress - min_t).is_multiple_of(20) {
-                                (self.rng.next_u32() % 100) < unit_accuracy_pct(UnitKind::Priest)
-                            } else {
-                                false
-                            };
+                            let converted = progress >= max_t
+                                || (progress >= min_t
+                                    && (progress - min_t).is_multiple_of(20)
+                                    && (self.rng.next_u32() % 100)
+                                        < unit_accuracy_pct(UnitKind::Priest));
                             if converted {
                                 convert_events.push((target_id, next_unit.owner, tpos.to_tile()));
                                 next_unit.faith = 0;
