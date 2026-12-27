@@ -8,6 +8,7 @@ extends RefCounted
 ## - `pixel_classic`: Crisp procedural Nearest-Neighbor sprites from Rust `aoe-assets`
 
 const THEME_ORIGINAL := "original_1997"
+const THEME_ORIGINAL_HD := "original_1997_hd"
 const THEME_0AD := "0ad_ancient"
 const THEME_HQ := "hq_generated"
 const THEME_PIXEL_CLASSIC := "pixel_classic"
@@ -28,6 +29,9 @@ var _manifests: Dictionary = {}
 var has_original_assets: bool = false
 var original_assets_root: String = ""
 var original_assets_is_external: bool = false
+var has_original_hd_assets: bool = false
+var original_hd_assets_root: String = ""
+var original_hd_scale: float = 4.0
 
 const TILE_FILENAMES := {
 	0: "tile_grass.png",
@@ -114,6 +118,7 @@ const SPRITE_STEMS := {
 
 func _init() -> void:
 	_detect_and_load_original_assets()
+	_detect_and_load_original_hd_assets()
 	_load_manifest(THEME_0AD, "res://assets/themes/0ad/manifest.json")
 	if has_original_assets:
 		active_theme = THEME_ORIGINAL
@@ -176,6 +181,87 @@ func _detect_and_load_original_assets() -> void:
 	has_original_assets = false
 
 
+func _detect_and_load_original_hd_assets() -> void:
+	var candidates: PackedStringArray = []
+
+	var all_args: PackedStringArray = OS.get_cmdline_user_args()
+	all_args.append_array(OS.get_cmdline_args())
+	for arg in all_args:
+		if arg.begins_with("--original-hd-assets="):
+			var custom := arg.substr("--original-hd-assets=".length()).strip_edges()
+			if not custom.is_empty():
+				candidates.append(custom)
+
+	var exe_dir := OS.get_executable_path().get_base_dir()
+	if not exe_dir.is_empty() and not OS.has_feature("editor"):
+		candidates.append(exe_dir.path_join("original_assets_hd"))
+		candidates.append(exe_dir.path_join("assets/themes/original_hd"))
+
+	var cwd_da := DirAccess.open(".")
+	if cwd_da != null:
+		var cwd := cwd_da.get_current_dir()
+		if not cwd.is_empty():
+			candidates.append(cwd.path_join("original_assets_hd"))
+
+	var user_dir := OS.get_user_data_dir()
+	if not user_dir.is_empty():
+		candidates.append(user_dir.path_join("original_assets_hd"))
+
+	if not original_assets_root.is_empty():
+		var orig_parent := original_assets_root.rstrip("/").get_base_dir()
+		if not orig_parent.is_empty():
+			candidates.append(orig_parent.path_join("original_assets_hd"))
+			candidates.append(orig_parent.path_join("original_hd"))
+
+	if OS.has_feature("android"):
+		candidates.append("/storage/emulated/0/Android/data/com.kingjjburger.aoeremake/files/original_assets_hd")
+		candidates.append("/sdcard/Android/data/com.kingjjburger.aoeremake/files/original_assets_hd")
+		var docs_dir := OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
+		if not docs_dir.is_empty():
+			candidates.append(docs_dir.path_join("AoE-Original-Assets/original_assets_hd"))
+
+	candidates.append("res://assets/themes/original_hd")
+
+	const MARKERS: PackedStringArray = [
+		"hud_mid_hd_s0.png",
+		"hud_top_s0.png",
+		"manifest_hd.json",
+		"building_town_center_age0.png",
+		"sheet_unit_villager.png",
+	]
+	for raw in candidates:
+		var base := raw.rstrip("/")
+		if base.is_empty():
+			continue
+		for mk in MARKERS:
+			if FileAccess.file_exists(base + "/" + mk):
+				original_hd_assets_root = base + "/"
+				has_original_hd_assets = true
+				original_hd_scale = 4.0
+				var mhd_path := base + "/manifest_hd.json"
+				if FileAccess.file_exists(mhd_path):
+					var parsed = JSON.parse_string(FileAccess.get_file_as_string(mhd_path))
+					if parsed is Dictionary and parsed.has("scale"):
+						original_hd_scale = maxf(float(parsed["scale"]), 1.0)
+				return
+
+	original_hd_assets_root = ""
+	has_original_hd_assets = false
+	original_hd_scale = 4.0
+
+
+func _resolve_orig_file(rel_path: String) -> String:
+	if active_theme == THEME_ORIGINAL_HD and not original_hd_assets_root.is_empty():
+		var hd_p := original_hd_assets_root + rel_path
+		if FileAccess.file_exists(hd_p):
+			return hd_p
+	return original_assets_root + rel_path
+
+
+func _is_orig_dir(dir: String) -> bool:
+	return (not original_assets_root.is_empty() and dir == original_assets_root) or (not original_hd_assets_root.is_empty() and dir == original_hd_assets_root)
+
+
 func _try_load_manifest_exact(theme_key: String, path: String) -> bool:
 	if not FileAccess.file_exists(path):
 		return false
@@ -210,7 +296,7 @@ func get_hq_intro_video_path() -> String:
 
 
 func get_intro_video_path() -> String:
-	if active_theme == THEME_ORIGINAL:
+	if is_original():
 		var orig := get_original_intro_video_path()
 		if not orig.is_empty():
 			return orig
@@ -225,7 +311,7 @@ func is_sandstone_hud() -> bool:
 		return true
 	if hud_style == "modern_dark":
 		return false
-	return active_theme == THEME_ORIGINAL
+	return is_original()
 
 
 ## Maps a civilization name to its exact EMPIRES.DAT / EMPIRES.EXE (`0x43dd95`) HUD style index `0..3`:
@@ -278,7 +364,10 @@ func reload_original_assets() -> bool:
 	has_original_assets = false
 	original_assets_root = ""
 	original_assets_is_external = false
+	has_original_hd_assets = false
+	original_hd_assets_root = ""
 	_detect_and_load_original_assets()
+	_detect_and_load_original_hd_assets()
 	if has_original_assets:
 		set_theme(THEME_ORIGINAL)
 	return has_original_assets
@@ -287,16 +376,37 @@ func reload_original_assets() -> bool:
 func get_hud_texture(hud_name: String) -> Texture2D:
 	if not has_original_assets or original_assets_root.is_empty():
 		return null
+	if is_original_hd() and not original_hd_assets_root.is_empty():
+		var hd_p := original_hd_assets_root.path_join(hud_name + ".png")
+		if FileAccess.file_exists(hd_p):
+			return _load_png_texture(hd_p)
 	var p := original_assets_root.path_join(hud_name + ".png")
 	return _load_png_texture(p)
+
+
+## Loads a dedicated 4x HD HUD slice (`hud_mid_hd_s0..s3`, `hud_left_hd_s0..s3`, `hud_right_hd_s0..s3`, `hud_top_s0..s3`) from `original_assets_hd/`.
+func get_hud_hd_slice(kind: String, style_idx: int) -> Texture2D:
+	if original_hd_assets_root.is_empty():
+		return null
+	var si := clampi(style_idx, 0, 3)
+	var fname := ""
+	match kind:
+		"mid": fname = "hud_mid_hd_s%d.png" % si
+		"left": fname = "hud_left_hd_s%d.png" % si
+		"right": fname = "hud_right_hd_s%d.png" % si
+		"top": fname = "hud_top_s%d.png" % si
+		_: return null
+	var p := original_hd_assets_root.path_join(fname)
+	return _load_png_texture(p) if FileAccess.file_exists(p) else null
 
 
 func original_assets_source_label() -> String:
 	if not has_original_assets:
 		return "Nicht installiert (externer Ordner 'original_assets/' nicht gefunden)"
+	var hd_hint := " + HD-4× (%s)" % original_hd_assets_root.rstrip("/") if has_original_hd_assets else ""
 	if original_assets_is_external:
-		return "Extern geladen (%s)" % original_assets_root.rstrip("/")
-	return "Eingebettet (Editor/Dev)"
+		return "Extern geladen (%s)%s" % [original_assets_root.rstrip("/"), hd_hint]
+	return "Eingebettet (Editor/Dev)%s" % hd_hint
 
 
 func _load_manifest(theme_key: String, res_path: String) -> void:
@@ -318,6 +428,7 @@ func available_themes() -> Array[String]:
 	var list: Array[String] = []
 	if has_original_assets:
 		list.append(THEME_ORIGINAL)
+		list.append(THEME_ORIGINAL_HD)
 	list.append(THEME_0AD)
 	list.append(THEME_HQ)
 	list.append(THEME_PIXEL_CLASSIC)
@@ -325,7 +436,7 @@ func available_themes() -> Array[String]:
 
 
 func set_theme(theme_key: String) -> String:
-	if theme_key == THEME_ORIGINAL and not has_original_assets:
+	if (theme_key == THEME_ORIGINAL or theme_key == THEME_ORIGINAL_HD) and not has_original_assets:
 		theme_key = THEME_0AD
 	active_theme = theme_key
 	clear_cache()
@@ -346,6 +457,7 @@ func toggle_theme() -> String:
 func theme_display_label() -> String:
 	match active_theme:
 		THEME_ORIGINAL: return "Theme: Original AoE (1997)"
+		THEME_ORIGINAL_HD: return "Theme: Original AoE HD (4×)"
 		THEME_0AD: return "Theme: 0 A.D. Ancient"
 		THEME_HQ: return "Theme: Enhanced HQ"
 		_: return "Theme: Classic Pixel"
@@ -365,15 +477,28 @@ func clear_cache() -> void:
 
 
 func is_smooth_filtered() -> bool:
-	return active_theme == THEME_0AD or active_theme == THEME_HQ
+	return active_theme == THEME_0AD or active_theme == THEME_HQ or active_theme == THEME_ORIGINAL_HD
 
 
 func is_original() -> bool:
-	return active_theme == THEME_ORIGINAL
+	return active_theme == THEME_ORIGINAL or active_theme == THEME_ORIGINAL_HD
+
+
+func is_original_hd() -> bool:
+	return active_theme == THEME_ORIGINAL_HD
 
 
 func _theme_dirs() -> Array[String]:
 	match active_theme:
+		THEME_ORIGINAL_HD:
+			var dirs: Array[String] = []
+			if not original_hd_assets_root.is_empty():
+				dirs.append(original_hd_assets_root)
+			if not original_assets_root.is_empty():
+				dirs.append(original_assets_root)
+			dirs.append("res://assets/themes/0ad/")
+			dirs.append("res://assets/themes/hq/")
+			return dirs
 		THEME_ORIGINAL:
 			var dirs: Array[String] = []
 			if not original_assets_root.is_empty():
@@ -395,7 +520,9 @@ func get_menu_backdrop(kind: String) -> Texture2D:
 		return _backdrop_cache[key]
 	var fname := "%s_bg.png" % kind
 	var search_dirs: Array[String] = []
-	if active_theme == THEME_ORIGINAL and not original_assets_root.is_empty():
+	if is_original() and not original_assets_root.is_empty():
+		if is_original_hd() and not original_hd_assets_root.is_empty():
+			search_dirs.append(original_hd_assets_root)
 		search_dirs.append(original_assets_root)
 		search_dirs.append("res://assets/themes/hq/")
 	else:
@@ -417,7 +544,7 @@ func get_tile_texture(bridge: AoeGameBridge, tile_type_id: int) -> Dictionary:
 	if active_theme != THEME_PIXEL_CLASSIC and TILE_FILENAMES.has(tile_type_id):
 		var fname: String = TILE_FILENAMES[tile_type_id]
 		for dir in _theme_dirs():
-			var tex := _load_png_texture_raw(dir + fname) if (active_theme == THEME_ORIGINAL and dir == original_assets_root) else _load_png_texture(dir + fname)
+			var tex := _load_png_texture_raw(dir + fname) if (is_original() and _is_orig_dir(dir)) else _load_png_texture(dir + fname)
 			if tex != null:
 				var entry := {
 					"texture": tex,
@@ -464,7 +591,7 @@ func get_terrain_atlas(atlas_name: String) -> Dictionary:
 	var key := "ter:%s" % atlas_name
 	if _atlas_cache.has(key):
 		return _atlas_cache[key]
-	if active_theme != THEME_ORIGINAL or original_assets_root.is_empty():
+	if not is_original() or original_assets_root.is_empty():
 		return {}
 	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
 	var meta: Dictionary = manifest.get("terrain_atlases", {}).get(atlas_name, {})
@@ -493,7 +620,7 @@ func get_border_atlas(atlas_name: String) -> Dictionary:
 	var key := "brd:%s" % atlas_name
 	if _atlas_cache.has(key):
 		return _atlas_cache[key]
-	if active_theme != THEME_ORIGINAL or original_assets_root.is_empty():
+	if not is_original() or original_assets_root.is_empty():
 		return {}
 	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
 	var meta: Dictionary = manifest.get("border_atlases", {}).get(atlas_name, {})
@@ -522,7 +649,7 @@ func get_terrain_anim_atlas(atlas_name: String) -> Dictionary:
 	var key := "ter_anim:%s" % atlas_name
 	if _atlas_cache.has(key):
 		return _atlas_cache[key]
-	if active_theme != THEME_ORIGINAL or original_assets_root.is_empty():
+	if not is_original() or original_assets_root.is_empty():
 		return {}
 	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
 	var meta: Dictionary = manifest.get("terrain_anim_atlases", {}).get(atlas_name, {})
@@ -551,7 +678,7 @@ func get_border_anim_atlas(atlas_name: String) -> Dictionary:
 	var key := "brd_anim:%s" % atlas_name
 	if _atlas_cache.has(key):
 		return _atlas_cache[key]
-	if active_theme != THEME_ORIGINAL or original_assets_root.is_empty():
+	if not is_original() or original_assets_root.is_empty():
 		return {}
 	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
 	var meta: Dictionary = manifest.get("border_anim_atlases", {}).get(atlas_name, {})
@@ -580,7 +707,7 @@ func get_shallows_overlay() -> Dictionary:
 	var key := "shallows_overlay"
 	if _atlas_cache.has(key):
 		return _atlas_cache[key]
-	if active_theme != THEME_ORIGINAL or original_assets_root.is_empty():
+	if not is_original() or original_assets_root.is_empty():
 		return {}
 	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
 	var meta: Dictionary = manifest.get("shallows_overlay", {})
@@ -609,7 +736,7 @@ func get_tileedge_atlas(kind: String) -> Dictionary:
 	var key := "tileedge_" + kind
 	if _atlas_cache.has(key):
 		return _atlas_cache[key]
-	if active_theme != THEME_ORIGINAL or original_assets_root.is_empty():
+	if not is_original() or original_assets_root.is_empty():
 		return {}
 	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
 	var meta: Dictionary = manifest.get("tileedge", {})
@@ -636,24 +763,29 @@ func get_tileedge_atlas(kind: String) -> Dictionary:
 func get_fx_strip(fx_key: String) -> Dictionary:
 	if _fx_cache.has(fx_key):
 		return _fx_cache[fx_key]
-	if active_theme != THEME_ORIGINAL or original_assets_root.is_empty():
+	if not is_original() or original_assets_root.is_empty():
 		return {}
 	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
 	var meta: Dictionary = manifest.get("fx", {}).get(fx_key, {})
 	if meta.is_empty():
 		_fx_cache[fx_key] = {}
 		return {}
-	var tex := _load_png_texture_raw(original_assets_root + str(meta.get("file", "")))
+	var full_p := _resolve_orig_file(str(meta.get("file", "")))
+	var tex := _load_png_texture_raw(full_p)
 	if tex == null:
 		_fx_cache[fx_key] = {}
 		return {}
+	var count: int = maxi(int(meta.get("count", 1)), 1)
 	var fw: int = int(meta.get("frame_w", 32))
 	var fh: int = int(meta.get("frame_h", 32))
+	var is_hd_file := not original_hd_assets_root.is_empty() and full_p.begins_with(original_hd_assets_root)
+	var src_scale: float = (float(tex.get_width()) / maxf(float(fw * count), 1.0)) if is_hd_file else 1.0
 	var entry := {
 		"texture": tex,
-		"count": int(meta.get("count", 1)),
+		"count": count,
 		"frame_w": fw,
 		"frame_h": fh,
+		"src_scale": src_scale,
 		"pivot": Vector2(float(fw) * float(meta.get("pivot_x", 0.5)), float(fh) * float(meta.get("pivot_y", 0.85))),
 	}
 	_fx_cache[fx_key] = entry
@@ -665,23 +797,28 @@ func get_eagle_5dir_sheet() -> Dictionary:
 	const KEY := "__eagle_5dir"
 	if _fx_cache.has(KEY):
 		return _fx_cache[KEY]
-	if active_theme != THEME_ORIGINAL or original_assets_root.is_empty():
+	if not is_original() or original_assets_root.is_empty():
 		return {}
 	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
 	var meta: Dictionary = manifest.get("fx", {}).get("eagle_5dir", {})
 	if meta.is_empty():
 		_fx_cache[KEY] = {}
 		return {}
-	var tex := _load_png_texture_raw(original_assets_root + str(meta.get("file", "")))
+	var full_p := _resolve_orig_file(str(meta.get("file", "")))
+	var tex := _load_png_texture_raw(full_p)
 	if tex == null:
 		_fx_cache[KEY] = {}
 		return {}
+	var frames: int = maxi(int(meta.get("frames", 12)), 1)
+	var is_hd_file := not original_hd_assets_root.is_empty() and full_p.begins_with(original_hd_assets_root)
+	var src_scale: float = original_hd_scale if is_hd_file else 1.0
 	var entry := {
 		"texture": tex,
 		"rects": meta.get("rects", []),
-		"frames": int(meta.get("frames", 12)),
+		"frames": frames,
 		"angles": int(meta.get("angles", 5)),
 		"scale": 1.0,
+		"src_scale": src_scale,
 	}
 	_fx_cache[KEY] = entry
 	return entry
@@ -689,7 +826,7 @@ func get_eagle_5dir_sheet() -> Dictionary:
 
 ## Returns the authentic 1997 4-stage construction site sprite (stage 0..3) for a building kind & footprint.
 func get_construction_stage(kind_str: String, footprint: int, stage: int) -> Dictionary:
-	if active_theme != THEME_ORIGINAL or original_assets_root.is_empty():
+	if not is_original() or original_assets_root.is_empty():
 		return {}
 	var st := clampi(stage, 0, 3)
 	var prefix := "building_construct_2x2"
@@ -709,9 +846,9 @@ func get_construction_stage(kind_str: String, footprint: int, stage: int) -> Dic
 
 ## Returns the authentic 1997 5-direction `ds_*` carcass->skeleton (animals: 4 frames) or rotting->skeleton (units: 6/3 frames) sheet.
 func get_decay_sheet(sprite_id: int, tier: int = 0) -> Dictionary:
-	if active_theme != THEME_ORIGINAL or original_assets_root.is_empty() or not SPRITE_STEMS.has(sprite_id):
+	if not is_original() or original_assets_root.is_empty() or not SPRITE_STEMS.has(sprite_id):
 		return {}
-	var cache_key := "%d:%d" % [sprite_id, tier]
+	var cache_key := "%s:%d:%d" % [active_theme, sprite_id, tier]
 	if _decay_cache.has(cache_key):
 		return _decay_cache[cache_key]
 	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
@@ -730,16 +867,21 @@ func get_decay_sheet(sprite_id: int, tier: int = 0) -> Dictionary:
 		_decay_cache[cache_key] = {}
 		return {}
 	var meta: Dictionary = decays[chosen]
-	var tex := _load_png_texture_raw(original_assets_root + str(meta.get("file", "")))
+	var full_p := _resolve_orig_file(str(meta.get("file", "")))
+	var tex := _load_png_texture_raw(full_p)
 	if tex == null:
 		_decay_cache[cache_key] = {}
 		return {}
+	var frames: int = maxi(int(meta.get("frames", 4)), 1)
+	var is_hd_file := not original_hd_assets_root.is_empty() and full_p.begins_with(original_hd_assets_root)
+	var src_scale: float = original_hd_scale if is_hd_file else 1.0
 	var entry := {
 		"texture": tex,
 		"rects": meta.get("rects", []),
-		"frames": int(meta.get("frames", 4)),
+		"frames": frames,
 		"angles": int(meta.get("angles", 5)),
 		"scale": _original_sheet_scale(sprite_id),
+		"src_scale": src_scale,
 	}
 	_decay_cache[cache_key] = entry
 	return entry
@@ -779,38 +921,46 @@ func get_player_palettes() -> Array:
 
 ## Loads a named static original sprite (`resource_tree_oak1`, `resource_tree_stump_2`, `building_foundation_3x3`, etc.).
 func get_named_original_sprite(stem: String, sprite_id: int) -> Dictionary:
-	if active_theme != THEME_ORIGINAL or original_assets_root.is_empty():
+	if not is_original() or original_assets_root.is_empty():
 		return {}
-	var key := "orig_named:%s" % stem
+	var key := "%s:orig_named:%s" % [active_theme, stem]
 	if _sprite_cache.has(key):
 		return _sprite_cache[key]
-	var tex := _load_png_texture_raw(original_assets_root + "%s.png" % stem)
+	var full_p := _resolve_orig_file("%s.png" % stem)
+	var tex := _load_png_texture_raw(full_p)
 	if tex == null:
 		_sprite_cache[key] = {}
 		return {}
-	var entry := _make_static_entry(tex, sprite_id, original_assets_root, stem, -1)
+	var src_dir := original_hd_assets_root if (not original_hd_assets_root.is_empty() and full_p.begins_with(original_hd_assets_root)) else original_assets_root
+	var entry := _make_static_entry(tex, sprite_id, src_dir, stem, -1)
 	_sprite_cache[key] = entry
 	return entry
 ## Loads an authentic HUD icon (`res_wood`, `bldg_house`, `unit_villager`, `cmd_attack`, etc.).
 func get_icon(icon_key: String) -> Texture2D:
 	if icon_key.is_empty():
 		return null
-	if _icon_cache.has(icon_key):
-		return _icon_cache[icon_key]
+	var ckey := ("hd:" if is_original_hd() else "sd:") + icon_key
+	if _icon_cache.has(ckey):
+		return _icon_cache[ckey]
 	var tex: Texture2D = null
 	if has_original_assets and not original_assets_root.is_empty():
-		tex = _load_png_texture(original_assets_root + "icons/%s.png" % icon_key)
-	_icon_cache[icon_key] = tex
+		if is_original_hd() and not original_hd_assets_root.is_empty():
+			var hd_p := original_hd_assets_root + "icons/%s.png" % icon_key
+			if FileAccess.file_exists(hd_p):
+				tex = _load_png_texture(hd_p)
+		if tex == null:
+			tex = _load_png_texture(original_assets_root + "icons/%s.png" % icon_key)
+	_icon_cache[ckey] = tex
 	return tex
 
 
 ## Returns an animated sprite sheet descriptor for `sprite_id` (Original 1997 5-angle or 0 A.D. 4x4).
 func get_unit_sheet(sprite_id: int, tier: int = 0) -> Dictionary:
-	if (active_theme != THEME_0AD and active_theme != THEME_ORIGINAL) or not SPRITE_STEMS.has(sprite_id):
+	if (active_theme != THEME_0AD and not is_original()) or not SPRITE_STEMS.has(sprite_id):
 		return {}
 	var stem: String = SPRITE_STEMS[sprite_id]
 	if tier > 0 and is_original():
-		var sheets: Dictionary = _manifests.get(active_theme, {}).get("sheets", {})
+		var sheets: Dictionary = _manifests.get(THEME_ORIGINAL, {}).get("sheets", {})
 		for level in range(tier, 0, -1):
 			var upgraded := "%s_%d" % [stem, level]
 			if sheets.has(upgraded):
@@ -820,7 +970,7 @@ func get_unit_sheet(sprite_id: int, tier: int = 0) -> Dictionary:
 
 ## Returns the authentic 1997 contextual Villager role sheet (bare-chested Default, Builder, Lumber, Miner, Forager, Hunter, Butcher, Farmer).
 func get_villager_sheet(role_name: String) -> Dictionary:
-	if active_theme != THEME_ORIGINAL:
+	if not is_original():
 		return get_unit_sheet(100)
 	var stem := "unit_villager"
 	match role_name:
@@ -840,7 +990,7 @@ func get_villager_sheet(role_name: String) -> Dictionary:
 
 ## Returns the authentic 1997 Villager resource-carrying sheet (Wood logs, Gold ore, Stone blocks, Meat steak, Berry/Farm basket, Fish).
 func get_villager_carry_sheet(carry_kind: String, role_name: String) -> Dictionary:
-	if active_theme != THEME_ORIGINAL:
+	if not is_original():
 		return get_unit_sheet(100)
 	var stem := "unit_villager_carry_food"
 	match carry_kind:
@@ -863,7 +1013,7 @@ func get_villager_carry_sheet(carry_kind: String, role_name: String) -> Dictiona
 
 ## Returns the animated 5-direction rolling Ancient Artifact sheet (`map_artifact` with player color, or `map_artifact_gaia` neutral).
 func get_artifact_sheet(is_owned: bool) -> Dictionary:
-	if active_theme != THEME_ORIGINAL:
+	if not is_original():
 		return {}
 	var stem := "map_artifact" if is_owned else "map_artifact_gaia"
 	return _load_named_sheet(stem, 308)
@@ -871,14 +1021,14 @@ func get_artifact_sheet(is_owned: bool) -> Dictionary:
 
 ## Returns the animated 5-direction sheet for Gazelles (304) and Elephants (305) in Original 1997 mode.
 func get_wildlife_sheet(sprite_id: int) -> Dictionary:
-	if active_theme != THEME_ORIGINAL or not SPRITE_STEMS.has(sprite_id):
+	if not is_original() or not SPRITE_STEMS.has(sprite_id):
 		return {}
 	return _load_named_sheet(SPRITE_STEMS[sprite_id], sprite_id)
 
 
 ## Returns the authentic 1997 sprint/run sheet for chasing Lions (`SLP 528 r_lion`) and fleeing Gazelles (`SLP 480 gazleap`).
 func get_wildlife_run_sheet(sprite_id: int) -> Dictionary:
-	if active_theme != THEME_ORIGINAL or not SPRITE_STEMS.has(sprite_id):
+	if not is_original() or not SPRITE_STEMS.has(sprite_id):
 		return {}
 	var run_stem := ""
 	if sprite_id == 309:
@@ -895,15 +1045,16 @@ func _load_named_sheet(stem: String, sprite_id: int) -> Dictionary:
 	if _sheet_cache.has(cache_key):
 		return _sheet_cache[cache_key]
 
-	var manifest: Dictionary = _manifests.get(active_theme, {})
+	var manifest_key := THEME_ORIGINAL if is_original() else active_theme
+	var manifest: Dictionary = _manifests.get(manifest_key, {})
 	var sheets: Dictionary = manifest.get("sheets", {})
 	var meta: Dictionary = sheets.get(stem, {})
 	var sheet_file: String = str(meta.get("file", "sheet_%s.png" % stem))
-	var base_dir := original_assets_root if active_theme == THEME_ORIGINAL else "res://assets/themes/0ad/"
-	if base_dir.is_empty():
+	var full_path := _resolve_orig_file(sheet_file) if is_original() else ("res://assets/themes/0ad/" + sheet_file)
+	if is_original() and original_assets_root.is_empty():
 		_sheet_cache[cache_key] = {}
 		return {}
-	var tex := _load_png_texture_raw(base_dir + sheet_file) if active_theme == THEME_ORIGINAL else _load_png_texture(base_dir + sheet_file)
+	var tex := _load_png_texture_raw(full_path) if is_original() else _load_png_texture(full_path)
 	if tex == null:
 		_sheet_cache[cache_key] = {}
 		return {}
@@ -913,7 +1064,9 @@ func _load_named_sheet(stem: String, sprite_id: int) -> Dictionary:
 	var angles: int = int(meta.get("angles", 1))
 	var fw: int = int(meta.get("frame_w", int(tex.get_width() / maxi(cols, 1))))
 	var fh: int = int(meta.get("frame_h", int(tex.get_height() / maxi(rows, 1))))
-	var scale := _original_sheet_scale(sprite_id) if active_theme == THEME_ORIGINAL else _sheet_display_scale(sprite_id)
+	var is_hd_file := is_original() and not original_hd_assets_root.is_empty() and full_path.begins_with(original_hd_assets_root)
+	var src_scale: float = original_hd_scale if is_hd_file else 1.0
+	var scale := _original_sheet_scale(sprite_id) if is_original() else _sheet_display_scale(sprite_id)
 	var draw_size := Vector2(float(fw) * scale, float(fh) * scale)
 	var pivot := Vector2(draw_size.x * float(meta.get("pivot_x", 0.50)), draw_size.y * float(meta.get("pivot_y", 0.80)))
 	var entry := {
@@ -923,6 +1076,7 @@ func _load_named_sheet(stem: String, sprite_id: int) -> Dictionary:
 		"replay_ms": meta.get("replay_ms", []),
 		"rects": meta.get("rects", []),
 		"scale": scale,
+		"src_scale": src_scale,
 		"cols": cols,
 		"rows": rows,
 		"angles": angles,
@@ -956,7 +1110,7 @@ func get_building_texture(bridge: AoeGameBridge, sprite_id: int, owner_age: int,
 		var stem: String = str(SPRITE_STEMS[sprite_id])
 		# Authentic 1997 4-Architecture sets (Egyptian, Greek, Asian, Babylonian) in Bronze/Iron Age
 		# and for Bronze/Iron-specific structures (Range, Stable, Tower, Temple, Academy, Siege, GovCenter, Wonder)!
-		var use_arch := active_theme == THEME_ORIGINAL and not original_assets_root.is_empty() and (
+		var use_arch := is_original() and not original_assets_root.is_empty() and (
 			age_clamped >= 2 or sprite_id in [205, 206, 207, 211, 212, 213, 214, 215]
 		)
 		if use_arch:
@@ -964,12 +1118,14 @@ func get_building_texture(bridge: AoeGameBridge, sprite_id: int, owner_age: int,
 			var akey := "%s:arch:%s:%d:a%d" % [active_theme, style, sprite_id, arch_age]
 			if _sprite_cache.has(akey):
 				return _sprite_cache[akey]
-			var arch_path := "%sarch/%s/%s_age%d.png" % [original_assets_root, style, stem, arch_age]
+			var arch_rel := "arch/%s/%s_age%d.png" % [style, stem, arch_age]
+			var arch_path := _resolve_orig_file(arch_rel)
 			var atex := _load_png_texture_raw(arch_path)
 			if atex != null:
 				var orig_m: Dictionary = _manifests.get(THEME_ORIGINAL, {})
 				var ameta: Dictionary = orig_m.get("arch_buildings", {}).get(style, {}).get(stem, {}).get(str(arch_age), {})
-				var sz := atex.get_size()
+				var is_hd_file := not original_hd_assets_root.is_empty() and arch_path.begins_with(original_hd_assets_root)
+				var sz := Vector2(float(ameta["w"]), float(ameta["h"])) if (ameta.has("w") and ameta.has("h")) else (atex.get_size() / (4.0 if is_hd_file else 1.0))
 				var px := float(ameta.get("pivot_x", 0.5))
 				var py := float(ameta.get("pivot_y", _pivot_y(sprite_id)))
 				var aentry := {
@@ -983,13 +1139,14 @@ func get_building_texture(bridge: AoeGameBridge, sprite_id: int, owner_age: int,
 		if _sprite_cache.has(key):
 			return _sprite_cache[key]
 		var age_fname := "%s_age%d.png" % [stem, age_clamped]
-		var primary_dir := _theme_dirs()[0] if not _theme_dirs().is_empty() else ""
-		if not primary_dir.is_empty():
-			var tex := _load_png_texture_raw(primary_dir + age_fname) if active_theme == THEME_ORIGINAL else _load_png_texture(primary_dir + age_fname)
+		for dir in _theme_dirs():
+			var tex := _load_png_texture_raw(dir + age_fname) if (is_original() and _is_orig_dir(dir)) else _load_png_texture(dir + age_fname)
 			if tex != null:
-				var entry := _make_static_entry(tex, sprite_id, primary_dir, stem, age_clamped)
+				var entry := _make_static_entry(tex, sprite_id, dir, stem, age_clamped)
 				_sprite_cache[key] = entry
 				return entry
+			if not is_original_hd():
+				break
 	return get_sprite_texture(bridge, sprite_id, color_rgb)
 
 
@@ -998,33 +1155,37 @@ func get_building_texture(bridge: AoeGameBridge, sprite_id: int, owner_age: int,
 func get_wall_texture(bridge: AoeGameBridge, wall_age_idx: int, color_rgb: Array, civ_name: String, variant: int) -> Dictionary:
 	var age_clamped := clampi(wall_age_idx, 0, 3)
 	var v_idx := clampi(variant, 0, 2)
-	if active_theme == THEME_ORIGINAL and not original_assets_root.is_empty():
+	if is_original() and not original_assets_root.is_empty():
 		var style := civ_arch_style(civ_name)
 		var orig_m: Dictionary = _manifests.get(THEME_ORIGINAL, {})
 		var wv: Dictionary = orig_m.get("wall_variants", {})
 		if age_clamped >= 2:
 			var arch_age := 3 if age_clamped >= 3 else 2
-			var akey := "orig:wall:arch:%s:a%d:f%d" % [style, arch_age, v_idx]
+			var akey := "%s:wall:arch:%s:a%d:f%d" % [active_theme, style, arch_age, v_idx]
 			if _sprite_cache.has(akey):
 				return _sprite_cache[akey]
-			var arch_path := "%sarch/%s/building_stone_wall_age%d_f%d.png" % [original_assets_root, style, arch_age, v_idx]
+			var arch_rel := "arch/%s/building_stone_wall_age%d_f%d.png" % [style, arch_age, v_idx]
+			var arch_path := _resolve_orig_file(arch_rel)
 			var atex := _load_png_texture_raw(arch_path)
 			if atex != null:
 				var ameta: Dictionary = wv.get("arch", {}).get(style, {}).get(str(arch_age), {}).get(str(v_idx), {})
-				var sz := atex.get_size()
+				var is_hd_file := not original_hd_assets_root.is_empty() and arch_path.begins_with(original_hd_assets_root)
+				var sz := Vector2(float(ameta["w"]), float(ameta["h"])) if (ameta.has("w") and ameta.has("h")) else (atex.get_size() / (4.0 if is_hd_file else 1.0))
 				var px := float(ameta.get("pivot_x", 0.5))
 				var py := float(ameta.get("pivot_y", 0.78))
 				var aentry := {"texture": atex, "draw_size": sz, "pivot": Vector2(sz.x * px, sz.y * py)}
 				_sprite_cache[akey] = aentry
 				return aentry
-		var gkey := "orig:wall:age:a%d:f%d" % [age_clamped, v_idx]
+		var gkey := "%s:wall:age:a%d:f%d" % [active_theme, age_clamped, v_idx]
 		if _sprite_cache.has(gkey):
 			return _sprite_cache[gkey]
-		var age_path := "%sbuilding_stone_wall_age%d_f%d.png" % [original_assets_root, age_clamped, v_idx]
+		var age_rel := "building_stone_wall_age%d_f%d.png" % [age_clamped, v_idx]
+		var age_path := _resolve_orig_file(age_rel)
 		var gtex := _load_png_texture_raw(age_path)
 		if gtex != null:
 			var gmeta: Dictionary = wv.get("age", {}).get(str(age_clamped), {}).get(str(v_idx), {})
-			var gsz := gtex.get_size()
+			var is_hd_file := not original_hd_assets_root.is_empty() and age_path.begins_with(original_hd_assets_root)
+			var gsz := Vector2(float(gmeta["w"]), float(gmeta["h"])) if (gmeta.has("w") and gmeta.has("h")) else (gtex.get_size() / (4.0 if is_hd_file else 1.0))
 			var gpx := float(gmeta.get("pivot_x", 0.5))
 			var gpy := float(gmeta.get("pivot_y", 0.78))
 			var gentry := {"texture": gtex, "draw_size": gsz, "pivot": Vector2(gsz.x * gpx, gsz.y * gpy)}
@@ -1041,7 +1202,7 @@ func get_sprite_texture(bridge: AoeGameBridge, sprite_id: int, color_rgb: Array)
 		var stem := str(SPRITE_STEMS[sprite_id])
 		var fname := "%s.png" % stem
 		for dir in _theme_dirs():
-			var tex := _load_png_texture_raw(dir + fname) if (active_theme == THEME_ORIGINAL and dir == original_assets_root) else _load_png_texture(dir + fname)
+			var tex := _load_png_texture_raw(dir + fname) if (is_original() and _is_orig_dir(dir)) else _load_png_texture(dir + fname)
 			if tex != null:
 				var entry := _make_static_entry(tex, sprite_id, dir, stem, -1)
 				_sprite_cache[key] = entry
@@ -1061,14 +1222,13 @@ func get_sprite_texture(bridge: AoeGameBridge, sprite_id: int, color_rgb: Array)
 
 func _make_static_entry(tex: Texture2D, sprite_id: int, dir: String, stem: String, age_idx: int) -> Dictionary:
 	var sz := tex.get_size()
-	if not original_assets_root.is_empty() and dir == original_assets_root:
-		# Authentic 1997 Genie SLP native pixel proportions + exact SLP hotspot pivot!
+	if _is_orig_dir(dir):
+		# Authentic 1997 Genie SLP native 1x logical proportions + exact SLP hotspot pivot (works identically for 1x & 4x HD textures!)
 		var scale := 1.0
 		if sprite_id == 209 or sprite_id == 307:
 			scale = 0.92
 		elif sprite_id >= 117 and sprite_id <= 121:
 			scale = 1.08
-		var draw_size := sz * scale
 		var px := 0.5
 		var py := _pivot_y(sprite_id)
 		var orig_m: Dictionary = _manifests.get(THEME_ORIGINAL, {})
@@ -1078,9 +1238,16 @@ func _make_static_entry(tex: Texture2D, sprite_id: int, dir: String, stem: Strin
 			meta = ab.get(str(age_idx), {})
 		if meta.is_empty():
 			meta = orig_m.get("sprites", {}).get(stem, {})
+		var is_hd_dir := not original_hd_assets_root.is_empty() and dir == original_hd_assets_root
+		var logical_sz := sz
+		if meta.has("w") and meta.has("h"):
+			logical_sz = Vector2(float(meta["w"]), float(meta["h"]))
+		elif is_hd_dir:
+			logical_sz = sz / 4.0
 		if not meta.is_empty():
 			px = float(meta.get("pivot_x", 0.5))
 			py = float(meta.get("pivot_y", py))
+		var draw_size := logical_sz * scale
 		return {
 			"texture": tex,
 			"draw_size": draw_size,

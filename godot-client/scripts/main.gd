@@ -123,11 +123,21 @@ var _last_group_tap_ms: int = 0
 var _last_alert_tile: Vector2i = Vector2i(-1, -1)
 var _replay_bar_panel: PanelContainer
 var _replay_status_lbl: Label
+var _replay_time_lbl: Label
+var _replay_slider: HSlider
+var _replay_back_btn: Button
 var _replay_play_btn: Button
+var _replay_fwd_btn: Button
 var _replay_speed_btn: Button
-var _replay_speed_mult: int = 1  # 1, 2, 4, 8
+var _replay_stop_btn: Button
+var _replay_speed_mult: float = 1.0  # 0.5, 1.0, 2.0, 4.0, 8.0
 var _replay_paused: bool = false
+var _replay_scrubbing: bool = false
 var _replay_accum: float = 0.0
+var _replay_total_turns: int = 0
+var _replay_total_secs: int = 0
+var _replay_ticks_per_turn: int = 4
+var _replay_ticks_per_sec: int = 20
 var _menu_replay_btn: Button
 var _summary_replay_btn: Button
 var _summary_save_replay_btn: Button
@@ -409,6 +419,7 @@ var _orig_bot_mid_tex: ImageTexture
 var _orig_bot_right_tex: ImageTexture
 var _orig_hud_slices_built: bool = false
 var _orig_hud_slices_style: int = -1
+var _orig_hud_slices_hd: bool = false
 var _last_release_markdown: String = ""
 var _keybindings: Dictionary = {}
 var _keybind_buttons: Dictionary = {}
@@ -709,6 +720,7 @@ func _ready() -> void:
 		theme_loader.hud_style = "auto"
 		match cli_theme_override:
 			"original": theme_loader.set_theme(ThemeLoader.THEME_ORIGINAL)
+			"original_hd", "original_1997_hd", "1997_hd", "hd": theme_loader.set_theme(ThemeLoader.THEME_ORIGINAL_HD)
 			"0ad": theme_loader.set_theme(ThemeLoader.THEME_0AD)
 			"hq", "enhanced": theme_loader.set_theme(ThemeLoader.THEME_HQ)
 			"pixel": theme_loader.set_theme(ThemeLoader.THEME_PIXEL_CLASSIC)
@@ -1249,12 +1261,13 @@ func _process(delta: float) -> void:
 			_force_snapshot_refresh = true
 
 		if bridge.is_replay_active():
-			if not _replay_paused:
+			if not _replay_paused and not _replay_scrubbing:
 				_replay_accum += delta
-				var r_dt := _step_interval_secs()
+				var r_dt := _step_interval_secs() * (2.0 if _replay_speed_mult < 1.0 else 1.0)
 				if _replay_accum >= r_dt:
 					_replay_accum = 0.0
-					if not bridge.step_replay_turn(_replay_speed_mult):
+					var step_n := maxi(1, int(round(_replay_speed_mult)))
+					if not bridge.step_replay_turn(step_n):
 						_replay_paused = true
 						_show_toast("Replay beendet.")
 			_update_replay_bar()
@@ -1941,6 +1954,7 @@ func _age_short_label(age_str: String) -> String:
 func _compact_theme_btn_label() -> String:
 	match theme_loader.active_theme:
 		ThemeLoader.THEME_ORIGINAL: return "1997"
+		ThemeLoader.THEME_ORIGINAL_HD: return "1997 HD"
 		ThemeLoader.THEME_0AD: return "0 A.D."
 		ThemeLoader.THEME_HQ: return "HQ"
 		_: return "Pixel"
@@ -3889,19 +3903,28 @@ func _template_path(entry: Dictionary) -> String:
 
 
 func _open_editor() -> void:
+	if is_instance_valid(_scenario_editor):
+		return
 	var index: int = _setup_opts.classic_map.selected - 1
-	if index < 0 or index >= _classic_maps.size() or is_instance_valid(_scenario_editor):
-		return
-	var info: Dictionary = _classic_maps[index]
-	var template = JSON.parse_string(FileAccess.get_file_as_string(_template_path(info)))
-	if not template is Dictionary:
-		return
-	template.source = info.id
-	template.title = info.title
 	var editor := ScenarioEditor.new()
 	_scenario_editor = editor
 	canvas_layer.add_child(editor)
-	editor.open(template, theme_loader.original_assets_root)
+	if index >= 0 and index < _classic_maps.size():
+		var info: Dictionary = _classic_maps[index]
+		var template = JSON.parse_string(FileAccess.get_file_as_string(_template_path(info)))
+		if not template is Dictionary:
+			editor.queue_free()
+			_scenario_editor = null
+			return
+		template.source = info.id
+		template.title = info.title
+		editor.open(template, theme_loader.original_assets_root, _effective_hud_zoom(), theme_loader.is_sandstone_hud())
+	else:
+		# Open brand-new blank custom map matching current setup size & player count!
+		var size_map := [72, 96, 120, 144, 200, 200, 200]
+		var sz_idx := clampi((_setup_opts.map_size as OptionButton).selected, 0, size_map.size() - 1)
+		var pcount := clampi((_setup_opts.player_count as OptionButton).selected + 2, 2, 8)
+		editor.open_new(size_map[sz_idx], pcount, theme_loader.original_assets_root, _effective_hud_zoom(), theme_loader.is_sandstone_hud())
 	editor.saved.connect(func(path: String) -> void:
 		var ai: int = _setup_opts.classic_ai.selected
 		var personality: int = _setup_opts.classic_profile.selected
@@ -3920,14 +3943,17 @@ func _open_editor() -> void:
 
 func _select_template(idx: int) -> void:
 	if _editor_button != null:
-		_editor_button.disabled = idx == 0
+		_editor_button.disabled = false
+		_editor_button.text = "Karte bearbeiten" if idx > 0 else "Neue Karte (Editor)"
+		_editor_button.tooltip_text = "Ausgewählte Kartenvorlage im Karten-Editor bearbeiten" if idx > 0 else "Neue benutzerdefinierte Karte im Karten-Editor erstellen"
 	for key in ["map_type", "map_size", "map_generator"]:
 		_setup_opts[key].disabled = idx > 0
 	var size: OptionButton = _setup_opts.map_size
 	if idx > 0:
 		if not size.has_meta("random_size"):
 			size.set_meta("random_size", size.selected)
-		size.selected = {120: 2, 144: 3, 200: 4}[int(_classic_maps[idx - 1].side)]
+		var side_to_idx := {48: 0, 72: 0, 96: 1, 120: 2, 144: 3, 200: 4}
+		size.selected = int(side_to_idx.get(int(_classic_maps[idx - 1].side), 2))
 	elif size.has_meta("random_size"):
 		size.selected = size.get_meta("random_size")
 		size.remove_meta("random_size")
@@ -3960,7 +3986,7 @@ func _refresh_classic_setup() -> void:
 			if filename.get_extension() != "json":
 				continue
 			var copy = JSON.parse_string(FileAccess.get_file_as_string(ScenarioEditor.DIR + filename))
-			if not copy is Dictionary or not copy.get("players") is Array or int(copy.get("side", 0)) not in [120, 144, 200]:
+			if not copy is Dictionary or not copy.get("players") is Array or int(copy.get("side", 0)) not in ScenarioEditor.VALID_SIDES:
 				continue
 			var name := str(copy.get("title", filename))
 			_classic_maps.append({"id": copy.get("source", ""), "local": filename, "title": name, "side": copy.side, "players": copy.players.size()})
@@ -4086,10 +4112,11 @@ func _build_setup_panel() -> void:
 	btn_row.add_child(start_btn)
 
 	_editor_button = Button.new()
-	_editor_button.text = "Karte bearbeiten"
-	_editor_button.tooltip_text = "Zuerst eine Kartenvorlage auswählen"
+	_editor_button.text = "Karte bearbeiten" if _setup_opts.classic_map.selected > 0 else "Neue Karte (Editor)"
+	_editor_button.tooltip_text = "Karten-Editor öffnen (Vorlage bearbeiten oder neue Karte erstellen)"
 	_editor_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_editor_button.disabled = _setup_opts.classic_map.selected == 0
+	if _is_touch_ui:
+		_editor_button.custom_minimum_size = Vector2(0, 50)
 	_editor_button.pressed.connect(_open_editor)
 	btn_row.add_child(_editor_button)
 
@@ -4866,6 +4893,8 @@ func _sync_theme_everywhere() -> void:
 	_apply_hud_theme_styling()
 	_apply_unified_ui_theme()
 	_apply_hud_zoom()
+	if is_instance_valid(_scenario_editor):
+		_scenario_editor.set_ui_theme(theme_loader.is_sandstone_hud())
 	_apply_custom_cursors()
 	_rebuild_action_panel(true)
 	_refresh_menu_backdrops()
@@ -7049,15 +7078,30 @@ func _current_orig_hud_style_index() -> int:
 
 func _ensure_orig_hud_slices(style_idx: int = -1) -> void:
 	var si := _current_orig_hud_style_index() if style_idx < 0 else clampi(style_idx, 0, 3)
-	if _orig_hud_slices_built and _orig_hud_slices_style == si:
+	var want_hd := theme_loader.is_original_hd()
+	if _orig_hud_slices_built and _orig_hud_slices_style == si and _orig_hud_slices_hd == want_hd:
 		return
+	_orig_top_clean_tex = null
+	_orig_bot_left_tex = null
+	_orig_bot_mid_tex = null
+	_orig_bot_right_tex = null
+	if want_hd:
+		var hd_top := theme_loader.get_hud_hd_slice("top", si)
+		var hd_left := theme_loader.get_hud_hd_slice("left", si)
+		var hd_mid := theme_loader.get_hud_hd_slice("mid", si)
+		var hd_right := theme_loader.get_hud_hd_slice("right", si)
+		if hd_top is ImageTexture: _orig_top_clean_tex = hd_top
+		if hd_left is ImageTexture: _orig_bot_left_tex = hd_left
+		if hd_mid is ImageTexture: _orig_bot_mid_tex = hd_mid
+		if hd_right is ImageTexture: _orig_bot_right_tex = hd_right
 	var top_tex := theme_loader.get_hud_style_texture("top", si)
 	var bot_tex := theme_loader.get_hud_style_texture("bottom", si)
-	if top_tex == null and bot_tex == null:
+	if top_tex == null and bot_tex == null and _orig_bot_mid_tex == null:
 		return
 	_orig_hud_slices_built = true
 	_orig_hud_slices_style = si
-	if top_tex != null:
+	_orig_hud_slices_hd = want_hd
+	if _orig_top_clean_tex == null and top_tex != null:
 		var timg := top_tex.get_image()
 		if timg != null and timg.get_width() >= 512:
 			# Right 768px (x=256..1024) of hud_top_s0..s3.png is 100% pure border texture with ZERO baked-in icons!
@@ -7065,27 +7109,27 @@ func _ensure_orig_hud_slices(style_idx: int = -1) -> void:
 			var sw := timg.get_width() - sx
 			var clean_top := timg.get_region(Rect2i(sx, 0, sw, timg.get_height()))
 			_orig_top_clean_tex = ImageTexture.create_from_image(clean_top)
-	if bot_tex != null:
+	if bot_tex != null and (_orig_bot_left_tex == null or _orig_bot_mid_tex == null or _orig_bot_right_tex == null):
 		var bimg := bot_tex.get_image()
 		if bimg != null and bimg.get_width() >= 1024 and bimg.get_height() >= 126:
 			var bh := bimg.get_height()
-			# Segment 1: Left embossed selection frame (x=0..136)
-			var left_img := bimg.get_region(Rect2i(0, 0, 136, bh))
-			_orig_bot_left_tex = ImageTexture.create_from_image(left_img)
-			# Segment 2: Middle tileable culture relief (x=136..784)
-			var mid_img := bimg.get_region(Rect2i(136, 0, 648, bh))
-			_orig_bot_mid_tex = ImageTexture.create_from_image(mid_img)
-			# Segment 3: Right Minimap housing (x=784..1024, 240x126) with magenta chroma-key cleaned to dark backing!
-			var right_img := bimg.get_region(Rect2i(784, 0, 240, bh))
-			if right_img.get_format() != Image.FORMAT_RGBA8:
-				right_img.convert(Image.FORMAT_RGBA8)
-			var dark_backing := Color(0.02, 0.02, 0.03, 1.0)
-			for py in range(right_img.get_height()):
-				for px in range(right_img.get_width()):
-					var c := right_img.get_pixel(px, py)
-					if c.r > 0.55 and c.b > 0.55 and c.g < 0.35:
-						right_img.set_pixel(px, py, dark_backing)
-			_orig_bot_right_tex = ImageTexture.create_from_image(right_img)
+			if _orig_bot_left_tex == null:
+				var left_img := bimg.get_region(Rect2i(0, 0, 136, bh))
+				_orig_bot_left_tex = ImageTexture.create_from_image(left_img)
+			if _orig_bot_mid_tex == null:
+				var mid_img := bimg.get_region(Rect2i(136, 0, 648, bh))
+				_orig_bot_mid_tex = ImageTexture.create_from_image(mid_img)
+			if _orig_bot_right_tex == null:
+				var right_img := bimg.get_region(Rect2i(784, 0, 240, bh))
+				if right_img.get_format() != Image.FORMAT_RGBA8:
+					right_img.convert(Image.FORMAT_RGBA8)
+				var dark_backing := Color(0.02, 0.02, 0.03, 1.0)
+				for py in range(right_img.get_height()):
+					for px in range(right_img.get_width()):
+						var c := right_img.get_pixel(px, py)
+						if c.r > 0.55 and c.b > 0.55 and c.g < 0.35:
+							right_img.set_pixel(px, py, dark_backing)
+				_orig_bot_right_tex = ImageTexture.create_from_image(right_img)
 
 
 func _ensure_bottom_hud_segments() -> void:
@@ -7231,8 +7275,9 @@ func _apply_hud_theme_styling() -> void:
 				# Pure cropped 1997 strip: tile horizontally, stretch vertically -> ZERO stripe lines & ZERO ghost icons!
 				var top_sb := StyleBoxTexture.new()
 				top_sb.texture = top_tex
-				top_sb.texture_margin_top = 3.0
-				top_sb.texture_margin_bottom = 3.0
+				var top_m := 12.0 if top_tex.get_height() >= 60 else 3.0
+				top_sb.texture_margin_top = top_m
+				top_sb.texture_margin_bottom = top_m
 				top_sb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_TILE
 				top_sb.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
 				top_sb.modulate_color = tex_mod
@@ -7272,10 +7317,11 @@ func _apply_hud_theme_styling() -> void:
 				var lsb := StyleBoxTexture.new()
 				lsb.texture = _orig_bot_left_tex
 				lsb.modulate_color = tex_mod
-				lsb.texture_margin_left = 8.0
-				lsb.texture_margin_right = 8.0
-				lsb.texture_margin_top = 9.0
-				lsb.texture_margin_bottom = 9.0
+				var lm_scale := 4.0 if _orig_bot_left_tex.get_width() >= 400 else 1.0
+				lsb.texture_margin_left = 8.0 * lm_scale
+				lsb.texture_margin_right = 8.0 * lm_scale
+				lsb.texture_margin_top = 9.0 * lm_scale
+				lsb.texture_margin_bottom = 9.0 * lm_scale
 				lsb.content_margin_left = 7.0
 				lsb.content_margin_right = 6.0
 				lsb.content_margin_top = 8.0
@@ -7332,9 +7378,10 @@ func _apply_hud_theme_styling() -> void:
 				var hpad := 7 if b == _theme_drop_btn else 11
 				if btn_tex != null:
 					# Authentic 1997 design: hover keeps identical brightness & expands uniformly by +3px on ALL 4 sides!
-					var st_n := UiThemeManagerScript.make_tex(btn_tex, tex_mod, 4, hpad, 3, 0.0)
-					var st_h := UiThemeManagerScript.make_tex(btn_tex, tex_mod, 4, hpad, 3, UiThemeManagerScript.HOVER_EXPAND_PX)
-					var st_p := UiThemeManagerScript.make_tex(btn_p_tex if btn_p_tex != null else btn_tex, Color(0.92, 0.88, 0.82, 1.0), 4, hpad, 3, 0.0)
+					var bm := 16 if btn_tex.get_height() >= 60 else 4
+					var st_n := UiThemeManagerScript.make_tex(btn_tex, tex_mod, bm, hpad, 3, 0.0)
+					var st_h := UiThemeManagerScript.make_tex(btn_tex, tex_mod, bm, hpad, 3, UiThemeManagerScript.HOVER_EXPAND_PX)
+					var st_p := UiThemeManagerScript.make_tex(btn_p_tex if btn_p_tex != null else btn_tex, Color(0.92, 0.88, 0.82, 1.0), bm, hpad, 3, 0.0)
 					b.add_theme_stylebox_override("normal", st_n)
 					b.add_theme_stylebox_override("hover", st_h)
 					b.add_theme_stylebox_override("focus", st_n)
@@ -8752,6 +8799,7 @@ func _build_settings_panel() -> void:
 	for tkey in theme_loader.available_themes():
 		match tkey:
 			ThemeLoader.THEME_ORIGINAL: _settings_theme_opt.add_item("Original AoE (1997)")
+			ThemeLoader.THEME_ORIGINAL_HD: _settings_theme_opt.add_item("Original AoE HD (4×)")
 			ThemeLoader.THEME_0AD: _settings_theme_opt.add_item("0 A.D. Ancient")
 			ThemeLoader.THEME_HQ: _settings_theme_opt.add_item("Enhanced HQ (Nano Banana)")
 			_: _settings_theme_opt.add_item("Classic Pixel")
@@ -9617,6 +9665,39 @@ func _save_latest_replay() -> bool:
 	return bridge.save_replay_file(_latest_replay_abs_path())
 
 
+static func _format_replay_time(total_secs: int) -> String:
+	var s := maxi(0, total_secs)
+	var h := s / 3600
+	var m := (s % 3600) / 60
+	var sec := s % 60
+	if h > 0:
+		return "%d:%02d:%02d" % [h, m, sec]
+	return "%02d:%02d" % [m, sec]
+
+
+func _turn_to_replay_secs(turn_idx: int) -> int:
+	var tps := maxi(_replay_ticks_per_sec, 1)
+	var tpt := maxi(_replay_ticks_per_turn, 1)
+	return int((maxi(0, turn_idx) * tpt) / tps)
+
+
+func _seek_replay_to_turn(target_turn: int) -> void:
+	if not bridge.is_replay_active():
+		return
+	var clamped := clampi(target_turn, 0, maxi(_replay_total_turns, 0))
+	if bridge.seek_replay_turn(clamped):
+		_replay_accum = 0.0
+		_last_fetched_tick = -1
+		_force_snapshot_refresh = true
+		var snap := _fetch_snapshot()
+		var fog := bridge.get_fog_of_war()
+		if not snap.is_empty():
+			renderer.update_state(snap, fog)
+			minimap.update_minimap(snap, fog, 0.0)
+			_update_hud(snap)
+		_update_replay_bar()
+
+
 func _ensure_replay_bar() -> void:
 	if _replay_bar_panel != null:
 		return
@@ -9625,24 +9706,43 @@ func _ensure_replay_bar() -> void:
 	_replay_bar_panel.anchor_right = 0.5
 	_replay_bar_panel.anchor_top = 0.0
 	_replay_bar_panel.anchor_bottom = 0.0
-	_replay_bar_panel.offset_left = -290.0
-	_replay_bar_panel.offset_right = 290.0
+	_replay_bar_panel.offset_left = -320.0
+	_replay_bar_panel.offset_right = 320.0
 	_replay_bar_panel.offset_top = 48.0
-	_replay_bar_panel.offset_bottom = 90.0
+	_replay_bar_panel.offset_bottom = 122.0
 	_replay_bar_panel.visible = false
-	_replay_bar_panel.add_theme_stylebox_override("panel", UiThemeManagerScript.make_flat(Color(0.10, 0.08, 0.05, 0.94), Color(0.86, 0.72, 0.34, 0.95), 2, 10, 4, 6))
+	_replay_bar_panel.add_theme_stylebox_override("panel", UiThemeManagerScript.make_flat(Color(0.10, 0.08, 0.05, 0.94), Color(0.86, 0.72, 0.34, 0.95), 2, 12, 6, 8))
 	canvas_layer.add_child(_replay_bar_panel)
 
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 5)
+	_replay_bar_panel.add_child(vb)
+
+	# Row 1: Status + Controls
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 10)
+	hb.add_theme_constant_override("separation", 8)
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	_replay_bar_panel.add_child(hb)
+	vb.add_child(hb)
 
 	_replay_status_lbl = Label.new()
-	_replay_status_lbl.text = "REPLAY (Beobachter) · 0 / 0"
+	_replay_status_lbl.text = "REPLAY · Runde 0 / 0"
+	_replay_status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_replay_status_lbl.clip_text = true
+	_replay_status_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_replay_status_lbl.add_theme_font_size_override("font_size", 14)
 	_replay_status_lbl.add_theme_color_override("font_color", Color(0.98, 0.92, 0.72))
 	hb.add_child(_replay_status_lbl)
+
+	_replay_back_btn = Button.new()
+	_replay_back_btn.text = "⏮ −15s"
+	_replay_back_btn.tooltip_text = "15 Sekunden zurückspringen"
+	_replay_back_btn.pressed.connect(func() -> void:
+		audio_mgr.play_sfx("UiClick")
+		var step_15s := maxi(1, int(round(15.0 * float(_replay_ticks_per_sec) / float(maxi(_replay_ticks_per_turn, 1)))))
+		var cur_t := int(_replay_slider.value) if _replay_slider != null else 0
+		_seek_replay_to_turn(cur_t - step_15s)
+	)
+	hb.add_child(_replay_back_btn)
 
 	_replay_play_btn = Button.new()
 	_replay_play_btn.text = "|| Pause"
@@ -9653,28 +9753,114 @@ func _ensure_replay_bar() -> void:
 	)
 	hb.add_child(_replay_play_btn)
 
+	_replay_fwd_btn = Button.new()
+	_replay_fwd_btn.text = "+15s ⏭"
+	_replay_fwd_btn.tooltip_text = "15 Sekunden vorspringen"
+	_replay_fwd_btn.pressed.connect(func() -> void:
+		audio_mgr.play_sfx("UiClick")
+		var step_15s := maxi(1, int(round(15.0 * float(_replay_ticks_per_sec) / float(maxi(_replay_ticks_per_turn, 1)))))
+		var cur_t := int(_replay_slider.value) if _replay_slider != null else 0
+		_seek_replay_to_turn(cur_t + step_15s)
+	)
+	hb.add_child(_replay_fwd_btn)
+
 	_replay_speed_btn = Button.new()
 	_replay_speed_btn.text = "1x"
+	_replay_speed_btn.tooltip_text = "Wiedergabegeschwindigkeit umschalten (0.5x – 8x)"
 	_replay_speed_btn.pressed.connect(func() -> void:
 		audio_mgr.play_sfx("UiClick")
-		match _replay_speed_mult:
-			1: _replay_speed_mult = 2
-			2: _replay_speed_mult = 4
-			4: _replay_speed_mult = 8
-			_: _replay_speed_mult = 1
+		if _replay_speed_mult < 0.75:
+			_replay_speed_mult = 1.0
+		elif _replay_speed_mult < 1.5:
+			_replay_speed_mult = 2.0
+		elif _replay_speed_mult < 3.0:
+			_replay_speed_mult = 4.0
+		elif _replay_speed_mult < 6.0:
+			_replay_speed_mult = 8.0
+		else:
+			_replay_speed_mult = 0.5
 		_update_replay_bar()
 	)
 	hb.add_child(_replay_speed_btn)
 
-	var stop_btn := Button.new()
-	stop_btn.text = "⏹ Beenden"
-	stop_btn.pressed.connect(func() -> void:
+	_replay_stop_btn = Button.new()
+	_replay_stop_btn.text = "⏹ Beenden"
+	_replay_stop_btn.pressed.connect(func() -> void:
 		audio_mgr.play_sfx("UiClick")
 		bridge.stop_replay_mode()
+		_replay_scrubbing = false
 		_replay_bar_panel.visible = false
 		_set_app_screen(AppScreen.MAIN_MENU)
 	)
-	hb.add_child(stop_btn)
+	hb.add_child(_replay_stop_btn)
+
+	# Row 2: Interactive Timeline Slider + Live Timestamp Display (MM:SS / MM:SS)
+	var row2 := HBoxContainer.new()
+	row2.add_theme_constant_override("separation", 10)
+	row2.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_child(row2)
+
+	_replay_slider = HSlider.new()
+	_replay_slider.min_value = 0.0
+	_replay_slider.max_value = 1.0
+	_replay_slider.step = 1.0
+	_replay_slider.scrollable = false
+	_replay_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_replay_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_replay_slider.tooltip_text = "Ziehen oder anklicken, um zu einem beliebigen Zeitpunkt zu springen"
+	_replay_slider.drag_started.connect(func() -> void:
+		_replay_scrubbing = true
+	)
+	_replay_slider.value_changed.connect(func(v: float) -> void:
+		if _replay_scrubbing and _replay_time_lbl != null:
+			var t_idx := int(round(v))
+			_replay_time_lbl.text = "%s / %s" % [_format_replay_time(_turn_to_replay_secs(t_idx)), _format_replay_time(_replay_total_secs)]
+			if _replay_status_lbl != null:
+				_replay_status_lbl.text = "REPLAY (Sprung…) · Runde %d / %d" % [t_idx, _replay_total_turns]
+	)
+	_replay_slider.drag_ended.connect(func(value_changed: bool) -> void:
+		_replay_scrubbing = false
+		if value_changed:
+			_seek_replay_to_turn(int(round(_replay_slider.value)))
+	)
+	_replay_slider.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and not (ev as InputEventMouseButton).pressed:
+			if not _replay_scrubbing:
+				_seek_replay_to_turn(int(round(_replay_slider.value)))
+	)
+	row2.add_child(_replay_slider)
+
+	_replay_time_lbl = Label.new()
+	_replay_time_lbl.text = "00:00 / 00:00"
+	_replay_time_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_replay_time_lbl.add_theme_font_size_override("font_size", 14)
+	_replay_time_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.56))
+	row2.add_child(_replay_time_lbl)
+
+	_apply_replay_bar_zoom(_effective_hud_zoom(), top_bar_bg.offset_bottom if top_bar_bg != null else 44.0, get_viewport().get_visible_rect().size.x if get_viewport() != null else 1280.0)
+
+
+func _apply_replay_bar_zoom(z: float, top_h: float, vp_w: float) -> void:
+	if _replay_bar_panel == null:
+		return
+	var bar_w := clampf(roundf(660.0 * z), 380.0, maxf(340.0, vp_w - 24.0))
+	var bar_h := roundf(74.0 * z)
+	_replay_bar_panel.offset_left = -bar_w * 0.5
+	_replay_bar_panel.offset_right = bar_w * 0.5
+	_replay_bar_panel.offset_top = top_h + 6.0
+	_replay_bar_panel.offset_bottom = top_h + 6.0 + bar_h
+	var fs := maxi(10, int(round(13.0 * z)))
+	if _replay_status_lbl != null:
+		_replay_status_lbl.add_theme_font_size_override("font_size", fs)
+	if _replay_time_lbl != null:
+		_replay_time_lbl.add_theme_font_size_override("font_size", fs)
+		_replay_time_lbl.custom_minimum_size = Vector2(roundf(108.0 * z), 0.0)
+	for b in [_replay_back_btn, _replay_play_btn, _replay_fwd_btn, _replay_speed_btn, _replay_stop_btn]:
+		if b != null:
+			b.add_theme_font_size_override("font_size", fs)
+			b.custom_minimum_size = Vector2(0.0, roundf(28.0 * z))
+	if _replay_slider != null:
+		_replay_slider.custom_minimum_size = Vector2(0.0, roundf(22.0 * z))
 
 
 func _update_replay_bar() -> void:
@@ -9688,12 +9874,24 @@ func _update_replay_bar() -> void:
 	var d = JSON.parse_string(raw) if not raw.is_empty() else {}
 	var cur := int(d.get("turn", 0)) if (d is Dictionary) else 0
 	var tot := int(d.get("total", 0)) if (d is Dictionary) else 0
-	if _replay_status_lbl != null:
-		_replay_status_lbl.text = "REPLAY (Beobachter) · Runde %d / %d" % [cur, tot]
+	var elapsed_s := int(d.get("elapsed_secs", 0)) if (d is Dictionary) else 0
+	var total_s := int(d.get("total_secs", 0)) if (d is Dictionary) else 0
+	_replay_total_turns = tot
+	_replay_total_secs = total_s
+	_replay_ticks_per_turn = int(d.get("ticks_per_turn", 4)) if (d is Dictionary) else 4
+	_replay_ticks_per_sec = int(d.get("ticks_per_sec", 20)) if (d is Dictionary) else 20
+	if not _replay_scrubbing:
+		if _replay_slider != null:
+			_replay_slider.max_value = float(maxi(tot, 1))
+			_replay_slider.set_value_no_signal(float(clampi(cur, 0, maxi(tot, 1))))
+		if _replay_time_lbl != null:
+			_replay_time_lbl.text = "%s / %s" % [_format_replay_time(elapsed_s), _format_replay_time(total_s)]
+		if _replay_status_lbl != null:
+			_replay_status_lbl.text = "REPLAY (Beobachter) · Runde %d / %d" % [cur, tot]
 	if _replay_play_btn != null:
 		_replay_play_btn.text = "▶ Weiter" if _replay_paused else "|| Pause"
 	if _replay_speed_btn != null:
-		_replay_speed_btn.text = "%dx" % _replay_speed_mult
+		_replay_speed_btn.text = "0.5x" if _replay_speed_mult < 0.75 else ("%dx" % int(round(_replay_speed_mult)))
 
 
 func _start_latest_replay() -> void:
@@ -9715,7 +9913,8 @@ func _start_latest_replay() -> void:
 	_command_mode = ""
 	_ensure_replay_bar()
 	_replay_paused = false
-	_replay_speed_mult = 1
+	_replay_scrubbing = false
+	_replay_speed_mult = 1.0
 	_replay_accum = 0.0
 	_paused = false
 	_last_fetched_tick = -1
@@ -9723,8 +9922,9 @@ func _start_latest_replay() -> void:
 	_sync_map_from_bridge()
 	_set_app_screen(AppScreen.IN_GAME)
 	_center_camera_on_player_base()
+	_apply_hud_zoom()
 	_update_replay_bar()
-	_show_toast("Replay gestartet — Freie Beobachter-Sicht (1x–8x Vorspulen)!")
+	_show_toast("Replay gestartet — Freie Beobachter-Sicht (Zeitleiste + 0.5x–8x)!")
 
 
 func _open_summary_panel() -> void:
@@ -10023,6 +10223,7 @@ func _build_theme_quick_panel() -> void:
 	for tkey in theme_loader.available_themes():
 		match tkey:
 			ThemeLoader.THEME_ORIGINAL: _theme_quick_gfx_opt.add_item("Original 1997")
+			ThemeLoader.THEME_ORIGINAL_HD: _theme_quick_gfx_opt.add_item("Original 1997 HD (4×)")
 			ThemeLoader.THEME_0AD: _theme_quick_gfx_opt.add_item("0 A.D. Ancient")
 			ThemeLoader.THEME_HQ: _theme_quick_gfx_opt.add_item("Enhanced HQ")
 			_: _theme_quick_gfx_opt.add_item("Classic Pixel")
@@ -10825,10 +11026,16 @@ func _import_original_assets_zip(zip_path: String) -> void:
 		var rel := raw_entry.replace("\\", "/")
 		if rel.contains(".."):
 			continue
-		# Strip optional top-level "original_assets/" prefix inside archive
-		if rel.begins_with("original_assets/"):
-			rel = rel.substr("original_assets/".length())
-		var out_path := dest_root.path_join(rel)
+		# Route optional "original_assets_hd/" entries to the sibling HD folder; strip "original_assets/" prefix
+		var out_path := ""
+		if rel.begins_with("original_assets_hd/"):
+			var hd_root := OS.get_user_data_dir().path_join("original_assets_hd")
+			DirAccess.make_dir_recursive_absolute(hd_root)
+			out_path = hd_root.path_join(rel.substr("original_assets_hd/".length()))
+		else:
+			if rel.begins_with("original_assets/"):
+				rel = rel.substr("original_assets/".length())
+			out_path = dest_root.path_join(rel)
 		DirAccess.make_dir_recursive_absolute(out_path.get_base_dir())
 		var bytes := zr.read_file(raw_entry)
 		var f := FileAccess.open(out_path, FileAccess.WRITE)
@@ -11068,9 +11275,11 @@ func _apply_hud_zoom() -> void:
 	if _settings_hud_zoom_slider != null and absf(_settings_hud_zoom_slider.value - _hud_zoom) > 0.01:
 		_settings_hud_zoom_slider.set_value_no_signal(_hud_zoom)
 
-	# Always zoom Startscreen, Modals, Charts & Tech/Stats tables on BOTH Desktop and Android!
+	# Always zoom Startscreen, Modals, Charts, Map Builder & Tech/Stats tables on BOTH Desktop and Android!
 	_apply_startscreen_zoom(z)
 	_apply_modal_zoom(z)
+	if is_instance_valid(_scenario_editor):
+		_scenario_editor.set_hud_zoom(z)
 
 	if _is_touch_ui:
 		_apply_responsive_layout()
@@ -11109,6 +11318,7 @@ func _apply_hud_zoom() -> void:
 	if _postgame_bar != null:
 		_postgame_bar.offset_top = top_h + 8.0
 		_postgame_bar.offset_bottom = top_h + 8.0 + roundf(44.0 * z)
+	_apply_replay_bar_zoom(z, top_h, vp_w_now)
 	if _theme_quick_panel != null:
 		var qw := clampf(roundf(340.0 * z), 300.0, maxf(260.0, vp_w_now - 24.0))
 		_theme_quick_panel.custom_minimum_size = Vector2(qw, 0.0)

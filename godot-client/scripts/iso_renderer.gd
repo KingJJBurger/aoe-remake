@@ -1692,10 +1692,7 @@ func _draw() -> void:
 				if not rf_fx.is_empty():
 					var f_cnt := int(rf_fx["count"])
 					var fi := int(floor(_anim_time * 8.0)) % maxi(f_cnt, 1)
-					var fw := float(rf_fx["frame_w"])
-					var fh := float(rf_fx["frame_h"])
-					var fpiv: Vector2 = rf_fx["pivot"]
-					draw_texture_rect_region(rf_fx["texture"], Rect2(rpos - fpiv, Vector2(fw, fh)), Rect2(fi * fw, 0, fw, fh), Color.WHITE)
+					_draw_fx_frame(rf_fx, fi, rpos, Color.WHITE)
 				else:
 					draw_line(rpos, rpos + Vector2(0, -24), Color(0.95, 0.85, 0.3), 2.0)
 					draw_polygon(
@@ -1757,10 +1754,7 @@ func _draw() -> void:
 				if not shadow_boulder_fx.is_empty():
 					var sbcnt := int(shadow_boulder_fx["count"])
 					var sbidx := int(floor(_anim_time * 18.0 + px * 3.0)) % maxi(sbcnt, 1)
-					var sbfw := float(shadow_boulder_fx["frame_w"])
-					var sbfh := float(shadow_boulder_fx["frame_h"])
-					var sbpiv: Vector2 = shadow_boulder_fx["pivot"]
-					draw_texture_rect_region(shadow_boulder_fx["texture"], Rect2(base_p - sbpiv, Vector2(sbfw, sbfh)), Rect2(sbidx * sbfw, 0, sbfw, sbfh), Color.WHITE)
+					_draw_fx_frame(shadow_boulder_fx, sbidx, base_p, Color.WHITE)
 				else:
 					draw_set_transform(base_p, 0.0, Vector2(1.0, 0.5))
 					draw_circle(Vector2.ZERO, 6.0, Color(0.0, 0.0, 0.0, 0.28))
@@ -1769,20 +1763,14 @@ func _draw() -> void:
 				if not shadow_bolt_fx.is_empty():
 					var sbidx := int(round(fposmod(atan2(ground_dir.y, ground_dir.x), TAU) / TAU * 8.0)) % 8
 					sbidx = clampi(sbidx, 0, maxi(int(shadow_bolt_fx["count"]) - 1, 0))
-					var sbfw := float(shadow_bolt_fx["frame_w"])
-					var sbfh := float(shadow_bolt_fx["frame_h"])
-					var sbpiv: Vector2 = shadow_bolt_fx["pivot"]
-					draw_texture_rect_region(shadow_bolt_fx["texture"], Rect2(base_p - sbpiv, Vector2(sbfw, sbfh)), Rect2(sbidx * sbfw, 0, sbfw, sbfh), Color.WHITE)
+					_draw_fx_frame(shadow_bolt_fx, sbidx, base_p, Color.WHITE)
 			"Arrow", "Spear":
 				if not shadow_arrow_fx.is_empty():
 					var sa_flip := -1.0 if ground_dir.x > 0.0 else 1.0
 					var sa_t := acos(clampf(ground_dir.y, -1.0, 1.0)) / PI
 					var saidx := clampi(int(round(sa_t * float(int(shadow_arrow_fx["count"]) - 1))), 0, maxi(int(shadow_arrow_fx["count"]) - 1, 0))
-					var safw := float(shadow_arrow_fx["frame_w"])
-					var safh := float(shadow_arrow_fx["frame_h"])
-					var sapiv: Vector2 = shadow_arrow_fx["pivot"]
 					draw_set_transform(base_p, 0.0, Vector2(sa_flip, 1.0))
-					draw_texture_rect_region(shadow_arrow_fx["texture"], Rect2(-sapiv, Vector2(safw, safh)), Rect2(saidx * safw, 0, safw, safh), Color.WHITE)
+					_draw_fx_frame(shadow_arrow_fx, saidx, Vector2.ZERO, Color.WHITE)
 					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 		match pkind:
@@ -1790,10 +1778,7 @@ func _draw() -> void:
 				if not laser_fx.is_empty():
 					var lang := int(round(fposmod(atan2(dir.y, dir.x), TAU) / TAU * 8.0)) % 8
 					var lidx := clampi(lang * 2 + (int(floor(_anim_time * 20.0)) % 2), 0, maxi(int(laser_fx["count"]) - 1, 0))
-					var lfw := float(laser_fx["frame_w"])
-					var lfh := float(laser_fx["frame_h"])
-					var lpiv: Vector2 = laser_fx["pivot"]
-					draw_texture_rect_region(laser_fx["texture"], Rect2(p_pos - lpiv, Vector2(lfw, lfh)), Rect2(lidx * lfw, 0, lfw, lfh), Color.WHITE)
+					_draw_fx_frame(laser_fx, lidx, p_pos, Color.WHITE)
 				else:
 					draw_line(p_pos - dir * 32.0, p_pos + dir * 12.0, Color(0.15, 0.92, 1.0, 0.45), 7.0)
 					draw_line(p_pos - dir * 28.0, p_pos + dir * 10.0, Color(0.85, 1.0, 1.0, 0.98), 2.8)
@@ -1802,11 +1787,8 @@ func _draw() -> void:
 					var r_flip := -1.0 if dir.x > 0.0 else 1.0
 					var r_t := acos(clampf(dir.y, -1.0, 1.0)) / PI
 					var ridx := clampi(int(round(r_t * float(int(rocket_fx["count"]) - 1))), 0, maxi(int(rocket_fx["count"]) - 1, 0))
-					var rfw := float(rocket_fx["frame_w"])
-					var rfh := float(rocket_fx["frame_h"])
-					var rpiv: Vector2 = rocket_fx["pivot"]
 					draw_set_transform(p_pos, 0.0, Vector2(r_flip, 1.0))
-					draw_texture_rect_region(rocket_fx["texture"], Rect2(-rpiv, Vector2(rfw, rfh)), Rect2(ridx * rfw, 0, rfw, rfh), Color.WHITE)
+					_draw_fx_frame(rocket_fx, ridx, Vector2.ZERO, Color.WHITE)
 					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 				else:
 					draw_line(p_pos - dir * 26.0, p_pos, Color(1.0, 0.55, 0.12, 0.55), 5.5)
@@ -1822,10 +1804,7 @@ func _draw() -> void:
 				if not bfx.is_empty():
 					var bcnt := int(bfx["count"])
 					var bidx := int(floor(_anim_time * 18.0 + px * 3.0)) % maxi(bcnt, 1)
-					var bfw := float(bfx["frame_w"])
-					var bfh := float(bfx["frame_h"])
-					var bpiv: Vector2 = bfx["pivot"]
-					draw_texture_rect_region(bfx["texture"], Rect2(p_pos - bpiv, Vector2(bfw, bfh)), Rect2(bidx * bfw, 0, bfw, bfh), Color.WHITE)
+					_draw_fx_frame(bfx, bidx, p_pos, Color.WHITE)
 				else:
 					if is_flaming:
 						draw_circle(p_pos, 9.0, Color(1.0, 0.42, 0.05, 0.48))
@@ -1841,20 +1820,14 @@ func _draw() -> void:
 					var b_t := acos(clampf(dir.y, -1.0, 1.0)) / PI
 					var b_ang := clampi(int(round(b_t * 4.0)), 0, 4)
 					var bidx := clampi(b_ang * 3 + anim_f3, 0, maxi(int(bolt_flame_fx["count"]) - 1, 0))
-					var bfw := float(bolt_flame_fx["frame_w"])
-					var bfh := float(bolt_flame_fx["frame_h"])
-					var bpiv: Vector2 = bolt_flame_fx["pivot"]
 					draw_set_transform(p_pos, 0.0, Vector2(b_flip, 1.0))
-					draw_texture_rect_region(bolt_flame_fx["texture"], Rect2(-bpiv, Vector2(bfw, bfh)), Rect2(bidx * bfw, 0, bfw, bfh), Color.WHITE)
+					_draw_fx_frame(bolt_flame_fx, bidx, Vector2.ZERO, Color.WHITE)
 					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 				elif not bolt_fx.is_empty():
 					# Authentic SLP 242 arr_bolt: 8 full compass angles (0=E clockwise)
 					var bidx := int(round(fposmod(atan2(dir.y, dir.x), TAU) / TAU * 8.0)) % 8
 					bidx = clampi(bidx, 0, maxi(int(bolt_fx["count"]) - 1, 0))
-					var bfw := float(bolt_fx["frame_w"])
-					var bfh := float(bolt_fx["frame_h"])
-					var bpiv: Vector2 = bolt_fx["pivot"]
-					draw_texture_rect_region(bolt_fx["texture"], Rect2(p_pos - bpiv, Vector2(bfw, bfh)), Rect2(bidx * bfw, 0, bfw, bfh), Color.WHITE)
+					_draw_fx_frame(bolt_fx, bidx, p_pos, Color.WHITE)
 				else:
 					var tail := p_pos - dir * 19.0
 					var tip := p_pos + dir * 8.0
@@ -1870,10 +1843,7 @@ func _draw() -> void:
 					# Authentic SLP 608 spear: 32 full compass angles (0=E clockwise)
 					var sidx := int(round(fposmod(atan2(dir.y, dir.x), TAU) / TAU * 32.0)) % 32
 					sidx = clampi(sidx, 0, maxi(int(spear_fx["count"]) - 1, 0))
-					var sfw := float(spear_fx["frame_w"])
-					var sfh := float(spear_fx["frame_h"])
-					var spiv: Vector2 = spear_fx["pivot"]
-					draw_texture_rect_region(spear_fx["texture"], Rect2(p_pos - spiv, Vector2(sfw, sfh)), Rect2(sidx * sfw, 0, sfw, sfh), Color.WHITE)
+					_draw_fx_frame(spear_fx, sidx, p_pos, Color.WHITE)
 				else:
 					var tail := p_pos - dir * 16.0
 					var tip := p_pos + dir * 7.0
@@ -1886,20 +1856,14 @@ func _draw() -> void:
 					# Authentic SLP 252 arw_flm: 32 full compass angles (0=E clockwise) x 3 flame frames
 					var a_ang := int(round(fposmod(atan2(dir.y, dir.x), TAU) / TAU * 32.0)) % 32
 					var aidx := clampi(a_ang * 3 + anim_f3, 0, maxi(int(arrow_flame_fx["count"]) - 1, 0))
-					var afw := float(arrow_flame_fx["frame_w"])
-					var afh := float(arrow_flame_fx["frame_h"])
-					var apiv: Vector2 = arrow_flame_fx["pivot"]
-					draw_texture_rect_region(arrow_flame_fx["texture"], Rect2(p_pos - apiv, Vector2(afw, afh)), Rect2(aidx * afw, 0, afw, afh), Color.WHITE)
+					_draw_fx_frame(arrow_flame_fx, aidx, p_pos, Color.WHITE)
 				elif not arrow_fx.is_empty():
 					# Authentic SLP 243 arrow: 37 mirrored angles (S->SW->W->NW->N)
 					var a_flip := -1.0 if dir.x > 0.0 else 1.0
 					var a_t := acos(clampf(dir.y, -1.0, 1.0)) / PI
 					var aidx := clampi(int(round(a_t * float(int(arrow_fx["count"]) - 1))), 0, maxi(int(arrow_fx["count"]) - 1, 0))
-					var afw := float(arrow_fx["frame_w"])
-					var afh := float(arrow_fx["frame_h"])
-					var apiv: Vector2 = arrow_fx["pivot"]
 					draw_set_transform(p_pos, 0.0, Vector2(a_flip, 1.0))
-					draw_texture_rect_region(arrow_fx["texture"], Rect2(-apiv, Vector2(afw, afh)), Rect2(aidx * afw, 0, afw, afh), Color.WHITE)
+					_draw_fx_frame(arrow_fx, aidx, Vector2.ZERO, Color.WHITE)
 					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 				else:
 					var tail := p_pos - dir * 13.0
@@ -1921,10 +1885,7 @@ func _draw() -> void:
 		if not explo_fx.is_empty():
 			var ecnt := int(explo_fx["count"])
 			var ei := clampi(int(floor(en * float(ecnt))), 0, maxi(ecnt - 1, 0))
-			var efw := float(explo_fx["frame_w"])
-			var efh := float(explo_fx["frame_h"])
-			var epiv: Vector2 = explo_fx["pivot"]
-			draw_texture_rect_region(explo_fx["texture"], Rect2(epos - epiv, Vector2(efw, efh)), Rect2(ei * efw, 0, efw, efh), Color(1.0, 1.0, 1.0, 1.0 - en * 0.2))
+			_draw_fx_frame(explo_fx, ei, epos, Color(1.0, 1.0, 1.0, 1.0 - en * 0.2))
 		else:
 			var r_ex := lerpf(10.0, 38.0, en)
 			draw_circle(epos, r_ex * 0.75, Color(1.0, 0.52, 0.12, (1.0 - en) * 0.55))
@@ -1939,10 +1900,7 @@ func _draw() -> void:
 		if not mc_fx.is_empty():
 			var f_cnt := int(mc_fx["count"])
 			var fi := clampi(int(floor(t_norm * float(f_cnt))), 0, maxi(f_cnt - 1, 0))
-			var fw := float(mc_fx["frame_w"])
-			var fh := float(mc_fx["frame_h"])
-			var fpiv: Vector2 = mc_fx["pivot"]
-			draw_texture_rect_region(mc_fx["texture"], Rect2(pos - fpiv, Vector2(fw, fh)), Rect2(fi * fw, 0, fw, fh), Color(1.0, 1.0, 1.0, 1.0 - t_norm * 0.25))
+			_draw_fx_frame(mc_fx, fi, pos, Color(1.0, 1.0, 1.0, 1.0 - t_norm * 0.25))
 		else:
 			var alpha := (1.0 - t_norm) * 0.92
 			var rx := lerpf(8.0, 30.0, t_norm)
@@ -2007,12 +1965,26 @@ func _clip_frame(sheet: Dictionary, state: int, uid: int, fallback_fps: float) -
 	return int(phase / duration) if phase < count * duration else 0
 
 
+func _draw_fx_frame(fx: Dictionary, frame_idx: int, dst_pos: Vector2, modulate_color: Color = Color.WHITE) -> void:
+	var fw := float(fx["frame_w"])
+	var fh := float(fx["frame_h"])
+	var sc := float(fx.get("src_scale", 1.0))
+	var piv: Vector2 = fx["pivot"]
+	draw_texture_rect_region(
+		fx["texture"],
+		Rect2(dst_pos - piv, Vector2(fw, fh)),
+		Rect2(float(frame_idx) * fw * sc, 0.0, fw * sc, fh * sc),
+		modulate_color
+	)
+
+
 func _draw_sheet_frame(sheet: Dictionary, row: int, col: int, modulate_color: Color) -> void:
 	var src: Rect2
 	var dst: Rect2
+	var src_scale: float = float(sheet.get("src_scale", 1.0))
 	if sheet["rects"].is_empty():
 		var size := Vector2(sheet["frame_w"], sheet["frame_h"])
-		src = Rect2(Vector2(col, row) * size, size)
+		src = Rect2(Vector2(col, row) * size * src_scale, size * src_scale)
 		dst = Rect2(-sheet["pivot"], sheet["draw_size"])
 	else:
 		var rects_all: Array = sheet["rects"]
@@ -2025,8 +1997,9 @@ func _draw_sheet_frame(sheet: Dictionary, row: int, col: int, modulate_color: Co
 		var safe_col := clampi(col, 0, row_rects.size() - 1)
 		var rect: Array = row_rects[safe_col]
 		var factor: float = sheet["scale"]
-		src = Rect2(rect[0], rect[1], rect[2], rect[3])
-		dst = Rect2(-Vector2(rect[4], rect[5]) * factor, src.size * factor)
+		var orig_size := Vector2(rect[2], rect[3])
+		src = Rect2(rect[0] * src_scale, rect[1] * src_scale, rect[2] * src_scale, rect[3] * src_scale)
+		dst = Rect2(-Vector2(rect[4], rect[5]) * factor, orig_size * factor)
 	draw_texture_rect_region(sheet["texture"], dst, src, modulate_color)
 
 
@@ -2185,10 +2158,7 @@ func _draw_resource(r: Dictionary, tint: Color) -> void:
 				var widx := floori(whale_phase_ms(int(snapshot.get("tick", 0)), rid) / 90.0)
 				if widx >= wcnt:
 					return
-				var wfw := float(wfx["frame_w"])
-				var wfh := float(wfx["frame_h"])
-				var wpiv: Vector2 = wfx["pivot"]
-				draw_texture_rect_region(wfx["texture"], Rect2(world_p - wpiv, Vector2(wfw, wfh)), Rect2(widx * wfw, 0, wfw, wfh), tint)
+				_draw_fx_frame(wfx, widx, world_p, tint)
 				return
 		if sprite_id == 310:
 			var stump_stems := ["resource_tree_stump", "resource_tree_stump_1", "resource_tree_stump_2", "resource_tree_stump_3"]
@@ -2392,11 +2362,8 @@ func _draw_soaring_birds(min_x: int, max_x: int, min_y: int, max_y: int, is_orig
 		elif not eagle_fx.is_empty():
 			var ecnt := int(eagle_fx["count"])
 			var eidx := int(floor(_anim_time * 9.0 + float(bi) * 2.3)) % maxi(ecnt, 1)
-			var efw := float(eagle_fx["frame_w"])
-			var efh := float(eagle_fx["frame_h"])
-			var epiv: Vector2 = eagle_fx["pivot"]
 			draw_set_transform(sky_p, 0.0, Vector2(float(mapped.y), 1.0))
-			draw_texture_rect_region(eagle_fx["texture"], Rect2(-epiv, Vector2(efw, efh)), Rect2(eidx * efw, 0, efw, efh), Color(1, 1, 1, 0.94))
+			_draw_fx_frame(eagle_fx, eidx, Vector2.ZERO, Color(1, 1, 1, 0.94))
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		else:
 			var flap := sin(_anim_time * 8.0 + float(bi) * 1.9) * 4.5
@@ -2530,17 +2497,11 @@ func _draw_building(b: Dictionary, player_colors: Dictionary, player_color_slots
 				if not smoke_fx.is_empty():
 					var scnt := int(smoke_fx["count"])
 					var sidx := int(floor(_anim_time * 7.0 + float(bid * 3 + fi * 5))) % maxi(scnt, 1)
-					var sw := float(smoke_fx["frame_w"])
-					var sh := float(smoke_fx["frame_h"])
-					var spiv: Vector2 = smoke_fx["pivot"]
-					draw_texture_rect_region(smoke_fx["texture"], Rect2(fpos + Vector2(0.0, -18.0) - spiv, Vector2(sw, sh)), Rect2(sidx * sw, 0, sw, sh), Color(fog_tint.r, fog_tint.g, fog_tint.b, 0.72))
+					_draw_fx_frame(smoke_fx, sidx, fpos + Vector2(0.0, -18.0), Color(fog_tint.r, fog_tint.g, fog_tint.b, 0.72))
 				if not fire_fx.is_empty():
 					var fcnt := int(fire_fx["count"])
 					var fidx := int(floor(_anim_time * 13.0 + float(bid * 5 + fi * 7))) % maxi(fcnt, 1)
-					var fw := float(fire_fx["frame_w"])
-					var fh := float(fire_fx["frame_h"])
-					var fpiv: Vector2 = fire_fx["pivot"]
-					draw_texture_rect_region(fire_fx["texture"], Rect2(fpos - fpiv, Vector2(fw, fh)), Rect2(fidx * fw, 0, fw, fh), fog_tint)
+					_draw_fx_frame(fire_fx, fidx, fpos, fog_tint)
 		else:
 			var flames := 3 if hp_ratio < 0.25 else (2 if hp_ratio < 0.48 else 1)
 			for fi in range(flames):

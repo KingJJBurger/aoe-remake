@@ -299,6 +299,8 @@ func set_audio_theme(theme_key: String) -> void:
 
 
 func set_sfx_theme(theme_key: String) -> void:
+	if theme_key == "original_1997_hd":
+		theme_key = "original_1997"
 	if sfx_theme == theme_key:
 		return
 	sfx_theme = theme_key
@@ -307,6 +309,8 @@ func set_sfx_theme(theme_key: String) -> void:
 
 
 func set_music_theme(theme_key: String) -> void:
+	if theme_key == "original_1997_hd":
+		theme_key = "original_1997"
 	if music_theme == theme_key:
 		return
 	music_theme = theme_key
