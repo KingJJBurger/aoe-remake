@@ -12,7 +12,7 @@ if [ ! -f "$ROOT_DIR/dist/AoE-Remake-Linux-x86_64/AoE-Remake.x86_64" ]; then
 fi
 
 flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak --user install -y --noninteractive flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
+flatpak --user install -y --noninteractive flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08
 
 rm -rf "$BUILD_DIR" "$REPO_DIR"
 flatpak-builder --user --force-clean --repo="$REPO_DIR" "$BUILD_DIR" \
