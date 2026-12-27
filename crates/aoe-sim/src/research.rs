@@ -137,6 +137,12 @@ impl SimWorld {
         match target {
             Research::Advance(age) if age <= p.age => return Done,
             Research::Tech(id) if p.has_tech(id) => return Done,
+            Research::Tech(id)
+                if crate::data::is_removed_redundant_tech(id)
+                    || (!self.extended_techs && !crate::data::is_original_cd_tech(id)) =>
+            {
+                return Unavailable;
+            }
             Research::Tech(id) if !self.full_tech_tree && !civ_allows_tech(p.civ, id) => {
                 return Unavailable;
             }

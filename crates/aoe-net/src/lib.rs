@@ -38,6 +38,7 @@ mod tests {
             auto_reseed_allowed: true,
             map_generator: MapGeneratorStyle::ModernNoise,
             fixed_positions: false,
+            extended_techs: false,
             ticks_per_turn: 2,
             turn_delay: 2,
             players: vec![MatchPlayerConfig {

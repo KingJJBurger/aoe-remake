@@ -12,7 +12,7 @@
 //! - Greedy Max-Min Best-Candidate spawn placement for fair, non-repetitive 2..8-player starts.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap};
+use std::collections::BinaryHeap;
 
 use aoe_protocol::lobby::{MapGeneratorStyle, MapSize, MapType};
 use aoe_protocol::sim_types::TileCoord;
@@ -1211,11 +1211,16 @@ impl IsoMap {
             return Vec::new();
         }
 
-        let mut open: BinaryHeap<Reverse<(i32, i32, i32, i32)>> = BinaryHeap::new();
-        let mut came_from: BTreeMap<TileCoord, TileCoord> = BTreeMap::new();
-        let mut g_score: BTreeMap<TileCoord, i32> = BTreeMap::new();
+        let total = usize::from(self.width) * usize::from(self.height);
+        let w = i32::from(self.width);
+        let idx_of = |t: TileCoord| -> usize { (t.y * w + t.x) as usize };
 
-        g_score.insert(start, 0);
+        let mut open: BinaryHeap<Reverse<(i32, i32, i32, i32)>> = BinaryHeap::new();
+        let mut came_from: Vec<u32> = vec![u32::MAX; total];
+        let mut g_score: Vec<i32> = vec![i32::MAX; total];
+
+        let start_idx = idx_of(start);
+        g_score[start_idx] = 0;
         let h0 = octile_heuristic(start, raw_goal);
         open.push(Reverse((h0, h0, start.y, start.x)));
 
@@ -1223,8 +1228,13 @@ impl IsoMap {
         let mut best_h = h0;
         let mut expanded = 0usize;
 
-        while let Some(Reverse((_, _, cy, cx))) = open.pop() {
+        while let Some(Reverse((popped_f, popped_h, cy, cx))) = open.pop() {
             let current = TileCoord::new(cx, cy);
+            let cur_idx = idx_of(current);
+            let cur_g = g_score[cur_idx];
+            if popped_f - popped_h > cur_g {
+                continue;
+            }
             if reached(current) {
                 best_tile = current;
                 break;
@@ -1234,7 +1244,6 @@ impl IsoMap {
                 break;
             }
 
-            let cur_g = g_score.get(&current).copied().unwrap_or(i32::MAX);
             for (dx, dy, step_cost) in ASTAR_DIRS {
                 let next = TileCoord::new(current.x + dx, current.y + dy);
                 if !self.is_traversable(next, naval) {
@@ -1259,9 +1268,10 @@ impl IsoMap {
                     }
                 }
                 let tentative_g = cur_g.saturating_add(move_cost);
-                if tentative_g < g_score.get(&next).copied().unwrap_or(i32::MAX) {
-                    came_from.insert(next, current);
-                    g_score.insert(next, tentative_g);
+                let next_idx = idx_of(next);
+                if tentative_g < g_score[next_idx] {
+                    came_from[next_idx] = cur_idx as u32;
+                    g_score[next_idx] = tentative_g;
                     let h = octile_heuristic(next, raw_goal);
                     if h < best_h {
                         best_h = h;
@@ -1276,10 +1286,12 @@ impl IsoMap {
         let mut cursor = best_tile;
         while cursor != start {
             path.push(cursor);
-            match came_from.get(&cursor) {
-                Some(&prev) => cursor = prev,
-                None => break,
+            let prev = came_from[idx_of(cursor)];
+            if prev == u32::MAX {
+                break;
             }
+            let pi = prev as i32;
+            cursor = TileCoord::new(pi % w, pi / w);
         }
         path.reverse();
         path

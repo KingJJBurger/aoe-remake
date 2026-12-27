@@ -140,8 +140,9 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
     }
 
     let profile = ai_profile(player.ai_difficulty);
+    // Stagger AI decision turns across player IDs so 7 AI players don't spike on the exact same tick!
     if profile.decision_interval_turns > 1
-        && !world.turn.is_multiple_of(profile.decision_interval_turns)
+        && !(world.turn + u64::from(ai_player)).is_multiple_of(profile.decision_interval_turns)
     {
         return cmds;
     }

@@ -1533,6 +1533,16 @@ def main() -> None:
                 graphics, slp_id, pal_game, out_p, frame_idx=fi, overlay_slp_id=ov_id
             )
 
+    manifest["wall_variants"] = {"age": {}, "arch": {}}
+    wall_age_specs: list[tuple[int, int | None]] = [(599, None), (599, None), (69, 88), (67, 86)]
+    for age_i, (slp_id, ov_id) in enumerate(wall_age_specs):
+        manifest["wall_variants"]["age"][str(age_i)] = {}
+        for f_i in range(3):
+            out_p = OUT_THEME / f"building_stone_wall_age{age_i}_f{f_i}.png"
+            manifest["wall_variants"]["age"][str(age_i)][str(f_i)] = save_building_slp(
+                graphics, slp_id, pal_game, out_p, frame_idx=f_i, overlay_slp_id=ov_id
+            )
+
     # 3b. ALL 4 Original 1997 Civilization Architecture Sets (Egyptian, Greek, Asian, Babylonian)!
     print("==> Extracting all 4 Original 1997 Architecture Sets (Egyptian, Greek, Asian, Babylonian)...")
     # Each style maps building stem -> (bronze_slp, bronze_fi, bronze_ov, iron_slp, iron_fi, iron_ov)
@@ -1622,6 +1632,15 @@ def main() -> None:
                 graphics, i_slp, pal_game, style_dir / f"{stem}_age3.png", frame_idx=i_fi, overlay_slp_id=i_ov
             )
             manifest["arch_buildings"][style][stem] = {"2": m_bronze, "3": m_iron}
+            if stem == "building_stone_wall":
+                manifest["wall_variants"]["arch"][style] = {"2": {}, "3": {}}
+                for f_i in range(3):
+                    manifest["wall_variants"]["arch"][style]["2"][str(f_i)] = save_building_slp(
+                        graphics, b_slp, pal_game, style_dir / f"{stem}_age2_f{f_i}.png", frame_idx=f_i, overlay_slp_id=b_ov
+                    )
+                    manifest["wall_variants"]["arch"][style]["3"][str(f_i)] = save_building_slp(
+                        graphics, i_slp, pal_game, style_dir / f"{stem}_age3_f{f_i}.png", frame_idx=f_i, overlay_slp_id=i_ov
+                    )
 
     # 4. Resources, Tree Stumps, Tree Variants, Wildlife & Map Artifact!
     print("==> Extracting resources, tree stumps, tree variants, wildlife & artifact (GRAPHICS.DRS)...")
@@ -1693,6 +1712,16 @@ def main() -> None:
         ("flag_b", graphics, 460, False, True, 0),
         ("proj_boulder", graphics, 360, False, False, 0),
         ("proj_boulder_flame", graphics, 461, False, False, 0),
+        ("proj_arrow", graphics, 243, False, False, 0),
+        ("proj_arrow_flame", graphics, 252, False, False, 0),
+        ("proj_bolt", graphics, 242, False, False, 0),
+        ("proj_bolt_flame", graphics, 265, False, False, 0),
+        ("proj_spear", graphics, 608, False, False, 0),
+        ("proj_rocket", graphics, 714, False, False, 0),
+        ("proj_laser", graphics, 604, False, False, 0),
+        ("proj_shadow_bolt", graphics, 709, False, False, 0),
+        ("proj_shadow_arrow", graphics, 710, False, False, 0),
+        ("proj_shadow_boulder", graphics, 711, False, False, 0),
         ("eagle", graphics, 404, False, False, 12),
         ("whale_swim", graphics, 689, False, False, 0),
     ]

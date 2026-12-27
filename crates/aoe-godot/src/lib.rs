@@ -69,6 +69,8 @@ struct SkirmishSetupJson {
     fill_with_ai: bool,
     #[serde(default)]
     fixed_positions: bool,
+    #[serde(default)]
+    extended_techs: bool,
 }
 
 const fn default_cheats_enabled() -> bool {
@@ -190,6 +192,7 @@ impl AoeGameBridge {
                 map_generator: 1,
                 fill_with_ai: false,
                 fixed_positions: false,
+                extended_techs: false,
             });
 
         use aoe_sim::skirmish::{AiController, LocalSetup, OrderCatalog, Scenario};
@@ -285,6 +288,7 @@ impl AoeGameBridge {
             auto_reseed_allowed: cfg.auto_reseed_allowed,
             map_generator: map_generator_from_index(cfg.map_generator),
             fixed_positions: cfg.fixed_positions,
+            extended_techs: cfg.extended_techs,
             ticks_per_turn: 2,
             turn_delay: 0,
             players,
@@ -515,6 +519,7 @@ impl AoeGameBridge {
                 map_generator: 1,
                 fill_with_ai: false,
                 fixed_positions: false,
+                extended_techs: false,
             });
         self.send_net(ClientMessage::CreateLobby {
             config: LobbyConfig {
@@ -536,6 +541,7 @@ impl AoeGameBridge {
                 map_generator: map_generator_from_index(cfg.map_generator),
                 fill_with_ai: cfg.fill_with_ai,
                 fixed_positions: cfg.fixed_positions,
+                extended_techs: cfg.extended_techs,
             },
         })
     }
@@ -1011,6 +1017,8 @@ impl AoeGameBridge {
                 "age": stats.required_age, "icon": stats.icon.map(|i| format!("tech_{i}")).unwrap_or_default(),
                 "status": w.research_status(pid, host, target), "missing": missing,
                 "choices": choices, "built": built, "active": active.map(|b| b.id),
+                "original": tech.is_none_or(aoe_sim::data::is_original_cd_tech),
+                "removed": tech.is_some_and(aoe_sim::data::is_removed_redundant_tech),
             }));
         }
         GString::from(&json!(rows).to_string())

@@ -509,13 +509,13 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
         UnitKind::PhotonMan => UnitStats {
             cost: ResourceCost::new(0, 0, 0, 0),
             max_hp: 100,
-            attack: 120,
-            armor: 6,
-            range: Fixed::from_milli(12_000),
+            attack: 15, // EMPIRES.DAT Soldier_Laser (id=274): 15 dmg every 0.20s!
+            armor: 10,  // EMPIRES.DAT base armor byte = 10
+            range: Fixed::from_milli(15_000),
             splash_radius: Fixed::ZERO,
             projectile: Some(ProjectileKind::Laser),
             speed_per_tick: Fixed::from_milli(100), // EMPIRES.DAT Soldier_Laser: 2.00 tiles/s
-            attack_cooldown_ticks: 8,
+            attack_cooldown_ticks: 4,               // EMPIRES.DAT 0.20s rapid-fire laser
             train_ticks: 1,
             required_age: Age::Stone,
             required_tech: None,
@@ -527,12 +527,12 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             cost: ResourceCost::new(0, 0, 0, 0),
             max_hp: 100,
             attack: 300,
-            armor: 6,
-            range: Fixed::from_milli(13_000),
-            splash_radius: Fixed::from_milli(4_000),
+            armor: 10, // EMPIRES.DAT Soldier_Nuker (id=248): base armor byte = 10
+            range: Fixed::from_milli(15_000),
+            splash_radius: Fixed::from_milli(2_500), // EMPIRES.DAT blast radius 2.5
             projectile: Some(ProjectileKind::Nuke),
             speed_per_tick: Fixed::from_milli(100), // EMPIRES.DAT Soldier_Nuker: 2.00 tiles/s
-            attack_cooldown_ticks: 26,
+            attack_cooldown_ticks: 180,             // EMPIRES.DAT 9.00s reload
             train_ticks: 1,
             required_age: Age::Stone,
             required_tech: None,
@@ -755,7 +755,13 @@ pub const fn civ_attack_cooldown(civ: CivilizationId, kind: UnitKind, base_cd: u
             | UnitKind::HorseArcher,
         ) => 22,
         (CivilizationId::Roman, UnitKind::Swordsman) => ((base_cd as u32 * 75) / 100) as u16,
-        (CivilizationId::Sumerian, UnitKind::Catapult | UnitKind::Ballista) => 70,
+        (CivilizationId::Sumerian, UnitKind::Catapult | UnitKind::Ballista) => {
+            if base_cd > 70 {
+                70
+            } else {
+                base_cd
+            }
+        }
         (CivilizationId::Phoenician, UnitKind::CatapultTrireme) => 58,
         (CivilizationId::Persian, UnitKind::Trireme) => 26,
         _ => base_cd,
@@ -1009,14 +1015,14 @@ pub const fn building_stats(kind: BuildingKind) -> BuildingStats {
         },
         BuildingKind::Wonder => BuildingStats {
             cost: ResourceCost::new(0, 1000, 1000, 1000),
-            max_hp: 1500,
+            max_hp: 500, // EMPIRES.DAT Wonder (id=276): 500 HP, LOS 4
             footprint: 4,
             walkable: false,
             coastal: false,
             pop_provided: 0,
-            build_ticks: 15_000, // 750s solo / ~200s with 8 builders (authentic AoE 1 monumental Wonder!)
+            build_ticks: 8_000, // EMPIRES.DAT Wonder work=8000 (~400s solo / ~105s with 8 builders)
             required_age: Age::Iron,
-            line_of_sight: 9,
+            line_of_sight: 4,
             dropoff_food: false,
             dropoff_wood: false,
             dropoff_gold: false,
@@ -1350,6 +1356,19 @@ pub const fn civ_allows_tech(civ: CivilizationId, tech: TechId) -> bool {
         ) => false,
         _ => true,
     }
+}
+
+/// Returns true if a technology exists on the original 1997 base CD (`EMPIRES.DAT VER 3.7`).
+#[must_use]
+pub const fn is_original_cd_tech(tech: TechId) -> bool {
+    (crate::classic::CD_TECHS & (1u128 << (tech as u8))) != 0
+}
+
+/// Returns true for redundant non-original technologies permanently excluded because they
+/// duplicate existing original upgrade tiers (`TowerShield` duplicates `BronzeShield`/`IronShield`).
+#[must_use]
+pub const fn is_removed_redundant_tech(tech: TechId) -> bool {
+    matches!(tech, TechId::TowerShield)
 }
 
 /// Unit types superseded by an upgrade, including queued and embarked units.

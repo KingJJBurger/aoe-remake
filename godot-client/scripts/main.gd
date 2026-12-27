@@ -258,6 +258,11 @@ var _theme_quick_gfx_opt: OptionButton
 var _theme_quick_track_lbl: Label
 var _theme_quick_play_btn: Button
 var _chat_preview_lbl: Label
+var _chat_send_btn: Button
+var _chat_cmds_btn: Button
+var _chat_cmds_panel: PanelContainer
+var _chat_cmds_tabs: TabContainer
+var _chat_feed_margin: MarginContainer
 var _chat_feed_scroll: ScrollContainer
 var _chat_last_msg_ms: int = 0
 var _chat_last_count: int = 0
@@ -347,16 +352,17 @@ var _settings_sp_box: HBoxContainer
 var _settings_mp_box: HBoxContainer
 var _settings_postgame_box: HBoxContainer
 var _settings_tabs: TabContainer
-const HUD_ZOOM_MIN := 0.90
-const HUD_ZOOM_BASE := 1.50
-const HUD_ZOOM_MAX := 3.00
+const HUD_ZOOM_MIN := 0.60
+const HUD_ZOOM_BASE := 1.00
+const HUD_ZOOM_MAX := 2.00
 var _settings_hud_zoom_slider: Control
-var _hud_zoom: float = 1.50
+var _hud_zoom: float = 1.00
 var _hover_rtl: RichTextLabel
 var _last_hover_mouse: Vector2 = Vector2(-9999.0, -9999.0)
 var _last_hover_ms: int = 0
 var _wall_dragging: bool = false
 var _wall_drag_start: Vector2i = Vector2i(-1, -1)
+var _wall_chain_segments: int = 0
 var _score_panel: PanelContainer
 var _score_lbl: RichTextLabel
 var _score_toggle_btn: Button
@@ -383,6 +389,7 @@ var _mp_create_speed_opt: OptionButton
 var _mp_create_pop_opt: OptionButton
 var _mp_create_fixed_pos_chk: Button
 var _mp_create_full_tech_chk: Button
+var _mp_create_ext_techs_chk: Button
 var _mp_create_seed_input: LineEdit
 var _postgame_bar: PanelContainer
 var _postgame_lbl: Label
@@ -466,6 +473,7 @@ var _current_setup: Dictionary = {
 	"auto_reseed_allowed": true,
 	"map_generator": 0,  # 0 = Original1997, 1 = ModernNoise
 	"fixed_positions": false,
+	"extended_techs": false,
 }
 
 const INTRO_VIDEO_PATH := "res://assets/video/intro_original.ogv"
@@ -684,7 +692,7 @@ func _ready() -> void:
 		elif arg.begins_with("--hud-zoom="):
 			var hz := arg.substr("--hud-zoom=".length())
 			if hz.is_valid_float():
-				_cli_hud_zoom = clampf(float(hz), 0.80, HUD_ZOOM_MAX)
+				_cli_hud_zoom = clampf(float(hz), HUD_ZOOM_MIN, HUD_ZOOM_MAX)
 		elif arg.begins_with("--cam-zoom="):
 			var cz := arg.substr("--cam-zoom=".length())
 			if cz.is_valid_float():
@@ -916,11 +924,11 @@ func _set_ingame_hud_visible(vis: bool) -> void:
 	bottom_bar.visible = vis
 	var is_mp := bridge.is_multiplayer_active()
 	if new_game_btn != null:
-		new_game_btn.visible = vis and not is_mp and not _is_touch_ui
+		new_game_btn.visible = false
 	if mp_toggle_btn != null:
-		mp_toggle_btn.visible = vis and not is_mp and not _is_touch_ui
+		mp_toggle_btn.visible = false
 	if _theme_drop_btn != null:
-		_theme_drop_btn.visible = vis and not _is_touch_ui
+		_theme_drop_btn.visible = false
 	if not vis:
 		objective_label.visible = false
 		hover_panel.visible = false
@@ -931,6 +939,8 @@ func _set_ingame_hud_visible(vis: bool) -> void:
 		_chat_feed_panel.visible = false
 	if _chat_bar_panel != null and not vis:
 		_chat_bar_panel.visible = false
+	if _chat_cmds_panel != null and not vis:
+		_chat_cmds_panel.visible = false
 	if _debug_panel != null:
 		_debug_panel.visible = vis and _debug_overlay_visible
 	if _touch_rail != null:
@@ -1046,6 +1056,7 @@ func _close_all_modals() -> void:
 	if _settings_panel != null: _settings_panel.visible = false
 	if _summary_panel != null: _summary_panel.visible = false
 	if _chat_bar_panel != null: _chat_bar_panel.visible = false
+	if _chat_cmds_panel != null: _chat_cmds_panel.visible = false
 	if _theme_quick_panel != null: _theme_quick_panel.visible = false
 	if _save_panel != null: _save_panel.visible = false
 	if _history_panel != null: _history_panel.visible = false
@@ -1479,9 +1490,9 @@ func _update_hud(snap: Dictionary) -> void:
 	if _autofarm_btn != null:
 		_autofarm_btn.visible = (_app_screen == AppScreen.IN_GAME) and not is_replay_now and not _is_touch_ui
 	if new_game_btn != null:
-		new_game_btn.visible = (_app_screen == AppScreen.IN_GAME) and not is_mp_now and not is_replay_now and not _is_touch_ui
+		new_game_btn.visible = false
 	if mp_toggle_btn != null:
-		mp_toggle_btn.visible = (_app_screen == AppScreen.IN_GAME) and not is_mp_now and not is_replay_now and not _is_touch_ui
+		mp_toggle_btn.visible = false
 
 	var obj_parts: Array[String] = []
 	var goal := str(snap.get("scenario_goal", "Standard"))
@@ -1532,9 +1543,11 @@ func _update_hud(snap: Dictionary) -> void:
 	# Update live Chat & Cheat notification feed (auto-hide after 8s unless chat bar open!)
 	if _chat_feed_panel != null and _chat_feed_lbl != null:
 		var feed: Array = snap.get("chat_feed", [])
+		var got_new_msg := false
 		if feed.size() != _chat_last_count:
 			if feed.size() > _chat_last_count:
 				_chat_last_msg_ms = Time.get_ticks_msec()
+				got_new_msg = true
 			_chat_last_count = feed.size()
 		var show_full := _is_chat_bar_open()
 		if feed.is_empty():
@@ -1555,6 +1568,8 @@ func _update_hud(snap: Dictionary) -> void:
 				else:
 					styled.append("[color=#e8e4d8]%s[/color]" % s)
 			_chat_feed_lbl.text = "\n".join(styled)
+			if got_new_msg:
+				_scroll_chat_to_bottom()
 
 	var elapsed := int(snap.get("elapsed_secs", 0))
 	var mm := elapsed / 60
@@ -1957,29 +1972,40 @@ func _update_wall_line_preview(cur_tile: Vector2i) -> void:
 	renderer.wall_preview_valid = valids
 
 
-func _commit_wall_line_placement() -> void:
+func _commit_wall_line_placement(end_chain: bool = false) -> void:
 	var builders := _selected_villager_ids()
 	if builders.is_empty():
 		_cancel_build_ghost()
 		return
 	var placed := 0
 	var packed := PackedInt32Array(builders)
+	var last_tile := _wall_drag_start
 	for i in range(renderer.wall_preview_tiles.size()):
 		var wt := renderer.wall_preview_tiles[i]
+		last_tile = wt
+		# Skip the already-placed corner anchor tile on continuation segments
+		if _wall_chain_segments > 0 and i == 0 and wt == _wall_drag_start:
+			continue
 		if bridge.can_place_building(10, wt.x, wt.y):
-			bridge.issue_construct_building_queued(packed, 10, wt.x, wt.y, placed > 0 or Input.is_key_pressed(KEY_SHIFT))
+			bridge.issue_construct_building_queued(packed, 10, wt.x, wt.y, _wall_chain_segments > 0 or placed > 0 or Input.is_key_pressed(KEY_SHIFT))
 			var c := renderer.tile_to_iso_elevated(float(wt.x), float(wt.y))
 			renderer.add_command_marker(c, Color(0.95, 0.85, 0.30))
 			placed += 1
 	if placed > 0:
 		audio_mgr.play_sfx("BuildHammer")
-	else:
+		_wall_chain_segments += 1
+	elif not end_chain:
 		audio_mgr.play_sfx("UiError")
-	# Clash-of-Clans style: keep StoneWall build mode active after placing a segment/corner until ESC or Cancel!
-	_wall_dragging = false
-	_wall_drag_start = Vector2i(-1, -1)
-	renderer.wall_preview_tiles.clear()
-	renderer.wall_preview_valid = PackedByteArray()
+	if end_chain:
+		_cancel_build_ghost()
+		return
+	# Keep wall mode active & advance corner/branch anchor to the snapped segment end!
+	_wall_dragging = true
+	_wall_drag_start = last_tile
+	renderer.wall_anchor_tile = last_tile
+	_update_wall_line_preview(last_tile)
+	if hint_label != null:
+		hint_label.text = "Mauer-Bau: Linksklick = nächster Knick | Klick auf letzten Knick = Fertig | ESC = Abbruch"
 
 
 func _update_build_ghost_hover() -> void:
@@ -2037,9 +2063,18 @@ func _input(event: InputEvent) -> void:
 			if not opt_popup_open:
 				var pos: Vector2 = (event as InputEventMouseButton).position if event is InputEventMouseButton else (event as InputEventScreenTouch).position
 				var in_panel := _theme_quick_panel.get_global_rect().has_point(pos)
-				var in_btn := _theme_drop_btn != null and _theme_drop_btn.get_global_rect().has_point(pos)
+				var in_btn := music_btn != null and music_btn.get_global_rect().has_point(pos)
 				if not in_panel and not in_btn:
 					_theme_quick_panel.visible = false
+	# Auto-dismiss Chat Commands popup when clicking outside it and outside the Befehle button
+	if _chat_cmds_panel != null and _chat_cmds_panel.visible:
+		var is_press_c := (event is InputEventMouseButton and (event as InputEventMouseButton).pressed) or (event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed)
+		if is_press_c:
+			var pos_c: Vector2 = (event as InputEventMouseButton).position if event is InputEventMouseButton else (event as InputEventScreenTouch).position
+			var in_cp := _chat_cmds_panel.get_global_rect().has_point(pos_c)
+			var in_cb := _chat_cmds_btn != null and _chat_cmds_btn.get_global_rect().has_point(pos_c)
+			if not in_cp and not in_cb:
+				_chat_cmds_panel.visible = false
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -2233,21 +2268,31 @@ func _unhandled_input(event: InputEvent) -> void:
 
 		if renderer.build_ghost_kind >= 0:
 			if renderer.build_ghost_kind == 10:
-				# Clash-of-Clans style wall drawing: click to place corner or click-drag a line;
-				# stays in wall mode until ESC or Right-Click!
+				# Click-to-click wall chain with corners/branches:
+				# 1st left-click sets start point; each subsequent left-click builds the segment & adds a corner/branch;
+				# left-clicking the last corner again finishes & exits; ESC or right-click cancels!
 				var tile := renderer.iso_to_tile_elevated(world_pos)
-				if mb.button_index == MOUSE_BUTTON_LEFT:
-					if mb.pressed:
+				if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+					if not _wall_dragging:
 						_wall_dragging = true
 						_wall_drag_start = tile
+						_wall_chain_segments = 0
+						renderer.wall_anchor_tile = tile
 						_update_wall_line_preview(tile)
-					elif _wall_dragging:
+						if hint_label != null:
+							hint_label.text = "Mauer-Bau: Linksklick = nächster Knick | Klick auf Start/Knick = Fertig | ESC = Abbruch"
+					elif tile == _wall_drag_start:
+						# Clicking the last placed corner/branch again marks the end!
+						if _wall_chain_segments == 0:
+							_update_wall_line_preview(tile)
+							_commit_wall_line_placement(true)
+						else:
+							audio_mgr.play_sfx("UiClick")
+							_cancel_build_ghost()
+					else:
 						_update_wall_line_preview(tile)
-						_commit_wall_line_placement()
+						_commit_wall_line_placement(false)
 				elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-					_wall_dragging = false
-					renderer.wall_preview_tiles.clear()
-					renderer.wall_preview_valid = PackedByteArray()
 					_cancel_build_ghost()
 				return
 			if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
@@ -3073,6 +3118,8 @@ func _cancel_build_ghost() -> void:
 	renderer.build_ghost_kind = -1
 	_wall_dragging = false
 	_wall_drag_start = Vector2i(-1, -1)
+	_wall_chain_segments = 0
+	renderer.wall_anchor_tile = Vector2i(-1, -1)
 	renderer.wall_preview_tiles.clear()
 	renderer.wall_preview_valid = PackedByteArray()
 	if was_active:
@@ -3962,6 +4009,7 @@ func _build_setup_panel() -> void:
 	_add_setup_dropdown(grid, "CD-Verhalten:", "classic_profile", ["Standard"], 0)
 	_add_setup_dropdown(grid, "Kartenvorlage:", "classic_map", ["Zufallskarte"], 0)
 	_add_setup_dropdown(grid, "Technologiebaum:", "full_tech_tree", ["Nach Volk", "Alle Technologien"], 0)
+	_add_setup_dropdown(grid, "Verbesserungen:", "extended_techs", ["Nur Original (1997)", "Erweitert (+Eigene/RoR)"], 1 if bool(_current_setup.get("extended_techs", false)) else 0)
 	_add_setup_dropdown(grid, "Start-Zeitalter:", "starting_age", ["Altsteinzeit", "Jungsteinzeit", "Bronzezeit", "Eisenzeit", "Nach-Eisenzeit", "Nomade (Altsteinzeit, kein DZ)"], 0)
 	_add_setup_dropdown(grid, "Start-Rohstoffe:", "starting_resources", ["Standard (200N/200H)", "Mittel (500N/500H)", "Hoch (1000N/1000H)", "Deathmatch (20k!)", "Nomaden (kein DZ, 400H)"], 0)
 	_add_setup_dropdown(grid, "Kartentyp:", "map_type", ["Hochland", "Binnenland", "Küste", "Kontinental", "Mittelmeer", "Inseln (See)", "Flüsse (Furten)", "Hügelland", "Engpass"], int(_current_setup.get("map_type", 1)))
@@ -4084,6 +4132,7 @@ func _read_setup_from_ui() -> void:
 		"map_generator": (_setup_opts["map_generator"] as OptionButton).selected,
 		"auto_reseed_allowed": (_setup_opts["auto_reseed_allowed"] as OptionButton).selected == 0,
 		"fixed_positions": _setup_opts.has("fixed_positions") and (_setup_opts["fixed_positions"] as OptionButton).selected == 1,
+		"extended_techs": _setup_opts.has("extended_techs") and (_setup_opts["extended_techs"] as OptionButton).selected == 1,
 	}
 
 
@@ -4458,8 +4507,13 @@ func _refresh_tech_tree_panel() -> void:
 			)
 			ggrid.add_child(card)
 
+	var ext_techs := bool(_latest_snapshot.get("extended_techs", false))
 	var tech_groups := {}
 	for row in _production_rows(-1):
+		if bool(row.get("removed", false)):
+			continue
+		if not ext_techs and row.has("tech") and row.tech != null and not bool(row.get("original", true)):
+			continue
 		var group := str(row.building)
 		if not tech_groups.has(group):
 			tech_groups[group] = []
@@ -4811,8 +4865,8 @@ func _on_music_pressed() -> void:
 func _sync_music_play_icons() -> void:
 	var on := audio_mgr.music_enabled
 	if music_btn != null:
-		music_btn.text = "♪ ||" if on else "♪ ▶"
-		music_btn.tooltip_text = "Musik pausieren" if on else "Musik fortsetzen"
+		music_btn.text = "♪ || ▾" if on else "♪ ▶ ▾"
+		music_btn.tooltip_text = ("Linksklick: Musik pausieren" if on else "Linksklick: Musik fortsetzen") + "\nRechtsklick: Grafik-, Audio-, SFX- & HUD-Einstellungen"
 	if _theme_quick_play_btn != null:
 		_theme_quick_play_btn.text = "||" if on else "▶"
 	if _settings_play_btn != null:
@@ -5206,6 +5260,10 @@ func _build_multiplayer_panel() -> void:
 	_mp_create_full_tech_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chk_row.add_child(_mp_create_full_tech_chk)
 
+	_mp_create_ext_techs_chk = UiThemeManagerScript.create_toggle_button("Erw. Verbess.", false, Callable(), "Aktiviert zusätzliche/RoR-Verbesserungen (Standard AUS = Nur Original 1997)")
+	_mp_create_ext_techs_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chk_row.add_child(_mp_create_ext_techs_chk)
+
 	var create_btn := Button.new()
 	create_btn.text = "+  Neue Lobby erstellen"
 	create_btn.custom_minimum_size = Vector2(0, 38)
@@ -5519,6 +5577,8 @@ func _on_create_lobby_pressed() -> void:
 		mp_cfg["fixed_positions"] = _mp_create_fixed_pos_chk.button_pressed
 	if _mp_create_full_tech_chk != null:
 		mp_cfg["full_tech_tree"] = _mp_create_full_tech_chk.button_pressed
+	if _mp_create_ext_techs_chk != null:
+		mp_cfg["extended_techs"] = _mp_create_ext_techs_chk.button_pressed
 	var custom_name := _mp_create_name_input.text.strip_edges() if _mp_create_name_input != null else ""
 	if custom_name.is_empty():
 		custom_name = "Gefecht von %s" % (_mp_local_username if not _mp_local_username.is_empty() else "Host")
@@ -6520,9 +6580,22 @@ func _build_modern_topbar_controls() -> void:
 
 	tech_btn.text = "Tech"
 	diplo_btn.text = "Diplo"
-	music_btn.text = "♪:AN"
-	new_game_btn.text = "Setup"
-	mp_toggle_btn.text = "MP"
+	music_btn.text = "♪ || ▾"
+	music_btn.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton:
+			var mb := ev as InputEventMouseButton
+			if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+				music_btn.accept_event()
+				if _theme_quick_panel != null:
+					_theme_quick_panel.visible = not _theme_quick_panel.visible
+					if _theme_quick_panel.visible:
+						_refresh_track_labels()
+						_apply_hud_zoom()
+	)
+	if new_game_btn != null:
+		new_game_btn.visible = false
+	if mp_toggle_btn != null:
+		mp_toggle_btn.visible = false
 	_update_speed_button_label()
 
 	_autofarm_btn = Button.new()
@@ -6538,21 +6611,7 @@ func _build_modern_topbar_controls() -> void:
 	_settings_btn.pressed.connect(_on_settings_pressed)
 	top_bar.add_child(_settings_btn)
 
-	_theme_drop_btn = Button.new()
-	_theme_drop_btn.text = "▾"
-	_theme_drop_btn.tooltip_text = "Grafik, SFX, Musik & HUD separat steuern"
-	_theme_drop_btn.custom_minimum_size = Vector2(26, 0)
-	_theme_drop_btn.pressed.connect(func() -> void:
-		if _theme_quick_panel != null:
-			_theme_quick_panel.visible = not _theme_quick_panel.visible
-			if _theme_quick_panel.visible:
-				_refresh_track_labels()
-				_apply_hud_zoom()
-	)
-	top_bar.add_child(_theme_drop_btn)
-	top_bar.move_child(_theme_drop_btn, theme_btn.get_index() + 1)
-
-	for b in [idle_btn, speed_btn, pause_btn, _autofarm_btn, tech_btn, diplo_btn, theme_btn, _theme_drop_btn, music_btn, new_game_btn, mp_toggle_btn, _settings_btn]:
+	for b in [idle_btn, speed_btn, pause_btn, _autofarm_btn, tech_btn, diplo_btn, theme_btn, music_btn, _settings_btn]:
 		if b != null:
 			b.add_theme_font_size_override("font_size", 13)
 
@@ -7347,7 +7406,7 @@ func _apply_unified_ui_theme() -> void:
 			modal.add_theme_stylebox_override("panel", panel_sb)
 			_apply_sandstone_label_contrast(modal, orig)
 			UiThemeManagerScript.wire_button_click_sfx(modal, click_cb)
-	for extra_panel in [_resign_confirm_panel, _theme_quick_panel, _postgame_bar, _pause_overlay_panel]:
+	for extra_panel in [_resign_confirm_panel, _theme_quick_panel, _postgame_bar, _pause_overlay_panel, _chat_cmds_panel]:
 		if extra_panel != null:
 			UiThemeManagerScript.clear_stale_control_overrides(extra_panel)
 			extra_panel.theme = th
@@ -7424,20 +7483,16 @@ func _build_discreet_chat_bar() -> void:
 	_chat_bar_panel.anchor_bottom = 1.0
 	_chat_bar_panel.offset_left = 12.0
 	_chat_bar_panel.offset_right = 560.0
-	_chat_bar_panel.offset_top = -254.0
+	_chat_bar_panel.offset_top = -268.0
 	_chat_bar_panel.offset_bottom = -188.0
 	_chat_bar_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.08, 0.07, 0.05, 0.94), Color(0.78, 0.62, 0.32, 0.95), 2, 5))
 	canvas_layer.add_child(_chat_bar_panel)
 
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 3)
+	v.add_theme_constant_override("separation", 4)
 	_chat_bar_panel.add_child(v)
 
-	_chat_preview_lbl = Label.new()
-	_chat_preview_lbl.visible = false
-	_chat_preview_lbl.add_theme_color_override("font_color", Color(0.62, 0.92, 1.0))
-	v.add_child(_chat_preview_lbl)
-
+	# Row 1: Chat input + Senden button (fixed top row — never jumps when taunt preview updates!)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 6)
 	v.add_child(h)
@@ -7456,31 +7511,146 @@ func _build_discreet_chat_bar() -> void:
 			var tid := int(t)
 			if TAUNT_TEXTS.has(tid):
 				_chat_preview_lbl.text = "Taunt #%d: „%s“" % [tid, str(TAUNT_TEXTS[tid])]
-				_chat_preview_lbl.visible = true
+				_chat_preview_lbl.add_theme_color_override("font_color", Color(0.62, 0.92, 1.0))
 				return
-		_chat_preview_lbl.visible = false
+		_chat_preview_lbl.text = "Tipp: 1–25 für Taunts"
+		_chat_preview_lbl.add_theme_color_override("font_color", Color(0.66, 0.63, 0.56, 0.80))
 	)
 	_chat_bar_input.text_submitted.connect(func(txt: String) -> void:
 		_submit_cheat_code(txt)
 		_chat_bar_input.text = ""
-		_chat_preview_lbl.visible = false
+		_reset_chat_preview_label()
 		_chat_bar_panel.visible = false
+		if _chat_cmds_panel != null:
+			_chat_cmds_panel.visible = false
 		_chat_last_msg_ms = Time.get_ticks_msec()
 		_sync_chat_feed_layout()
+		_scroll_chat_to_bottom()
 	)
 	h.add_child(_chat_bar_input)
 
-	var ok_b := Button.new()
-	ok_b.text = "Senden"
-	ok_b.pressed.connect(func() -> void:
+	_chat_send_btn = Button.new()
+	_chat_send_btn.text = "Senden"
+	_chat_send_btn.pressed.connect(func() -> void:
 		_submit_cheat_code(_chat_bar_input.text)
 		_chat_bar_input.text = ""
-		_chat_preview_lbl.visible = false
+		_reset_chat_preview_label()
 		_chat_bar_panel.visible = false
+		if _chat_cmds_panel != null:
+			_chat_cmds_panel.visible = false
 		_chat_last_msg_ms = Time.get_ticks_msec()
 		_sync_chat_feed_layout()
+		_scroll_chat_to_bottom()
 	)
-	h.add_child(ok_b)
+	h.add_child(_chat_send_btn)
+
+	# Row 2 (BELOW input row so chat input never shifts!): Taunt preview left + Commands Popup button right under Senden!
+	var sub_row := HBoxContainer.new()
+	sub_row.add_theme_constant_override("separation", 6)
+	v.add_child(sub_row)
+
+	_chat_preview_lbl = Label.new()
+	_chat_preview_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_chat_preview_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_chat_preview_lbl.clip_text = true
+	_chat_preview_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_reset_chat_preview_label()
+	sub_row.add_child(_chat_preview_lbl)
+
+	_chat_cmds_btn = Button.new()
+	_chat_cmds_btn.text = "Befehle ▾"
+	_chat_cmds_btn.tooltip_text = "Verfügbare Chat-Befehle nach Kategorie anzeigen"
+	_chat_cmds_btn.pressed.connect(func() -> void:
+		if _chat_cmds_panel != null:
+			_chat_cmds_panel.visible = not _chat_cmds_panel.visible
+			if _chat_cmds_panel.visible:
+				_sync_chat_feed_layout()
+				_chat_cmds_panel.move_to_front()
+	)
+	sub_row.add_child(_chat_cmds_btn)
+
+	_build_chat_commands_popup()
+
+
+func _reset_chat_preview_label() -> void:
+	if _chat_preview_lbl == null:
+		return
+	_chat_preview_lbl.text = "Tipp: 1–25 für Taunts"
+	_chat_preview_lbl.add_theme_color_override("font_color", Color(0.66, 0.63, 0.56, 0.80))
+
+
+func _build_chat_commands_popup() -> void:
+	_chat_cmds_panel = PanelContainer.new()
+	_chat_cmds_panel.visible = false
+	_chat_cmds_panel.anchor_left = 0.0
+	_chat_cmds_panel.anchor_right = 0.0
+	_chat_cmds_panel.anchor_top = 1.0
+	_chat_cmds_panel.anchor_bottom = 1.0
+	_chat_cmds_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.09, 0.08, 0.06, 0.97), Color(0.84, 0.68, 0.34, 0.98), 2, 6))
+	canvas_layer.add_child(_chat_cmds_panel)
+
+	var m := MarginContainer.new()
+	m.add_theme_constant_override("margin_left", 10)
+	m.add_theme_constant_override("margin_right", 10)
+	m.add_theme_constant_override("margin_top", 8)
+	m.add_theme_constant_override("margin_bottom", 8)
+	_chat_cmds_panel.add_child(m)
+
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 6)
+	m.add_child(pv)
+
+	var hdr := HBoxContainer.new()
+	pv.add_child(hdr)
+	var title := Label.new()
+	title.text = "Chat-Befehle"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr.add_child(title)
+	var xbtn := Button.new()
+	xbtn.text = "✕"
+	xbtn.pressed.connect(func() -> void: _chat_cmds_panel.visible = false)
+	hdr.add_child(xbtn)
+
+	_chat_cmds_tabs = TabContainer.new()
+	_chat_cmds_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_chat_cmds_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pv.add_child(_chat_cmds_tabs)
+
+	# Kategorie 1: Taunts (weitere Kategorien lassen sich hier einfach als weitere Tabs ergänzen)
+	var t_scroll := ScrollContainer.new()
+	t_scroll.name = "Taunts"
+	t_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	t_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_chat_cmds_tabs.add_child(t_scroll)
+
+	var t_list := VBoxContainer.new()
+	t_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t_list.add_theme_constant_override("separation", 3)
+	t_scroll.add_child(t_list)
+
+	var ids := TAUNT_TEXTS.keys()
+	ids.sort()
+	for tid in ids:
+		var tbtn := Button.new()
+		tbtn.text = "%2d — %s" % [int(tid), str(TAUNT_TEXTS[tid])]
+		tbtn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		tbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tbtn.clip_text = true
+		tbtn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		tbtn.tooltip_text = "Klicken zum Senden von Taunt #%d" % int(tid)
+		var captured_id := int(tid)
+		tbtn.pressed.connect(func() -> void:
+			_submit_cheat_code(str(captured_id))
+			_chat_cmds_panel.visible = false
+			if _chat_bar_input != null:
+				_chat_bar_input.text = ""
+				_chat_bar_input.grab_focus()
+			_reset_chat_preview_label()
+			_chat_last_msg_ms = Time.get_ticks_msec()
+			_scroll_chat_to_bottom()
+		)
+		t_list.add_child(tbtn)
 
 
 func _open_discreet_chat_bar() -> void:
@@ -7489,12 +7659,26 @@ func _open_discreet_chat_bar() -> void:
 	_close_all_modals()
 	_chat_bar_panel.visible = true
 	_chat_bar_input.text = ""
-	if _chat_preview_lbl != null:
-		_chat_preview_lbl.visible = false
+	_reset_chat_preview_label()
 	_sync_chat_feed_layout()
 	if _chat_feed_panel != null:
 		_chat_feed_panel.visible = true
+	_scroll_chat_to_bottom()
 	_chat_bar_input.grab_focus()
+
+
+func _scroll_chat_to_bottom() -> void:
+	if _chat_feed_scroll == null:
+		return
+	call_deferred("_do_scroll_chat_to_bottom")
+
+
+func _do_scroll_chat_to_bottom() -> void:
+	if _chat_feed_scroll == null or not is_instance_valid(_chat_feed_scroll):
+		return
+	var vbar := _chat_feed_scroll.get_v_scroll_bar()
+	if vbar != null:
+		_chat_feed_scroll.scroll_vertical = int(ceil(vbar.max_value))
 
 
 func _build_debug_insights_overlay() -> void:
@@ -7573,25 +7757,46 @@ func _build_chat_feed_overlay() -> void:
 	_chat_feed_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.06, 0.05, 0.04, 0.78), Color(0.66, 0.52, 0.28, 0.60), 1, 6))
 	canvas_layer.add_child(_chat_feed_panel)
 
-	var m := MarginContainer.new()
-	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	m.add_theme_constant_override("margin_left", 10)
-	m.add_theme_constant_override("margin_right", 10)
-	m.add_theme_constant_override("margin_top", 6)
-	m.add_theme_constant_override("margin_bottom", 6)
-	_chat_feed_panel.add_child(m)
+	_chat_feed_margin = MarginContainer.new()
+	_chat_feed_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chat_feed_margin.add_theme_constant_override("margin_left", 10)
+	_chat_feed_margin.add_theme_constant_override("margin_right", 10)
+	_chat_feed_margin.add_theme_constant_override("margin_top", 6)
+	_chat_feed_margin.add_theme_constant_override("margin_bottom", 6)
+	_chat_feed_panel.add_child(_chat_feed_margin)
 
 	_chat_feed_scroll = ScrollContainer.new()
 	_chat_feed_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_chat_feed_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	m.add_child(_chat_feed_scroll)
+	_chat_feed_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_chat_feed_scroll.scroll_deadzone = 6
+	_chat_feed_scroll.gui_input.connect(func(ev: InputEvent) -> void:
+		if not _is_chat_bar_open():
+			return
+		var vbar := _chat_feed_scroll.get_v_scroll_bar()
+		if vbar == null:
+			return
+		if ev is InputEventMouseButton:
+			var mb := ev as InputEventMouseButton
+			if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+				_chat_feed_scroll.scroll_vertical = maxi(0, _chat_feed_scroll.scroll_vertical - int(round(36.0 * _effective_hud_zoom())))
+				_chat_feed_scroll.accept_event()
+			elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				_chat_feed_scroll.scroll_vertical = mini(int(ceil(vbar.max_value)), _chat_feed_scroll.scroll_vertical + int(round(36.0 * _effective_hud_zoom())))
+				_chat_feed_scroll.accept_event()
+		elif ev is InputEventScreenDrag:
+			var sd := ev as InputEventScreenDrag
+			_chat_feed_scroll.scroll_vertical = clampi(_chat_feed_scroll.scroll_vertical - int(round(sd.relative.y)), 0, int(ceil(vbar.max_value)))
+			_chat_feed_scroll.accept_event()
+	)
+	_chat_feed_margin.add_child(_chat_feed_scroll)
 
 	_chat_feed_lbl = RichTextLabel.new()
 	_chat_feed_lbl.bbcode_enabled = true
 	_chat_feed_lbl.fit_content = true
 	_chat_feed_lbl.scroll_active = false
 	_chat_feed_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_chat_feed_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chat_feed_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 	_chat_feed_lbl.add_theme_font_size_override("normal_font_size", 14)
 	_chat_feed_scroll.add_child(_chat_feed_lbl)
 
@@ -7669,8 +7874,9 @@ func _sync_chat_feed_layout() -> void:
 	var z := _effective_hud_zoom()
 	var top_h := top_bar_bg.offset_bottom if top_bar_bg != null else roundf(44.0 * _hud_bar_zoom())
 	var bot_h := -bottom_bar.offset_top if bottom_bar != null else roundf(188.0 * _hud_bar_zoom())
-	var chat_w := clampf(roundf(440.0 * z), 320.0, maxf(320.0, get_viewport_rect().size.x - 24.0))
-	var bar_h := roundf(58.0 * z)
+	var vp_sz := get_viewport_rect().size
+	var chat_w := clampf(roundf(440.0 * z), 320.0, maxf(320.0, vp_sz.x - 24.0))
+	var bar_h := roundf(74.0 * z)
 	_chat_feed_panel.offset_left = 12.0
 	_chat_feed_panel.offset_right = 12.0 + chat_w
 	_chat_feed_lbl.add_theme_font_size_override("normal_font_size", int(round(13.0 * z)))
@@ -7683,27 +7889,51 @@ func _sync_chat_feed_layout() -> void:
 			_chat_bar_input.add_theme_font_size_override("font_size", int(round(13.0 * z)))
 		if _chat_preview_lbl != null:
 			_chat_preview_lbl.add_theme_font_size_override("font_size", int(round(12.0 * z)))
+		var act_btn_w := roundf(88.0 * z)
+		if _chat_send_btn != null:
+			_chat_send_btn.custom_minimum_size = Vector2(act_btn_w, 0.0)
+			_chat_send_btn.add_theme_font_size_override("font_size", int(round(13.0 * z)))
+		if _chat_cmds_btn != null:
+			_chat_cmds_btn.custom_minimum_size = Vector2(act_btn_w, 0.0)
+			_chat_cmds_btn.add_theme_font_size_override("font_size", int(round(12.0 * z)))
+	if _chat_cmds_panel != null:
+		var cw := clampf(roundf(340.0 * z), 260.0, maxf(260.0, vp_sz.x - 24.0))
+		var ch := clampf(roundf(290.0 * z), 200.0, maxf(200.0, vp_sz.y - top_h - bot_h - bar_h - 24.0))
+		var cleft := minf(12.0 + chat_w - cw, maxf(12.0, vp_sz.x - cw - 12.0))
+		cleft = maxf(12.0, cleft)
+		_chat_cmds_panel.offset_left = cleft
+		_chat_cmds_panel.offset_right = cleft + cw
+		_chat_cmds_panel.offset_bottom = -(bot_h + 10.0 + bar_h)
+		_chat_cmds_panel.offset_top = -(bot_h + 10.0 + bar_h + ch)
 	var expanded := _is_chat_bar_open()
 	if expanded:
-		var feed_h := clampf(roundf(200.0 * z), 140.0, maxf(140.0, get_viewport_rect().size.y - top_h - bot_h - bar_h - 32.0))
+		var feed_h := clampf(roundf(200.0 * z), 140.0, maxf(140.0, vp_sz.y - top_h - bot_h - bar_h - 32.0))
 		_chat_feed_panel.anchor_top = 1.0
 		_chat_feed_panel.anchor_bottom = 1.0
 		_chat_feed_panel.offset_bottom = -(bot_h + 10.0 + bar_h)
 		_chat_feed_panel.offset_top = -(bot_h + 10.0 + bar_h + feed_h)
 		_chat_feed_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+		if _chat_feed_margin != null:
+			_chat_feed_margin.mouse_filter = Control.MOUSE_FILTER_PASS
 		_chat_feed_scroll.mouse_filter = Control.MOUSE_FILTER_STOP
-		_chat_feed_lbl.scroll_active = true
-		_chat_feed_lbl.fit_content = false
-		_chat_feed_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_chat_feed_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+		_chat_feed_lbl.scroll_active = false
+		_chat_feed_lbl.fit_content = true
+		_chat_feed_lbl.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		_scroll_chat_to_bottom()
 	else:
 		_chat_feed_panel.anchor_top = 0.0
 		_chat_feed_panel.anchor_bottom = 0.0
 		_chat_feed_panel.offset_top = top_h + 6.0
 		_chat_feed_panel.offset_bottom = top_h + 6.0 + roundf(120.0 * z)
 		_chat_feed_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if _chat_feed_margin != null:
+			_chat_feed_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_chat_feed_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_chat_feed_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_chat_feed_lbl.scroll_active = false
 		_chat_feed_lbl.fit_content = true
+		_scroll_chat_to_bottom()
 
 
 func _build_intro_video_screen() -> void:
@@ -8566,11 +8796,11 @@ func _build_settings_panel() -> void:
 	# --- TAB 2: HUD & Oberfläche ---
 	var hud_v: VBoxContainer = make_settings_tab.call("HUD & Oberfläche")
 
-	# HUD-Zoom slider: old 150% (1.50x) is now the 100% default baseline; range 60%..200% (0.90..3.00)!
+	# HUD-Zoom slider: 60%..200% in exact 5% steps (0.60..2.00, step 0.05 around 1.00 = 100%)!
 	_settings_hud_zoom_slider = ClassicSliderScript.new()
 	_settings_hud_zoom_slider.min_value = HUD_ZOOM_MIN
 	_settings_hud_zoom_slider.max_value = HUD_ZOOM_MAX
-	_settings_hud_zoom_slider.step = 0.075
+	_settings_hud_zoom_slider.step = 0.05
 	_settings_hud_zoom_slider.label_prefix = "HUD- & Cursor-Zoom"
 	_settings_hud_zoom_slider.value_formatter = func(v: float) -> String: return "%d%%" % int(round((v / HUD_ZOOM_BASE) * 100.0))
 	_settings_hud_zoom_slider.set_value_no_signal(_hud_zoom)
@@ -10360,7 +10590,7 @@ func _build_assets_import_panel() -> void:
 				"",
 				false,
 				DisplayServer.FILE_DIALOG_MODE_OPEN_FILE,
-				PackedStringArray(["*.zip ; Asset-Pakete"]),
+				PackedStringArray(["*.zip ; Asset-Pakete ; application/zip"]),
 				cb
 			)
 		elif _assets_import_file_dlg != null:
@@ -10439,7 +10669,7 @@ func _build_assets_import_panel() -> void:
 	_assets_import_file_dlg.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	_assets_import_file_dlg.access = FileDialog.ACCESS_FILESYSTEM
 	_assets_import_file_dlg.use_native_dialog = true
-	_assets_import_file_dlg.filters = PackedStringArray(["*.zip ; Asset-Pakete"])
+	_assets_import_file_dlg.filters = PackedStringArray(["*.zip ; Asset-Pakete ; application/zip"])
 	_assets_import_file_dlg.file_selected.connect(func(path: String) -> void:
 		_import_original_assets_zip(path)
 	)
@@ -10477,6 +10707,7 @@ func _scan_and_import_assets_zip() -> void:
 	# 2. Check known exact filenames first
 	var dirs: Array[String] = [
 		OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS),
+		OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS).path_join("AoE-Original-Assets"),
 		"/storage/emulated/0/Download",
 		"/sdcard/Download",
 		OS.get_user_data_dir(),
@@ -10739,7 +10970,7 @@ func _hud_bar_zoom() -> float:
 
 func _top_bar_action_buttons() -> Array[Button]:
 	var out: Array[Button] = []
-	for b in [idle_btn, speed_btn, pause_btn, _autofarm_btn, tech_btn, diplo_btn, theme_btn, _theme_drop_btn, music_btn, new_game_btn, mp_toggle_btn, _settings_btn]:
+	for b in [idle_btn, speed_btn, pause_btn, _autofarm_btn, tech_btn, diplo_btn, theme_btn, music_btn, _settings_btn]:
 		if b != null:
 			out.append(b)
 	return out
@@ -10795,12 +11026,12 @@ func _apply_hud_zoom() -> void:
 	var vp_w_now := vp_sz.x
 	var vp_h_now := vp_sz.y
 
-	# Adaptive 1-row / 2-row TopBar so fonts, icons & buttons zoom smoothly up to 200% (3.00x) without clipping!
-	var two_row := (1240.0 * z > vp_w_now)
+	# Adaptive 1-row / 2-row TopBar so fonts, icons & buttons zoom smoothly up to 200% without clipping!
+	var two_row := (1050.0 * z > vp_w_now)
 	_sync_top_bar_rows(two_row)
 
-	var res_fit := z if not two_row else minf(z, clampf((vp_w_now - 36.0) / 580.0, 0.72, HUD_ZOOM_MAX))
-	var btn_fit := z if not two_row else minf(z, clampf((vp_w_now - 36.0) / 730.0, 0.72, HUD_ZOOM_MAX))
+	var res_fit := z if not two_row else minf(z, clampf((vp_w_now - 36.0) / 580.0, 0.60, HUD_ZOOM_MAX))
+	var btn_fit := z if not two_row else minf(z, clampf((vp_w_now - 36.0) / 580.0, 0.60, HUD_ZOOM_MAX))
 
 	var row1_h := roundf(44.0 * bar_z) if not two_row else roundf(40.0 * res_fit)
 	var row2_h := 0.0 if not two_row else roundf(36.0 * btn_fit)
@@ -10890,7 +11121,7 @@ func _apply_hud_zoom() -> void:
 		var tr: TextureRect = _res_icon_rects[k]
 		if tr != null:
 			tr.custom_minimum_size = Vector2(ico_sz, ico_sz)
-	# TopBar action buttons scale smoothly with btn_fit (full 200% on 1440p+, up to ~170% on 1080p in 2-row mode!)
+	# TopBar action buttons scale smoothly with btn_fit
 	var fixed_btn_widths := {
 		idle_btn: roundf(94.0 * btn_fit),
 		speed_btn: roundf(52.0 * btn_fit),
@@ -10899,10 +11130,7 @@ func _apply_hud_zoom() -> void:
 		tech_btn: roundf(54.0 * btn_fit),
 		diplo_btn: roundf(58.0 * btn_fit),
 		theme_btn: roundf(62.0 * btn_fit),
-		_theme_drop_btn: roundf(28.0 * btn_fit),
-		music_btn: roundf(50.0 * btn_fit),
-		new_game_btn: roundf(60.0 * btn_fit),
-		mp_toggle_btn: roundf(44.0 * btn_fit),
+		music_btn: roundf(68.0 * btn_fit),
 		_settings_btn: roundf(78.0 * btn_fit),
 	}
 	for b in _top_bar_action_buttons():

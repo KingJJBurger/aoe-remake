@@ -49,6 +49,8 @@ var build_ghost_tile: Vector2i = Vector2i.ZERO
 var build_ghost_valid: bool = false
 var wall_preview_tiles: Array[Vector2i] = []
 var wall_preview_valid: PackedByteArray = PackedByteArray()
+var wall_anchor_tile: Vector2i = Vector2i(-1, -1)
+var _wall_tile_set: Dictionary = {}
 var colorblind_mode: bool = false
 
 # Configurable Video / Performance settings (bound from Settings -> Grafik & Leistung)
@@ -293,8 +295,9 @@ func _land_elev_at(tx: int, ty: int) -> float:
 	return float(elevation_at(tx, ty))
 
 
-## Continuous grid-corner heightfield (authentic smooth AoE 1 hill slopes!).
-## Vertex (vx, vy) is the North corner of tile (vx, vy) and shared seamlessly by its 4 adjacent tiles.
+## Authentic 1997 Genie Engine 17-slope integer corner heightfield (docs/cd/darstellung.md §4.1.2).
+## Vertex (vx, vy) is the North corner of tile (vx, vy), taking max elevation of adjacent land tiles
+## so plateaus stay crisp & flat (fast blend_rect!) and borders form exact 1-tile 17-slope ramps/corners.
 func corner_elev(vx: int, vy: int) -> float:
 	if map_elevation.is_empty() or map_width <= 0 or map_height <= 0:
 		return 0.0
@@ -307,32 +310,37 @@ func corner_elev(vx: int, vy: int) -> float:
 				var tid := tile_type_at(tx, ty)
 				if tid == 3 or tid == 5:
 					return 0.0
-	var s := (
-		_land_elev_at(vx - 1, vy - 1)
-		+ _land_elev_at(vx, vy - 1)
-		+ _land_elev_at(vx - 1, vy)
-		+ _land_elev_at(vx, vy)
+	return maxf(
+		maxf(_land_elev_at(vx - 1, vy - 1), _land_elev_at(vx, vy - 1)),
+		maxf(_land_elev_at(vx - 1, vy), _land_elev_at(vx, vy))
 	)
-	return s * 0.25
 
 
 func elevation_at_f(tx: float, ty: float) -> float:
 	if map_elevation.is_empty() or map_width <= 0 or map_height <= 0:
 		return 0.0
-	# Tile (ix, iy) spans [ix - 0.5, ix + 0.5] x [iy - 0.5, iy + 0.5] with corners (ix, iy)..(ix+1, iy+1)
+	# Exact 17-slope piecewise-linear evaluation matching docs/cd/darstellung.md §4.1.2 crease diagonals!
 	var gx := clampf(tx + 0.5, 0.0, float(map_width))
 	var gy := clampf(ty + 0.5, 0.0, float(map_height))
 	var x0 := clampi(int(floor(gx)), 0, map_width)
 	var y0 := clampi(int(floor(gy)), 0, map_height)
 	var x1 := mini(x0 + 1, map_width)
 	var y1 := mini(y0 + 1, map_height)
-	var fx := clampf(gx - float(x0), 0.0, 1.0)
-	var fy := clampf(gy - float(y0), 0.0, 1.0)
-	var e00 := corner_elev(x0, y0)
-	var e10 := corner_elev(x1, y0)
-	var e01 := corner_elev(x0, y1)
-	var e11 := corner_elev(x1, y1)
-	return lerpf(lerpf(e00, e10, fx), lerpf(e01, e11, fx), fy)
+	var u := clampf(gx - float(x0), 0.0, 1.0)
+	var v := clampf(gy - float(y0), 0.0, 1.0)
+	var hN := corner_elev(x0, y0)
+	var hE := corner_elev(x1, y0)
+	var hW := corner_elev(x0, y1)
+	var hS := corner_elev(x1, y1)
+	if absf(hN - hS) > absf(hW - hE):
+		# Crease along W-E diagonal (u + v = 1): Genie Forms 1, 2, 11, 12, 13, 14
+		if u + v <= 1.0:
+			return hN + u * (hE - hN) + v * (hW - hN)
+		return hS + (1.0 - u) * (hW - hS) + (1.0 - v) * (hE - hS)
+	# Crease along N-S diagonal (u = v): Genie Forms 3, 4, 9, 10, 15, 16 (and planar 0, 5..8)
+	if u >= v:
+		return hN + u * (hE - hN) + v * (hS - hE)
+	return hN + v * (hW - hN) + u * (hS - hW)
 
 
 func tile_to_iso_elevated(tx: float, ty: float) -> Vector2:
@@ -692,24 +700,44 @@ func _raster_textured_tri(
 			))
 
 
-## Rasterizes a smooth 4-corner sloped tile quad (N, E, S, W) into `img` with directional sunlight shading.
+## Computes directional 1997 AoE 1 hill facet lighting from per-triangle (dh/du, dh/dv) gradients.
+func _slope_facet_shade(dh_du: float, dh_dv: float) -> float:
+	# Isometric screen-right = +u - v, screen-down = +u + v; sunlight from NW illuminates SE-rising slopes
+	var dh_dx := dh_du - dh_dv
+	var dh_dy := dh_du + dh_dv
+	return clampf(1.0 + dh_dx * 0.13 + dh_dy * 0.10, 0.74, 1.20)
+
+
+## Rasterizes a 17-slope Genie Engine tile quad (N, E, S, W) along its exact crease diagonal
+## with distinct per-triangle sunlight shading (authentic 1997 sculpted hill transitions!).
 func _blit_sloped_quad_into_image(
 	img: Image,
 	pN: Vector2, pE: Vector2, pS: Vector2, pW: Vector2,
+	hN: float, hE: float, hS: float, hW: float,
 	src_img: Image,
 	src_r: Rect2i,
-	shade: float,
 ) -> void:
-	_raster_textured_tri(img, pN, Vector2(0.0, 0.0), pE, Vector2(1.0, 0.0), pS, Vector2(1.0, 1.0), src_img, src_r, shade)
-	_raster_textured_tri(img, pN, Vector2(0.0, 0.0), pS, Vector2(1.0, 1.0), pW, Vector2(0.0, 1.0), src_img, src_r, shade)
+	if absf(hN - hS) > absf(hW - hE):
+		# Crease along W-E diagonal (u + v = 1): Forms 1, 2, 11, 12, 13, 14
+		var shade_nw := _slope_facet_shade(hE - hN, hW - hN)
+		var shade_se := _slope_facet_shade(hS - hW, hS - hE)
+		_raster_textured_tri(img, pN, Vector2(0.0, 0.0), pE, Vector2(1.0, 0.0), pW, Vector2(0.0, 1.0), src_img, src_r, shade_nw)
+		_raster_textured_tri(img, pW, Vector2(0.0, 1.0), pE, Vector2(1.0, 0.0), pS, Vector2(1.0, 1.0), src_img, src_r, shade_se)
+	else:
+		# Crease along N-S diagonal (u = v): Forms 3, 4, 9, 10, 15, 16 & planar ramps 5..8
+		var shade_ne := _slope_facet_shade(hE - hN, hS - hE)
+		var shade_sw := _slope_facet_shade(hS - hW, hW - hN)
+		_raster_textured_tri(img, pN, Vector2(0.0, 0.0), pE, Vector2(1.0, 0.0), pS, Vector2(1.0, 1.0), src_img, src_r, shade_ne)
+		_raster_textured_tri(img, pN, Vector2(0.0, 0.0), pS, Vector2(1.0, 1.0), pW, Vector2(0.0, 1.0), src_img, src_r, shade_sw)
 
 
-## Rasterizes a solid/semi-transparent fog quad matching the exact 4 sloped corners (zero shroud leaks!).
+## Rasterizes a solid/semi-transparent fog quad matching the exact 17-slope crease diagonal (zero shroud leaks!).
 func _fill_fog_quad_into_image(
 	img: Image,
 	pN: Vector2, pE: Vector2, pS: Vector2, pW: Vector2,
 	col: Color,
 	pad: float = 1.0,
+	split_we: bool = false,
 ) -> void:
 	var qN := Vector2(pN.x, pN.y - pad)
 	var qE := Vector2(pE.x + pad, pE.y)
@@ -717,7 +745,8 @@ func _fill_fog_quad_into_image(
 	var qW := Vector2(pW.x - pad, pW.y)
 	var iw := img.get_width()
 	var ih := img.get_height()
-	for tri in [[qN, qE, qS], [qN, qS, qW]]:
+	var tris := [[qN, qE, qW], [qW, qE, qS]] if split_we else [[qN, qE, qS], [qN, qS, qW]]
+	for tri in tris:
 		var a: Vector2 = tri[0]
 		var b: Vector2 = tri[1]
 		var c: Vector2 = tri[2]
@@ -895,9 +924,7 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 					var pE := Vector2(float(center_x) + 32.0, float(base_y) - hE * ELEV_STEP)
 					var pS := Vector2(float(center_x), float(base_y) + 16.0 - hS * ELEV_STEP)
 					var pW := Vector2(float(center_x) - 32.0, float(base_y) - hW * ELEV_STEP)
-					# Smooth AoE 1 sunlight shading: west/north slopes gently lit, east/south gently shaded
-					var shade := clampf(1.0 + (hE - hW) * 0.13 + (hS - hN) * 0.10, 0.76, 1.18)
-					_blit_sloped_quad_into_image(img, pN, pE, pS, pW, src_img, src_r, shade)
+					_blit_sloped_quad_into_image(img, pN, pE, pS, pW, hN, hE, hS, hW, src_img, src_r)
 				else:
 					# Deep Water vs Coastal Water: darken open-ocean tiles directly from src_img (no double-darkened seams!)
 					var is_deep_water := false
@@ -1119,7 +1146,7 @@ func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
 				var pE := Vector2(float(cx_px) + 32.0, float(base_y) - hE * ELEV_STEP)
 				var pS := Vector2(float(cx_px), float(base_y) + 16.0 - hS * ELEV_STEP)
 				var pW := Vector2(float(cx_px) - 32.0, float(base_y) - hW * ELEV_STEP)
-				_fill_fog_quad_into_image(img, pN, pE, pS, pW, exp_col, 0.5)
+				_fill_fog_quad_into_image(img, pN, pE, pS, pW, exp_col, 0.5, absf(hN - hS) > absf(hW - hE))
 			else:
 				var cy_px := base_y - int(round(hN * ELEV_STEP))
 				img.blend_rect(_fog_explored_img, exp_stamp_r, Vector2i(cx_px - 32, cy_px - 16))
@@ -1142,7 +1169,7 @@ func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
 			var pE := Vector2(float(cx_px) + 32.0, float(base_y) - hE * ELEV_STEP)
 			var pS := Vector2(float(cx_px), float(base_y) + 16.0 - hS * ELEV_STEP)
 			var pW := Vector2(float(cx_px) - 32.0, float(base_y) - hW * ELEV_STEP)
-			_fill_fog_quad_into_image(img, pN, pE, pS, pW, shroud_col, 1.25)
+			_fill_fog_quad_into_image(img, pN, pE, pS, pW, shroud_col, 1.25, absf(hN - hS) > absf(hW - hE))
 		else:
 			var cy_px := base_y - int(round(hN * ELEV_STEP))
 			img.blend_rect(_fog_shroud_img, shr_stamp_r, Vector2i(cx_px - 33, cy_px - 17))
@@ -1291,6 +1318,12 @@ func _draw() -> void:
 			draw_texture(fog_entry["tex"], fog_entry["origin"])
 
 	perf_chunks_cached = _terrain_chunks.size()
+
+	_wall_tile_set.clear()
+	for wb in snapshot.get("buildings", []):
+		if str(wb.get("kind", "")) == "StoneWall":
+			var wbt: Dictionary = wb["tile"]
+			_wall_tile_set[Vector2i(int(wbt["x"]), int(wbt["y"]))] = true
 
 	# 1b. Gentle animated water wave crests & shimmer for non-original themes (skipped when far zoomed out!)
 	if not is_orig and video_water_anim and not _far_zoom_lod:
@@ -1587,9 +1620,19 @@ func _draw() -> void:
 					)
 				break
 
-	# 5. Projectiles (Arrows, Hunting Spears, Stones, Boulders, Bolts, Laser, Rocket, Nuke + Alchemy Fire!)
+	# 5. Projectiles (Authentic 1997 SLPs + Ground Shadows 709 s_abolt, 710 s_arrow, 711 s_cbolt!)
 	var boulder_fx := theme_loader.get_fx_strip("proj_boulder") if is_orig else {}
 	var boulder_flame_fx := theme_loader.get_fx_strip("proj_boulder_flame") if is_orig else {}
+	var arrow_fx := theme_loader.get_fx_strip("proj_arrow") if is_orig else {}
+	var arrow_flame_fx := theme_loader.get_fx_strip("proj_arrow_flame") if is_orig else {}
+	var bolt_fx := theme_loader.get_fx_strip("proj_bolt") if is_orig else {}
+	var bolt_flame_fx := theme_loader.get_fx_strip("proj_bolt_flame") if is_orig else {}
+	var spear_fx := theme_loader.get_fx_strip("proj_spear") if is_orig else {}
+	var rocket_fx := theme_loader.get_fx_strip("proj_rocket") if is_orig else {}
+	var laser_fx := theme_loader.get_fx_strip("proj_laser") if is_orig else {}
+	var shadow_arrow_fx := theme_loader.get_fx_strip("proj_shadow_arrow") if is_orig else {}
+	var shadow_bolt_fx := theme_loader.get_fx_strip("proj_shadow_bolt") if is_orig else {}
+	var shadow_boulder_fx := theme_loader.get_fx_strip("proj_shadow_boulder") if is_orig else {}
 	for proj in snapshot.get("projectiles", []):
 		var px := float(proj["pos_x_milli"]) / 1000.0
 		var py := float(proj["pos_y_milli"]) / 1000.0
@@ -1614,80 +1657,177 @@ func _draw() -> void:
 			"Bolt": arc_h = clampf(total_dist * 0.05, 4.0, 12.0)
 		var arc_y := -sin(travel_frac * PI) * arc_h
 		var p_pos := base_p + Vector2(0.0, -16.0 + arc_y)
-		var t_pos := t_pos_ground + Vector2(0.0, -14.0)
-		var dir := (t_pos - p_pos).normalized()
+		# Instantaneous tangent along parabolic trajectory (tilts up on launch, dips down on impact!)
+		var arc_vel := (t_pos_ground - s_pos) + Vector2(0.0, -cos(travel_frac * PI) * PI * arc_h)
+		var dir := arc_vel.normalized()
 		if dir.length() < 0.01:
 			dir = Vector2.RIGHT
+		var anim_f3 := int(floor(_anim_time * 16.0 + px * 2.0 + py * 3.0)) % 3
+
+		# Authentic 1997 ground shadows (SLP 709 s_abolt, 710 s_arrow, 711 s_cbolt) projected onto terrain at base_p
+		var ground_dir := (t_pos_ground - s_pos).normalized()
+		if ground_dir.length() < 0.01:
+			ground_dir = Vector2.RIGHT
+		match pkind:
+			"Boulder":
+				if not shadow_boulder_fx.is_empty():
+					var sbcnt := int(shadow_boulder_fx["count"])
+					var sbidx := int(floor(_anim_time * 18.0 + px * 3.0)) % maxi(sbcnt, 1)
+					var sbfw := float(shadow_boulder_fx["frame_w"])
+					var sbfh := float(shadow_boulder_fx["frame_h"])
+					var sbpiv: Vector2 = shadow_boulder_fx["pivot"]
+					draw_texture_rect_region(shadow_boulder_fx["texture"], Rect2(base_p - sbpiv, Vector2(sbfw, sbfh)), Rect2(sbidx * sbfw, 0, sbfw, sbfh), Color.WHITE)
+				else:
+					draw_set_transform(base_p, 0.0, Vector2(1.0, 0.5))
+					draw_circle(Vector2.ZERO, 6.0, Color(0.0, 0.0, 0.0, 0.28))
+					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			"Bolt":
+				if not shadow_bolt_fx.is_empty():
+					var sbidx := int(round(fposmod(atan2(ground_dir.y, ground_dir.x), TAU) / TAU * 8.0)) % 8
+					sbidx = clampi(sbidx, 0, maxi(int(shadow_bolt_fx["count"]) - 1, 0))
+					var sbfw := float(shadow_bolt_fx["frame_w"])
+					var sbfh := float(shadow_bolt_fx["frame_h"])
+					var sbpiv: Vector2 = shadow_bolt_fx["pivot"]
+					draw_texture_rect_region(shadow_bolt_fx["texture"], Rect2(base_p - sbpiv, Vector2(sbfw, sbfh)), Rect2(sbidx * sbfw, 0, sbfw, sbfh), Color.WHITE)
+			"Arrow", "Spear":
+				if not shadow_arrow_fx.is_empty():
+					var sa_flip := -1.0 if ground_dir.x > 0.0 else 1.0
+					var sa_t := acos(clampf(ground_dir.y, -1.0, 1.0)) / PI
+					var saidx := clampi(int(round(sa_t * float(int(shadow_arrow_fx["count"]) - 1))), 0, maxi(int(shadow_arrow_fx["count"]) - 1, 0))
+					var safw := float(shadow_arrow_fx["frame_w"])
+					var safh := float(shadow_arrow_fx["frame_h"])
+					var sapiv: Vector2 = shadow_arrow_fx["pivot"]
+					draw_set_transform(base_p, 0.0, Vector2(sa_flip, 1.0))
+					draw_texture_rect_region(shadow_arrow_fx["texture"], Rect2(-sapiv, Vector2(safw, safh)), Rect2(saidx * safw, 0, safw, safh), Color.WHITE)
+					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 		match pkind:
 			"Laser":
-				draw_line(p_pos - dir * 32.0, p_pos + dir * 12.0, Color(0.15, 0.92, 1.0, 0.45), 7.0)
-				draw_line(p_pos - dir * 28.0, p_pos + dir * 10.0, Color(0.85, 1.0, 1.0, 0.98), 2.8)
+				if not laser_fx.is_empty():
+					var lang := int(round(fposmod(atan2(dir.y, dir.x), TAU) / TAU * 8.0)) % 8
+					var lidx := clampi(lang * 2 + (int(floor(_anim_time * 20.0)) % 2), 0, maxi(int(laser_fx["count"]) - 1, 0))
+					var lfw := float(laser_fx["frame_w"])
+					var lfh := float(laser_fx["frame_h"])
+					var lpiv: Vector2 = laser_fx["pivot"]
+					draw_texture_rect_region(laser_fx["texture"], Rect2(p_pos - lpiv, Vector2(lfw, lfh)), Rect2(lidx * lfw, 0, lfw, lfh), Color.WHITE)
+				else:
+					draw_line(p_pos - dir * 32.0, p_pos + dir * 12.0, Color(0.15, 0.92, 1.0, 0.45), 7.0)
+					draw_line(p_pos - dir * 28.0, p_pos + dir * 10.0, Color(0.85, 1.0, 1.0, 0.98), 2.8)
 			"Rocket":
-				draw_line(p_pos - dir * 26.0, p_pos, Color(1.0, 0.55, 0.12, 0.55), 5.5)
-				draw_line(p_pos - dir * 14.0, p_pos + dir * 6.0, Color(1.0, 0.92, 0.35, 1.0), 3.0)
-				draw_circle(p_pos + dir * 6.0, 3.8, Color(1.0, 0.25, 0.1, 1.0))
+				if not rocket_fx.is_empty():
+					var r_flip := -1.0 if dir.x > 0.0 else 1.0
+					var r_t := acos(clampf(dir.y, -1.0, 1.0)) / PI
+					var ridx := clampi(int(round(r_t * float(int(rocket_fx["count"]) - 1))), 0, maxi(int(rocket_fx["count"]) - 1, 0))
+					var rfw := float(rocket_fx["frame_w"])
+					var rfh := float(rocket_fx["frame_h"])
+					var rpiv: Vector2 = rocket_fx["pivot"]
+					draw_set_transform(p_pos, 0.0, Vector2(r_flip, 1.0))
+					draw_texture_rect_region(rocket_fx["texture"], Rect2(-rpiv, Vector2(rfw, rfh)), Rect2(ridx * rfw, 0, rfw, rfh), Color.WHITE)
+					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				else:
+					draw_line(p_pos - dir * 26.0, p_pos, Color(1.0, 0.55, 0.12, 0.55), 5.5)
+					draw_line(p_pos - dir * 14.0, p_pos + dir * 6.0, Color(1.0, 0.92, 0.35, 1.0), 3.0)
+					draw_circle(p_pos + dir * 6.0, 3.8, Color(1.0, 0.25, 0.1, 1.0))
 			"Nuke":
 				draw_circle(p_pos, 16.0, Color(1.0, 0.65, 0.10, 0.35))
 				draw_circle(p_pos, 9.0, Color(1.0, 0.92, 0.45, 0.85))
 				draw_circle(p_pos, 4.5, Color(1.0, 1.0, 1.0, 1.0))
 			"Boulder":
-				# Ground shadow beneath high-arcing catapult boulder
-				draw_set_transform(base_p, 0.0, Vector2(1.0, 0.5))
-				draw_circle(Vector2.ZERO, 6.5, Color(0.0, 0.0, 0.0, 0.28))
-				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				# Authentic 1997 catapult rock / flaming boulder (SLP 360 droprock / SLP 461 flamrock; ground shadow drawn above!)
 				var bfx := boulder_flame_fx if (is_flaming and not boulder_flame_fx.is_empty()) else boulder_fx
-				if is_flaming:
-					# Blazing fiery smoke & ember tail behind Alchemy catapult boulder
-					draw_line(p_pos - dir * 26.0, p_pos, Color(1.0, 0.42, 0.06, 0.58), 8.0)
-					draw_line(p_pos - dir * 16.0, p_pos, Color(1.0, 0.86, 0.22, 0.88), 4.2)
-				else:
-					draw_line(p_pos - dir * 18.0, p_pos, Color(0.85, 0.78, 0.65, 0.38), 4.5)
 				if not bfx.is_empty():
 					var bcnt := int(bfx["count"])
-					var bidx := int(floor(_anim_time * 14.0 + px * 3.0)) % maxi(bcnt, 1)
+					var bidx := int(floor(_anim_time * 18.0 + px * 3.0)) % maxi(bcnt, 1)
 					var bfw := float(bfx["frame_w"])
 					var bfh := float(bfx["frame_h"])
 					var bpiv: Vector2 = bfx["pivot"]
 					draw_texture_rect_region(bfx["texture"], Rect2(p_pos - bpiv, Vector2(bfw, bfh)), Rect2(bidx * bfw, 0, bfw, bfh), Color.WHITE)
 				else:
 					if is_flaming:
-						draw_circle(p_pos, 10.0, Color(1.0, 0.42, 0.05, 0.48))
-						draw_circle(p_pos, 6.8, Color(1.0, 0.76, 0.16, 0.96))
-						draw_circle(p_pos, 3.6, Color(1.0, 0.96, 0.72, 1.0))
+						draw_circle(p_pos, 9.0, Color(1.0, 0.42, 0.05, 0.48))
+						draw_circle(p_pos, 6.2, Color(1.0, 0.76, 0.16, 0.96))
+						draw_circle(p_pos, 3.2, Color(1.0, 0.96, 0.72, 1.0))
 					else:
-						draw_circle(p_pos, 6.8, Color(0.56, 0.54, 0.50, 1.0))
-						draw_circle(p_pos + Vector2(-1.5, -1.5), 2.5, Color(0.82, 0.80, 0.76, 1.0))
+						draw_circle(p_pos, 6.2, Color(0.56, 0.54, 0.50, 1.0))
+						draw_circle(p_pos + Vector2(-1.5, -1.5), 2.2, Color(0.82, 0.80, 0.76, 1.0))
 			"Bolt":
-				var tail := p_pos - dir * 19.0
-				var tip := p_pos + dir * 8.0
-				if is_flaming:
-					draw_line(tail - dir * 12.0, tip, Color(1.0, 0.38, 0.06, 0.52), 5.2)
-					draw_line(tail, tip, Color(0.55, 0.30, 0.12, 1.0), 3.0)
-					draw_circle(tip, 4.4, Color(1.0, 0.48, 0.08, 0.85))
-					draw_circle(tip, 2.5, Color(1.0, 0.94, 0.36, 1.0))
+				if is_flaming and not bolt_flame_fx.is_empty():
+					# Authentic SLP 265 bolt_flm: 5 mirrored angles (S->SW->W->NW->N) x 3 flame frames
+					var b_flip := -1.0 if dir.x > 0.0 else 1.0
+					var b_t := acos(clampf(dir.y, -1.0, 1.0)) / PI
+					var b_ang := clampi(int(round(b_t * 4.0)), 0, 4)
+					var bidx := clampi(b_ang * 3 + anim_f3, 0, maxi(int(bolt_flame_fx["count"]) - 1, 0))
+					var bfw := float(bolt_flame_fx["frame_w"])
+					var bfh := float(bolt_flame_fx["frame_h"])
+					var bpiv: Vector2 = bolt_flame_fx["pivot"]
+					draw_set_transform(p_pos, 0.0, Vector2(b_flip, 1.0))
+					draw_texture_rect_region(bolt_flame_fx["texture"], Rect2(-bpiv, Vector2(bfw, bfh)), Rect2(bidx * bfw, 0, bfw, bfh), Color.WHITE)
+					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				elif not bolt_fx.is_empty():
+					# Authentic SLP 242 arr_bolt: 8 full compass angles (0=E clockwise)
+					var bidx := int(round(fposmod(atan2(dir.y, dir.x), TAU) / TAU * 8.0)) % 8
+					bidx = clampi(bidx, 0, maxi(int(bolt_fx["count"]) - 1, 0))
+					var bfw := float(bolt_fx["frame_w"])
+					var bfh := float(bolt_fx["frame_h"])
+					var bpiv: Vector2 = bolt_fx["pivot"]
+					draw_texture_rect_region(bolt_fx["texture"], Rect2(p_pos - bpiv, Vector2(bfw, bfh)), Rect2(bidx * bfw, 0, bfw, bfh), Color.WHITE)
 				else:
-					draw_line(tail, tip, Color(0.35, 0.24, 0.14, 1.0), 3.0)
-					draw_circle(tip, 3.0, Color(0.92, 0.95, 1.0, 1.0))
+					var tail := p_pos - dir * 19.0
+					var tip := p_pos + dir * 8.0
+					if is_flaming:
+						draw_line(tail, tip, Color(0.55, 0.30, 0.12, 1.0), 3.0)
+						draw_circle(tip, 4.4, Color(1.0, 0.48, 0.08, 0.85))
+						draw_circle(tip, 2.5, Color(1.0, 0.94, 0.36, 1.0))
+					else:
+						draw_line(tail, tip, Color(0.35, 0.24, 0.14, 1.0), 3.0)
+						draw_circle(tip, 3.0, Color(0.92, 0.95, 1.0, 1.0))
 			"Spear":
-				var tail := p_pos - dir * 16.0
-				var tip := p_pos + dir * 7.0
-				draw_line(tail, tip, Color(0.54, 0.36, 0.18, 1.0), 2.5)
-				draw_circle(tip, 2.5, Color(0.88, 0.86, 0.80, 1.0))
+				if not spear_fx.is_empty():
+					# Authentic SLP 608 spear: 32 full compass angles (0=E clockwise)
+					var sidx := int(round(fposmod(atan2(dir.y, dir.x), TAU) / TAU * 32.0)) % 32
+					sidx = clampi(sidx, 0, maxi(int(spear_fx["count"]) - 1, 0))
+					var sfw := float(spear_fx["frame_w"])
+					var sfh := float(spear_fx["frame_h"])
+					var spiv: Vector2 = spear_fx["pivot"]
+					draw_texture_rect_region(spear_fx["texture"], Rect2(p_pos - spiv, Vector2(sfw, sfh)), Rect2(sidx * sfw, 0, sfw, sfh), Color.WHITE)
+				else:
+					var tail := p_pos - dir * 16.0
+					var tip := p_pos + dir * 7.0
+					draw_line(tail, tip, Color(0.54, 0.36, 0.18, 1.0), 2.5)
+					draw_circle(tip, 2.5, Color(0.88, 0.86, 0.80, 1.0))
 			"Stone":
 				draw_circle(p_pos, 3.2, Color(0.68, 0.68, 0.72, 1.0))
 			_:
-				var tail := p_pos - dir * 13.0
-				var tip := p_pos + dir * 6.0
-				if is_flaming:
-					draw_line(tail - dir * 12.0, tip, Color(1.0, 0.40, 0.06, 0.55), 4.2)
-					draw_line(tail, tip, Color(0.62, 0.32, 0.12, 1.0), 2.2)
-					draw_circle(tip, 3.8, Color(1.0, 0.48, 0.06, 0.90))
-					draw_circle(tip, 2.0, Color(1.0, 0.94, 0.38, 1.0))
+				if is_flaming and not arrow_flame_fx.is_empty():
+					# Authentic SLP 252 arw_flm: 32 full compass angles (0=E clockwise) x 3 flame frames
+					var a_ang := int(round(fposmod(atan2(dir.y, dir.x), TAU) / TAU * 32.0)) % 32
+					var aidx := clampi(a_ang * 3 + anim_f3, 0, maxi(int(arrow_flame_fx["count"]) - 1, 0))
+					var afw := float(arrow_flame_fx["frame_w"])
+					var afh := float(arrow_flame_fx["frame_h"])
+					var apiv: Vector2 = arrow_flame_fx["pivot"]
+					draw_texture_rect_region(arrow_flame_fx["texture"], Rect2(p_pos - apiv, Vector2(afw, afh)), Rect2(aidx * afw, 0, afw, afh), Color.WHITE)
+				elif not arrow_fx.is_empty():
+					# Authentic SLP 243 arrow: 37 mirrored angles (S->SW->W->NW->N)
+					var a_flip := -1.0 if dir.x > 0.0 else 1.0
+					var a_t := acos(clampf(dir.y, -1.0, 1.0)) / PI
+					var aidx := clampi(int(round(a_t * float(int(arrow_fx["count"]) - 1))), 0, maxi(int(arrow_fx["count"]) - 1, 0))
+					var afw := float(arrow_fx["frame_w"])
+					var afh := float(arrow_fx["frame_h"])
+					var apiv: Vector2 = arrow_fx["pivot"]
+					draw_set_transform(p_pos, 0.0, Vector2(a_flip, 1.0))
+					draw_texture_rect_region(arrow_fx["texture"], Rect2(-apiv, Vector2(afw, afh)), Rect2(aidx * afw, 0, afw, afh), Color.WHITE)
+					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 				else:
-					draw_line(tail - dir * 8.0, tail, Color(1.0, 0.95, 0.75, 0.45), 1.5)
-					draw_line(tail, tip, Color(0.48, 0.30, 0.14, 1.0), 2.2)
-					draw_circle(tip, 2.2, Color(0.92, 0.94, 0.98, 1.0))
+					var tail := p_pos - dir * 13.0
+					var tip := p_pos + dir * 6.0
+					if is_flaming:
+						draw_line(tail, tip, Color(0.62, 0.32, 0.12, 1.0), 2.2)
+						draw_circle(tip, 3.8, Color(1.0, 0.48, 0.06, 0.90))
+						draw_circle(tip, 2.0, Color(1.0, 0.94, 0.38, 1.0))
+					else:
+						draw_line(tail - dir * 8.0, tail, Color(1.0, 0.95, 0.75, 0.45), 1.5)
+						draw_line(tail, tip, Color(0.48, 0.30, 0.14, 1.0), 2.2)
+						draw_circle(tip, 2.2, Color(0.92, 0.94, 0.98, 1.0))
 
 	# 5a. Catapult impact explosions (Original SLP 409 `explo2` or blast ring fallback!)
 	var explo_fx := theme_loader.get_fx_strip("explosion_cata") if is_orig else {}
@@ -2214,14 +2354,33 @@ func _draw_building(b: Dictionary, player_colors: Dictionary, player_color_slots
 
 	var sprite_id := _sprite_enum_to_id(str(b["sprite"]))
 	var owner_civ: String = str(player_civs.get(owner_id, "Greek"))
-	var entry := theme_loader.get_building_texture(bridge, sprite_id, owner_age, col_arr, owner_civ)
+	var bkind := str(b["kind"])
+	var entry: Dictionary
+	var wall_has_x := false
+	var wall_has_y := false
+	if bkind == "StoneWall":
+		var wx: int = int(t["x"])
+		var wy: int = int(t["y"])
+		var wx_neg := _wall_tile_set.has(Vector2i(wx - 1, wy))
+		var wx_pos := _wall_tile_set.has(Vector2i(wx + 1, wy))
+		var wy_neg := _wall_tile_set.has(Vector2i(wx, wy - 1))
+		var wy_pos := _wall_tile_set.has(Vector2i(wx, wy + 1))
+		wall_has_x = wx_neg or wx_pos
+		wall_has_y = wy_neg or wy_pos
+		# Authentic AoE 1997: only interior straight segments (neighbors on BOTH opposite sides of one axis)
+		# use frames 0/1; corners, junctions, isolated walls, AND free start/end caps use pillar frame 2!
+		var wall_variant := 1 if (wx_neg and wx_pos and not wall_has_y) else (0 if (wy_neg and wy_pos and not wall_has_x) else 2)
+		var wall_tier := int(b.get("upgrade_tier", -1))
+		var wall_age := clampi(wall_tier + 1, 1, 3) if wall_tier >= 0 else clampi(owner_age, 1, 3)
+		entry = theme_loader.get_wall_texture(bridge, wall_age, col_arr, owner_civ, wall_variant)
+	else:
+		entry = theme_loader.get_building_texture(bridge, sprite_id, owner_age, col_arr, owner_civ)
 	if entry.is_empty():
 		return
 
 	var pivot: Vector2 = entry["pivot"]
 	var draw_size: Vector2 = entry["draw_size"]
 	var build_pct: int = int(b.get("build_percent", 100))
-	var bkind := str(b["kind"])
 
 	if build_pct < 100 and bkind != "Farm":
 		# Authentic 4-stage construction site (NO double-drawn squashed/stretching finished building!)
@@ -2502,9 +2661,20 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary, player_color_slots: Di
 
 
 func _draw_build_ghost() -> void:
-	# Clash-of-Clans-style multi-tile wall line preview when dragging StoneWall (kind == 10)!
+	# Multi-tile click-to-click wall line preview with live corner/direction alignment!
 	if build_ghost_kind == 10 and not wall_preview_tiles.is_empty():
-		var w_entry := theme_loader.get_sprite_texture(bridge, 210, [100, 180, 255])
+		var combined_walls := _wall_tile_set.duplicate()
+		for wt_p in wall_preview_tiles:
+			combined_walls[wt_p] = true
+		var my_age := 1
+		var my_civ := "Greek"
+		var local_pid := bridge.get_local_player_id() if bridge != null else 0
+		for pl in snapshot.get("players", []):
+			if int(pl.get("player_id", -1)) == local_pid:
+				my_civ = str(pl.get("civ", "Greek"))
+				var ptechs: Array = pl.get("techs", [])
+				my_age = 3 if ptechs.has("FortifiedWall") else (2 if ptechs.has("MediumWall") else 1)
+				break
 		for wi in range(wall_preview_tiles.size()):
 			var wt := wall_preview_tiles[wi]
 			var w_ok := wi < wall_preview_valid.size() and wall_preview_valid[wi] != 0
@@ -2517,11 +2687,21 @@ func _draw_build_ghost() -> void:
 				c + Vector2(-HALF_W, 0),
 			])
 			draw_colored_polygon(poly, wcol)
+			var hx_neg := combined_walls.has(Vector2i(wt.x - 1, wt.y))
+			var hx_pos := combined_walls.has(Vector2i(wt.x + 1, wt.y))
+			var hy_neg := combined_walls.has(Vector2i(wt.x, wt.y - 1))
+			var hy_pos := combined_walls.has(Vector2i(wt.x, wt.y + 1))
+			var hx := hx_neg or hx_pos
+			var hy := hy_neg or hy_pos
+			var wvar := 1 if (hx_neg and hx_pos and not hy) else (0 if (hy_neg and hy_pos and not hx) else 2)
+			var w_entry := theme_loader.get_wall_texture(bridge, my_age, [100, 180, 255], my_civ, wvar)
 			if not w_entry.is_empty():
 				var wpiv: Vector2 = w_entry["pivot"]
 				var wsz: Vector2 = w_entry["draw_size"]
 				var wtint := Color(0.6, 1.0, 0.65, 0.74) if w_ok else Color(1.0, 0.45, 0.45, 0.74)
 				draw_texture_rect(w_entry["texture"], Rect2(c - wpiv, wsz), false, wtint)
+			if wt == wall_anchor_tile:
+				draw_polyline(PackedVector2Array([poly[0], poly[1], poly[2], poly[3], poly[0]]), Color(1.0, 0.90, 0.25, 0.98), 2.8)
 		return
 
 	var fp := build_ghost_footprint

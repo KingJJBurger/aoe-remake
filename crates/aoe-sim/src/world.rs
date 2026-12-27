@@ -51,7 +51,7 @@ const PROJECTILE_SPEED_PER_TICK: Fixed = Fixed::from_milli(440);
 
 /// (damage, range in tiles, cooldown in ticks, projectile) from DAT units 79/199/69/278.
 fn tower_stats(player: &PlayerState) -> (i32, u8, u16, ProjectileKind) {
-    let (mut damage, range, cooldown, projectile) = if player.has_tech(TechId::BallistaTower) {
+    let (mut damage, mut range, cooldown, projectile) = if player.has_tech(TechId::BallistaTower) {
         (20, 7, 60, ProjectileKind::Bolt)
     } else if player.has_tech(TechId::GuardTower) {
         (6, 7, 30, ProjectileKind::Arrow)
@@ -63,12 +63,20 @@ fn tower_stats(player: &PlayerState) -> (i32, u8, u16, ProjectileKind) {
     if player.has_tech(TechId::Alchemy) {
         damage += 1;
     }
-    let bonus = if player.civ == CivilizationId::Choson {
-        2
-    } else {
-        0
-    };
-    (damage, range + bonus, cooldown, projectile)
+    // EMPIRES.DAT effects 106/32/109: Woodworking, Artisanship, Craftsmanship each add +1 Range to all Towers!
+    for t in [
+        TechId::Woodworking,
+        TechId::Artisanship,
+        TechId::Craftsmanship,
+    ] {
+        if player.has_tech(t) {
+            range += 1;
+        }
+    }
+    if player.civ == CivilizationId::Choson {
+        range += 2;
+    }
+    (damage, range, cooldown, projectile)
 }
 
 /// Hold duration for Wonder Victory & 5-Artifact Victory: authentic AoE 1 2000 years (600s = 12_000 ticks at 20 Hz).
@@ -331,6 +339,8 @@ pub struct RenderSnapshot {
     pub map_generator: MapGeneratorStyle,
     #[serde(default)]
     pub fixed_positions: bool,
+    #[serde(default)]
+    pub extended_techs: bool,
     pub speed_cheat_mult: u8,
     pub state_hash: [u8; 32],
     pub finished: bool,
@@ -402,6 +412,8 @@ pub struct SimWorld {
     pub map_generator: MapGeneratorStyle,
     #[serde(default)]
     pub fixed_positions: bool,
+    #[serde(default)]
+    pub extended_techs: bool,
     pub speed_cheat_mult: u8,
     pub ticks_per_turn: u8,
     pub tick: u64,
@@ -497,6 +509,7 @@ impl SimWorld {
             auto_reseed_allowed: init.auto_reseed_allowed,
             map_generator: init.map_generator,
             fixed_positions: init.fixed_positions,
+            extended_techs: init.extended_techs,
             speed_cheat_mult: 1,
             ticks_per_turn: init.ticks_per_turn.max(1),
             tick: 0,
@@ -1474,7 +1487,7 @@ impl SimWorld {
         let upgraded = unit_upgrade_bonuses(kind, &p.techs)
             .cooldown
             .unwrap_or(base);
-        let mut cd = civ_attack_cooldown(p.civ, kind, upgraded).max(8);
+        let mut cd = civ_attack_cooldown(p.civ, kind, upgraded).max(4);
         if kind == UnitKind::ChariotArcher && p.upsidflintmobile_active {
             cd = (cd / 2).max(4);
         }
@@ -1523,7 +1536,7 @@ impl SimWorld {
                         + u16::from(p.has_tech(TechId::Siegecraft))
                         + u16::from(p.civ == CivilizationId::Babylonian))
                 }
-                ResourceKind::Food => 0,
+                ResourceKind::Food => 3 * u16::from(p.civ == CivilizationId::Persian),
             };
             if p.has_tech(TechId::Jihad) {
                 cap = cap.saturating_sub(8).max(1);
@@ -1642,10 +1655,13 @@ impl SimWorld {
         let mut hp = building_stats(kind).max_hp;
         if let Some(p) = self.players.get(&owner) {
             if kind == BuildingKind::WatchTower {
-                hp = match tower_stats(p).0 {
-                    3 => 100,
-                    4 => 150,
-                    _ => 200,
+                // EMPIRES.DAT units 79/199/69/278: Watch=100, Sentry=150, Guard/Ballista=200 (independent of Alchemy!)
+                hp = if p.has_tech(TechId::BallistaTower) || p.has_tech(TechId::GuardTower) {
+                    200
+                } else if p.has_tech(TechId::SentryTower) {
+                    150
+                } else {
+                    100
                 };
                 if p.civ == CivilizationId::Babylonian {
                     hp *= 2;
@@ -2300,16 +2316,21 @@ impl SimWorld {
                 else {
                     return;
                 };
-                // Must trade with another player's dock or a second friendly dock
+                // Must trade with another player's dock or a second friendly dock; pick the nearest own dock as home.
+                let ref_pos = self
+                    .buildings
+                    .get(dock_id)
+                    .map_or(FixedVec2::tile_center(dock_tile), Building::center);
                 let home_dock = self
                     .buildings
                     .values()
-                    .find(|b| {
+                    .filter(|b| {
                         b.owner == player_id
                             && b.kind == BuildingKind::Dock
                             && b.is_complete()
                             && b.id != *dock_id
                     })
+                    .min_by_key(|b| (b.center().distance(ref_pos), b.id))
                     .map(|b| b.id);
                 let Some(home_id) = home_dock else {
                     if dock_owner == player_id {
@@ -2711,10 +2732,11 @@ impl SimWorld {
                 }
                 let qty = (*amount).clamp(50, 2000);
                 let (fee_pct, paid) = if let Some(sender) = self.players.get_mut(&player_id) {
-                    let fee = if sender.civ == CivilizationId::Palmyran {
+                    // Authentic EMPIRES.DAT Coinage (eff=30 A=46 D=0): eliminates 25% tribute tax -> 0%!
+                    let fee = if sender.civ == CivilizationId::Palmyran
+                        || sender.has_tech(TechId::Coinage)
+                    {
                         0
-                    } else if sender.has_tech(TechId::Coinage) {
-                        10
                     } else {
                         25
                     };
@@ -3415,13 +3437,32 @@ impl SimWorld {
         from: FixedVec2,
         max_range: Fixed,
     ) -> Option<EntityId> {
+        self.nearest_enemy_unit_in_band(owner, from, Fixed::ZERO, max_range)
+    }
+
+    fn nearest_enemy_unit_in_band(
+        &self,
+        owner: PlayerId,
+        from: FixedVec2,
+        min_range: Fixed,
+        max_range: Fixed,
+    ) -> Option<EntityId> {
         self.units
             .values()
             .filter(|u| self.are_enemies(owner, u.owner))
             .map(|u| (from.distance(u.pos), u.id))
-            .filter(|(d, _)| *d <= max_range)
+            .filter(|&(d, _)| d >= min_range && d <= max_range)
             .min_by_key(|&(d, id)| (d, id))
             .map(|(_, id)| id)
+    }
+
+    #[inline]
+    fn unit_min_range(kind: UnitKind) -> Fixed {
+        if matches!(kind, UnitKind::Catapult | UnitKind::CatapultTrireme) {
+            Fixed::from_milli(2_000) // Authentic 1997 AoE 1 siege minimum range (2 tiles)
+        } else {
+            Fixed::ZERO
+        }
     }
 
     fn nearest_injured_ally(
@@ -3749,15 +3790,17 @@ impl SimWorld {
         };
         let upg = unit_upgrade_bonuses(kind, &p.techs);
         r += Fixed::from_milli(upg.range_milli_bonus);
-        let is_archer = matches!(
+        let is_wood_range_unit = matches!(
             kind,
             UnitKind::Bowman
                 | UnitKind::CompositeBowman
                 | UnitKind::ChariotArcher
                 | UnitKind::HorseArcher
                 | UnitKind::ElephantArcher
+                | UnitKind::WarGalley
+                | UnitKind::Trireme
         );
-        if is_archer {
+        if is_wood_range_unit {
             if p.has_tech(TechId::Woodworking) {
                 r += Fixed::ONE;
             }
@@ -4090,17 +4133,19 @@ impl SimWorld {
             if next_unit.action_timer > 0 {
                 next_unit.action_timer -= 1;
             }
-            // Authentic AoE 1 Priest Faith regeneration (0..=1000: ~50s full cooldown; ~25s with Fanaticism)
+            // Authentic AoE 1 Priest Faith regeneration (0..=1000: ~50s base; Babylonian +33% faster; Fanaticism 1.75x = 7/4)
             if next_unit.kind == UnitKind::Priest && next_unit.faith < 1_000 {
-                let regen: u16 = if self
-                    .players
-                    .get(&next_unit.owner)
-                    .is_some_and(|p| p.has_tech(TechId::Fanaticism))
-                {
-                    2
-                } else {
-                    1
-                };
+                let regen: u16 = self.players.get(&next_unit.owner).map_or(1, |p| {
+                    let base = if p.has_tech(TechId::Fanaticism) {
+                        1 + u16::from(!self.tick.is_multiple_of(4))
+                    } else {
+                        1
+                    };
+                    let bab = u16::from(
+                        p.civ == CivilizationId::Babylonian && self.tick.is_multiple_of(3),
+                    );
+                    base + bab
+                });
                 next_unit.faith = next_unit.faith.saturating_add(regen).min(1_000);
             }
 
@@ -4130,9 +4175,13 @@ impl SimWorld {
                         )),
                         UnitStance::NoAttack => Fixed::ZERO,
                     };
-                    if let Some(enemy_id) =
-                        self.nearest_enemy_unit(next_unit.owner, next_unit.pos, scan_range)
-                    {
+                    let min_weapon_range = Self::unit_min_range(next_unit.kind);
+                    if let Some(enemy_id) = self.nearest_enemy_unit_in_band(
+                        next_unit.owner,
+                        next_unit.pos,
+                        min_weapon_range,
+                        scan_range,
+                    ) {
                         next_unit.order = UnitOrder::Attack {
                             target_id: enemy_id,
                         };
@@ -4282,26 +4331,51 @@ impl SimWorld {
                         Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
                         next_unit.anim_state = UnitAnimState::Walk;
                     } else if going_to_target {
-                        // Pick up trade gold proportional to distance between the two docks
+                        // Authentic AoE 1 Dock-to-Dock trade: exchange 20 Wood/Food/Stone (from largest stock >= 20)
+                        // for distance-scaled Gold (MerchantShip +20%, Palmyran +20%; still yields base gold if stockpile empty)
                         let home_pos = self
                             .buildings
                             .get(&home_dock_id)
                             .map_or(next_unit.pos, Building::center);
                         let dist_tiles = (home_pos.distance(d_center).raw() / 1000).clamp(6, 120);
-                        let base_gold = (dist_tiles as u32 * 3 / 2).clamp(15, 120);
-                        let bonus_gold = if self
-                            .players
-                            .get(&next_unit.owner)
-                            .is_some_and(|p| p.civ == CivilizationId::Palmyran)
-                        {
-                            (base_gold * 120) / 100
+                        let mut exchanged_cargo = false;
+                        if let Some(p) = self.players.get_mut(&next_unit.owner) {
+                            let best_res = [
+                                (ResourceKind::Wood, p.wood),
+                                (ResourceKind::Food, p.food),
+                                (ResourceKind::Stone, p.stone),
+                            ]
+                            .into_iter()
+                            .max_by_key(|&(_, amt)| amt);
+                            if let Some((rk, amt)) = best_res
+                                && amt >= 20
+                            {
+                                match rk {
+                                    ResourceKind::Wood => p.wood -= 20,
+                                    ResourceKind::Food => p.food -= 20,
+                                    ResourceKind::Stone => p.stone -= 20,
+                                    ResourceKind::Gold => {}
+                                }
+                                exchanged_cargo = true;
+                            }
+                        }
+                        let mut gold_yield = if exchanged_cargo {
+                            (dist_tiles as u32 * 3 / 2 + 10).clamp(20, 140)
                         } else {
-                            base_gold
+                            (dist_tiles as u32).clamp(10, 75)
                         };
+                        if let Some(p) = self.players.get(&next_unit.owner) {
+                            if p.has_tech(TechId::MerchantShip) {
+                                gold_yield = (gold_yield * 120) / 100;
+                            }
+                            if p.civ == CivilizationId::Palmyran {
+                                gold_yield = (gold_yield * 120) / 100;
+                            }
+                        }
                         next_unit.order = UnitOrder::TradeDock {
                             home_dock_id,
                             target_dock_id,
-                            carrying_gold: bonus_gold,
+                            carrying_gold: gold_yield,
                             going_to_target: false,
                         };
                         next_unit.path = self.map.find_path_mode(
@@ -5023,24 +5097,33 @@ impl SimWorld {
                         self.units.insert(uid, next_unit);
                         continue;
                     };
+                    let is_building_target = self.buildings.contains_key(&target_id);
                     let extra_reach = self.buildings.get(&target_id).map_or(Fixed::ZERO, |b| {
                         Fixed::from_milli(i64::from(b.footprint) * 700)
                     });
                     let eff_range = self.effective_unit_range(next_unit.owner, next_unit.kind);
-                    if next_unit.pos.distance(target_pos) <= eff_range + extra_reach {
+                    let min_range = Self::unit_min_range(next_unit.kind);
+                    let dist_to_target = next_unit.pos.distance(target_pos);
+                    if !is_building_target && min_range > Fixed::ZERO && dist_to_target < min_range
+                    {
+                        // Authentic 1997 AoE 1 Siege minimum range (2 tiles): cannot fire point-blank!
+                        next_unit.path.clear();
+                        Self::face_toward(&mut next_unit, target_pos);
+                        next_unit.anim_state = UnitAnimState::Idle;
+                    } else if dist_to_target <= eff_range + extra_reach {
                         next_unit.path.clear();
                         Self::face_toward(&mut next_unit, target_pos);
                         next_unit.anim_state = UnitAnimState::Attack;
                         if next_unit.action_timer == 0 {
                             let mut atk =
                                 self.effective_unit_attack(next_unit.owner, next_unit.kind);
-                            // Authentic 1997 AoE 1 High-Ground Combat Multiplier (+50% downhill, -15% uphill!)
+                            // Authentic 1997 AoE 1 High-Ground Combat Multiplier (+50% downhill, -33% uphill!)
                             let att_elev = self.map.elevation_at(next_unit.pos.to_tile());
                             let def_elev = self.map.elevation_at(target_pos.to_tile());
                             if att_elev > def_elev {
                                 atk = (atk * 3) / 2;
                             } else if att_elev < def_elev {
-                                atk = ((atk * 85) / 100).max(1);
+                                atk = ((atk * 2) / 3).max(1);
                             }
                             let upg_splash = self.players.get(&next_unit.owner).map_or(0, |p| {
                                 unit_upgrade_bonuses(next_unit.kind, &p.techs).splash_milli_bonus
@@ -5216,7 +5299,7 @@ impl SimWorld {
             }
         }
 
-        // 3. Spawn projectiles (with authentic AoE 1 Ballistics aiming vs non-Ballistics fixed-point aim!)
+        // 3. Spawn projectiles (with authentic AoE 1 Ballistics one-shot velocity-leading vs fixed-point aim!)
         for (owner, attacker_kind, kind, start, target_id, target_pos, damage, splash_radius) in
             projectile_spawns
         {
@@ -5225,12 +5308,43 @@ impl SimWorld {
                 .get(&owner)
                 .is_some_and(|p| p.has_tech(TechId::Ballistics));
             let target_is_building = self.buildings.contains_key(&target_id);
-            let ballistic_aim = has_ballistics
-                || target_is_building
-                || matches!(
-                    kind,
-                    ProjectileKind::Laser | ProjectileKind::Rocket | ProjectileKind::Nuke
-                );
+            let is_guided_cheat = matches!(
+                kind,
+                ProjectileKind::Laser | ProjectileKind::Rocket | ProjectileKind::Nuke
+            );
+            // Authentic 1997 Ballistics: compute ONE intercept point at launch from target velocity
+            // instead of permanent homing — units walking straight get hit, sharp micro turns can still dodge!
+            let mut aim_pos = target_pos;
+            if has_ballistics
+                && !target_is_building
+                && !is_guided_cheat
+                && let Some(tu) = self.units.get(&target_id)
+                && let Some(&next_wp) = tu.path.first()
+            {
+                let wp_center = FixedVec2::tile_center(next_wp);
+                let dx = wp_center.x.raw() - tu.pos.x.raw();
+                let dy = wp_center.y.raw() - tu.pos.y.raw();
+                let seg_len = Fixed::from_milli(dx)
+                    .raw()
+                    .saturating_mul(dx)
+                    .saturating_add(dy.saturating_mul(dy));
+                let seg_dist = crate::fixed::isqrt_u128(seg_len.max(0) as u128) as i64;
+                if seg_dist > 10 {
+                    let t_speed = self.effective_unit_speed(tu.owner, tu.kind).raw();
+                    let flight_dist = start.distance(target_pos).raw();
+                    let proj_spd = PROJECTILE_SPEED_PER_TICK.raw().max(1);
+                    let flight_ticks = (flight_dist / proj_spd).clamp(1, 30);
+                    let lead_x = (dx * t_speed / seg_dist) * flight_ticks;
+                    let lead_y = (dy * t_speed / seg_dist) * flight_ticks;
+                    let max_x = i64::from(self.map.width) * 1000 - 100;
+                    let max_y = i64::from(self.map.height) * 1000 - 100;
+                    aim_pos = FixedVec2::new(
+                        Fixed::from_milli((target_pos.x.raw() + lead_x).clamp(100, max_x)),
+                        Fixed::from_milli((target_pos.y.raw() + lead_y).clamp(100, max_y)),
+                    );
+                }
+            }
+            let ballistic_aim = target_is_building || is_guided_cheat;
             let has_alchemy = self
                 .players
                 .get(&owner)
@@ -5251,7 +5365,7 @@ impl SimWorld {
                     start,
                     pos: start,
                     target_id,
-                    target_pos,
+                    target_pos: aim_pos,
                     damage,
                     splash_radius,
                     ballistic_aim,
@@ -7118,6 +7232,7 @@ impl SimWorld {
             auto_reseed_allowed: self.auto_reseed_allowed,
             map_generator: self.map_generator,
             fixed_positions: self.fixed_positions,
+            extended_techs: self.extended_techs,
             speed_cheat_mult: self.speed_cheat_mult,
             state_hash: self.state_hash(),
             finished: self.finished,

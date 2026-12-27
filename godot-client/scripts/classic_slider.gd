@@ -34,7 +34,7 @@ func set_value_no_signal(v: float) -> void:
 
 func set_theme_style(sandstone: bool, ui_scale: float = 1.0) -> void:
 	is_sandstone = sandstone
-	var sc := clampf(ui_scale, 0.80, 3.00)
+	var sc := clampf(ui_scale, 0.60, 3.00)
 	custom_minimum_size = Vector2(180.0, roundf(34.0 * sc))
 	queue_redraw()
 

@@ -478,6 +478,9 @@ pub struct LobbyConfig {
     /// Original AoE 1 "Feste Positionen": when true, players spawn in fixed slot order instead of shuffled.
     #[serde(default)]
     pub fixed_positions: bool,
+    /// When false (default), only authentic 1997 CD upgrades are enabled; when true, distinct extended upgrades are enabled.
+    #[serde(default)]
+    pub extended_techs: bool,
 }
 
 const fn default_cheats_enabled() -> bool {
@@ -509,6 +512,7 @@ impl Default for LobbyConfig {
             map_generator: MapGeneratorStyle::ModernNoise,
             fill_with_ai: false,
             fixed_positions: false,
+            extended_techs: false,
         }
     }
 }

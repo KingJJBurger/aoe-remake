@@ -906,6 +906,46 @@ func get_building_texture(bridge: AoeGameBridge, sprite_id: int, owner_age: int,
 	return get_sprite_texture(bridge, sprite_id, color_rgb)
 
 
+## Returns the connected 1997 Stone Wall sprite for `variant`:
+## 0 = SW-NE straight (Y-axis neighbors), 1 = NW-SE straight (X-axis neighbors), 2 = Corner / Pillar / Junction.
+func get_wall_texture(bridge: AoeGameBridge, wall_age_idx: int, color_rgb: Array, civ_name: String, variant: int) -> Dictionary:
+	var age_clamped := clampi(wall_age_idx, 0, 3)
+	var v_idx := clampi(variant, 0, 2)
+	if active_theme == THEME_ORIGINAL and not original_assets_root.is_empty():
+		var style := civ_arch_style(civ_name)
+		var orig_m: Dictionary = _manifests.get(THEME_ORIGINAL, {})
+		var wv: Dictionary = orig_m.get("wall_variants", {})
+		if age_clamped >= 2:
+			var arch_age := 3 if age_clamped >= 3 else 2
+			var akey := "orig:wall:arch:%s:a%d:f%d" % [style, arch_age, v_idx]
+			if _sprite_cache.has(akey):
+				return _sprite_cache[akey]
+			var arch_path := "%sarch/%s/building_stone_wall_age%d_f%d.png" % [original_assets_root, style, arch_age, v_idx]
+			var atex := _load_png_texture_raw(arch_path)
+			if atex != null:
+				var ameta: Dictionary = wv.get("arch", {}).get(style, {}).get(str(arch_age), {}).get(str(v_idx), {})
+				var sz := atex.get_size()
+				var px := float(ameta.get("pivot_x", 0.5))
+				var py := float(ameta.get("pivot_y", 0.78))
+				var aentry := {"texture": atex, "draw_size": sz, "pivot": Vector2(sz.x * px, sz.y * py)}
+				_sprite_cache[akey] = aentry
+				return aentry
+		var gkey := "orig:wall:age:a%d:f%d" % [age_clamped, v_idx]
+		if _sprite_cache.has(gkey):
+			return _sprite_cache[gkey]
+		var age_path := "%sbuilding_stone_wall_age%d_f%d.png" % [original_assets_root, age_clamped, v_idx]
+		var gtex := _load_png_texture_raw(age_path)
+		if gtex != null:
+			var gmeta: Dictionary = wv.get("age", {}).get(str(age_clamped), {}).get(str(v_idx), {})
+			var gsz := gtex.get_size()
+			var gpx := float(gmeta.get("pivot_x", 0.5))
+			var gpy := float(gmeta.get("pivot_y", 0.78))
+			var gentry := {"texture": gtex, "draw_size": gsz, "pivot": Vector2(gsz.x * gpx, gsz.y * gpy)}
+			_sprite_cache[gkey] = gentry
+			return gentry
+	return get_building_texture(bridge, 210, age_clamped, color_rgb, civ_name)
+
+
 func get_sprite_texture(bridge: AoeGameBridge, sprite_id: int, color_rgb: Array) -> Dictionary:
 	if active_theme != THEME_PIXEL_CLASSIC and SPRITE_STEMS.has(sprite_id):
 		var key := "%s:%d" % [active_theme, sprite_id]

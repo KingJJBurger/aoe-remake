@@ -67,6 +67,7 @@ mod tests {
             auto_reseed_allowed: true,
             map_generator: MapGeneratorStyle::ModernNoise,
             fixed_positions: false,
+            extended_techs: false,
             ticks_per_turn: 2,
             turn_delay: 2,
             players,
@@ -829,6 +830,7 @@ mod tests {
             auto_reseed_allowed: true,
             map_generator: MapGeneratorStyle::ModernNoise,
             fixed_positions: false,
+            extended_techs: false,
             ticks_per_turn: 2,
             turn_delay: 0,
             players: vec![
@@ -1004,6 +1006,7 @@ mod tests {
             auto_reseed_allowed: true,
             map_generator: MapGeneratorStyle::ModernNoise,
             fixed_positions: false,
+            extended_techs: false,
             ticks_per_turn: 2,
             turn_delay: 2,
             players: vec![
@@ -2391,7 +2394,8 @@ mod tests {
                 },
             },
         ]);
-        // Research Logistics -> 2 barracks units should only cost 1 pop!
+        // Research Logistics (requires extended_techs=true) -> 2 barracks units should only cost 1 pop!
+        world.extended_techs = true;
         world.apply_turn(&[TurnCommand {
             player_id: 1,
             command: PlayerCommand::ResearchTech {
@@ -3087,11 +3091,73 @@ mod tests {
             .unwrap()
             .techs
             .insert(TechId::Fanaticism);
-        world.apply_turn(&[]); // 2 ticks with Fanaticism -> +4
+        world.apply_turn(&[]); // 2 ticks
+        world.apply_turn(&[]); // 2 ticks -> total 4 ticks with Fanaticism = +7 (authentic 1.75x = +1.5 on base 2.0)
         assert_eq!(
-            world.units[&priest_id].faith, 6,
-            "Fanaticism should double Priest faith recharge rate (2/tick, ~25s cooldown)"
+            world.units[&priest_id].faith, 9,
+            "Fanaticism should grant exact EMPIRES.DAT 1.75x Priest faith recharge (+7 per 4 ticks)"
         );
+    }
+
+    #[test]
+    fn p1_cd_parity_catapult_min_range_coinage_wonder_and_ballistics_lead() {
+        // 1. Wonder exact EMPIRES.DAT build_ticks (8000 work units), HP 500, LOS 4
+        let ws = crate::data::building_stats(BuildingKind::Wonder);
+        assert_eq!(ws.max_hp, 500);
+        assert_eq!(ws.line_of_sight, 4);
+        assert_eq!(ws.build_ticks, 8_000);
+
+        // 2. Coinage eliminates 25% tribute tax -> 0% (EMPIRES.DAT eff=30 A=46 D=0)
+        let mut init = sample_8_player_init(202_611, MapSize::Small);
+        init.players.truncate(2);
+        init.players[0].is_ai = false;
+        init.players[1].is_ai = false;
+        init.players[0].civ = CivilizationId::Greek;
+        let mut world = SimWorld::new(&init);
+        world.players.get_mut(&0).unwrap().gold = 500;
+        world.players.get_mut(&1).unwrap().gold = 0;
+        world
+            .players
+            .get_mut(&0)
+            .unwrap()
+            .techs
+            .insert(TechId::Coinage);
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::SendTribute {
+                target_player: 1,
+                resource: ResourceKind::Gold,
+                amount: 200,
+            },
+        }]);
+        assert_eq!(
+            world.players[&0].gold, 300,
+            "Coinage must reduce tribute tax to 0%"
+        );
+        assert_eq!(world.players[&1].gold, 200);
+
+        // 3. Catapult minimum range (2 tiles): cannot fire point-blank at an adjacent enemy unit
+        let c_tile = world
+            .map
+            .nearest_traversable(TileCoord::new(20, 20), 8, false)
+            .expect("land tile for catapult");
+        let adj_tile = TileCoord::new(c_tile.x + 1, c_tile.y);
+        let cata_id = world.spawn_unit(0, UnitKind::Catapult, c_tile);
+        let victim_id = world.spawn_unit(1, UnitKind::Clubman, adj_tile);
+        let victim_hp_before = world.units[&victim_id].hp;
+        world.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::AttackTarget {
+                unit_ids: vec![cata_id],
+                target_id: victim_id,
+            },
+        }]);
+        world.apply_turn(&[]);
+        assert!(
+            world.projectiles.is_empty(),
+            "Catapult must respect 2-tile minimum range and not fire point-blank"
+        );
+        assert_eq!(world.units[&victim_id].hp, victim_hp_before);
     }
 
     #[test]
@@ -3171,5 +3237,59 @@ mod tests {
                 "Nomad villager must never spawn inside a tree/resource!"
             );
         }
+
+        // 4. Extended tech mode defaults to Original 1997 CD only, and redundant TowerShield is always excluded
+        let mut t_world = research_world();
+        assert!(
+            !t_world.extended_techs,
+            "Default extended_techs must be false (Original 1997 only)"
+        );
+        t_world.players.get_mut(&0).unwrap().age = Age::Iron;
+        t_world
+            .players
+            .get_mut(&0)
+            .unwrap()
+            .techs
+            .extend([TechId::BronzeShield, TechId::IronShield]);
+        add_host(&mut t_world, BuildingKind::Temple, 998_001);
+        add_host(&mut t_world, BuildingKind::StoragePit, 998_002);
+        assert_eq!(
+            t_world.research_status(0, None, crate::research::Research::Tech(TechId::Medicine)),
+            crate::research::ResearchStatus::Unavailable,
+            "Non-original Medicine must be Unavailable in default Original-only mode"
+        );
+        assert_eq!(
+            t_world.research_status(
+                0,
+                None,
+                crate::research::Research::Tech(TechId::HuntingDogs)
+            ),
+            crate::research::ResearchStatus::Unavailable,
+            "Non-original HuntingDogs must be Unavailable in default Original-only mode"
+        );
+        assert_eq!(
+            t_world.research_status(
+                0,
+                None,
+                crate::research::Research::Tech(TechId::TowerShield)
+            ),
+            crate::research::ResearchStatus::Unavailable,
+            "Redundant TowerShield must be Unavailable"
+        );
+        t_world.extended_techs = true;
+        assert_eq!(
+            t_world.research_status(0, None, crate::research::Research::Tech(TechId::Medicine)),
+            crate::research::ResearchStatus::Ready,
+            "Distinct extended Medicine must be Ready when extended_techs=true"
+        );
+        assert_eq!(
+            t_world.research_status(
+                0,
+                None,
+                crate::research::Research::Tech(TechId::TowerShield)
+            ),
+            crate::research::ResearchStatus::Unavailable,
+            "Redundant TowerShield must stay excluded even when extended_techs=true"
+        );
     }
 }
