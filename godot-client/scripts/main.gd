@@ -1631,7 +1631,7 @@ func _update_hud(snap: Dictionary) -> void:
 				]
 			_refresh_selection_portrait()
 			if theme_loader.is_sandstone_hud():
-				var want_hud_s := theme_loader.resolve_original_hud_style_index(str(p.get("civ", "Greek")), str(p.get("age", "Stone")))
+				var want_hud_s := theme_loader.resolve_original_hud_style_index(str(p.get("civ", "Greek")))
 				if want_hud_s != _orig_hud_slices_style:
 					_apply_hud_theme_styling()
 			if bool(snap.get("finished", false)) or bool(p.get("defeated", false)):
@@ -4851,7 +4851,7 @@ func _sync_theme_everywhere() -> void:
 		UiThemeManagerScript.set_toggle_state(_settings_pl_shuffle_btn, audio_mgr.music_shuffle)
 	if _settings_colorblind_btn != null:
 		UiThemeManagerScript.set_toggle_state(_settings_colorblind_btn, _colorblind_mode)
-	var hud_idx := 0 if theme_loader.hud_style == "auto" else (1 if theme_loader.hud_style == "original_1997" else (2 if theme_loader.hud_style == "original_1997_age" else 3))
+	var hud_idx := 0 if theme_loader.hud_style == "auto" else (1 if theme_loader.hud_style == "original_1997" else 2)
 	if _theme_quick_hud_opt != null:
 		_theme_quick_hud_opt.selected = hud_idx
 	if _settings_hud_opt != null:
@@ -7044,8 +7044,7 @@ func _building_kind_to_icon(bkind: String) -> String:
 func _current_orig_hud_style_index() -> int:
 	var me := _local_player_dict()
 	var civ_s := str(me.get("civ", "Egyptian")) if not me.is_empty() else "Egyptian"
-	var age_s := str(me.get("age", "Stone")) if not me.is_empty() else "Stone"
-	return theme_loader.resolve_original_hud_style_index(civ_s, age_s)
+	return theme_loader.resolve_original_hud_style_index(civ_s)
 
 
 func _ensure_orig_hud_slices(style_idx: int = -1) -> void:
@@ -8772,11 +8771,10 @@ func _build_settings_panel() -> void:
 	_settings_hud_opt = OptionButton.new()
 	_settings_hud_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_settings_hud_opt.add_item("Auto (Original 1997 Kulturkreis)")
-	_settings_hud_opt.add_item("1997 Kulturkreis (immer)")
-	_settings_hud_opt.add_item("1997 nach Zeitalter (Altstein→Eisen)")
+	_settings_hud_opt.add_item("Original 1997 (Kulturkreis)")
 	_settings_hud_opt.add_item("Modern Dunkel")
 	_settings_hud_opt.item_selected.connect(func(idx: int) -> void:
-		theme_loader.hud_style = "auto" if idx == 0 else ("original_1997" if idx == 1 else ("original_1997_age" if idx == 2 else "modern_dark"))
+		theme_loader.hud_style = "auto" if idx == 0 else ("original_1997" if idx == 1 else "modern_dark")
 		_sync_theme_everywhere()
 		_save_encrypted_settings()
 	)
@@ -10066,12 +10064,11 @@ func _build_theme_quick_panel() -> void:
 	var lh := Label.new(); lh.text = "HUD:"; g.add_child(lh)
 	_theme_quick_hud_opt = OptionButton.new()
 	_prep_opt.call(_theme_quick_hud_opt)
-	_theme_quick_hud_opt.add_item("Auto (1997 Kulturkreis)")
-	_theme_quick_hud_opt.add_item("1997 Kulturkreis")
-	_theme_quick_hud_opt.add_item("1997 nach Zeitalter")
+	_theme_quick_hud_opt.add_item("Auto (1997)")
+	_theme_quick_hud_opt.add_item("Original 1997")
 	_theme_quick_hud_opt.add_item("Modern Dunkel")
 	_theme_quick_hud_opt.item_selected.connect(func(idx: int) -> void:
-		theme_loader.hud_style = "auto" if idx == 0 else ("original_1997" if idx == 1 else ("original_1997_age" if idx == 2 else "modern_dark"))
+		theme_loader.hud_style = "auto" if idx == 0 else ("original_1997" if idx == 1 else "modern_dark")
 		_sync_theme_everywhere()
 		_save_encrypted_settings()
 	)

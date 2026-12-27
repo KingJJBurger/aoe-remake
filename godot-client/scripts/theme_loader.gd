@@ -13,7 +13,7 @@ const THEME_HQ := "hq_generated"
 const THEME_PIXEL_CLASSIC := "pixel_classic"
 
 var active_theme: String = THEME_0AD
-var hud_style: String = "auto"  # "auto", "original_1997", "original_1997_age", "modern_dark"
+var hud_style: String = "auto"  # "auto", "original_1997", "modern_dark"
 var _tile_cache: Dictionary = {}
 var _tile_image_cache: Dictionary = {}
 var _sprite_cache: Dictionary = {}
@@ -221,7 +221,7 @@ func get_intro_video_path() -> String:
 
 
 func is_sandstone_hud() -> bool:
-	if hud_style == "original_1997" or hud_style == "original_1997_age":
+	if hud_style == "original_1997":
 		return true
 	if hud_style == "modern_dark":
 		return false
@@ -244,25 +244,8 @@ func hud_style_index_for_civ(civ_name: String) -> int:
 			return 0
 
 
-## Maps a player Age string to a progressive 4-stage 1997 HUD style (`Stone -> Wood/Iron, Tool -> Dark Stone, Bronze -> Sandstone, Iron -> Marble`).
-func hud_style_index_for_age(age_name: String) -> int:
-	match age_name:
-		"Stone":
-			return 3
-		"Tool":
-			return 2
-		"Bronze":
-			return 0
-		"Iron":
-			return 1
-		_:
-			return 3
-
-
-## Returns the resolved original 1997 HUD style index (`0..3`) for the active player.
-func resolve_original_hud_style_index(civ_name: String, age_name: String) -> int:
-	if hud_style == "original_1997_age":
-		return hud_style_index_for_age(age_name)
+## Returns the authentic original 1997 HUD style index (`0..3`) for the active civilization.
+func resolve_original_hud_style_index(civ_name: String) -> int:
 	return hud_style_index_for_civ(civ_name)
 
 
