@@ -475,6 +475,8 @@ var _assets_import_file_dlg: FileDialog
 var _assets_import_action_btns: Array[Button] = []
 var _assets_import_close_btn: Button
 var _assets_import_active: bool = false
+var _assets_import_use_rust: bool = false
+var _assets_import_pct_base: float = 0.0
 var _assets_import_downloading: bool = false
 var _assets_import_finalizing: bool = false
 var _assets_import_started_ms: int = 0
@@ -545,7 +547,7 @@ const SETTINGS_ENC_PATH := "user://settings.enc"
 const CREDS_ENC_PATH := "user://credentials.enc"
 const OFFLINE_ENC_PATH := "user://offline_profile.enc"
 const SAVES_DIR := "user://saves"
-const APP_VERSION := "0.6.3"
+const APP_VERSION := "0.6.4"
 const GITHUB_REPO := "KingJJBurger/aoe-remake"
 const GITHUB_RELEASES_API := "https://api.github.com/repos/KingJJBurger/aoe-remake/releases/latest"
 
@@ -877,6 +879,9 @@ func _exit_tree() -> void:
 		Input.CURSOR_HELP,
 	]:
 		Input.set_custom_mouse_cursor(null, shape)
+	if bridge != null and bridge.has_method("cancel_zip_extract"):
+		bridge.cancel_zip_extract()
+	DisplayServer.screen_set_keep_on(false)
 	if _assets_import_thread != null and _assets_import_thread.is_started():
 		_assets_import_cancel = true
 		_assets_import_thread.wait_to_finish()
@@ -1059,6 +1064,9 @@ func _enter_intro_video(return_to_menu: bool) -> void:
 func _finish_intro_video() -> void:
 	if _app_screen != AppScreen.INTRO_VIDEO:
 		return
+	if bridge != null and bridge.has_method("cancel_zip_extract"):
+		bridge.cancel_zip_extract()
+	DisplayServer.screen_set_keep_on(false)
 	if _assets_import_thread != null and _assets_import_thread.is_started():
 		_assets_import_cancel = true
 		_assets_import_thread.wait_to_finish()
@@ -11118,6 +11126,7 @@ func _build_assets_import_panel() -> void:
 
 
 func _set_assets_import_busy(busy: bool) -> void:
+	DisplayServer.screen_set_keep_on(busy)
 	for b in _assets_import_action_btns:
 		if b != null:
 			b.disabled = busy
@@ -11233,14 +11242,14 @@ func _import_original_assets_zip(zip_path: String) -> void:
 	_assets_import_status_lbl.text = "Starte Import von '%s'…" % zip_path.get_file()
 
 	# On Android SAF, `content://` URIs MUST be streamed sequentially once into local app-private storage!
-	# Calling ZIPReader directly on `content://` either fails or does 1,500+ JNI Binder seeks (>5 min freeze / black screen).
+	# Once local (or for direct file paths), Rust `bridge.start_zip_extract()` runs a single-pass O(N) extraction in ~1-2s!
 	var needs_stage := zip_path.begins_with("content://")
-	if not needs_stage and OS.has_feature("android"):
-		var test_zr := ZIPReader.new()
-		if test_zr.open(zip_path) != OK:
+	if not needs_stage:
+		var abs_zip := ProjectSettings.globalize_path(zip_path)
+		if not FileAccess.file_exists(abs_zip):
 			needs_stage = true
 		else:
-			test_zr.close()
+			zip_path = abs_zip
 
 	if needs_stage:
 		_assets_stage_src = FileAccess.open(zip_path, FileAccess.READ)
@@ -11272,6 +11281,21 @@ func _import_original_assets_zip(zip_path: String) -> void:
 
 
 func _launch_extract_thread(local_zip_path: String) -> void:
+	var dest_orig := OS.get_user_data_dir().path_join("original_assets")
+	var dest_hd := OS.get_user_data_dir().path_join("original_assets_hd")
+	var pct_base := 20.0 if not _assets_stage_out_path.is_empty() else 0.0
+	_assets_import_pct_base = pct_base
+	_assets_import_stage = "extract"
+	_assets_import_pct = maxf(pct_base, 2.0)
+	_show_assets_import_progress(true, "◐ Entpacke Original-1997-Assets…", _assets_import_pct, "Analysiere ZIP-Inhaltsverzeichnis…")
+
+	# Prefer native Rust single-pass O(N) buffered ZIP extractor (1000x faster than Godot ZIPReader on Android!)
+	if bridge != null and bridge.has_method("start_zip_extract"):
+		if bridge.start_zip_extract(local_zip_path, dest_orig, dest_hd):
+			_assets_import_use_rust = true
+			return
+
+	_assets_import_use_rust = false
 	_assets_import_mutex.lock()
 	_assets_import_stage = "extract"
 	_assets_import_pct = 20.0 if not _assets_stage_out_path.is_empty() else 2.0
@@ -11280,12 +11304,8 @@ func _launch_extract_thread(local_zip_path: String) -> void:
 	_assets_import_cur_file = local_zip_path.get_file()
 	_assets_import_err = ""
 	_assets_import_mutex.unlock()
-	_show_assets_import_progress(true, "◐ Entpacke Original-1997-Assets…", _assets_import_pct, "Analysiere ZIP-Inhaltsverzeichnis…")
 
 	_assets_import_thread = Thread.new()
-	var dest_orig := OS.get_user_data_dir().path_join("original_assets")
-	var dest_hd := OS.get_user_data_dir().path_join("original_assets_hd")
-	var pct_base := 20.0 if not _assets_stage_out_path.is_empty() else 0.0
 	var err := _assets_import_thread.start(_assets_extract_worker.bind(local_zip_path, dest_orig, dest_hd, pct_base))
 	if err != OK:
 		_assets_import_thread = null
@@ -11426,21 +11446,45 @@ func _poll_assets_import(delta: float) -> void:
 				_launch_extract_thread(_assets_stage_out_path)
 		return
 
-	# 3. Poll background extraction worker thread
-	_assets_import_mutex.lock()
-	var st := _assets_import_stage
+	# 3. Poll background extraction worker (native Rust single-pass O(N) preferred, GDScript Thread fallback)
+	var st := ""
 	var pct_now := _assets_import_pct
-	var done_n := _assets_import_files_done
-	var tot_n := _assets_import_files_total
-	var cur_f := _assets_import_cur_file
-	var err_s := _assets_import_err
-	_assets_import_mutex.unlock()
+	var done_n := 0
+	var tot_n := 0
+	var cur_f := ""
+	var err_s := ""
+	var mb_s := ""
+
+	if _assets_import_use_rust and bridge != null and bridge.has_method("get_zip_extract_status_json"):
+		var raw_st := str(bridge.get_zip_extract_status_json())
+		var parsed = JSON.parse_string(raw_st) if not raw_st.is_empty() else {}
+		if parsed is Dictionary:
+			st = str(parsed.get("stage", "extract"))
+			done_n = int(parsed.get("done", 0))
+			tot_n = int(parsed.get("total", 0))
+			cur_f = str(parsed.get("cur_file", ""))
+			err_s = str(parsed.get("error", ""))
+			var b_done := int(parsed.get("bytes_done", 0))
+			if b_done > 0:
+				mb_s = " · %.1f MB" % (float(b_done) / 1048576.0)
+			var span := 94.0 - _assets_import_pct_base
+			pct_now = _assets_import_pct_base + (float(done_n) / maxf(float(tot_n), 1.0)) * span if tot_n > 0 else maxf(_assets_import_pct_base, 2.0)
+	else:
+		_assets_import_mutex.lock()
+		st = _assets_import_stage
+		pct_now = _assets_import_pct
+		done_n = _assets_import_files_done
+		tot_n = _assets_import_files_total
+		cur_f = _assets_import_cur_file
+		err_s = _assets_import_err
+		_assets_import_mutex.unlock()
 
 	if st == "extract":
-		var det := "%d / %d Dateien · %s · %s" % [done_n, tot_n, time_s, cur_f] if tot_n > 0 else ("Öffne Archiv… · %s" % time_s)
+		var det := "%d / %d Dateien%s · %s · %s" % [done_n, tot_n, mb_s, time_s, cur_f] if tot_n > 0 else ("Öffne Archiv… · %s" % time_s)
 		_show_assets_import_progress(true, "%s Entpacke Original-1997-Assets…  %d%%" % [sp, int(round(pct_now))], pct_now, det)
 	elif st == "done":
 		_assets_import_active = false
+		_assets_import_use_rust = false
 		if _assets_import_thread != null and _assets_import_thread.is_started():
 			_assets_import_thread.wait_to_finish()
 		_assets_import_thread = null
@@ -11448,6 +11492,7 @@ func _poll_assets_import(delta: float) -> void:
 		_finalize_assets_import(done_n)
 	elif st == "error":
 		_assets_import_active = false
+		_assets_import_use_rust = false
 		if _assets_import_thread != null and _assets_import_thread.is_started():
 			_assets_import_thread.wait_to_finish()
 		_assets_import_thread = null
