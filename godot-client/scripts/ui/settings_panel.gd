@@ -559,55 +559,55 @@ func _build_settings_panel() -> void:
 	upd_m.add_child(upd_v)
 
 	var ver_lbl := Label.new()
-	ver_lbl.text = "Installierte Version: v%s  (GitHub: %s)" % [app._app_version(), app.GITHUB_REPO]
+	ver_lbl.text = "Installierte Version: v%s  (GitHub: %s)" % [app._app_version(), app.updater.GITHUB_REPO]
 	upd_v.add_child(ver_lbl)
 
-	app._update_status_lbl = Label.new()
-	app._update_status_lbl.text = "Bereit zum Prüfen auf neue Releases auf GitHub."
-	app._update_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	upd_v.add_child(app._update_status_lbl)
+	app.updater._update_status_lbl = Label.new()
+	app.updater._update_status_lbl.text = "Bereit zum Prüfen auf neue Releases auf GitHub."
+	app.updater._update_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	upd_v.add_child(app.updater._update_status_lbl)
 
-	app._update_progress = ProgressBar.new()
-	app._update_progress.min_value = 0.0
-	app._update_progress.max_value = 100.0
-	app._update_progress.value = 0.0
-	app._update_progress.visible = false
-	app._update_progress.custom_minimum_size = Vector2(0, 18)
-	upd_v.add_child(app._update_progress)
+	app.updater._update_progress = ProgressBar.new()
+	app.updater._update_progress.min_value = 0.0
+	app.updater._update_progress.max_value = 100.0
+	app.updater._update_progress.value = 0.0
+	app.updater._update_progress.visible = false
+	app.updater._update_progress.custom_minimum_size = Vector2(0, 18)
+	upd_v.add_child(app.updater._update_progress)
 
-	app._update_notes_rtl = RichTextLabel.new()
-	app._update_notes_rtl.bbcode_enabled = true
-	app._update_notes_rtl.selection_enabled = true
-	app._update_notes_rtl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	app._update_notes_rtl.meta_clicked.connect(func(meta) -> void: OS.shell_open(str(meta)))
-	app._last_release_markdown = "Klicke auf **Nach Updates suchen**, um die neueste Version und Release-Notizen von GitHub abzurufen."
-	app._render_update_notes_markdown()
-	upd_v.add_child(app._update_notes_rtl)
+	app.updater._update_notes_rtl = RichTextLabel.new()
+	app.updater._update_notes_rtl.bbcode_enabled = true
+	app.updater._update_notes_rtl.selection_enabled = true
+	app.updater._update_notes_rtl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	app.updater._update_notes_rtl.meta_clicked.connect(func(meta) -> void: OS.shell_open(str(meta)))
+	app.updater._last_release_markdown = "Klicke auf **Nach Updates suchen**, um die neueste Version und Release-Notizen von GitHub abzurufen."
+	app.updater._render_update_notes_markdown()
+	upd_v.add_child(app.updater._update_notes_rtl)
 
 	var upd_row := HBoxContainer.new()
 	upd_row.add_theme_constant_override("separation", 8)
 	upd_v.add_child(upd_row)
 
-	app._update_check_btn = Button.new()
-	app._update_check_btn.text = "Nach Updates suchen"
-	app._update_check_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	app._update_check_btn.pressed.connect(func() -> void: app._check_for_github_updates(false))
-	upd_row.add_child(app._update_check_btn)
+	app.updater._update_check_btn = Button.new()
+	app.updater._update_check_btn.text = "Nach Updates suchen"
+	app.updater._update_check_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	app.updater._update_check_btn.pressed.connect(func() -> void: app.updater._check_for_github_updates(false))
+	upd_row.add_child(app.updater._update_check_btn)
 
-	app._update_dl_btn = Button.new()
-	app._update_dl_btn.text = "⬇ Update herunterladen"
-	app._update_dl_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	app._update_dl_btn.visible = false
-	app._update_dl_btn.pressed.connect(func() -> void: app._start_github_update_download())
-	upd_row.add_child(app._update_dl_btn)
+	app.updater._update_dl_btn = Button.new()
+	app.updater._update_dl_btn.text = "⬇ Update herunterladen"
+	app.updater._update_dl_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	app.updater._update_dl_btn.visible = false
+	app.updater._update_dl_btn.pressed.connect(func() -> void: app.updater._start_github_update_download())
+	upd_row.add_child(app.updater._update_dl_btn)
 
-	app._update_open_btn = Button.new()
-	app._update_open_btn.text = "GitHub öffnen"
-	app._update_open_btn.pressed.connect(func() -> void:
-		var u = app._latest_release_url if not app._latest_release_url.is_empty() else ("https://github.com/%s/releases" % app.GITHUB_REPO)
+	app.updater._update_open_btn = Button.new()
+	app.updater._update_open_btn.text = "GitHub öffnen"
+	app.updater._update_open_btn.pressed.connect(func() -> void:
+		var u = app.updater._latest_release_url if not app.updater._latest_release_url.is_empty() else ("https://github.com/%s/releases" % app.updater.GITHUB_REPO)
 		OS.shell_open(u)
 	)
-	upd_row.add_child(app._update_open_btn)
+	upd_row.add_child(app.updater._update_open_btn)
 
 	# --- Clean, Uncluttered In-Game Actions Bar (NO Load, NO Hauptmenü, Resign with Confirmation!) ---
 	_settings_ingame_box = VBoxContainer.new()
@@ -736,11 +736,11 @@ func _build_settings_panel() -> void:
 	bottom_row.add_child(close)
 
 	_build_resign_confirm_panel()
-	app._setup_github_updater_nodes()
+	app.updater._setup_github_updater_nodes()
 	app._sync_theme_everywhere()
 	# Quietly check GitHub once after startup for available updates
 	if app._screenshot_path.is_empty():
-		app._check_for_github_updates(true)
+		app.updater._check_for_github_updates(true)
 
 
 func _build_resign_confirm_panel() -> void:
