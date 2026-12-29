@@ -529,7 +529,7 @@ func draw_terrain(min_x: int, max_x: int, min_y: int, max_y: int, vis_rect: Rect
 				visible_chunks.append(ckey)
 
 	for ckey in visible_chunks:
-		var fog_entry = canvas._get_or_update_fog_chunk(ckey.x, ckey.y)
+		var fog_entry = canvas.fog_pass._get_or_update_fog_chunk(ckey.x, ckey.y)
 		if fog_entry["mode"] == "solid":
 			canvas.draw_colored_polygon(fog_entry["poly"], Color(0.02, 0.03, 0.05, 1.0))
 			canvas.perf_chunks_drawn += 1
