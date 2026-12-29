@@ -1,8 +1,11 @@
 extends RefCounted
 
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
+const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
 var app
+var ui_theme_provider: UiThemeProviderScript:
+	get: return app.ui_theme_provider
 
 
 func _init(main: Node2D) -> void:
@@ -33,6 +36,7 @@ func _build_tech_tree_panel() -> void:
 	margin.add_child(vbox)
 
 	var title := Label.new()
+	ui_theme_provider.bind_label(title, UiThemeProviderScript.ROLE_TEXT_HEADING)
 	title.text = "Technologiebaum & Gebäude-Ketten"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", int(round(22.0 * app._hud_zoom)))
@@ -157,10 +161,10 @@ func _refresh_tech_tree_panel() -> void:
 	var cur_age_idx := maxi(age_order.find(cur_age), 0)
 	var orig = app.theme_loader.is_sandstone_hud()
 
-	var c_title := Color(0.06, 0.03, 0.01) if orig else Color(0.97, 0.93, 0.84)
-	var c_sub := Color(0.32, 0.22, 0.10) if orig else Color(0.75, 0.72, 0.64)
-	var c_ok := UiThemeManagerScript.status_ok_color(orig, app.settings._colorblind_mode)
-	var c_lock := Color(0.45, 0.36, 0.25) if orig else Color(0.62, 0.58, 0.52)
+	var c_title: Color = ui_theme_provider.color(UiThemeProviderScript.ROLE_TEXT_PRIMARY)
+	var c_sub: Color = ui_theme_provider.color(UiThemeProviderScript.ROLE_TEXT_SECONDARY)
+	var c_ok: Color = ui_theme_provider.color(UiThemeProviderScript.ROLE_TEXT_SUCCESS)
+	var c_lock: Color = ui_theme_provider.color(UiThemeProviderScript.ROLE_TEXT_MUTED)
 	var c_card_ok_bg := Color(0.96, 0.92, 0.82, 0.98) if orig else Color(0.14, 0.12, 0.09, 0.96)
 	var c_card_done_bg := (Color(0.84, 0.91, 0.98, 0.98) if app.settings._colorblind_mode else Color(0.86, 0.95, 0.84, 0.98)) if orig else (Color(0.08, 0.20, 0.30, 0.96) if app.settings._colorblind_mode else Color(0.10, 0.22, 0.13, 0.96))
 	var c_card_lock_bg := Color(0.84, 0.78, 0.66, 0.88) if orig else Color(0.09, 0.085, 0.075, 0.88)
@@ -172,14 +176,14 @@ func _refresh_tech_tree_panel() -> void:
 	var rest_parsed = JSON.parse_string(rest_raw) if not rest_raw.is_empty() else {}
 	var locked_techs: Array = rest_parsed.get("locked_techs", []) if (rest_parsed is Dictionary) else []
 	var locked_units: Array = rest_parsed.get("locked_units", []) if (rest_parsed is Dictionary) else []
-	var c_civ_lock := Color(0.82, 0.42, 0.05) if app.settings._colorblind_mode else Color(0.76, 0.14, 0.14)
+	var c_civ_lock: Color = ui_theme_provider.color(UiThemeProviderScript.ROLE_TEXT_DANGER)
 	var tt_mode_note := " · Alle Techs aktiv" if full_tt else (" · %d Ziv-Sperren" % (locked_techs.size() + locked_units.size()))
 	var z = app._effective_hud_zoom()
 	if _tech_title_lbl != null:
 		_tech_title_lbl.add_theme_font_size_override("font_size", int(round(22.0 * z)))
 	_tech_hdr_lbl.text = "Volk: %s   ·   Zeitalter: %s   ·   Erforscht: %d%s" % [civ_name, app._age_label(cur_age), done.size(), tt_mode_note]
 	_tech_hdr_lbl.add_theme_font_size_override("font_size", int(round(16.0 * z)))
-	_tech_hdr_lbl.add_theme_color_override("font_color", c_sub)
+	ui_theme_provider.bind_label(_tech_hdr_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 
 	for i in range(4):
 		var reached := i <= cur_age_idx
@@ -191,14 +195,14 @@ func _refresh_tech_tree_panel() -> void:
 		var pl := Label.new()
 		pl.text = ("★ " + age_names[i]) if is_cur else (("✓ " + age_names[i]) if reached else age_names[i])
 		pl.add_theme_font_size_override("font_size", int(round(16.0 * z)))
-		pl.add_theme_color_override("font_color", c_ok if reached else c_lock)
+		ui_theme_provider.bind_label(pl, UiThemeProviderScript.ROLE_TEXT_SUCCESS if reached else UiThemeProviderScript.ROLE_TEXT_MUTED)
 		pill.add_child(pl)
 		_tech_age_bar.add_child(pill)
 		if i < 3:
 			var arr := Label.new()
 			arr.text = "→"
 			arr.add_theme_font_size_override("font_size", int(round(16.0 * z)))
-			arr.add_theme_color_override("font_color", c_sub)
+			ui_theme_provider.bind_label(arr, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 			_tech_age_bar.add_child(arr)
 
 	var bldg_groups := [
@@ -237,7 +241,7 @@ func _refresh_tech_tree_panel() -> void:
 		var gh := Label.new()
 		gh.text = str(grp["name"])
 		gh.add_theme_font_size_override("font_size", int(round(18.0 * z)))
-		gh.add_theme_color_override("font_color", c_title)
+		ui_theme_provider.bind_label(gh, UiThemeProviderScript.ROLE_TEXT_HEADING)
 		_tech_bldg_vbox.add_child(gh)
 		var ggrid := GridContainer.new()
 		ggrid.columns = 2 if app._is_touch_ui else 3
@@ -284,7 +288,7 @@ func _refresh_tech_tree_panel() -> void:
 		var uh := Label.new()
 		uh.text = "Gesperrte Einheiten für %s" % civ_name
 		uh.add_theme_font_size_override("font_size", int(round(18.0 * z)))
-		uh.add_theme_color_override("font_color", c_civ_lock)
+		ui_theme_provider.bind_label(uh, UiThemeProviderScript.ROLE_TEXT_DANGER)
 		_tech_bldg_vbox.add_child(uh)
 		var ulbl := Label.new()
 		var u_names: PackedStringArray = PackedStringArray()
@@ -293,14 +297,14 @@ func _refresh_tech_tree_panel() -> void:
 		ulbl.text = "   ".join(u_names)
 		ulbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		ulbl.add_theme_font_size_override("font_size", int(round(16.0 * z)))
-		ulbl.add_theme_color_override("font_color", c_civ_lock)
+		ui_theme_provider.bind_label(ulbl, UiThemeProviderScript.ROLE_TEXT_DANGER)
 		_tech_bldg_vbox.add_child(ulbl)
 
 	for tgrp in tech_groups:
 		var th := Label.new()
 		th.text = app._building_german_name(str(tgrp))
 		th.add_theme_font_size_override("font_size", int(round(18.0 * z)))
-		th.add_theme_color_override("font_color", c_title)
+		ui_theme_provider.bind_label(th, UiThemeProviderScript.ROLE_TEXT_HEADING)
 		_tech_list_vbox.add_child(th)
 		var tgrid := GridContainer.new()
 		tgrid.columns = 2 if app._is_touch_ui else 3
