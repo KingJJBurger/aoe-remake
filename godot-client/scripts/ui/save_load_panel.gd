@@ -102,7 +102,7 @@ func _build_save_load_panel() -> void:
 			app._set_app_screen(app.AppScreen.IN_GAME)
 			app._sync_map_from_bridge()
 			app._center_camera_on_player_base()
-			app._show_toast("Spielstand '%s' geladen!" % nm)
+			app.hud._show_toast("Spielstand '%s' geladen!" % nm)
 		else:
 			_save_status_lbl.text = "Spielstand konnte nicht geladen werden."
 	)

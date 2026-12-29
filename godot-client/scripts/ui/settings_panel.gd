@@ -246,8 +246,8 @@ func _build_settings_panel() -> void:
 	)
 	gfx_v.add_child(_settings_chunk_budget_slider)
 
-	_settings_debug_btn = UiThemeManagerScript.create_toggle_button("Performance- & Debug-Insights", app._debug_overlay_visible, func(on: bool) -> void:
-		app._set_debug_overlay(on)
+	_settings_debug_btn = UiThemeManagerScript.create_toggle_button("Performance- & Debug-Insights", app.hud._debug_overlay_visible, func(on: bool) -> void:
+		app.hud._set_debug_overlay(on)
 		_save_encrypted_settings()
 	)
 	gfx_v.add_child(_settings_debug_btn)
@@ -271,8 +271,8 @@ func _build_settings_panel() -> void:
 	_settings_hud_zoom_slider.drag_ended.connect(func(v: float) -> void:
 		app._hud_zoom = clampf(v, HUD_ZOOM_MIN, HUD_ZOOM_MAX)
 		app._apply_unified_ui_theme()
-		app._apply_hud_zoom()
-		app._rebuild_action_panel(true)
+		app.hud._apply_hud_zoom()
+		app.hud._rebuild_action_panel(true)
 		_save_encrypted_settings()
 	)
 	hud_v.add_child(_settings_hud_zoom_slider)
@@ -872,7 +872,7 @@ func _load_encrypted_settings() -> void:
 	if parsed.has("sfx_vol"):
 		app.audio_mgr.set_sfx_volume_linear(float(parsed["sfx_vol"]))
 	if parsed.has("debug_overlay"):
-		app._debug_overlay_visible = bool(parsed["debug_overlay"])
+		app.hud._debug_overlay_visible = bool(parsed["debug_overlay"])
 	if parsed.has("colorblind_mode"):
 		_colorblind_mode = bool(parsed["colorblind_mode"])
 	if parsed.has("hud_zoom"):
@@ -916,7 +916,7 @@ func _save_encrypted_settings() -> void:
 		"hud_style": app.theme_loader.hud_style,
 		"music_vol": app.audio_mgr.music_volume_linear,
 		"sfx_vol": app.audio_mgr.sfx_volume_linear,
-		"debug_overlay": app._debug_overlay_visible,
+		"debug_overlay": app.hud._debug_overlay_visible,
 		"colorblind_mode": _colorblind_mode,
 		"hud_zoom": app._hud_zoom,
 		"edge_scroll_speed": app.camera.edge_scroll_speed if app.camera != null else 720.0,

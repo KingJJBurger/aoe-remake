@@ -110,7 +110,7 @@ func _make_tech_visual_card(icon_key: String, title_txt: String, sub_txt: String
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", int(round(8.0 * z)))
 	pc.add_child(h)
-	var tex = app._resolve_hud_icon(icon_key) if not icon_key.is_empty() else null
+	var tex = app.hud._resolve_hud_icon(icon_key) if not icon_key.is_empty() else null
 	if tex != null:
 		var ico := TextureRect.new()
 		var isz := roundf(40.0 * z)
@@ -181,7 +181,7 @@ func _refresh_tech_tree_panel() -> void:
 	var z = app._effective_hud_zoom()
 	if _tech_title_lbl != null:
 		_tech_title_lbl.add_theme_font_size_override("font_size", int(round(22.0 * z)))
-	_tech_hdr_lbl.text = "Volk: %s   ·   Zeitalter: %s   ·   Erforscht: %d%s" % [civ_name, app._age_label(cur_age), done.size(), tt_mode_note]
+	_tech_hdr_lbl.text = "Volk: %s   ·   Zeitalter: %s   ·   Erforscht: %d%s" % [civ_name, app.hud._age_label(cur_age), done.size(), tt_mode_note]
 	_tech_hdr_lbl.add_theme_font_size_override("font_size", int(round(16.0 * z)))
 	ui_theme_provider.bind_label(_tech_hdr_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 
@@ -257,7 +257,7 @@ func _refresh_tech_tree_panel() -> void:
 			var card := _make_tech_visual_card(
 				str(it[2]),
 				str(it[1]),
-				str(st.get("required_age", "")) + " · " + app._cost_text(st.get("cost", {}), false, true),
+				str(st.get("required_age", "")) + " · " + app.hud._cost_text(st.get("cost", {}), false, true),
 				str(st.get("reason", "")) if locked else "✓ Baubar",
 				c_card_lock_bg if locked else c_card_ok_bg,
 				c_bd_norm if locked else c_ok,
@@ -270,7 +270,7 @@ func _refresh_tech_tree_panel() -> void:
 	var ror_on := bool(app._latest_snapshot.get("ror_techs", true))
 	var custom_on := bool(app._latest_snapshot.get("custom_techs", true))
 	var tech_groups := {}
-	for row in app._production_rows(-1):
+	for row in app.hud._production_rows(-1):
 		if bool(row.get("removed", false)):
 			continue
 		if row.has("tech") and row.tech != null:
@@ -302,7 +302,7 @@ func _refresh_tech_tree_panel() -> void:
 
 	for tgrp in tech_groups:
 		var th := Label.new()
-		th.text = app._building_german_name(str(tgrp))
+		th.text = app.hud._building_german_name(str(tgrp))
 		th.add_theme_font_size_override("font_size", int(round(18.0 * z)))
 		ui_theme_provider.bind_label(th, UiThemeProviderScript.ROLE_TEXT_HEADING)
 		_tech_list_vbox.add_child(th)
@@ -317,12 +317,12 @@ func _refresh_tech_tree_panel() -> void:
 			var finished: bool = row.status == "Done"
 			var blocked: bool = row.status in ["Unavailable", "Unaffordable"]
 			var accent := c_ok if ready or finished else (c_civ_lock if blocked else c_lock)
-			var details := "%s · %s s" % [app._cost_text(row.cost, false, true), str(row.seconds).trim_suffix(".0")]
-			var extra = app._production_detail(row)
+			var details := "%s · %s s" % [app.hud._cost_text(row.cost, false, true), str(row.seconds).trim_suffix(".0")]
+			var extra = app.hud._production_detail(row)
 			if not extra.is_empty():
 				details += "\n" + extra
-			var card := _make_tech_visual_card(app._production_icon(row), str(row.name), details,
-				app._production_status(row), c_card_done_bg if finished else (c_card_ok_bg if ready else c_card_lock_bg),
+			var card := _make_tech_visual_card(app.hud._production_icon(row), str(row.name), details,
+				app.hud._production_status(row), c_card_done_bg if finished else (c_card_ok_bg if ready else c_card_lock_bg),
 				accent, c_title, c_sub, accent)
 			tgrid.add_child(card)
 

@@ -196,7 +196,7 @@ func _build_loading_screen() -> void:
 	card.offset_right = 360.0
 	card.offset_top = -188.0
 	card.offset_bottom = -28.0
-	card.add_theme_stylebox_override("panel", app._make_card_style(Color(0.09, 0.07, 0.05, 0.90), Color(0.84, 0.68, 0.34, 1.0), 2, 10))
+	card.add_theme_stylebox_override("panel", app.hud._make_card_style(Color(0.09, 0.07, 0.05, 0.90), Color(0.84, 0.68, 0.34, 1.0), 2, 10))
 	_loading_layer.add_child(card)
 
 	var m := MarginContainer.new()
@@ -222,8 +222,8 @@ func _build_loading_screen() -> void:
 	_loading_bar.max_value = 100.0
 	_loading_bar.value = 35.0
 	_loading_bar.custom_minimum_size = Vector2(0, 22)
-	var bar_bg = app._make_card_style(Color(0.16, 0.13, 0.09, 1.0), Color(0.65, 0.52, 0.26, 1.0), 1, 4)
-	var bar_fill = app._make_card_style(Color(0.84, 0.64, 0.22, 1.0), Color(1.0, 0.88, 0.48, 1.0), 1, 4)
+	var bar_bg = app.hud._make_card_style(Color(0.16, 0.13, 0.09, 1.0), Color(0.65, 0.52, 0.26, 1.0), 1, 4)
+	var bar_fill = app.hud._make_card_style(Color(0.84, 0.64, 0.22, 1.0), Color(1.0, 0.88, 0.48, 1.0), 1, 4)
 	_loading_bar.add_theme_stylebox_override("background", bar_bg)
 	_loading_bar.add_theme_stylebox_override("fill", bar_fill)
 	vbox.add_child(_loading_bar)
@@ -470,11 +470,11 @@ func _build_main_menu_screen() -> void:
 	_menu_layer.add_child(corner)
 
 	_menu_theme_btn = Button.new()
-	_menu_theme_btn.text = app._compact_theme_btn_label()
+	_menu_theme_btn.text = app.hud._compact_theme_btn_label()
 	_menu_theme_btn.tooltip_text = "Grafik-Theme wechseln"
 	_menu_theme_btn.pressed.connect(func() -> void:
 		app.audio_mgr.play_sfx("UiClick")
-		app._on_theme_pressed()
+		app.hud._on_theme_pressed()
 	)
 	corner.add_child(_menu_theme_btn)
 

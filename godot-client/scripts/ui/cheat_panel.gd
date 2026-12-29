@@ -193,7 +193,7 @@ func _submit_cheat_code(raw_code: String) -> void:
 			_cheat_status_lbl.text = "Befehl ausgeführt."
 	else:
 		app.bridge.issue_chat_message(trimmed)
-		app._chat_last_msg_ms = Time.get_ticks_msec()
+		app.hud._chat_last_msg_ms = Time.get_ticks_msec()
 		if _cheat_status_lbl != null:
 			_cheat_status_lbl.text = "Nachricht gesendet."
 

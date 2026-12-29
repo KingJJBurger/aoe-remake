@@ -73,7 +73,7 @@ func _refresh_diplomacy_panel() -> void:
 		var lbl := Label.new()
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var status_txt := "BESIEGT" if bool(p["defeated"]) else ("Team %d | Pkt %d" % [int(p["team"]), int(p["score"])])
-		lbl.text = "%s (%s) — %s" % [str(p["username"]), app._age_label(str(p["age"])), status_txt]
+		lbl.text = "%s (%s) — %s" % [str(p["username"]), app.hud._age_label(str(p["age"])), status_txt]
 		row.add_child(lbl)
 
 		if pid != local_pid and not bool(p["defeated"]):

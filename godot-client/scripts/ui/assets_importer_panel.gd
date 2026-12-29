@@ -175,7 +175,7 @@ func _build_assets_import_panel() -> void:
 	# Dedicated animated loading & progress card (visible during download, Android SAF copy, extract & reload!)
 	_assets_import_prog_panel = PanelContainer.new()
 	_assets_import_prog_panel.visible = false
-	_assets_import_prog_panel.add_theme_stylebox_override("panel", app._make_card_style(Color(0.09, 0.08, 0.05, 0.96), Color(0.92, 0.76, 0.34, 0.95), 2, 8))
+	_assets_import_prog_panel.add_theme_stylebox_override("panel", app.hud._make_card_style(Color(0.09, 0.08, 0.05, 0.96), Color(0.92, 0.76, 0.34, 0.95), 2, 8))
 	v.add_child(_assets_import_prog_panel)
 
 	var pm := MarginContainer.new()
@@ -654,7 +654,7 @@ func _finalize_assets_import(extracted: int) -> void:
 		assets_imported.emit()
 		_show_assets_import_progress(true, "✓ Import abgeschlossen!  100%", 100.0, "%d Dateien geladen — Original-1997-Theme aktiv." % extracted)
 		_assets_import_status_lbl.text = "✓ %d Dateien importiert! Original-1997-Theme aktiv." % extracted
-		app._show_toast("1997-Assets erfolgreich importiert (%d Dateien)!" % extracted)
+		app.hud._show_toast("1997-Assets erfolgreich importiert (%d Dateien)!" % extracted)
 	else:
 		_show_assets_import_progress(false)
 		_assets_import_status_lbl.text = "Entpackt (%d Dateien), aber manifest.json fehlt im Archiv!" % extracted

@@ -329,7 +329,7 @@ func _seek_replay_to_turn(target_turn: int) -> void:
 		if not snap.is_empty():
 			app.renderer.update_state(snap, fog)
 			app.minimap.update_minimap(snap, fog, 0.0)
-			app._update_hud(snap)
+			app.hud._update_hud(snap)
 		_update_replay_bar()
 
 
@@ -532,16 +532,16 @@ func _update_replay_bar() -> void:
 func _start_latest_replay() -> void:
 	var p := _latest_replay_abs_path()
 	if not FileAccess.file_exists(p):
-		app._show_toast("Noch kein gespeichertes Replay vorhanden — spiele zuerst ein Gefecht!")
+		app.hud._show_toast("Noch kein gespeichertes Replay vorhanden — spiele zuerst ein Gefecht!")
 		return
 	if not app.bridge.start_replay_file(p):
-		app._show_toast("Replay konnte nicht geladen werden.")
+		app.hud._show_toast("Replay konnte nicht geladen werden.")
 		return
 	app._close_all_modals()
 	if _postgame_bar != null:
 		_postgame_bar.visible = false
-	if app._pause_overlay_panel != null:
-		app._pause_overlay_panel.visible = false
+	if app.hud._pause_overlay_panel != null:
+		app.hud._pause_overlay_panel.visible = false
 	app.renderer.selected_unit_ids = []
 	app.renderer.selected_building_id = -1
 	app._cancel_build_ghost()
@@ -557,9 +557,9 @@ func _start_latest_replay() -> void:
 	app._sync_map_from_bridge()
 	app._set_app_screen(app.AppScreen.IN_GAME)
 	app._center_camera_on_player_base()
-	app._apply_hud_zoom()
+	app.hud._apply_hud_zoom()
 	_update_replay_bar()
-	app._show_toast("Replay gestartet — Freie Beobachter-Sicht (Zeitleiste + 0.5x–8x)!")
+	app.hud._show_toast("Replay gestartet — Freie Beobachter-Sicht (Zeitleiste + 0.5x–8x)!")
 
 
 func _open_summary_panel() -> void:

@@ -117,7 +117,7 @@ func _build_multiplayer_panel() -> void:
 	app.mp_panel.offset_top = -275.0
 	app.mp_panel.offset_right = 335.0
 	app.mp_panel.offset_bottom = 275.0
-	app.mp_panel.add_theme_stylebox_override("panel", app._make_card_style(Color(0.09, 0.08, 0.07, 0.97), Color(0.86, 0.70, 0.34, 1.0), 2, 10))
+	app.mp_panel.add_theme_stylebox_override("panel", app.hud._make_card_style(Color(0.09, 0.08, 0.07, 0.97), Color(0.86, 0.70, 0.34, 1.0), 2, 10))
 
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 18)
@@ -1089,12 +1089,12 @@ func _handle_net_event_json(raw: String) -> void:
 		if app.password_dialog._pwd_panel != null:
 			app.password_dialog._pwd_panel.visible = false
 		app._sync_modal_backdrop()
-		app._show_toast("Passwort wurde erfolgreich geändert!")
+		app.hud._show_toast("Passwort wurde erfolgreich geändert!")
 	elif parsed.has("OfflineStatsSynced"):
 		var synced: Dictionary = parsed["OfflineStatsSynced"]
 		_mp_local_stats = "(S:%d / N:%d)" % [int(synced.get("wins", 0)), int(synced.get("losses", 0))]
 		_refresh_mp_view_visibility()
-		app._show_toast("Offline-Statistiken wurden mit deinem Konto synchronisiert!")
+		app.hud._show_toast("Offline-Statistiken wurden mit deinem Konto synchronisiert!")
 	elif parsed.has("MatchHistory"):
 		app.history._populate_history_panel(parsed["MatchHistory"])
 	elif parsed.has("Kicked"):
@@ -1102,14 +1102,14 @@ func _handle_net_event_json(raw: String) -> void:
 		_mp_in_lobby = false
 		_mp_current_lobby = {}
 		app.status_label.text = "Entfernt: %s" % k_reason
-		app._show_toast("Vom Server getrennt: %s" % k_reason)
+		app.hud._show_toast("Vom Server getrennt: %s" % k_reason)
 		if app._app_screen == app.AppScreen.IN_GAME:
 			app._close_all_modals()
 			app._set_app_screen(app.AppScreen.MAIN_MENU)
 	elif parsed.has("ServerNotice"):
 		var n_msg := str(parsed["ServerNotice"].get("message", ""))
 		if not n_msg.is_empty():
-			app._show_toast("Server-Hinweis: %s" % n_msg)
+			app.hud._show_toast("Server-Hinweis: %s" % n_msg)
 			app.status_label.text = "Server: %s" % n_msg
 	elif parsed.has("LobbyList"):
 		_known_lobbies = parsed["LobbyList"]
@@ -1157,7 +1157,7 @@ func _handle_net_event_json(raw: String) -> void:
 		var err_msg := str(parsed["Error"].get("message", "Unbekannter Fehler"))
 		if err_code == "BANNED":
 			app.status_label.text = "Konto gesperrt: %s" % err_msg
-			app._show_toast("Konto gesperrt: %s" % err_msg)
+			app.hud._show_toast("Konto gesperrt: %s" % err_msg)
 		else:
 			app.status_label.text = "Fehler: %s" % err_msg
 			if app.password_dialog._pwd_panel != null and app.password_dialog._pwd_panel.visible and app.password_dialog._pwd_status_lbl != null:
