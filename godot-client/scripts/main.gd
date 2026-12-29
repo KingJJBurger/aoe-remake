@@ -14,6 +14,7 @@ const SaveLoadPanelScript := preload("res://scripts/ui/save_load_panel.gd")
 const HistoryPanelScript := preload("res://scripts/ui/history_panel.gd")
 const CheatPanelScript := preload("res://scripts/ui/cheat_panel.gd")
 const DiplomacyPanelScript := preload("res://scripts/ui/diplomacy_panel.gd")
+const TechTreePanelScript := preload("res://scripts/ui/tech_tree_panel.gd")
 
 var assets_importer := AssetsImporterPanelScript.new(self)
 var password_dialog := PasswordPanelScript.new(self)
@@ -21,6 +22,7 @@ var saves := SaveLoadPanelScript.new(self)
 var history := HistoryPanelScript.new(self)
 var cheat_dialog := CheatPanelScript.new(self)
 var diplomacy := DiplomacyPanelScript.new(self)
+var tech_tree := TechTreePanelScript.new(self)
 
 @onready var bridge: AoeGameBridge = $AoeGameBridge
 @onready var camera: CameraController = $Camera2D
@@ -321,15 +323,8 @@ var _scenario_editor: Control
 var _editor_button: Button
 var _setup_civ_bonus_lbl: Label
 var _setup_seed_input: LineEdit
-var _tech_panel: PanelContainer
-var _tech_refresh_at := 0
-var _tech_context := ""
-var _tech_title_lbl: Label
-var _tech_tabs: TabContainer
-var _tech_hdr_lbl: Label
-var _tech_age_bar: HBoxContainer
-var _tech_bldg_vbox: VBoxContainer
-var _tech_list_vbox: VBoxContainer
+var _tech_tabs: TabContainer:
+	get: return tech_tree._tech_tabs
 var _mp_slots_frame: PanelContainer
 var _colorblind_mode: bool = false
 var _settings_colorblind_btn: Button
@@ -748,7 +743,7 @@ func _ready() -> void:
 	# Build Modals (placed AFTER full-screen layers + scrim so Setup/Settings/MP open cleanly!)
 	_build_setup_panel()
 	diplomacy._build_diplomacy_panel()
-	_build_tech_tree_panel()
+	tech_tree._build_tech_tree_panel()
 	cheat_dialog._build_cheat_panel()
 	_build_settings_panel()
 	_build_summary_panel()
@@ -801,7 +796,7 @@ func _ready() -> void:
 		if _cli_show_settings:
 			_on_settings_pressed()
 		elif _cli_show_tech:
-			_on_tech_tree_pressed()
+			tech_tree._on_tech_tree_pressed()
 		elif _cli_show_quick_hud and _theme_quick_panel != null:
 			_theme_quick_panel.visible = true
 			_refresh_track_labels()
@@ -1075,7 +1070,7 @@ func _complete_loading_screen() -> void:
 func _close_all_modals() -> void:
 	if _setup_panel != null: _setup_panel.visible = false
 	if diplomacy._diplo_panel != null: diplomacy._diplo_panel.visible = false
-	if _tech_panel != null: _tech_panel.visible = false
+	if tech_tree._tech_panel != null: tech_tree._tech_panel.visible = false
 	if cheat_dialog._cheat_panel != null: cheat_dialog._cheat_panel.visible = false
 	if _settings_panel != null: _settings_panel.visible = false
 	if _summary_panel != null: _summary_panel.visible = false
@@ -1314,14 +1309,14 @@ func _process(delta: float) -> void:
 					minimap.update_minimap(snap, fog, delta)
 					_update_hud(snap)
 					_play_sim_events(snap)
-					if _tech_panel.visible and Time.get_ticks_msec() >= _tech_refresh_at:
-						_tech_refresh_at = Time.get_ticks_msec() + 750
+					if tech_tree._tech_panel.visible and Time.get_ticks_msec() >= tech_tree._tech_refresh_at:
+						tech_tree._tech_refresh_at = Time.get_ticks_msec() + 750
 						var tech_context := str(_local_player_dict().get("age", "")) + bridge.get_production_json(-1)
 						for idx in range(17):
 							tech_context += bridge.get_building_status_json(idx)
-						if tech_context != _tech_context:
-							_tech_context = tech_context
-							_refresh_tech_tree_panel()
+						if tech_context != tech_tree._tech_context:
+							tech_tree._tech_context = tech_context
+							tech_tree._refresh_tech_tree_panel()
 					_rebuild_action_panel(false)
 					var match_over := _is_match_ended()
 					if match_over and not _summary_shown_for_match and not bridge.is_replay_active():
@@ -1679,7 +1674,7 @@ func _any_modal_open() -> bool:
 	var pwd_open := password_dialog._pwd_panel != null and password_dialog._pwd_panel.visible
 	var imp_open := assets_importer._assets_import_panel != null and assets_importer._assets_import_panel.visible
 	var res_open := _resign_confirm_panel != null and _resign_confirm_panel.visible
-	return mp_panel.visible or _setup_panel.visible or diplomacy._diplo_panel.visible or _tech_panel.visible or cheat_open or settings_open or summary_open or mobile_menu_open or save_open or hist_open or pwd_open or imp_open or res_open
+	return mp_panel.visible or _setup_panel.visible or diplomacy._diplo_panel.visible or tech_tree._tech_panel.visible or cheat_open or settings_open or summary_open or mobile_menu_open or save_open or hist_open or pwd_open or imp_open or res_open
 
 
 func _ensure_hover_rich_label() -> void:
@@ -2384,7 +2379,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif k.keycode == _get_keybind("idle_villager"):
 			_select_next_idle_villager()
 		elif k.keycode == _get_keybind("tech_tree") and _selected_villager_ids().is_empty():
-			_on_tech_tree_pressed()
+			tech_tree._on_tech_tree_pressed()
 		elif k.keycode == _get_keybind("diplomacy"):
 			diplomacy._on_diplomacy_pressed()
 		elif k.keycode == _get_keybind("attack_move") and not renderer.selected_unit_ids.is_empty():
@@ -4500,313 +4495,6 @@ func _on_apply_setup_and_start() -> void:
 # Diplomacy & Tribute Dialog
 # ---------------------------------------------------------------------------
 
-func _build_tech_tree_panel() -> void:
-	_tech_panel = _make_modal_panel(540.0, 315.0)
-
-	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 20)
-	margin.add_theme_constant_override("margin_right", 20)
-	margin.add_theme_constant_override("margin_top", 14)
-	margin.add_theme_constant_override("margin_bottom", 14)
-	_tech_panel.add_child(margin)
-
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
-	margin.add_child(vbox)
-
-	var title := Label.new()
-	title.text = "Technologiebaum & Gebäude-Ketten"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", int(round(22.0 * _hud_zoom)))
-	_tech_title_lbl = title
-	vbox.add_child(title)
-
-	_tech_hdr_lbl = Label.new()
-	_tech_hdr_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_tech_hdr_lbl.add_theme_font_size_override("font_size", int(round(16.0 * _hud_zoom)))
-	vbox.add_child(_tech_hdr_lbl)
-
-	# 4-Age visual progression bar
-	_tech_age_bar = HBoxContainer.new()
-	_tech_age_bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	_tech_age_bar.add_theme_constant_override("separation", 8)
-	vbox.add_child(_tech_age_bar)
-
-	_tech_tabs = TabContainer.new()
-	_tech_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_child(_tech_tabs)
-
-	# Tab 1: Gebäude-Ketten (Visual icon progression!)
-	var bldg_scroll := ScrollContainer.new()
-	bldg_scroll.name = "Gebäude-Ketten"
-	bldg_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_tech_tabs.add_child(bldg_scroll)
-	var bm := MarginContainer.new()
-	bm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bm.add_theme_constant_override("margin_left", 10)
-	bm.add_theme_constant_override("margin_right", 10)
-	bm.add_theme_constant_override("margin_top", 10)
-	bm.add_theme_constant_override("margin_bottom", 10)
-	bldg_scroll.add_child(bm)
-	_tech_bldg_vbox = VBoxContainer.new()
-	_tech_bldg_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_tech_bldg_vbox.add_theme_constant_override("separation", 10)
-	bm.add_child(_tech_bldg_vbox)
-
-	# Tab 2: Technologien nach Gebäude (Visual tech cards!)
-	var tech_scroll := ScrollContainer.new()
-	tech_scroll.name = "Technologien"
-	tech_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_tech_tabs.add_child(tech_scroll)
-	var tm := MarginContainer.new()
-	tm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tm.add_theme_constant_override("margin_left", 10)
-	tm.add_theme_constant_override("margin_right", 10)
-	tm.add_theme_constant_override("margin_top", 10)
-	tm.add_theme_constant_override("margin_bottom", 10)
-	tech_scroll.add_child(tm)
-	_tech_list_vbox = VBoxContainer.new()
-	_tech_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_tech_list_vbox.add_theme_constant_override("separation", 12)
-	tm.add_child(_tech_list_vbox)
-
-	var close := Button.new()
-	close.text = "Schließen"
-	close.custom_minimum_size = Vector2(0, 48 if _is_touch_ui else 38)
-	close.pressed.connect(func() -> void:
-		_tech_panel.visible = false
-		_sync_modal_backdrop()
-	)
-	vbox.add_child(close)
-
-
-func _make_tech_visual_card(icon_key: String, title_txt: String, sub_txt: String, state_txt: String, card_bg: Color, card_bd: Color, title_col: Color, sub_col: Color, state_col: Color) -> PanelContainer:
-	var z := _effective_hud_zoom()
-	var pc := PanelContainer.new()
-	pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pc.add_theme_stylebox_override("panel", UiThemeManagerScript.make_flat(card_bg, card_bd, 2, int(round(8.0 * z)), int(round(6.0 * z)), 5))
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", int(round(8.0 * z)))
-	pc.add_child(h)
-	var tex := _resolve_hud_icon(icon_key) if not icon_key.is_empty() else null
-	if tex != null:
-		var ico := TextureRect.new()
-		var isz := roundf(40.0 * z)
-		ico.custom_minimum_size = Vector2(isz, isz)
-		ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		ico.texture = tex
-		h.add_child(ico)
-	var v := VBoxContainer.new()
-	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_theme_constant_override("separation", 2)
-	h.add_child(v)
-	var tl := Label.new()
-	tl.text = title_txt
-	tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tl.add_theme_font_size_override("font_size", int(round(16.0 * z)))
-	tl.add_theme_color_override("font_color", title_col)
-	v.add_child(tl)
-	if not sub_txt.is_empty():
-		var sl := Label.new()
-		sl.text = sub_txt
-		sl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		sl.add_theme_font_size_override("font_size", int(round(14.5 * z)))
-		sl.add_theme_color_override("font_color", sub_col)
-		v.add_child(sl)
-	if not state_txt.is_empty():
-		var st := Label.new()
-		st.text = state_txt
-		st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		st.add_theme_font_size_override("font_size", int(round(14.5 * z)))
-		st.add_theme_color_override("font_color", state_col)
-		v.add_child(st)
-	return pc
-
-
-func _refresh_tech_tree_panel() -> void:
-	if _tech_bldg_vbox == null or _tech_list_vbox == null or _tech_age_bar == null:
-		return
-	for box in [_tech_age_bar, _tech_bldg_vbox, _tech_list_vbox]:
-		for ch in box.get_children():
-			ch.queue_free()
-
-	var me := _local_player_dict()
-	var done: Array = me.get("techs", [])
-	var cur_age := str(me.get("age", "Stone"))
-	var age_order := ["Stone", "Tool", "Bronze", "Iron"]
-	var age_names := ["Altsteinzeit", "Jungsteinzeit", "Bronzezeit", "Eisenzeit"]
-	var cur_age_idx := maxi(age_order.find(cur_age), 0)
-	var orig := theme_loader.is_sandstone_hud()
-
-	var c_title := Color(0.06, 0.03, 0.01) if orig else Color(0.97, 0.93, 0.84)
-	var c_sub := Color(0.32, 0.22, 0.10) if orig else Color(0.75, 0.72, 0.64)
-	var c_ok := UiThemeManagerScript.status_ok_color(orig, _colorblind_mode)
-	var c_lock := Color(0.45, 0.36, 0.25) if orig else Color(0.62, 0.58, 0.52)
-	var c_card_ok_bg := Color(0.96, 0.92, 0.82, 0.98) if orig else Color(0.14, 0.12, 0.09, 0.96)
-	var c_card_done_bg := (Color(0.84, 0.91, 0.98, 0.98) if _colorblind_mode else Color(0.86, 0.95, 0.84, 0.98)) if orig else (Color(0.08, 0.20, 0.30, 0.96) if _colorblind_mode else Color(0.10, 0.22, 0.13, 0.96))
-	var c_card_lock_bg := Color(0.84, 0.78, 0.66, 0.88) if orig else Color(0.09, 0.085, 0.075, 0.88)
-	var c_bd_norm := Color(0.48, 0.34, 0.16, 0.95) if orig else Color(0.56, 0.45, 0.24, 0.90)
-
-	var civ_name := str(me.get("civ", "Greek"))
-	var full_tt := bool(_latest_snapshot.get("full_tech_tree", false))
-	var rest_raw := bridge.get_civ_restrictions_json(civ_name, full_tt)
-	var rest_parsed = JSON.parse_string(rest_raw) if not rest_raw.is_empty() else {}
-	var locked_techs: Array = rest_parsed.get("locked_techs", []) if (rest_parsed is Dictionary) else []
-	var locked_units: Array = rest_parsed.get("locked_units", []) if (rest_parsed is Dictionary) else []
-	var c_civ_lock := Color(0.82, 0.42, 0.05) if _colorblind_mode else Color(0.76, 0.14, 0.14)
-	var tt_mode_note := " · Alle Techs aktiv" if full_tt else (" · %d Ziv-Sperren" % (locked_techs.size() + locked_units.size()))
-	var z := _effective_hud_zoom()
-	if _tech_title_lbl != null:
-		_tech_title_lbl.add_theme_font_size_override("font_size", int(round(22.0 * z)))
-	_tech_hdr_lbl.text = "Volk: %s   ·   Zeitalter: %s   ·   Erforscht: %d%s" % [civ_name, _age_label(cur_age), done.size(), tt_mode_note]
-	_tech_hdr_lbl.add_theme_font_size_override("font_size", int(round(16.0 * z)))
-	_tech_hdr_lbl.add_theme_color_override("font_color", c_sub)
-
-	for i in range(4):
-		var reached := i <= cur_age_idx
-		var is_cur := i == cur_age_idx
-		var pill := PanelContainer.new()
-		var pbg := c_card_done_bg if is_cur else (c_card_ok_bg if reached else c_card_lock_bg)
-		var pbd := c_ok if is_cur else c_bd_norm
-		pill.add_theme_stylebox_override("panel", UiThemeManagerScript.make_flat(pbg, pbd, 2 if is_cur else 1, int(round(12.0 * z)), int(round(5.0 * z)), 4))
-		var pl := Label.new()
-		pl.text = ("★ " + age_names[i]) if is_cur else (("✓ " + age_names[i]) if reached else age_names[i])
-		pl.add_theme_font_size_override("font_size", int(round(16.0 * z)))
-		pl.add_theme_color_override("font_color", c_ok if reached else c_lock)
-		pill.add_child(pl)
-		_tech_age_bar.add_child(pill)
-		if i < 3:
-			var arr := Label.new()
-			arr.text = "→"
-			arr.add_theme_font_size_override("font_size", int(round(16.0 * z)))
-			arr.add_theme_color_override("font_color", c_sub)
-			_tech_age_bar.add_child(arr)
-
-	var bldg_groups := [
-		{
-			"name": "Wirtschaft & Hafen",
-			"items": [
-				[2, "Kornspeicher", "bldg_granary"],
-				[8, "Marktplatz", "bldg_market"],
-				[9, "Weizenfeld", "bldg_farm"],
-				[3, "Lagergrube", "bldg_storage_pit"],
-				[16, "Hafen", "bldg_dock"],
-			],
-		},
-		{
-			"name": "Militär & Verteidigung",
-			"items": [
-				[4, "Kaserne", "bldg_barracks"],
-				[5, "Schießanlage", "bldg_archery_range"],
-				[6, "Stall", "bldg_stable"],
-				[7, "Wachturm", "bldg_watch_tower"],
-				[10, "Steinmauer", "bldg_stone_wall"],
-			],
-		},
-		{
-			"name": "Bronze- & Eisenzeit (Endgame)",
-			"items": [
-				[11, "Tempel", "bldg_temple"],
-				[12, "Akademie", "bldg_academy"],
-				[13, "Belagerungswerkstatt", "bldg_siege_workshop"],
-				[14, "Regierungszentrum", "bldg_government_center"],
-				[15, "Weltwunder", "bldg_wonder"],
-			],
-		},
-	]
-	for grp in bldg_groups:
-		var gh := Label.new()
-		gh.text = str(grp["name"])
-		gh.add_theme_font_size_override("font_size", int(round(18.0 * z)))
-		gh.add_theme_color_override("font_color", c_title)
-		_tech_bldg_vbox.add_child(gh)
-		var ggrid := GridContainer.new()
-		ggrid.columns = 2 if _is_touch_ui else 3
-		ggrid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		ggrid.add_theme_constant_override("h_separation", 8)
-		ggrid.add_theme_constant_override("v_separation", 8)
-		_tech_bldg_vbox.add_child(ggrid)
-		for it in grp["items"]:
-			var bidx: int = int(it[0])
-			var raw := bridge.get_building_status_json(bidx)
-			var st = JSON.parse_string(raw) if not raw.is_empty() else {}
-			var locked := not bool(st.get("can_build", false))
-			var card := _make_tech_visual_card(
-				str(it[2]),
-				str(it[1]),
-				str(st.get("required_age", "")) + " · " + _cost_text(st.get("cost", {}), false, true),
-				str(st.get("reason", "")) if locked else "✓ Baubar",
-				c_card_lock_bg if locked else c_card_ok_bg,
-				c_bd_norm if locked else c_ok,
-				c_lock if locked else c_title,
-				c_sub,
-				c_lock if locked else c_ok,
-			)
-			ggrid.add_child(card)
-
-	var ror_on := bool(_latest_snapshot.get("ror_techs", true))
-	var custom_on := bool(_latest_snapshot.get("custom_techs", true))
-	var tech_groups := {}
-	for row in _production_rows(-1):
-		if bool(row.get("removed", false)):
-			continue
-		if row.has("tech") and row.tech != null:
-			if bool(row.get("ror", false)) and not ror_on:
-				continue
-			if bool(row.get("custom", false)) and not custom_on:
-				continue
-			if not bool(row.get("original", true)) and not bool(row.get("ror", false)) and not bool(row.get("custom", false)) and not (ror_on or custom_on):
-				continue
-		var group := str(row.building)
-		if not tech_groups.has(group):
-			tech_groups[group] = []
-		tech_groups[group].append(row)
-	if not locked_units.is_empty():
-		var uh := Label.new()
-		uh.text = "Gesperrte Einheiten für %s" % civ_name
-		uh.add_theme_font_size_override("font_size", int(round(18.0 * z)))
-		uh.add_theme_color_override("font_color", c_civ_lock)
-		_tech_bldg_vbox.add_child(uh)
-		var ulbl := Label.new()
-		var u_names: PackedStringArray = PackedStringArray()
-		for lu in locked_units:
-			u_names.append("✕ " + str(lu))
-		ulbl.text = "   ".join(u_names)
-		ulbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		ulbl.add_theme_font_size_override("font_size", int(round(16.0 * z)))
-		ulbl.add_theme_color_override("font_color", c_civ_lock)
-		_tech_bldg_vbox.add_child(ulbl)
-
-	for tgrp in tech_groups:
-		var th := Label.new()
-		th.text = _building_german_name(str(tgrp))
-		th.add_theme_font_size_override("font_size", int(round(18.0 * z)))
-		th.add_theme_color_override("font_color", c_title)
-		_tech_list_vbox.add_child(th)
-		var tgrid := GridContainer.new()
-		tgrid.columns = 2 if _is_touch_ui else 3
-		tgrid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tgrid.add_theme_constant_override("h_separation", 8)
-		tgrid.add_theme_constant_override("v_separation", 8)
-		_tech_list_vbox.add_child(tgrid)
-		for row in tech_groups[tgrp]:
-			var ready: bool = row.status == "Ready"
-			var finished: bool = row.status == "Done"
-			var blocked: bool = row.status in ["Unavailable", "Unaffordable"]
-			var accent := c_ok if ready or finished else (c_civ_lock if blocked else c_lock)
-			var details := "%s · %s s" % [_cost_text(row.cost, false, true), str(row.seconds).trim_suffix(".0")]
-			var extra := _production_detail(row)
-			if not extra.is_empty():
-				details += "\n" + extra
-			var card := _make_tech_visual_card(_production_icon(row), str(row.name), details,
-				_production_status(row), c_card_done_bg if finished else (c_card_ok_bg if ready else c_card_lock_bg),
-				accent, c_title, c_sub, accent)
-			tgrid.add_child(card)
-
-
-# --- Top Bar & Multiplayer Callbacks ---
-
 func _on_idle_pressed() -> void:
 	_select_next_idle_villager()
 
@@ -4974,13 +4662,7 @@ func _build_pause_overlay() -> void:
 
 
 func _on_tech_tree_pressed() -> void:
-	var opening := not _tech_panel.visible
-	_close_all_modals()
-	_tech_panel.visible = opening
-	if opening:
-		_refresh_tech_tree_panel()
-	_sync_modal_backdrop()
-
+	tech_tree._on_tech_tree_pressed()
 
 func _on_theme_pressed() -> void:
 	theme_loader.toggle_theme()
@@ -5077,8 +4759,8 @@ func _sync_theme_everywhere() -> void:
 	_rebuild_action_panel(true)
 	_refresh_menu_backdrops()
 	_sync_music_play_icons()
-	if _tech_panel != null and _tech_panel.visible:
-		_refresh_tech_tree_panel()
+	if tech_tree._tech_panel != null and tech_tree._tech_panel.visible:
+		tech_tree._refresh_tech_tree_panel()
 	if _summary_panel != null and _summary_panel.visible:
 		_refresh_summary_panel()
 
@@ -6357,7 +6039,7 @@ func _build_mobile_ui() -> void:
 	)
 	add_menu_btn.call("Technologiebaum", func() -> void:
 		_mobile_menu_panel.visible = false
-		_on_tech_tree_pressed()
+		tech_tree._on_tech_tree_pressed()
 	)
 	add_menu_btn.call("Diplomatie & Tribut", func() -> void:
 		_mobile_menu_panel.visible = false
@@ -6531,7 +6213,7 @@ func _build_mobile_ui() -> void:
 		mp_panel,
 		_setup_panel,
 		diplomacy._diplo_panel,
-		_tech_panel,
+		tech_tree._tech_panel,
 		cheat_dialog._cheat_panel,
 		_settings_panel,
 		_summary_panel,
@@ -6743,7 +6425,7 @@ func _apply_responsive_layout() -> void:
 	# Responsive Modals sized inside Safe Area
 	var mod_hw := minf(safe_w * 0.45, 480.0)
 	var mod_hh := minf(safe_h * 0.44, 320.0)
-	for modal in [_setup_panel, diplomacy._diplo_panel, _tech_panel, cheat_dialog._cheat_panel, _settings_panel, _summary_panel, mp_panel, saves._save_panel, history._history_panel, password_dialog._pwd_panel, assets_importer._assets_import_panel, _mobile_menu_panel]:
+	for modal in [_setup_panel, diplomacy._diplo_panel, tech_tree._tech_panel, cheat_dialog._cheat_panel, _settings_panel, _summary_panel, mp_panel, saves._save_panel, history._history_panel, password_dialog._pwd_panel, assets_importer._assets_import_panel, _mobile_menu_panel]:
 		if modal != null:
 			modal.anchor_left = 0.5
 			modal.anchor_right = 0.5
@@ -10681,8 +10363,8 @@ func _apply_modal_zoom(z: float) -> void:
 		_mp_title_lbl.add_theme_font_size_override("font_size", int(round(20.0 * z)))
 	if _mp_room_title_lbl != null:
 		_mp_room_title_lbl.add_theme_font_size_override("font_size", int(round(18.0 * z)))
-	if _tech_title_lbl != null:
-		_tech_title_lbl.add_theme_font_size_override("font_size", int(round(22.0 * z)))
+	if tech_tree._tech_title_lbl != null:
+		tech_tree._tech_title_lbl.add_theme_font_size_override("font_size", int(round(22.0 * z)))
 	if _summary_header_lbl != null:
 		_summary_header_lbl.add_theme_font_size_override("font_size", int(round(24.0 * z)))
 	if _summary_sub_lbl != null:
@@ -10691,8 +10373,8 @@ func _apply_modal_zoom(z: float) -> void:
 		_summary_chart.set_ui_scale(z)
 	if history._history_chart != null and history._history_chart.has_method("set_ui_scale"):
 		history._history_chart.set_ui_scale(z)
-	if _tech_panel != null and _tech_panel.visible:
-		_refresh_tech_tree_panel()
+	if tech_tree._tech_panel != null and tech_tree._tech_panel.visible:
+		tech_tree._refresh_tech_tree_panel()
 	if _summary_panel != null and _summary_panel.visible:
 		_refresh_summary_panel()
 
