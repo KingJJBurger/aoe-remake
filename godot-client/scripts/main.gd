@@ -13,12 +13,14 @@ const PasswordPanelScript := preload("res://scripts/ui/password_panel.gd")
 const SaveLoadPanelScript := preload("res://scripts/ui/save_load_panel.gd")
 const HistoryPanelScript := preload("res://scripts/ui/history_panel.gd")
 const CheatPanelScript := preload("res://scripts/ui/cheat_panel.gd")
+const DiplomacyPanelScript := preload("res://scripts/ui/diplomacy_panel.gd")
 
 var assets_importer := AssetsImporterPanelScript.new(self)
 var password_dialog := PasswordPanelScript.new(self)
 var saves := SaveLoadPanelScript.new(self)
 var history := HistoryPanelScript.new(self)
 var cheat_dialog := CheatPanelScript.new(self)
+var diplomacy := DiplomacyPanelScript.new(self)
 
 @onready var bridge: AoeGameBridge = $AoeGameBridge
 @onready var camera: CameraController = $Camera2D
@@ -290,7 +292,6 @@ var _chat_feed_margin: MarginContainer
 var _chat_feed_scroll: ScrollContainer
 var _chat_last_msg_ms: int = 0
 var _chat_last_count: int = 0
-var _diplo_refresh_accum: float = 0.0
 var _ambient_sound_timer: float = 4.0
 var _playtime_accum: float = 0.0
 var _offline_playtime_accum: float = 0.0
@@ -320,8 +321,6 @@ var _scenario_editor: Control
 var _editor_button: Button
 var _setup_civ_bonus_lbl: Label
 var _setup_seed_input: LineEdit
-var _diplo_panel: PanelContainer
-var _diplo_list_vbox: VBoxContainer
 var _tech_panel: PanelContainer
 var _tech_refresh_at := 0
 var _tech_context := ""
@@ -748,7 +747,7 @@ func _ready() -> void:
 
 	# Build Modals (placed AFTER full-screen layers + scrim so Setup/Settings/MP open cleanly!)
 	_build_setup_panel()
-	_build_diplomacy_panel()
+	diplomacy._build_diplomacy_panel()
 	_build_tech_tree_panel()
 	cheat_dialog._build_cheat_panel()
 	_build_settings_panel()
@@ -1075,7 +1074,7 @@ func _complete_loading_screen() -> void:
 
 func _close_all_modals() -> void:
 	if _setup_panel != null: _setup_panel.visible = false
-	if _diplo_panel != null: _diplo_panel.visible = false
+	if diplomacy._diplo_panel != null: diplomacy._diplo_panel.visible = false
 	if _tech_panel != null: _tech_panel.visible = false
 	if cheat_dialog._cheat_panel != null: cheat_dialog._cheat_panel.visible = false
 	if _settings_panel != null: _settings_panel.visible = false
@@ -1258,11 +1257,11 @@ func _process(delta: float) -> void:
 				_save_offline_profile()
 
 	# Periodically refresh Diplomacy panel while open so stance updates reflect immediately
-	if _diplo_panel != null and _diplo_panel.visible:
-		_diplo_refresh_accum += delta
-		if _diplo_refresh_accum >= 0.45:
-			_diplo_refresh_accum = 0.0
-			_refresh_diplomacy_panel()
+	if diplomacy._diplo_panel != null and diplomacy._diplo_panel.visible:
+		diplomacy._diplo_refresh_accum += delta
+		if diplomacy._diplo_refresh_accum >= 0.45:
+			diplomacy._diplo_refresh_accum = 0.0
+			diplomacy._refresh_diplomacy_panel()
 
 	# Auto-hide chat overlay after 8 seconds of inactivity (when chat bar is closed)
 	if _chat_feed_panel != null and _chat_feed_panel.visible and not _is_chat_bar_open():
@@ -1680,7 +1679,7 @@ func _any_modal_open() -> bool:
 	var pwd_open := password_dialog._pwd_panel != null and password_dialog._pwd_panel.visible
 	var imp_open := assets_importer._assets_import_panel != null and assets_importer._assets_import_panel.visible
 	var res_open := _resign_confirm_panel != null and _resign_confirm_panel.visible
-	return mp_panel.visible or _setup_panel.visible or _diplo_panel.visible or _tech_panel.visible or cheat_open or settings_open or summary_open or mobile_menu_open or save_open or hist_open or pwd_open or imp_open or res_open
+	return mp_panel.visible or _setup_panel.visible or diplomacy._diplo_panel.visible or _tech_panel.visible or cheat_open or settings_open or summary_open or mobile_menu_open or save_open or hist_open or pwd_open or imp_open or res_open
 
 
 func _ensure_hover_rich_label() -> void:
@@ -2387,7 +2386,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif k.keycode == _get_keybind("tech_tree") and _selected_villager_ids().is_empty():
 			_on_tech_tree_pressed()
 		elif k.keycode == _get_keybind("diplomacy"):
-			_on_diplomacy_pressed()
+			diplomacy._on_diplomacy_pressed()
 		elif k.keycode == _get_keybind("attack_move") and not renderer.selected_unit_ids.is_empty():
 			_command_mode = "attack_move"
 		elif k.keycode == _get_keybind("patrol") and not renderer.selected_unit_ids.is_empty():
@@ -4501,122 +4500,6 @@ func _on_apply_setup_and_start() -> void:
 # Diplomacy & Tribute Dialog
 # ---------------------------------------------------------------------------
 
-func _build_diplomacy_panel() -> void:
-	_diplo_panel = _make_modal_panel(350.0, 220.0)
-
-	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 16)
-	margin.add_theme_constant_override("margin_right", 16)
-	margin.add_theme_constant_override("margin_top", 12)
-	margin.add_theme_constant_override("margin_bottom", 12)
-	_diplo_panel.add_child(margin)
-
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
-	margin.add_child(vbox)
-
-	var title := Label.new()
-	title.text = "Diplomatie & Tribut (Münzwesen senkt Tribut-Gebühr auf 10%)"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vbox.add_child(title)
-
-	var diplo_scroll := ScrollContainer.new()
-	diplo_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	diplo_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	vbox.add_child(diplo_scroll)
-
-	_diplo_list_vbox = VBoxContainer.new()
-	_diplo_list_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_diplo_list_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_diplo_list_vbox.add_theme_constant_override("separation", 8 if _is_touch_ui else 4)
-	diplo_scroll.add_child(_diplo_list_vbox)
-
-	var close := Button.new()
-	close.text = "Schließen"
-	if _is_touch_ui:
-		close.custom_minimum_size = Vector2(0, 48)
-	close.pressed.connect(func() -> void:
-		_diplo_panel.visible = false
-		_sync_modal_backdrop()
-	)
-	vbox.add_child(close)
-
-
-func _refresh_diplomacy_panel() -> void:
-	for c in _diplo_list_vbox.get_children():
-		c.queue_free()
-	var local_pid := bridge.get_local_player_id()
-	var me := _local_player_dict()
-	var my_diplo: Dictionary = me.get("diplomacy", {})
-
-	for p in _latest_snapshot.get("players", []):
-		var pid := int(p["player_id"])
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 6)
-		_diplo_list_vbox.add_child(row)
-
-		var lbl := Label.new()
-		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var status_txt := "BESIEGT" if bool(p["defeated"]) else ("Team %d | Pkt %d" % [int(p["team"]), int(p["score"])])
-		lbl.text = "%s (%s) — %s" % [str(p["username"]), _age_label(str(p["age"])), status_txt]
-		row.add_child(lbl)
-
-		if pid != local_pid and not bool(p["defeated"]):
-			var cur_st := str(my_diplo.get(str(pid), "Enemy"))
-			var ally_bg := Color(0.10, 0.34, 0.62, 0.98) if _colorblind_mode else Color(0.14, 0.44, 0.20, 0.98)
-			var ally_bd := Color(0.38, 0.80, 1.0, 1.0) if _colorblind_mode else Color(0.45, 0.96, 0.52, 1.0)
-			var enemy_bg := Color(0.64, 0.30, 0.04, 0.98) if _colorblind_mode else Color(0.50, 0.14, 0.14, 0.98)
-			var enemy_bd := Color(1.0, 0.68, 0.20, 1.0) if _colorblind_mode else Color(1.0, 0.42, 0.38, 1.0)
-			var st_defs := [
-				[0, "Verbündet", ally_bg, ally_bd],
-				[1, "Neutral", Color(0.46, 0.34, 0.10, 0.98), Color(0.98, 0.80, 0.34, 1.0)],
-				[2, "Feindlich", enemy_bg, enemy_bd],
-			]
-			var cur_idx := 0 if cur_st == "Ally" else (1 if cur_st == "Neutral" else 2)
-			for sd in st_defs:
-				var sidx: int = int(sd[0])
-				var sname: String = str(sd[1])
-				var active := (sidx == cur_idx)
-				var sb_btn := Button.new()
-				sb_btn.text = ("● " + sname) if active else sname
-				sb_btn.custom_minimum_size = Vector2(90 if _is_touch_ui else 82, 42 if _is_touch_ui else 30)
-				if active:
-					var act_sb := UiThemeManagerScript.make_flat(sd[2], sd[3], 2, 6, 4, 4)
-					sb_btn.add_theme_stylebox_override("normal", act_sb)
-					sb_btn.add_theme_stylebox_override("hover", act_sb)
-					sb_btn.add_theme_stylebox_override("pressed", act_sb)
-					sb_btn.add_theme_stylebox_override("focus", act_sb)
-					sb_btn.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
-					sb_btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
-					sb_btn.add_theme_color_override("font_pressed_color", Color(1.0, 1.0, 1.0))
-				sb_btn.pressed.connect(func() -> void:
-					audio_mgr.play_sfx("UiClick")
-					bridge.issue_set_diplomacy(pid, sidx)
-					if not bridge.is_multiplayer_active():
-						bridge.step_local_sandbox()
-					_force_snapshot_refresh = true
-					_fetch_snapshot()
-					_refresh_diplomacy_panel()
-				)
-				row.add_child(sb_btn)
-
-			for res_pair in [[0, "+100N"], [1, "+100H"], [2, "+100G"]]:
-				var ridx: int = int(res_pair[0])
-				var tbtn := Button.new()
-				tbtn.text = str(res_pair[1])
-				if _is_touch_ui:
-					tbtn.custom_minimum_size = Vector2(72, 42)
-				tbtn.pressed.connect(func() -> void:
-					bridge.issue_send_tribute(pid, ridx, 100)
-					audio_mgr.play_sfx("MarketTrade")
-				)
-				row.add_child(tbtn)
-
-
-# ---------------------------------------------------------------------------
-# Modern Visual Tech Tree & Building Progression Dialog ([T]) — Theme-Aware!
-# ---------------------------------------------------------------------------
-
 func _build_tech_tree_panel() -> void:
 	_tech_panel = _make_modal_panel(540.0, 315.0)
 
@@ -5096,16 +4979,6 @@ func _on_tech_tree_pressed() -> void:
 	_tech_panel.visible = opening
 	if opening:
 		_refresh_tech_tree_panel()
-	_sync_modal_backdrop()
-
-
-func _on_diplomacy_pressed() -> void:
-	var opening := not _diplo_panel.visible
-	_close_all_modals()
-	_diplo_panel.visible = opening
-	if opening:
-		_diplo_refresh_accum = 0.0
-		_refresh_diplomacy_panel()
 	_sync_modal_backdrop()
 
 
@@ -6488,7 +6361,7 @@ func _build_mobile_ui() -> void:
 	)
 	add_menu_btn.call("Diplomatie & Tribut", func() -> void:
 		_mobile_menu_panel.visible = false
-		_on_diplomacy_pressed()
+		diplomacy._on_diplomacy_pressed()
 	)
 	add_menu_btn.call("Multiplayer (LAN)", func() -> void:
 		_mobile_menu_panel.visible = false
@@ -6657,7 +6530,7 @@ func _build_mobile_ui() -> void:
 		banner_label,
 		mp_panel,
 		_setup_panel,
-		_diplo_panel,
+		diplomacy._diplo_panel,
 		_tech_panel,
 		cheat_dialog._cheat_panel,
 		_settings_panel,
@@ -6870,7 +6743,7 @@ func _apply_responsive_layout() -> void:
 	# Responsive Modals sized inside Safe Area
 	var mod_hw := minf(safe_w * 0.45, 480.0)
 	var mod_hh := minf(safe_h * 0.44, 320.0)
-	for modal in [_setup_panel, _diplo_panel, _tech_panel, cheat_dialog._cheat_panel, _settings_panel, _summary_panel, mp_panel, saves._save_panel, history._history_panel, password_dialog._pwd_panel, assets_importer._assets_import_panel, _mobile_menu_panel]:
+	for modal in [_setup_panel, diplomacy._diplo_panel, _tech_panel, cheat_dialog._cheat_panel, _settings_panel, _summary_panel, mp_panel, saves._save_panel, history._history_panel, password_dialog._pwd_panel, assets_importer._assets_import_panel, _mobile_menu_panel]:
 		if modal != null:
 			modal.anchor_left = 0.5
 			modal.anchor_right = 0.5
