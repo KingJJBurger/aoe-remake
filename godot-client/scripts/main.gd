@@ -12,11 +12,13 @@ const AssetsImporterPanelScript := preload("res://scripts/ui/assets_importer_pan
 const PasswordPanelScript := preload("res://scripts/ui/password_panel.gd")
 const SaveLoadPanelScript := preload("res://scripts/ui/save_load_panel.gd")
 const HistoryPanelScript := preload("res://scripts/ui/history_panel.gd")
+const CheatPanelScript := preload("res://scripts/ui/cheat_panel.gd")
 
 var assets_importer := AssetsImporterPanelScript.new(self)
 var password_dialog := PasswordPanelScript.new(self)
 var saves := SaveLoadPanelScript.new(self)
 var history := HistoryPanelScript.new(self)
+var cheat_dialog := CheatPanelScript.new(self)
 
 @onready var bridge: AoeGameBridge = $AoeGameBridge
 @onready var camera: CameraController = $Camera2D
@@ -332,9 +334,6 @@ var _tech_list_vbox: VBoxContainer
 var _mp_slots_frame: PanelContainer
 var _colorblind_mode: bool = false
 var _settings_colorblind_btn: Button
-var _cheat_panel: PanelContainer
-var _cheat_input: LineEdit
-var _cheat_status_lbl: Label
 var _settings_panel: PanelContainer
 var _settings_music_slider: Control
 var _settings_sfx_slider: Control
@@ -578,17 +577,6 @@ const TAUNT_TEXTS := {
 	25: "Nieder mit den Feinden!",
 }
 
-const KNOWN_CHEATS := [
-	"PEPPERONI PIZZA", "COINAGE", "WOODSTOCK", "QUARRY", "NO FOG", "REVEAL MAP",
-	"STEROIDS", "GAIA", "PHOTON MAN", "BIGDADDY", "E=MC2 TROOPER", "HOYOHOYO",
-	"RESIGN", "HOMERUN", "HOME RUN", "DIEDIEDIE", "HARI KARI", "ICBM", "MEDUSA",
-	"FLYING DUTCHMAN", "BIG MOMMA", "BIGMOMMA", "POW", "STORM BILLY", "STORMBILLY", "KING ARTHUR",
-	"GRANTLINKSPENCE", "DARK RAIN", "JACK BE NIMBLE", "CONVERT THIS!", "CONVERT THIS",
-	"BLACK RIDER", "UPSIDFLINTMOBILE", "AGEUP", "FASTAGE", "GODMODE", "SPEEDX4",
-	"GIFTALL", "MAXPOP", "SPAWNARMY", "PEACE", "BIG BERTHA",
-	"KILL1", "KILL2", "KILL3", "KILL4", "KILL5", "KILL6", "KILL7", "KILL8",
-]
-
 const LOADING_TIPS := [
 	"Tipp: Einheiten auf Hügeln erhalten +50% Bergab-Kampfbonus und +1 Sichtweite — bergauf marschieren sie langsamer!",
 	"Tipp: Halte [Shift] beim Bauen, um mehrere Gebäude als Arbeiterkette nacheinander in Auftrag zu geben!",
@@ -762,7 +750,7 @@ func _ready() -> void:
 	_build_setup_panel()
 	_build_diplomacy_panel()
 	_build_tech_tree_panel()
-	_build_cheat_panel()
+	cheat_dialog._build_cheat_panel()
 	_build_settings_panel()
 	_build_summary_panel()
 	_build_multiplayer_panel()
@@ -1089,7 +1077,7 @@ func _close_all_modals() -> void:
 	if _setup_panel != null: _setup_panel.visible = false
 	if _diplo_panel != null: _diplo_panel.visible = false
 	if _tech_panel != null: _tech_panel.visible = false
-	if _cheat_panel != null: _cheat_panel.visible = false
+	if cheat_dialog._cheat_panel != null: cheat_dialog._cheat_panel.visible = false
 	if _settings_panel != null: _settings_panel.visible = false
 	if _summary_panel != null: _summary_panel.visible = false
 	if _chat_bar_panel != null: _chat_bar_panel.visible = false
@@ -1684,7 +1672,7 @@ func _update_hud(snap: Dictionary) -> void:
 
 func _any_modal_open() -> bool:
 	var mobile_menu_open := _mobile_menu_panel != null and _mobile_menu_panel.visible
-	var cheat_open := _cheat_panel != null and _cheat_panel.visible
+	var cheat_open := cheat_dialog._cheat_panel != null and cheat_dialog._cheat_panel.visible
 	var settings_open := _settings_panel != null and _settings_panel.visible
 	var summary_open := _summary_panel != null and _summary_panel.visible
 	var save_open := saves._save_panel != null and saves._save_panel.visible
@@ -6531,7 +6519,7 @@ func _build_mobile_ui() -> void:
 	)
 	add_menu_btn.call("Cheats & Taunts", func() -> void:
 		_mobile_menu_panel.visible = false
-		_on_cheat_panel_pressed()
+		cheat_dialog._on_cheat_panel_pressed()
 	)
 	_mobile_autofarm_btn = add_menu_btn.call("Auto-Feld: AN", func() -> void:
 		_on_autofarm_toggled()
@@ -6671,7 +6659,7 @@ func _build_mobile_ui() -> void:
 		_setup_panel,
 		_diplo_panel,
 		_tech_panel,
-		_cheat_panel,
+		cheat_dialog._cheat_panel,
 		_settings_panel,
 		_summary_panel,
 		_menu_layer,
@@ -6882,7 +6870,7 @@ func _apply_responsive_layout() -> void:
 	# Responsive Modals sized inside Safe Area
 	var mod_hw := minf(safe_w * 0.45, 480.0)
 	var mod_hh := minf(safe_h * 0.44, 320.0)
-	for modal in [_setup_panel, _diplo_panel, _tech_panel, _cheat_panel, _settings_panel, _summary_panel, mp_panel, saves._save_panel, history._history_panel, password_dialog._pwd_panel, assets_importer._assets_import_panel, _mobile_menu_panel]:
+	for modal in [_setup_panel, _diplo_panel, _tech_panel, cheat_dialog._cheat_panel, _settings_panel, _summary_panel, mp_panel, saves._save_panel, history._history_panel, password_dialog._pwd_panel, assets_importer._assets_import_panel, _mobile_menu_panel]:
 		if modal != null:
 			modal.anchor_left = 0.5
 			modal.anchor_right = 0.5
@@ -8025,7 +8013,7 @@ func _build_discreet_chat_bar() -> void:
 		_chat_preview_lbl.add_theme_color_override("font_color", Color(0.66, 0.63, 0.56, 0.80))
 	)
 	_chat_bar_input.text_submitted.connect(func(txt: String) -> void:
-		_submit_cheat_code(txt)
+		cheat_dialog._submit_cheat_code(txt)
 		_chat_bar_input.text = ""
 		_reset_chat_preview_label()
 		_chat_bar_panel.visible = false
@@ -8040,7 +8028,7 @@ func _build_discreet_chat_bar() -> void:
 	_chat_send_btn = Button.new()
 	_chat_send_btn.text = "Senden"
 	_chat_send_btn.pressed.connect(func() -> void:
-		_submit_cheat_code(_chat_bar_input.text)
+		cheat_dialog._submit_cheat_code(_chat_bar_input.text)
 		_chat_bar_input.text = ""
 		_reset_chat_preview_label()
 		_chat_bar_panel.visible = false
@@ -8149,7 +8137,7 @@ func _build_chat_commands_popup() -> void:
 		tbtn.tooltip_text = "Klicken zum Senden von Taunt #%d" % int(tid)
 		var captured_id := int(tid)
 		tbtn.pressed.connect(func() -> void:
-			_submit_cheat_code(str(captured_id))
+			cheat_dialog._submit_cheat_code(str(captured_id))
 			_chat_cmds_panel.visible = false
 			if _chat_bar_input != null:
 				_chat_bar_input.text = ""
@@ -8949,183 +8937,6 @@ func _refresh_menu_backdrops() -> void:
 
 # ---------------------------------------------------------------------------
 # Chat, Original 1997 & Modern Cheats + Taunts Modal ([Enter])
-# ---------------------------------------------------------------------------
-
-func _build_cheat_panel() -> void:
-	_cheat_panel = _make_modal_panel(410.0, 260.0)
-
-	var m := MarginContainer.new()
-	m.add_theme_constant_override("margin_left", 16)
-	m.add_theme_constant_override("margin_right", 16)
-	m.add_theme_constant_override("margin_top", 12)
-	m.add_theme_constant_override("margin_bottom", 12)
-	_cheat_panel.add_child(m)
-
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
-	m.add_child(vbox)
-
-	var title := Label.new()
-	title.text = "Chat, Original-1997 & Moderne Cheats + Taunts" if _is_touch_ui else "Chat, Original-1997 & Moderne Cheats + Taunts [Enter]"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ui_theme_provider.bind_label(title, UiThemeProviderScript.ROLE_TEXT_HEADING)
-	vbox.add_child(title)
-
-	var input_row := HBoxContainer.new()
-	input_row.add_theme_constant_override("separation", 8)
-	vbox.add_child(input_row)
-
-	_cheat_input = LineEdit.new()
-	_cheat_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_cheat_input.placeholder_text = "Code eingeben (z.B. BIGDADDY, PHOTON MAN, AGEUP, 11)..."
-	_cheat_input.text_submitted.connect(func(txt: String) -> void:
-		_submit_cheat_code(txt)
-	)
-	input_row.add_child(_cheat_input)
-
-	var send_btn := Button.new()
-	send_btn.text = "Ausführen"
-	send_btn.pressed.connect(func() -> void:
-		_submit_cheat_code(_cheat_input.text)
-	)
-	input_row.add_child(send_btn)
-
-	_cheat_status_lbl = Label.new()
-	_cheat_status_lbl.text = "Alle eingesetzten Cheats werden mit Zeitstempel im Spiel-Protokoll gespeichert!"
-	ui_theme_provider.bind_label(_cheat_status_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
-	vbox.add_child(_cheat_status_lbl)
-
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	vbox.add_child(scroll)
-
-	var inner := VBoxContainer.new()
-	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	inner.add_theme_constant_override("separation", 8)
-	scroll.add_child(inner)
-
-	var add_section := func(hdr: String, entries: Array) -> void:
-		var lbl := Label.new()
-		lbl.text = hdr
-		ui_theme_provider.bind_label(lbl, UiThemeProviderScript.ROLE_TEXT_SUBHEADING)
-		inner.add_child(lbl)
-		var g := GridContainer.new()
-		g.columns = 3 if _is_touch_ui else 4
-		g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		g.add_theme_constant_override("h_separation", 6)
-		g.add_theme_constant_override("v_separation", 6)
-		inner.add_child(g)
-		for entry in entries:
-			var code: String = str(entry[0])
-			var desc: String = str(entry[1])
-			var b := Button.new()
-			b.text = "%s\n%s" % [code, desc]
-			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			b.custom_minimum_size = Vector2(0, 44 if _is_touch_ui else 38)
-			b.pressed.connect(func() -> void:
-				_submit_cheat_code(code)
-			)
-			g.add_child(b)
-
-	add_section.call("Original AoE (1997) & Rise of Rome:", [
-		["PEPPERONI PIZZA", "+1000 Nahrung"],
-		["WOODSTOCK", "+1000 Holz"],
-		["COINAGE", "+1000 Gold"],
-		["QUARRY", "+1000 Stein"],
-		["BIGDADDY", "Raketen-Auto"],
-		["BIG MOMMA", "Weißes Raketen-Auto"],
-		["STORMBILLY", "Kampf-Mech"],
-		["POW", "Baby auf Dreirad"],
-		["PHOTON MAN", "Laser-Soldat"],
-		["E=MC2 TROOPER", "Atom-Soldat"],
-		["CONVERT THIS!", "Heiliger Franziskus"],
-		["KING ARTHUR", "Drachen-Vögel"],
-		["GRANTLINKSPENCE", "Laser-Bären"],
-		["HOYOHOYO", "Turbo-Priester"],
-		["DARK RAIN", "Super-Kompositb."],
-		["UPSIDFLINTMOBILE", "Turbo-Streitw.-B."],
-		["BLACK RIDER", "Schwarzer Reiter"],
-		["JACK BE NIMBLE", "Super-Katapult"],
-		["MEDUSA", "Dorfbewohner→Kat."],
-		["GAIA", "Tiere steuern"],
-		["STEROIDS", "Sofort-Bau/Train"],
-		["NO FOG", "Nebel AUS"],
-		["REVEAL MAP", "Karte zeigen"],
-		["BIG BERTHA", "Mega-Katapulte"],
-		["ICBM", "100-RW Ballista"],
-		["HOMERUN", "Sofort-Sieg"],
-		["DIEDIEDIE", "Sofort-Sieg"],
-	])
-
-	add_section.call("Moderne QoL- & Spaß-Cheats:", [
-		["AGEUP", "Zeitalter +"],
-		["GIFTALL", "+5000 Alles"],
-		["MAXPOP", "Bev. 200"],
-		["GODMODE", "Unsterblich"],
-		["SPAWNARMY", "Gratis-Armee"],
-		["SPEEDX4", "4x Tempo"],
-		["PEACE", "Frieden"],
-	])
-
-	add_section.call("Originale Sprach-Taunts (1–25):", [
-		["1", "Ja"],
-		["2", "Nein"],
-		["3", "Nahrung bitte!"],
-		["4", "Holz bitte!"],
-		["5", "Gold bitte!"],
-		["11", "Hahaha!"],
-		["14", "Los geht's!"],
-		["21", "Schöne Stadt!"],
-	])
-
-	var close := Button.new()
-	close.text = "Schließen" if _is_touch_ui else "Schließen [Esc]"
-	close.pressed.connect(func() -> void: _cheat_panel.visible = false)
-	vbox.add_child(close)
-
-
-func _on_cheat_panel_pressed() -> void:
-	if _cheat_panel == null:
-		return
-	var opening := not _cheat_panel.visible
-	_close_all_modals()
-	_cheat_panel.visible = opening
-	if opening and _cheat_input != null:
-		_cheat_input.text = ""
-		_cheat_input.grab_focus()
-
-
-func _submit_cheat_code(raw_code: String) -> void:
-	var trimmed := raw_code.strip_edges()
-	if trimmed.is_empty():
-		return
-	if _cheat_input != null:
-		_cheat_input.text = ""
-	if trimmed.is_valid_int():
-		var tid := int(trimmed)
-		if tid >= 1 and tid <= 25:
-			bridge.issue_send_taunt(tid)
-			audio_mgr.play_taunt(tid)
-			if _cheat_status_lbl != null:
-				_cheat_status_lbl.text = "Taunt #%d: %s" % [tid, str(TAUNT_TEXTS.get(tid, ""))]
-			return
-	var upper := trimmed.to_upper()
-	var is_cheat := KNOWN_CHEATS.has(upper) or upper.begins_with("KILL ")
-	if is_cheat:
-		bridge.issue_trigger_cheat(trimmed)
-		audio_mgr.play_sfx("CheatActivated")
-		if _cheat_status_lbl != null:
-			_cheat_status_lbl.text = "Befehl ausgeführt."
-	else:
-		bridge.issue_chat_message(trimmed)
-		_chat_last_msg_ms = Time.get_ticks_msec()
-		if _cheat_status_lbl != null:
-			_cheat_status_lbl.text = "Nachricht gesendet."
-
-
-# ---------------------------------------------------------------------------
-# Modern Settings Dialog (Audio Volumes, Theme, Auto-Farm, Intro, Main Menu)
 # ---------------------------------------------------------------------------
 
 func _build_settings_panel() -> void:
