@@ -544,8 +544,8 @@ func _start_latest_replay() -> void:
 		app.hud._pause_overlay_panel.visible = false
 	app.renderer.selected_unit_ids = []
 	app.renderer.selected_building_id = -1
-	app._cancel_build_ghost()
-	app._command_mode = ""
+	app.controls._cancel_build_ghost()
+	app.controls._command_mode = ""
 	_ensure_replay_bar()
 	_replay_paused = false
 	_replay_scrubbing = false

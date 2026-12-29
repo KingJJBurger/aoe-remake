@@ -208,8 +208,8 @@ func _update_hud(snap: Dictionary) -> void:
 				break
 	if app._paused:
 		obj_parts.append("== PAUSIERT ==")
-	if not app._command_mode.is_empty() and not app._is_touch_ui:
-		obj_parts.append("MODUS: %s (Linksklick Ziel / Rechtsklick Abbruch)" % app._command_mode.to_upper())
+	if not app.controls._command_mode.is_empty() and not app._is_touch_ui:
+		obj_parts.append("MODUS: %s (Linksklick Ziel / Rechtsklick Abbruch)" % app.controls._command_mode.to_upper())
 	if int(snap.get("speed_cheat_mult", 1)) > 1:
 		obj_parts.append("⚡ SPEEDX%d AKTIV" % int(snap.get("speed_cheat_mult", 1)))
 	if snap.get("ruins_victory_team") != null:
@@ -597,16 +597,16 @@ static func _format_unit_stat_lines(hp_val: String, atk: int, armor: int, r_armo
 func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String:
 	var tile = app.renderer.iso_to_tile_elevated(world_pos)
 	# Never leak terrain, hills, units, resources, artifacts, or buildings inside unexplored black shroud!
-	if not app._is_tile_explored(tile):
+	if not app.controls._is_tile_explored(tile):
 		return ""
 	var local_team = app._local_player_team()
-	var unit_r = app._touch_unit_hit_radius() if touch_mode else 26.0
-	var res_r = app._touch_resource_hit_radius() if touch_mode else 32.0
+	var unit_r = app.controls._touch_unit_hit_radius() if touch_mode else 26.0
+	var res_r = app.controls._touch_resource_hit_radius() if touch_mode else 32.0
 	for u in app._latest_snapshot.get("units", []):
 		var u_tx := int(floor(float(u["pos_x_milli"]) / 1000.0))
 		var u_ty := int(floor(float(u["pos_y_milli"]) / 1000.0))
 		var enemy = app._player_team(int(u["owner"])) != local_team
-		if enemy and not app._is_tile_visible(Vector2i(u_tx, u_ty)):
+		if enemy and not app.controls._is_tile_visible(Vector2i(u_tx, u_ty)):
 			continue
 		var upos = app.renderer.tile_to_iso_elevated(float(u["pos_x_milli"]) / 1000.0, float(u["pos_y_milli"]) / 1000.0)
 		if upos.distance_to(world_pos) <= unit_r:
@@ -644,7 +644,7 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 		var r_tile := Vector2i(int(rt["x"]), int(rt["y"]))
 		var sp := str(r.get("sprite", ""))
 		var r_is_hunt := bool(r.get("is_huntable", false))
-		if (r_is_hunt and not app._is_tile_visible(r_tile)) or (not r_is_hunt and not app._is_tile_explored(r_tile)):
+		if (r_is_hunt and not app.controls._is_tile_visible(r_tile)) or (not r_is_hunt and not app.controls._is_tile_explored(r_tile)):
 			continue
 		var rx := float(r.get("pos_x_milli", int(rt["x"]) * 1000 + 500)) / 1000.0
 		var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
@@ -677,7 +677,7 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 	for a in app._latest_snapshot.get("artifacts", []):
 		var ax := float(a.get("pos_x_milli", int(a["tile"]["x"]) * 1000 + 500)) / 1000.0
 		var ay := float(a.get("pos_y_milli", int(a["tile"]["y"]) * 1000 + 500)) / 1000.0
-		if not app._is_tile_explored(Vector2i(int(floor(ax)), int(floor(ay)))):
+		if not app.controls._is_tile_explored(Vector2i(int(floor(ax)), int(floor(ay)))):
 			continue
 		var apos = app.renderer.tile_to_iso_elevated(ax, ay)
 		if apos.distance_to(world_pos) <= res_r:
@@ -780,20 +780,20 @@ func _rebuild_action_panel(force: bool) -> void:
 	if app.bridge.is_replay_active():
 		ctx = "replay_observer"
 	elif not app.renderer.selected_unit_ids.is_empty():
-		var sel_art = app._selected_artifact_ids()
-		if not app._selected_villager_ids().is_empty():
+		var sel_art = app.controls._selected_artifact_ids()
+		if not app.controls._selected_villager_ids().is_empty():
 			var completed := 0
 			for b in app._latest_snapshot.get("buildings", []):
 				if int(b.owner) == app.bridge.get_local_player_id() and int(b.build_percent) == 100:
 					completed += 1
 			ctx = "villager:%s:%d:%s:%s:%d:%d:%d:%d:%d" % [str(app.renderer.selected_unit_ids), _build_page, str(me.get("age", "")), str(me.get("civ", "")), completed, my_techs.size(), int(me.get("wood", 0)), int(me.get("stone", 0)), int(me.get("gold", 0))]
-		elif not app._selected_unit_ids_of("Priest").is_empty():
+		elif not app.controls._selected_unit_ids_of("Priest").is_empty():
 			ctx = "priest:%d" % app.renderer.selected_unit_ids.size()
-		elif not app._selected_unit_ids_of("TransportShip").is_empty():
+		elif not app.controls._selected_unit_ids_of("TransportShip").is_empty():
 			ctx = "transport:%d" % app.renderer.selected_unit_ids.size()
-		elif not app._selected_unit_ids_of("TradeBoat").is_empty():
+		elif not app.controls._selected_unit_ids_of("TradeBoat").is_empty():
 			var tr_res := "Wood"
-			var tr_ids = app._selected_unit_ids_of("TradeBoat")
+			var tr_ids = app.controls._selected_unit_ids_of("TradeBoat")
 			for u in app._latest_snapshot.get("units", []):
 				if int(u["id"]) == tr_ids[0]:
 					tr_res = str(u.get("trade_resource", "Wood"))
@@ -906,7 +906,7 @@ func _rebuild_action_panel(force: bool) -> void:
 					return
 				if click_can:
 					app.audio_mgr.play_sfx("UiClick")
-					app._begin_build_ghost(idx, fp)
+					app.controls._begin_build_ghost(idx, fp)
 				else:
 					app.audio_mgr.play_sfx("UiError")
 					_show_toast(disp_tip)
@@ -914,24 +914,24 @@ func _rebuild_action_panel(force: bool) -> void:
 			app.action_grid.add_child(btn)
 		if app._is_touch_ui:
 			_add_action_button("Stopp", func() -> void: app.bridge.issue_stop_units(packed_sel), "cmd_stop")
-			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= app._delete_confirm_until_ms else "Löschen"
-			_add_action_button(del_txt, func() -> void: app._trigger_delete_selected_with_confirm(), "cmd_delete")
+			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= app.controls._delete_confirm_until_ms else "Löschen"
+			_add_action_button(del_txt, func() -> void: app.controls._trigger_delete_selected_with_confirm(), "cmd_delete")
 	elif ctx.begins_with("priest:"):
 		app.selection_label.text = "Priester (%d)" % app.renderer.selected_unit_ids.size()
 		app.hint_label.text = "Tippe verwundeten Freund = Heilen | Feind = Bekehren" if app._is_touch_ui else "Rechtsklick Freund = Heilen | Feind = Bekehren (Wololo!)"
 		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: app.bridge.issue_stop_units(packed_sel), "cmd_stop")
-		_add_action_button(_format_action_label("Patrouille [P]"), func() -> void: app._command_mode = "patrol", "cmd_patrol")
+		_add_action_button(_format_action_label("Patrouille [P]"), func() -> void: app.controls._command_mode = "patrol", "cmd_patrol")
 		if app._is_touch_ui:
-			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= app._delete_confirm_until_ms else "Löschen"
-			_add_action_button(del_txt, func() -> void: app._trigger_delete_selected_with_confirm(), "cmd_delete")
+			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= app.controls._delete_confirm_until_ms else "Löschen"
+			_add_action_button(del_txt, func() -> void: app.controls._trigger_delete_selected_with_confirm(), "cmd_delete")
 	elif ctx.begins_with("transport:"):
 		app.selection_label.text = "Transportschiff (%d)" % app.renderer.selected_unit_ids.size()
 		app.hint_label.text = "Landeinheit wählen & Schiff antippen zum Einsteigen | 'Ausladen' für Küste" if app._is_touch_ui else "Landeinheiten rechtsklicken auf Schiff | 'Ausladen' für Küste"
-		_add_action_button("Truppen\nausladen", func() -> void: app._command_mode = "unload", "cmd_unload")
+		_add_action_button("Truppen\nausladen", func() -> void: app.controls._command_mode = "unload", "cmd_unload")
 		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: app.bridge.issue_stop_units(packed_sel), "cmd_stop")
 		if app._is_touch_ui:
-			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= app._delete_confirm_until_ms else "Löschen"
-			_add_action_button(del_txt, func() -> void: app._trigger_delete_selected_with_confirm(), "cmd_delete")
+			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= app.controls._delete_confirm_until_ms else "Löschen"
+			_add_action_button(del_txt, func() -> void: app.controls._trigger_delete_selected_with_confirm(), "cmd_delete")
 	elif ctx.begins_with("trader:"):
 		var tr_cur := ctx.split(":")[2] if ctx.split(":").size() > 2 else "Wood"
 		app.selection_label.text = "Handelsboot (%d)" % app.renderer.selected_unit_ids.size()
@@ -947,8 +947,8 @@ func _rebuild_action_panel(force: bool) -> void:
 			_rebuild_action_panel(true), "res_stone", "20 Stein gegen Gold am Zielhafen tauschen (Original 1997)")
 		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: app.bridge.issue_stop_units(packed_sel), "cmd_stop")
 		if app._is_touch_ui:
-			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= app._delete_confirm_until_ms else "Löschen"
-			_add_action_button(del_txt, func() -> void: app._trigger_delete_selected_with_confirm(), "cmd_delete")
+			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= app.controls._delete_confirm_until_ms else "Löschen"
+			_add_action_button(del_txt, func() -> void: app.controls._trigger_delete_selected_with_confirm(), "cmd_delete")
 	elif ctx.begins_with("artifact:"):
 		app.selection_label.text = "Antikes Artefakt (%d)" % app.renderer.selected_unit_ids.size()
 		app.hint_label.text = "Tippe Ziel zum Rollen | Tippe eigenes Transportschiff zum Verschiffen!" if app._is_touch_ui else "Rechtsklick: Rollen auf Rädern | Rechtsklick auf Transportschiff: Verschiffen"
@@ -956,16 +956,16 @@ func _rebuild_action_panel(force: bool) -> void:
 	elif ctx.begins_with("military:"):
 		app.selection_label.text = "Militär / Flotte (%d)" % app.renderer.selected_unit_ids.size()
 		app.hint_label.text = "Tippe Boden = Marsch | Feind = Angriff | Doppel-Tippen = Alle" if app._is_touch_ui else "[A] Angriff-Marsch | [P] Patrouille | [S] Stopp | [Strg+1..9] Gruppe"
-		_add_action_button(_format_action_label("Angriff [A]"), func() -> void: app._command_mode = "attack_move", "cmd_attack", "Angriffs-Marsch: greift Gegner auf dem Weg automatisch an")
-		_add_action_button(_format_action_label("Patrouille [P]"), func() -> void: app._command_mode = "patrol", "cmd_patrol", "Patrouille zwischen Startpunkt und Zielpunkt")
+		_add_action_button(_format_action_label("Angriff [A]"), func() -> void: app.controls._command_mode = "attack_move", "cmd_attack", "Angriffs-Marsch: greift Gegner auf dem Weg automatisch an")
+		_add_action_button(_format_action_label("Patrouille [P]"), func() -> void: app.controls._command_mode = "patrol", "cmd_patrol", "Patrouille zwischen Startpunkt und Zielpunkt")
 		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: app.bridge.issue_stop_units(packed_sel), "cmd_stop")
 		_add_action_button("Aggressiv", func() -> void: app.bridge.issue_set_stance(packed_sel, 0), "stat_attack", "Haltung: Aggressiv (verfolgt Feinde in Sichtweite)")
 		_add_action_button("Defensiv", func() -> void: app.bridge.issue_set_stance(packed_sel, 1), "stat_shield", "Haltung: Defensiv (verteidigt nahe Umgebung)")
 		_add_action_button("Standhaft", func() -> void: app.bridge.issue_set_stance(packed_sel, 2), "stat_armor", "Haltung: Standhaft (hält Position)")
 		_add_action_button("Kein Angr.", func() -> void: app.bridge.issue_set_stance(packed_sel, 3), "cmd_stop", "Haltung: Kein automatischer Angriff")
 		if app._is_touch_ui:
-			var del_txt := "Sicher?\nAuflösen" if Time.get_ticks_msec() <= app._delete_confirm_until_ms else "Auflösen"
-			_add_action_button(del_txt, func() -> void: app._trigger_delete_selected_with_confirm(), "cmd_delete")
+			var del_txt := "Sicher?\nAuflösen" if Time.get_ticks_msec() <= app.controls._delete_confirm_until_ms else "Auflösen"
+			_add_action_button(del_txt, func() -> void: app.controls._trigger_delete_selected_with_confirm(), "cmd_delete")
 	elif ctx.begins_with("building:") and not selected_b.is_empty():
 		var bkind := str(selected_b["kind"])
 		var bid := int(selected_b["id"])
@@ -977,8 +977,8 @@ func _rebuild_action_panel(force: bool) -> void:
 		if bpct < 100:
 			app.hint_label.text = "Im Bau — weitere Dorfbewohner beschleunigen den Bau."
 			if app._is_touch_ui:
-				var del_txt := "Sicher?\nAbreißen" if Time.get_ticks_msec() <= app._delete_confirm_until_ms else "Abreißen"
-				_add_action_button(del_txt, func() -> void: app._trigger_delete_selected_with_confirm(), "cmd_delete")
+				var del_txt := "Sicher?\nAbreißen" if Time.get_ticks_msec() <= app.controls._delete_confirm_until_ms else "Abreißen"
+				_add_action_button(del_txt, func() -> void: app.controls._trigger_delete_selected_with_confirm(), "cmd_delete")
 			_sync_action_grid_columns()
 			_refresh_selection_portrait()
 			return
@@ -1028,9 +1028,9 @@ func _rebuild_action_panel(force: bool) -> void:
 			_add_action_button("%dG→100H" % purchase, func() -> void: app.bridge.issue_market_trade(2, 1, 100), "trade_gold_wood", "100 Holz für %d Gold kaufen" % purchase)
 		if app._is_touch_ui:
 			if bkind in ["TownCenter", "Barracks", "ArcheryRange", "Stable", "Dock", "Academy", "Temple", "SiegeWorkshop"]:
-				_add_action_button("Sammelpunkt", func() -> void: app._command_mode = "rally", "cmd_rally")
-			var del_b_txt := "Sicher?\nAbreißen" if Time.get_ticks_msec() <= app._delete_confirm_until_ms else "Abreißen"
-			_add_action_button(del_b_txt, func() -> void: app._trigger_delete_selected_with_confirm(), "cmd_delete")
+				_add_action_button("Sammelpunkt", func() -> void: app.controls._command_mode = "rally", "cmd_rally")
+			var del_b_txt := "Sicher?\nAbreißen" if Time.get_ticks_msec() <= app.controls._delete_confirm_until_ms else "Abreißen"
+			_add_action_button(del_b_txt, func() -> void: app.controls._trigger_delete_selected_with_confirm(), "cmd_delete")
 	else:
 		if app._is_touch_ui:
 			app.selection_label.text = "Touch-Steuerung aktiv"
@@ -1479,7 +1479,7 @@ func _add_action_button(label: String, callback: Callable, icon_key: String = ""
 
 
 func _on_idle_pressed() -> void:
-	app._select_next_idle_villager()
+	app.controls._select_next_idle_villager()
 
 
 func _on_speed_pressed() -> void:
@@ -3443,4 +3443,4 @@ func _apply_hud_zoom() -> void:
 	_update_score_overlay()
 
 	# Scale Mouse Cursors cleanly with HUD zoom!
-	app._apply_custom_cursors()
+	app.controls._apply_custom_cursors()

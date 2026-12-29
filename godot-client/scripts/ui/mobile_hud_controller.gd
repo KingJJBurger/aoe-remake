@@ -58,9 +58,9 @@ func _handle_android_back_button() -> void:
 		app._close_all_modals()
 		return
 	if app._app_screen == app.AppScreen.IN_GAME:
-		if app.renderer.build_ghost_kind >= 0 or not app._command_mode.is_empty():
-			app._cancel_build_ghost()
-			app._command_mode = ""
+		if app.renderer.build_ghost_kind >= 0 or not app.controls._command_mode.is_empty():
+			app.controls._cancel_build_ghost()
+			app.controls._command_mode = ""
 			_update_touch_controls_ui()
 			return
 		if not app.renderer.selected_unit_ids.is_empty() or app.renderer.selected_building_id >= 0:
@@ -297,9 +297,9 @@ func _build_mobile_ui() -> void:
 	_box_select_btn.custom_minimum_size = Vector2(148, 56)
 	_box_select_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_box_select_btn.pressed.connect(func() -> void:
-		app._touch_box_mode = not app._touch_box_mode
+		app.controls._touch_box_mode = not app.controls._touch_box_mode
 		app.audio_mgr.play_sfx("UiClick")
-		if app._touch_box_mode:
+		if app.controls._touch_box_mode:
 			_show_touch_toast("Rahmen-Auswahl aktiv: Ziehe über Einheiten")
 		_update_touch_controls_ui()
 	)
@@ -330,10 +330,10 @@ func _build_mobile_ui() -> void:
 	_deselect_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_deselect_btn.visible = false
 	_deselect_btn.pressed.connect(func() -> void:
-		app._cancel_build_ghost()
-		app._command_mode = ""
-		app._touch_box_mode = false
-		app._delete_confirm_until_ms = 0
+		app.controls._cancel_build_ghost()
+		app.controls._command_mode = ""
+		app.controls._touch_box_mode = false
+		app.controls._delete_confirm_until_ms = 0
 		app.renderer.selected_unit_ids = []
 		app.renderer.selected_building_id = -1
 		app.audio_mgr.play_sfx("UiClick")
@@ -361,7 +361,7 @@ func _build_mobile_ui() -> void:
 	_touch_confirm_ok_btn.custom_minimum_size = Vector2(130, 52)
 	_touch_confirm_ok_btn.add_theme_stylebox_override("normal", _mobile_btn_style_ok)
 	_touch_confirm_ok_btn.pressed.connect(func() -> void:
-		app._confirm_build_placement(true)
+		app.controls._confirm_build_placement(true)
 		_update_touch_controls_ui()
 	)
 	c_hbox.add_child(_touch_confirm_ok_btn)
@@ -371,8 +371,8 @@ func _build_mobile_ui() -> void:
 	c_cancel_btn.custom_minimum_size = Vector2(130, 52)
 	c_cancel_btn.add_theme_stylebox_override("normal", _mobile_btn_style_danger)
 	c_cancel_btn.pressed.connect(func() -> void:
-		app._cancel_build_ghost()
-		app._command_mode = ""
+		app.controls._cancel_build_ghost()
+		app.controls._command_mode = ""
 		app.audio_mgr.play_sfx("UiClick")
 		_update_touch_controls_ui()
 	)
@@ -636,13 +636,13 @@ func _update_touch_controls_ui() -> void:
 	if not app._is_touch_ui:
 		return
 	if _box_select_btn != null:
-		_box_select_btn.text = "Rahmen: AN" if app._touch_box_mode else "Rahmen"
-		var box_style := _mobile_btn_style_active if app._touch_box_mode else _mobile_btn_style_normal
+		_box_select_btn.text = "Rahmen: AN" if app.controls._touch_box_mode else "Rahmen"
+		var box_style := _mobile_btn_style_active if app.controls._touch_box_mode else _mobile_btn_style_normal
 		if _box_select_btn.get_theme_stylebox("normal") != box_style:
 			_box_select_btn.add_theme_stylebox_override("normal", box_style)
 			_box_select_btn.add_theme_color_override("font_color", Color(1.0, 0.95, 0.81))
 
-	var has_active = (not app.renderer.selected_unit_ids.is_empty()) or (app.renderer.selected_building_id >= 0) or (app.renderer.build_ghost_kind >= 0) or (not app._command_mode.is_empty()) or app._touch_box_mode
+	var has_active = (not app.renderer.selected_unit_ids.is_empty()) or (app.renderer.selected_building_id >= 0) or (app.renderer.build_ghost_kind >= 0) or (not app.controls._command_mode.is_empty()) or app.controls._touch_box_mode
 	if _deselect_btn != null:
 		_deselect_btn.visible = has_active
 
@@ -652,11 +652,11 @@ func _update_touch_controls_ui() -> void:
 			_touch_confirm_ok_btn.visible = true
 			_touch_confirm_ok_btn.disabled = not app.renderer.build_ghost_valid
 			_touch_confirm_lbl.text = "Bauplatz OK — Tippe Bauen" if app.renderer.build_ghost_valid else "Ungültig — Anderen Platz tippen"
-		elif not app._command_mode.is_empty():
+		elif not app.controls._command_mode.is_empty():
 			_touch_confirm_bar.visible = true
 			_touch_confirm_ok_btn.visible = false
-			var mode_txt = app._command_mode.to_upper()
-			match app._command_mode:
+			var mode_txt = app.controls._command_mode.to_upper()
+			match app.controls._command_mode:
 				"attack_move": mode_txt = "ANGRIFF-MARSCH"
 				"patrol": mode_txt = "PATROUILLE"
 				"unload": mode_txt = "AUSLADEN"
