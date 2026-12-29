@@ -8,6 +8,8 @@ mod replay_save;
 mod assets_zip;
 mod production;
 
+mod snapshot;
+
 use assets_zip::ZipExtractState;
 
 use skirmish::SkirmishSetupJson;
@@ -542,48 +544,37 @@ impl AoeGameBridge {
 
     #[func]
     fn has_active_world(&self) -> bool {
-        self.world.is_some()
+        self.has_active_world_impl()
     }
 
     #[func]
     fn get_local_player_id(&self) -> i32 {
-        i32::from(self.local_player_id)
+        self.get_local_player_id_impl()
     }
 
     #[func]
     fn get_map_width(&self) -> i32 {
-        self.world.as_ref().map_or(0, |w| i32::from(w.map.width))
+        self.get_map_width_impl()
     }
 
     #[func]
     fn get_map_height(&self) -> i32 {
-        self.world.as_ref().map_or(0, |w| i32::from(w.map.height))
+        self.get_map_height_impl()
     }
 
     #[func]
     fn get_map_tiles(&self) -> PackedByteArray {
-        match &self.world {
-            Some(w) => {
-                let bytes: Vec<u8> = w.map.tiles.iter().map(|t| *t as u8).collect();
-                PackedByteArray::from(bytes.as_slice())
-            }
-            None => PackedByteArray::new(),
-        }
+        self.get_map_tiles_impl()
     }
 
     #[func]
     fn get_map_elevation(&self) -> PackedByteArray {
-        match &self.world {
-            Some(w) => PackedByteArray::from(w.map.elevation.as_slice()),
-            None => PackedByteArray::new(),
-        }
+        self.get_map_elevation_impl()
     }
 
     #[func]
     fn get_tile_elevation(&self, x: i32, y: i32) -> i32 {
-        self.world
-            .as_ref()
-            .map_or(0, |w| i32::from(w.map.elevation_at(TileCoord::new(x, y))))
+        self.get_tile_elevation_impl(x, y)
     }
 
     #[func]
@@ -674,154 +665,46 @@ impl AoeGameBridge {
 
     #[func]
     fn get_match_summary_json(&self) -> GString {
-        match &self.world {
-            Some(w) => {
-                let summary = w.match_summary();
-                GString::from(&serde_json::to_string(&summary).unwrap_or_default())
-            }
-            None => GString::new(),
-        }
+        self.get_match_summary_json_impl()
     }
 
     #[func]
     fn get_fog_of_war(&self) -> PackedByteArray {
-        match &self.world {
-            Some(w) if self.replay_mode => {
-                let len = usize::from(w.map.width) * usize::from(w.map.height);
-                PackedByteArray::from(vec![2u8; len].as_slice())
-            }
-            Some(w) => PackedByteArray::from(w.fog_for_player(self.local_player_id)),
-            None => PackedByteArray::new(),
-        }
+        self.get_fog_of_war_impl()
     }
 
     #[func]
     fn get_sim_tick(&self) -> i64 {
-        self.world.as_ref().map_or(-1, |w| w.tick as i64)
+        self.get_sim_tick_impl()
     }
 
     #[func]
     fn get_render_snapshot_json(&self) -> GString {
-        match &self.world {
-            Some(w) => {
-                let viewer = if self.replay_mode {
-                    None
-                } else {
-                    Some(self.local_player_id)
-                };
-                let snap = w.render_snapshot_for(viewer);
-                let json = serde_json::to_string(&snap).unwrap_or_default();
-                GString::from(&json)
-            }
-            None => GString::new(),
-        }
+        self.get_render_snapshot_json_impl()
     }
 
     /// High-performance split snapshot: excludes static trees/mines/berries & cliffs
     /// (which rarely change) so per-tick JSON serialization/parsing drops by ~95% on large maps!
     #[func]
     fn get_dynamic_snapshot_json(&self) -> GString {
-        match &self.world {
-            Some(w) => {
-                let viewer = if self.replay_mode {
-                    None
-                } else {
-                    Some(self.local_player_id)
-                };
-                let mut snap = w.render_snapshot_for(viewer);
-                snap.resources.retain(|r| {
-                    r.is_huntable
-                        || matches!(
-                            r.sprite,
-                            SpriteId::ResourceWhale
-                                | SpriteId::ResourceFish
-                                | SpriteId::ResourceFarmPlot
-                        )
-                });
-                snap.cliffs.clear();
-                let json = serde_json::to_string(&snap).unwrap_or_default();
-                GString::from(&json)
-            }
-            None => GString::new(),
-        }
+        self.get_dynamic_snapshot_json_impl()
     }
 
     /// Fast O(N) Rust signature over static resources + cliffs (fog masking happens client-side,
     /// so scouting new tiles NEVER triggers expensive multi-megabyte JSON re-serializations!).
     #[func]
     fn get_static_world_signature(&self) -> i64 {
-        let Some(w) = &self.world else {
-            return -1;
-        };
-        let mut h: u64 = 0xcbf29ce484222325;
-        let mut count: u64 = 0;
-        for r in w.resources.values() {
-            if r.is_huntable
-                || matches!(
-                    r.sprite,
-                    SpriteId::ResourceWhale | SpriteId::ResourceFish | SpriteId::ResourceFarmPlot
-                )
-            {
-                continue;
-            }
-            count += 1;
-            let key = (u64::from(r.id) << 16) | u64::from(r.sprite as u16);
-            h ^= key;
-            h = h.wrapping_mul(0x100000001b3);
-        }
-        h ^= (count << 32) ^ (w.map.cliffs.len() as u64);
-        (h & 0x7FFF_FFFF_FFFF_FFFF) as i64
+        self.get_static_world_signature_impl()
     }
 
     #[func]
     fn get_static_world_json(&self) -> GString {
-        let Some(w) = &self.world else {
-            return GString::new();
-        };
-        let static_res: Vec<_> = w
-            .resources
-            .values()
-            .filter(|r| {
-                !r.is_huntable
-                    && !matches!(
-                        r.sprite,
-                        SpriteId::ResourceWhale
-                            | SpriteId::ResourceFish
-                            | SpriteId::ResourceFarmPlot
-                    )
-            })
-            .map(|r| {
-                serde_json::json!({
-                    "id": r.id,
-                    "kind": r.kind,
-                    "sprite": r.sprite,
-                    "tile": r.tile,
-                    "pos_x_milli": r.pos.x.raw(),
-                    "pos_y_milli": r.pos.y.raw(),
-                    "remaining": r.remaining,
-                    "is_huntable": false,
-                    "alive": false,
-                })
-            })
-            .collect();
-        let payload = serde_json::json!({
-            "resources": static_res,
-            "cliffs": w.map.cliffs,
-        });
-        GString::from(&payload.to_string())
+        self.get_static_world_json_impl()
     }
 
     #[func]
     fn get_resource_remaining(&self, resource_id: i32) -> i32 {
-        let Some(w) = &self.world else {
-            return -1;
-        };
-        if resource_id < 0 {
-            return -1;
-        }
-        w.resources
-            .get(&(resource_id as u32))
-            .map_or(-1, |r| r.remaining as i32)
+        self.get_resource_remaining_impl(resource_id)
     }
 
     #[func]
