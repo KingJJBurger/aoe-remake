@@ -535,7 +535,7 @@ func _poll_assets_import(delta: float) -> void:
 		_assets_import_spin_idx = (_assets_import_spin_idx + 1) % SPIN_FRAMES.size()
 	var sp := SPIN_FRAMES[_assets_import_spin_idx]
 	var elapsed_s := int((Time.get_ticks_msec() - _assets_import_started_ms) / 1000)
-	var time_s = app._format_replay_time(elapsed_s)
+	var time_s = app.results._format_replay_time(elapsed_s)
 
 	# 1. Live LAN-URL HTTP Download progress
 	if _assets_import_downloading and _assets_import_http != null:

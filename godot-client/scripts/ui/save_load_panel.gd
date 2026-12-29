@@ -94,7 +94,7 @@ func _build_save_load_panel() -> void:
 		var p_save = app.SAVES_DIR + "/" + nm + ".aoesave"
 		if app.bridge.load_local_game(ProjectSettings.globalize_path(p_save)):
 			app._paused = false
-			app._summary_shown_for_match = false
+			app.results._summary_shown_for_match = false
 			app._last_seen_turn = -1
 			app._last_fetched_tick = -1
 			app._force_snapshot_refresh = true
