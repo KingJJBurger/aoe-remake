@@ -159,10 +159,10 @@ func _refresh_tech_tree_panel() -> void:
 
 	var c_title := Color(0.06, 0.03, 0.01) if orig else Color(0.97, 0.93, 0.84)
 	var c_sub := Color(0.32, 0.22, 0.10) if orig else Color(0.75, 0.72, 0.64)
-	var c_ok := UiThemeManagerScript.status_ok_color(orig, app._colorblind_mode)
+	var c_ok := UiThemeManagerScript.status_ok_color(orig, app.settings._colorblind_mode)
 	var c_lock := Color(0.45, 0.36, 0.25) if orig else Color(0.62, 0.58, 0.52)
 	var c_card_ok_bg := Color(0.96, 0.92, 0.82, 0.98) if orig else Color(0.14, 0.12, 0.09, 0.96)
-	var c_card_done_bg := (Color(0.84, 0.91, 0.98, 0.98) if app._colorblind_mode else Color(0.86, 0.95, 0.84, 0.98)) if orig else (Color(0.08, 0.20, 0.30, 0.96) if app._colorblind_mode else Color(0.10, 0.22, 0.13, 0.96))
+	var c_card_done_bg := (Color(0.84, 0.91, 0.98, 0.98) if app.settings._colorblind_mode else Color(0.86, 0.95, 0.84, 0.98)) if orig else (Color(0.08, 0.20, 0.30, 0.96) if app.settings._colorblind_mode else Color(0.10, 0.22, 0.13, 0.96))
 	var c_card_lock_bg := Color(0.84, 0.78, 0.66, 0.88) if orig else Color(0.09, 0.085, 0.075, 0.88)
 	var c_bd_norm := Color(0.48, 0.34, 0.16, 0.95) if orig else Color(0.56, 0.45, 0.24, 0.90)
 
@@ -172,7 +172,7 @@ func _refresh_tech_tree_panel() -> void:
 	var rest_parsed = JSON.parse_string(rest_raw) if not rest_raw.is_empty() else {}
 	var locked_techs: Array = rest_parsed.get("locked_techs", []) if (rest_parsed is Dictionary) else []
 	var locked_units: Array = rest_parsed.get("locked_units", []) if (rest_parsed is Dictionary) else []
-	var c_civ_lock := Color(0.82, 0.42, 0.05) if app._colorblind_mode else Color(0.76, 0.14, 0.14)
+	var c_civ_lock := Color(0.82, 0.42, 0.05) if app.settings._colorblind_mode else Color(0.76, 0.14, 0.14)
 	var tt_mode_note := " · Alle Techs aktiv" if full_tt else (" · %d Ziv-Sperren" % (locked_techs.size() + locked_units.size()))
 	var z = app._effective_hud_zoom()
 	if _tech_title_lbl != null:

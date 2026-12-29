@@ -690,12 +690,12 @@ func _refresh_summary_panel() -> void:
 
 	if bool(app._latest_snapshot.get("finished", false)):
 		_summary_header_lbl.text = "★  SIEG! DEIN IMPERIUM HERRSCHT!  ★" if local_won else "NIEDERLAGE — ZUSAMMENFASSUNG"
-		var c_win := UiThemeManagerScript.status_ok_color(orig_s, app._colorblind_mode)
-		var c_lose := UiThemeManagerScript.status_danger_color(orig_s, app._colorblind_mode)
+		var c_win := UiThemeManagerScript.status_ok_color(orig_s, app.settings._colorblind_mode)
+		var c_lose := UiThemeManagerScript.status_danger_color(orig_s, app.settings._colorblind_mode)
 		_summary_header_lbl.add_theme_color_override("font_color", c_win if local_won else c_lose)
 	elif local_defeated:
 		_summary_header_lbl.text = "AUFGEGEBEN — GEFECHTS-ZUSAMMENFASSUNG"
-		_summary_header_lbl.add_theme_color_override("font_color", UiThemeManagerScript.status_danger_color(orig_s, app._colorblind_mode))
+		_summary_header_lbl.add_theme_color_override("font_color", UiThemeManagerScript.status_danger_color(orig_s, app.settings._colorblind_mode))
 	else:
 		_summary_header_lbl.text = "ZWISCHENSTAND & GEFECHTS-STATISTIK"
 		_summary_header_lbl.add_theme_color_override("font_color", Color(0.28, 0.14, 0.02) if orig_s else Color(0.98, 0.85, 0.44))
@@ -710,7 +710,7 @@ func _refresh_summary_panel() -> void:
 	var row_a := Color(0.96, 0.91, 0.80, 1.0) if orig_s else Color(0.11, 0.10, 0.08, 1.0)
 	var row_b := Color(0.90, 0.84, 0.71, 1.0) if orig_s else Color(0.15, 0.13, 0.10, 1.0)
 	var row_fg := Color(0.08, 0.04, 0.01, 1.0) if orig_s else Color(0.95, 0.92, 0.84, 1.0)
-	var c_fair := UiThemeManagerScript.status_ok_color(orig_s, app._colorblind_mode)
+	var c_fair := UiThemeManagerScript.status_ok_color(orig_s, app.settings._colorblind_mode)
 	var c_warn := Color(0.64, 0.24, 0.02, 1.0) if orig_s else Color(1.0, 0.72, 0.32, 1.0)
 
 	var headers := [

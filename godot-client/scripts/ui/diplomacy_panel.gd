@@ -74,10 +74,10 @@ func _refresh_diplomacy_panel() -> void:
 
 		if pid != local_pid and not bool(p["defeated"]):
 			var cur_st := str(my_diplo.get(str(pid), "Enemy"))
-			var ally_bg := Color(0.10, 0.34, 0.62, 0.98) if app._colorblind_mode else Color(0.14, 0.44, 0.20, 0.98)
-			var ally_bd := Color(0.38, 0.80, 1.0, 1.0) if app._colorblind_mode else Color(0.45, 0.96, 0.52, 1.0)
-			var enemy_bg := Color(0.64, 0.30, 0.04, 0.98) if app._colorblind_mode else Color(0.50, 0.14, 0.14, 0.98)
-			var enemy_bd := Color(1.0, 0.68, 0.20, 1.0) if app._colorblind_mode else Color(1.0, 0.42, 0.38, 1.0)
+			var ally_bg := Color(0.10, 0.34, 0.62, 0.98) if app.settings._colorblind_mode else Color(0.14, 0.44, 0.20, 0.98)
+			var ally_bd := Color(0.38, 0.80, 1.0, 1.0) if app.settings._colorblind_mode else Color(0.45, 0.96, 0.52, 1.0)
+			var enemy_bg := Color(0.64, 0.30, 0.04, 0.98) if app.settings._colorblind_mode else Color(0.50, 0.14, 0.14, 0.98)
+			var enemy_bd := Color(1.0, 0.68, 0.20, 1.0) if app.settings._colorblind_mode else Color(1.0, 0.42, 0.38, 1.0)
 			var st_defs := [
 				[0, "Verbündet", ally_bg, ally_bd],
 				[1, "Neutral", Color(0.46, 0.34, 0.10, 0.98), Color(0.98, 0.80, 0.34, 1.0)],
