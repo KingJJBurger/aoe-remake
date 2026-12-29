@@ -10,9 +10,11 @@ extends Node2D
 
 const AssetsImporterPanelScript := preload("res://scripts/ui/assets_importer_panel.gd")
 const PasswordPanelScript := preload("res://scripts/ui/password_panel.gd")
+const SaveLoadPanelScript := preload("res://scripts/ui/save_load_panel.gd")
 
 var assets_importer := AssetsImporterPanelScript.new(self)
 var password_dialog := PasswordPanelScript.new(self)
+var saves := SaveLoadPanelScript.new(self)
 
 @onready var bridge: AoeGameBridge = $AoeGameBridge
 @onready var camera: CameraController = $Camera2D
@@ -289,11 +291,6 @@ var _ambient_sound_timer: float = 4.0
 var _playtime_accum: float = 0.0
 var _offline_playtime_accum: float = 0.0
 var _offline_profile: Dictionary = {}
-var _save_panel: PanelContainer
-var _save_list: ItemList
-var _save_name_input: LineEdit
-var _save_status_lbl: Label
-var _save_files: Array[String] = []
 var _history_panel: PanelContainer
 var _history_list: ItemList
 var _history_detail_rtl: RichTextLabel
@@ -434,8 +431,6 @@ var _keybind_buttons: Dictionary = {}
 var _rebinding_action: String = ""
 var _resign_confirm_panel: PanelContainer
 var _resign_confirm_is_mp: bool = false
-var _save_load_btn: Button
-var _save_save_btn: Button
 var _custom_cursor_mode: String = ""
 # GitHub Update Checker & Updater state
 var _update_http: HTTPRequest
@@ -775,7 +770,7 @@ func _ready() -> void:
 	_build_settings_panel()
 	_build_summary_panel()
 	_build_multiplayer_panel()
-	_build_save_load_panel()
+	saves._build_save_load_panel()
 	_build_history_panel()
 	password_dialog._build_password_panel()
 	assets_importer._build_assets_import_panel()
@@ -1104,7 +1099,7 @@ func _close_all_modals() -> void:
 	if _chat_bar_panel != null: _chat_bar_panel.visible = false
 	if _chat_cmds_panel != null: _chat_cmds_panel.visible = false
 	if _theme_quick_panel != null: _theme_quick_panel.visible = false
-	if _save_panel != null: _save_panel.visible = false
+	if saves._save_panel != null: saves._save_panel.visible = false
 	if _history_panel != null: _history_panel.visible = false
 	if assets_importer._assets_import_panel != null and not assets_importer._assets_import_active and not assets_importer._assets_import_downloading:
 		assets_importer._assets_import_panel.visible = false
@@ -1696,7 +1691,7 @@ func _any_modal_open() -> bool:
 	var cheat_open := _cheat_panel != null and _cheat_panel.visible
 	var settings_open := _settings_panel != null and _settings_panel.visible
 	var summary_open := _summary_panel != null and _summary_panel.visible
-	var save_open := _save_panel != null and _save_panel.visible
+	var save_open := saves._save_panel != null and saves._save_panel.visible
 	var hist_open := _history_panel != null and _history_panel.visible
 	var pwd_open := password_dialog._pwd_panel != null and password_dialog._pwd_panel.visible
 	var imp_open := assets_importer._assets_import_panel != null and assets_importer._assets_import_panel.visible
@@ -6528,7 +6523,7 @@ func _build_mobile_ui() -> void:
 	)
 	add_menu_btn.call("Spiel speichern", func() -> void:
 		_mobile_menu_panel.visible = false
-		_open_save_load_panel(true)
+		saves._open_save_load_panel(true)
 	)
 	add_menu_btn.call("Verlauf & Statistiken", func() -> void:
 		_mobile_menu_panel.visible = false
@@ -6891,7 +6886,7 @@ func _apply_responsive_layout() -> void:
 	# Responsive Modals sized inside Safe Area
 	var mod_hw := minf(safe_w * 0.45, 480.0)
 	var mod_hh := minf(safe_h * 0.44, 320.0)
-	for modal in [_setup_panel, _diplo_panel, _tech_panel, _cheat_panel, _settings_panel, _summary_panel, mp_panel, _save_panel, _history_panel, password_dialog._pwd_panel, assets_importer._assets_import_panel, _mobile_menu_panel]:
+	for modal in [_setup_panel, _diplo_panel, _tech_panel, _cheat_panel, _settings_panel, _summary_panel, mp_panel, saves._save_panel, _history_panel, password_dialog._pwd_panel, assets_importer._assets_import_panel, _mobile_menu_panel]:
 		if modal != null:
 			modal.anchor_left = 0.5
 			modal.anchor_right = 0.5
@@ -8757,7 +8752,7 @@ func _build_main_menu_screen() -> void:
 	_menu_load_btn.custom_minimum_size = Vector2(340, 50 if _is_touch_ui else 48)
 	_menu_load_btn.pressed.connect(func() -> void:
 		audio_mgr.play_sfx("UiClick")
-		_open_save_load_panel(false)
+		saves._open_save_load_panel(false)
 	)
 	util_row.add_child(_menu_load_btn)
 
@@ -9661,7 +9656,7 @@ func _build_settings_panel() -> void:
 	var sp_save_b := Button.new()
 	sp_save_b.text = "Speichern"
 	sp_save_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sp_save_b.pressed.connect(func() -> void: _open_save_load_panel(true))
+	sp_save_b.pressed.connect(func() -> void: saves._open_save_load_panel(true))
 	_settings_sp_box.add_child(sp_save_b)
 	var sp_new_b := Button.new()
 	sp_new_b.text = "Neues Gefecht"
@@ -10761,153 +10756,6 @@ func _show_toast(msg: String) -> void:
 	_sync_desktop_toast_layout()
 	_desktop_toast_panel.visible = true
 	_desktop_toast_until_ms = Time.get_ticks_msec() + 3600
-
-
-func _build_save_load_panel() -> void:
-	_save_panel = _make_modal_panel(300.0, 225.0)
-	var m := MarginContainer.new()
-	m.add_theme_constant_override("margin_left", 16)
-	m.add_theme_constant_override("margin_right", 16)
-	m.add_theme_constant_override("margin_top", 12)
-	m.add_theme_constant_override("margin_bottom", 12)
-	_save_panel.add_child(m)
-
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
-	m.add_child(v)
-
-	var t := Label.new()
-	t.text = "Lokales Spiel speichern / laden"
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.set_meta("_modal_title", true)
-	t.add_theme_font_size_override("font_size", int(round(20.0 * _hud_zoom)))
-	ui_theme_provider.bind_label(t, UiThemeProviderScript.ROLE_TEXT_HEADING)
-	v.add_child(t)
-
-	_save_list = ItemList.new()
-	_save_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_save_list.item_selected.connect(func(idx: int) -> void:
-		if idx >= 0 and idx < _save_files.size():
-			_save_name_input.text = _save_files[idx]
-	)
-	v.add_child(_save_list)
-
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	v.add_child(row)
-	_save_name_input = LineEdit.new()
-	_save_name_input.placeholder_text = "Spielstand-Name..."
-	_save_name_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(_save_name_input)
-
-	var save_b := Button.new()
-	save_b.text = "Speichern"
-	save_b.pressed.connect(func() -> void:
-		if not bridge.has_active_world() or bridge.is_multiplayer_active():
-			_save_status_lbl.text = "Speichern ist nur im Einzelspieler möglich."
-			return
-		var nm := _save_name_input.text.strip_edges().replace("/", "_").replace("\\", "_")
-		if nm.is_empty():
-			nm = "spielstand_%d" % int(Time.get_unix_time_from_system())
-		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SAVES_DIR))
-		var p_save := SAVES_DIR + "/" + nm + ".aoesave"
-		var ok := bridge.save_local_game(ProjectSettings.globalize_path(p_save))
-		if ok:
-			var meta := {"name": nm, "time": Time.get_datetime_string_from_system(false, true), "tick": _last_fetched_tick}
-			var mf := FileAccess.open(SAVES_DIR + "/" + nm + ".meta.json", FileAccess.WRITE)
-			if mf != null:
-				mf.store_string(JSON.stringify(meta))
-			_save_status_lbl.text = "✓ Gespeichert als '%s'!" % nm
-			_refresh_save_list()
-		else:
-			_save_status_lbl.text = "Fehler beim Speichern."
-	)
-	_save_save_btn = save_b
-	row.add_child(save_b)
-
-	var load_b := Button.new()
-	load_b.text = "Laden"
-	load_b.pressed.connect(func() -> void:
-		if _app_screen != AppScreen.MAIN_MENU:
-			_save_status_lbl.text = "Spielstände können nur über das Hauptmenü geladen werden."
-			return
-		var nm := _save_name_input.text.strip_edges()
-		if nm.is_empty() and _save_list.get_selected_items().size() > 0:
-			nm = _save_files[_save_list.get_selected_items()[0]]
-		if nm.is_empty():
-			return
-		var p_save := SAVES_DIR + "/" + nm + ".aoesave"
-		if bridge.load_local_game(ProjectSettings.globalize_path(p_save)):
-			_paused = false
-			_summary_shown_for_match = false
-			_last_seen_turn = -1
-			_last_fetched_tick = -1
-			_force_snapshot_refresh = true
-			_close_all_modals()
-			_set_app_screen(AppScreen.IN_GAME)
-			_sync_map_from_bridge()
-			_center_camera_on_player_base()
-			_show_toast("Spielstand '%s' geladen!" % nm)
-		else:
-			_save_status_lbl.text = "Spielstand konnte nicht geladen werden."
-	)
-	_save_load_btn = load_b
-	row.add_child(load_b)
-
-	_save_status_lbl = Label.new()
-	v.add_child(_save_status_lbl)
-
-	var close_b := Button.new()
-	close_b.text = "Schließen"
-	close_b.pressed.connect(func() -> void:
-		_save_panel.visible = false
-		_sync_modal_backdrop()
-	)
-	v.add_child(close_b)
-
-
-func _open_save_load_panel(save_mode: bool) -> void:
-	if _save_panel == null:
-		return
-	_close_all_modals()
-	_refresh_save_list()
-	var from_main_menu := (_app_screen == AppScreen.MAIN_MENU)
-	if _save_save_btn != null:
-		_save_save_btn.visible = save_mode and not from_main_menu
-	if _save_load_btn != null:
-		_save_load_btn.visible = from_main_menu
-	if save_mode and not from_main_menu:
-		_save_name_input.text = "aoe_%s" % Time.get_date_string_from_system()
-		_save_status_lbl.text = "Aktuelles Gefecht speichern (Laden über den Startscreen)."
-	else:
-		_save_status_lbl.text = "Wähle einen Spielstand zum Laden."
-	_save_panel.visible = true
-	_sync_modal_backdrop()
-
-
-func _refresh_save_list() -> void:
-	_save_files.clear()
-	_save_list.clear()
-	var abs_dir := ProjectSettings.globalize_path(SAVES_DIR)
-	DirAccess.make_dir_recursive_absolute(abs_dir)
-	var d := DirAccess.open(abs_dir)
-	if d == null:
-		return
-	d.list_dir_begin()
-	var fn := d.get_next()
-	while not fn.is_empty():
-		if not d.current_is_dir() and fn.ends_with(".aoesave"):
-			var stem := fn.substr(0, fn.length() - 8)
-			_save_files.append(stem)
-			var meta_lbl := stem
-			var mp := SAVES_DIR + "/" + stem + ".meta.json"
-			if FileAccess.file_exists(mp):
-				var parsed = JSON.parse_string(FileAccess.get_file_as_string(mp))
-				if parsed is Dictionary:
-					meta_lbl = "%s  (%s)" % [stem, str(parsed.get("time", ""))]
-			_save_list.add_item(meta_lbl)
-		fn = d.get_next()
-	d.list_dir_end()
 
 
 func _build_history_panel() -> void:
