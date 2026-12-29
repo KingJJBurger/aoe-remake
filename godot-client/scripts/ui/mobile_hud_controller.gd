@@ -66,7 +66,7 @@ func _handle_android_back_button() -> void:
 		if not app.renderer.selected_unit_ids.is_empty() or app.renderer.selected_building_id >= 0:
 			app.renderer.selected_unit_ids = []
 			app.renderer.selected_building_id = -1
-			app.hud._rebuild_action_panel(true)
+			app.action_panel._rebuild_action_panel(true)
 			_update_touch_controls_ui()
 			return
 		if app.bridge.is_replay_active():
@@ -337,7 +337,7 @@ func _build_mobile_ui() -> void:
 		app.renderer.selected_unit_ids = []
 		app.renderer.selected_building_id = -1
 		app.audio_mgr.play_sfx("UiClick")
-		app.hud._rebuild_action_panel(true)
+		app.action_panel._rebuild_action_panel(true)
 		_update_touch_controls_ui()
 	)
 	_touch_rail.add_child(_deselect_btn)
@@ -541,12 +541,12 @@ func _apply_responsive_layout() -> void:
 		app.minimap.custom_minimum_size = Vector2(clampf(map_h2 * 1.65, 145.0, safe_w * 0.28), map_h2)
 	app.action_grid.columns = 3 if safe_w < 880.0 else 4
 	if app.action_grid != null:
-		var tsz = app.hud._action_tile_size()
+		var tsz = app.action_panel._action_tile_size()
 		for ch in app.action_grid.get_children():
 			if ch is Button:
 				(ch as Button).custom_minimum_size = tsz
 				if ch.has_meta("production"):
-					app.hud._fit_touch_action(ch)
+					app.action_panel._fit_touch_action(ch)
 				else:
 					(ch as Button).add_theme_font_size_override("font_size", int(round(13.5 * z)))
 	if app.hud._sel_portrait != null and app.hud._sel_portrait.get_parent() is Control:

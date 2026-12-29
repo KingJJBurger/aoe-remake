@@ -24,6 +24,7 @@ const MainMenuScreensScript := preload("res://scripts/ui/main_menu_screens.gd")
 const HudControllerScript := preload("res://scripts/ui/hud_controller.gd")
 const MobileHudControllerScript := preload("res://scripts/ui/mobile_hud_controller.gd")
 const InputControllerScript := preload("res://scripts/input_controller.gd")
+const ActionPanelScript := preload("res://scripts/ui/action_panel.gd")
 
 var assets_importer := AssetsImporterPanelScript.new(self)
 var password_dialog := PasswordPanelScript.new(self)
@@ -41,6 +42,7 @@ var menu_screens := MainMenuScreensScript.new(self)
 var hud := HudControllerScript.new(self)
 var mobile_hud := MobileHudControllerScript.new(self)
 var controls := InputControllerScript.new(self)
+var action_panel := ActionPanelScript.new(self)
 
 @onready var bridge: AoeGameBridge = $AoeGameBridge
 @onready var camera: CameraController = $Camera2D
@@ -583,7 +585,7 @@ func _start_skirmish_from_setup() -> void:
 				break
 		if best_s.x >= 0:
 			camera.position = renderer.tile_to_iso_elevated(float(best_s.x) + 0.5, float(best_s.y) + 0.5)
-	hud._rebuild_action_panel(true)
+	action_panel._rebuild_action_panel(true)
 	mobile_hud._update_touch_controls_ui()
 
 
@@ -742,7 +744,7 @@ func _process(delta: float) -> void:
 						if tech_context != tech_tree._tech_context:
 							tech_tree._tech_context = tech_context
 							tech_tree._refresh_tech_tree_panel()
-					hud._rebuild_action_panel(false)
+					action_panel._rebuild_action_panel(false)
 					var match_over := _is_match_ended()
 					if match_over and not results._summary_shown_for_match and not bridge.is_replay_active():
 						results._summary_shown_for_match = true
@@ -785,7 +787,7 @@ func _process(delta: float) -> void:
 				if int(u["owner"]) == bridge.get_local_player_id():
 					vils.append(int(u["id"]))
 			renderer.selected_unit_ids = vils
-			hud._rebuild_action_panel(true)
+			action_panel._rebuild_action_panel(true)
 			if _screenshot_open_setup:
 				_close_all_modals()
 				setup_dialog._setup_panel.visible = true
@@ -962,15 +964,15 @@ func _player_team(pid: int) -> int:
 
 
 func _rebuild_action_panel(force: bool) -> void:
-	hud._rebuild_action_panel(force)
+	action_panel._rebuild_action_panel(force)
 
 
 func _production_rows(bid: int) -> Array:
-	return hud._production_rows(bid)
+	return action_panel._production_rows(bid)
 
 
 func _production_tip(row: Dictionary) -> String:
-	return hud._production_tip(row)
+	return action_panel._production_tip(row)
 
 func _make_modal_panel(half_w: float, half_h: float) -> PanelContainer:
 	var p := PanelContainer.new()
@@ -1112,7 +1114,7 @@ func _sync_theme_everywhere() -> void:
 	if is_instance_valid(setup_dialog._scenario_editor):
 		setup_dialog._scenario_editor.set_ui_theme(theme_loader.is_sandstone_hud())
 	controls._apply_custom_cursors()
-	hud._rebuild_action_panel(true)
+	action_panel._rebuild_action_panel(true)
 	menu_screens._refresh_menu_backdrops()
 	_sync_music_play_icons()
 	if tech_tree._tech_panel != null and tech_tree._tech_panel.visible:

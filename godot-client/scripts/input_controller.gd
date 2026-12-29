@@ -207,7 +207,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				app.renderer.selected_unit_ids = []
 				app.renderer.selected_building_id = -1
 				_delete_confirm_until_ms = 0
-				app.hud._rebuild_action_panel(true)
+				app.action_panel._rebuild_action_panel(true)
 				return
 			# Replay mode: ESC pauses/resumes replay cleanly (never triggers game pause or summary!)
 			if app.bridge.is_replay_active():
@@ -281,7 +281,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				if not live_ids.is_empty():
 					app.renderer.selected_unit_ids = live_ids
 					app.renderer.selected_building_id = -1
-					app.hud._rebuild_action_panel(true)
+					app.action_panel._rebuild_action_panel(true)
 					var now_ms := Time.get_ticks_msec()
 					if _last_group_key == grp and (now_ms - _last_group_tap_ms) <= 450 and live_count > 0:
 						app.camera.position = sum_pos / float(live_count)
@@ -293,7 +293,7 @@ func _unhandled_input(event: InputEvent) -> void:
 						if int(b["id"]) == saved_bldg:
 							app.renderer.selected_unit_ids = []
 							app.renderer.selected_building_id = saved_bldg
-							app.hud._rebuild_action_panel(true)
+							app.action_panel._rebuild_action_panel(true)
 							var now_ms := Time.get_ticks_msec()
 							if _last_group_key == grp and (now_ms - _last_group_tap_ms) <= 450:
 								var bt: Dictionary = b["tile"]
@@ -331,7 +331,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				app.renderer.selected_building_id = -1
 			if not del_ids.is_empty():
 				app.bridge.issue_delete_entities(PackedInt32Array(del_ids))
-				app.hud._rebuild_action_panel(true)
+				app.action_panel._rebuild_action_panel(true)
 		elif k.keycode == app.settings._get_keybind("train_villager"):
 			_train_at_selected_or_tc(0)
 		elif k.keycode == app.settings._get_keybind("advance_age"):
@@ -344,7 +344,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			app.hud._update_speed_button_label()
 		else:
 			if not _selected_villager_ids().is_empty():
-				for binfo in app.hud.BUILD_ECON + app.hud.BUILD_MIL:
+				for binfo in app.action_panel.BUILD_ECON + app.action_panel.BUILD_MIL:
 					if int(binfo["key"]) != 0 and k.keycode == int(binfo["key"]):
 						_begin_build_ghost(int(binfo["idx"]), int(binfo["fp"]))
 						return
@@ -419,7 +419,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_dragging_select = false
 				app.renderer.drag_box_active = false
 				_select_in_rect(Rect2(_drag_start_world, world_pos - _drag_start_world).abs())
-				app.hud._rebuild_action_panel(true)
+				app.action_panel._rebuild_action_panel(true)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 			if not app.bridge.is_replay_active():
 				_issue_right_click_command(world_pos)
@@ -556,7 +556,7 @@ func _handle_touch_event(event: InputEvent) -> void:
 					var sel_rect := Rect2(_touch_start_world, end_world - _touch_start_world).abs()
 					_select_in_rect(sel_rect, true)
 					_touch_box_mode = false
-					app.hud._rebuild_action_panel(true)
+					app.action_panel._rebuild_action_panel(true)
 				elif not _touch_dragged and not _touch_long_pressed:
 					_handle_touch_tap(end_world, st.position)
 				_touch_primary_id = -1
@@ -771,7 +771,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 				app.renderer.selected_building_id = b_id
 				_delete_confirm_until_ms = 0
 				app.audio_mgr.play_building_select(b_kind)
-				app.hud._rebuild_action_panel(true)
+				app.action_panel._rebuild_action_panel(true)
 				return
 
 		# Tap a resource / wild animal (Villagers & FishingBoats gather; Military attacks living wild animals!)
@@ -855,7 +855,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 				app.renderer.selected_building_id = -1
 				_delete_confirm_until_ms = 0
 				app.audio_mgr.play_unit_select("Artifact")
-				app.hud._rebuild_action_panel(true)
+				app.action_panel._rebuild_action_panel(true)
 				return
 
 	if not hit_building.is_empty() and int(hit_building["owner"]) == local_pid:
@@ -863,13 +863,13 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 		app.renderer.selected_building_id = int(hit_building["id"])
 		_delete_confirm_until_ms = 0
 		app.audio_mgr.play_building_select(str(hit_building["kind"]))
-		app.hud._rebuild_action_panel(true)
+		app.action_panel._rebuild_action_panel(true)
 		return
 
 	if app.renderer.selected_building_id >= 0:
 		app.renderer.selected_building_id = -1
 		_delete_confirm_until_ms = 0
-		app.hud._rebuild_action_panel(true)
+		app.action_panel._rebuild_action_panel(true)
 		return
 
 	var info = app.hud._describe_entity_at(world_pos, true)
@@ -897,7 +897,7 @@ func _select_single_own_unit(u_id: int, kind_name: String, now_ms: int, screen_p
 	_last_tap_screen = screen_pos
 	_last_tap_unit_kind = kind_name
 	app.audio_mgr.play_unit_select(kind_name)
-	app.hud._rebuild_action_panel(true)
+	app.action_panel._rebuild_action_panel(true)
 
 
 func _select_all_visible_units_of_kind(kind_name: String) -> void:
@@ -916,7 +916,7 @@ func _select_all_visible_units_of_kind(kind_name: String) -> void:
 		_delete_confirm_until_ms = 0
 		_last_tap_ms = 0
 		app.audio_mgr.play_unit_select(kind_name)
-		app.hud._rebuild_action_panel(true)
+		app.action_panel._rebuild_action_panel(true)
 		app.mobile_hud._show_touch_toast("%d× %s ausgewählt" % [picked.size(), kind_name])
 
 
@@ -935,7 +935,7 @@ func _select_next_idle_villager() -> void:
 	app.renderer.selected_building_id = -1
 	app.camera.position = app.renderer.tile_to_iso_elevated(float(pick["pos_x_milli"]) / 1000.0, float(pick["pos_y_milli"]) / 1000.0)
 	app.audio_mgr.play_unit_select("Villager")
-	app.hud._rebuild_action_panel(true)
+	app.action_panel._rebuild_action_panel(true)
 
 
 func _select_in_rect(rect: Rect2, touch_mode: bool = false) -> void:
@@ -1248,7 +1248,7 @@ func _cancel_build_ghost() -> void:
 	app.renderer.wall_preview_tiles.clear()
 	app.renderer.wall_preview_valid = PackedByteArray()
 	if was_active:
-		app.hud._rebuild_action_panel(true)
+		app.action_panel._rebuild_action_panel(true)
 
 
 func _trigger_delete_selected_with_confirm() -> void:
@@ -1256,7 +1256,7 @@ func _trigger_delete_selected_with_confirm() -> void:
 	if app._is_touch_ui and now > _delete_confirm_until_ms:
 		_delete_confirm_until_ms = now + 3500
 		app.mobile_hud._show_touch_toast("Nochmals 'Löschen' tippen zum Bestätigen")
-		app.hud._rebuild_action_panel(true)
+		app.action_panel._rebuild_action_panel(true)
 		return
 	_delete_confirm_until_ms = 0
 	var del_ids: Array[int] = []
@@ -1268,7 +1268,7 @@ func _trigger_delete_selected_with_confirm() -> void:
 		app.renderer.selected_building_id = -1
 	if not del_ids.is_empty():
 		app.bridge.issue_delete_entities(PackedInt32Array(del_ids))
-		app.hud._rebuild_action_panel(true)
+		app.action_panel._rebuild_action_panel(true)
 
 
 func _train_at_selected_or_tc(unit_kind_idx: int) -> void:
@@ -1289,12 +1289,12 @@ func _advance_age_at_tc() -> void:
 	for b in app._latest_snapshot.get("buildings", []):
 		if int(b.owner) != app.bridge.get_local_player_id() or str(b.kind) != "TownCenter":
 			continue
-		for row in app.hud._production_rows(int(b.id)):
+		for row in app.action_panel._production_rows(int(b.id)):
 			if int(row.index) == -1:
 				if row.status == "Ready":
 					app.bridge.issue_advance_age(int(b.id))
 					return
-				message = app.hud._production_tip(row)
+				message = app.action_panel._production_tip(row)
 	app.hud._show_toast(message)
 
 

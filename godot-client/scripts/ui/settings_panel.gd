@@ -272,7 +272,7 @@ func _build_settings_panel() -> void:
 		app._hud_zoom = clampf(v, HUD_ZOOM_MIN, HUD_ZOOM_MAX)
 		app._apply_unified_ui_theme()
 		app.hud._apply_hud_zoom()
-		app.hud._rebuild_action_panel(true)
+		app.action_panel._rebuild_action_panel(true)
 		_save_encrypted_settings()
 	)
 	hud_v.add_child(_settings_hud_zoom_slider)
