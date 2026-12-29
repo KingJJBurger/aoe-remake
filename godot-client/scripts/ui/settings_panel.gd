@@ -164,7 +164,7 @@ func _build_settings_panel() -> void:
 		var list = app.theme_loader.available_themes()
 		if idx >= 0 and idx < list.size():
 			app.theme_loader.set_theme(list[idx])
-			app._sync_theme_everywhere()
+			app.theme_ui._sync_theme_everywhere()
 			_save_encrypted_settings()
 			app.audio_mgr.play_sfx("UiClick")
 	)
@@ -180,7 +180,7 @@ func _build_settings_panel() -> void:
 	_settings_hud_opt.add_item("Modern Dunkel")
 	_settings_hud_opt.item_selected.connect(func(idx: int) -> void:
 		app.theme_loader.hud_style = "auto" if idx == 0 else ("original_1997" if idx == 1 else "modern_dark")
-		app._sync_theme_everywhere()
+		app.theme_ui._sync_theme_everywhere()
 		_save_encrypted_settings()
 	)
 	gfx_grid.add_child(_settings_hud_opt)
@@ -263,14 +263,14 @@ func _build_settings_panel() -> void:
 	_settings_hud_zoom_slider.label_prefix = "HUD- & Cursor-Zoom"
 	_settings_hud_zoom_slider.value_formatter = func(v: float) -> String:
 		var pct := int(round((v / HUD_ZOOM_BASE) * 100.0))
-		var ds = app._display_scale_factor()
+		var ds = app.theme_ui._display_scale_factor()
 		if ds > 1.05:
 			return "%d%% (Auto ×%.2f)" % [pct, ds]
 		return "%d%%" % pct
 	_settings_hud_zoom_slider.set_value_no_signal(app._hud_zoom)
 	_settings_hud_zoom_slider.drag_ended.connect(func(v: float) -> void:
 		app._hud_zoom = clampf(v, HUD_ZOOM_MIN, HUD_ZOOM_MAX)
-		app._apply_unified_ui_theme()
+		app.theme_ui._apply_unified_ui_theme()
 		app.hud._apply_hud_zoom()
 		app.action_panel._rebuild_action_panel(true)
 		_save_encrypted_settings()
@@ -282,7 +282,7 @@ func _build_settings_panel() -> void:
 		_colorblind_mode,
 		func(on: bool) -> void:
 			_colorblind_mode = on
-			app._sync_theme_everywhere()
+			app.theme_ui._sync_theme_everywhere()
 			_save_encrypted_settings(),
 		"Ersetzt Rot/Grün-Markierungen (z.B. fehlende Rohstoffe, HP-Balken, Baugeist) durch kontrastreiches Blau/Orange"
 	)
@@ -396,7 +396,7 @@ func _build_settings_panel() -> void:
 	_settings_sfx_opt.item_selected.connect(func(idx: int) -> void:
 		if idx >= 0 and idx < app.SFX_MODES.size():
 			app.audio_mgr.set_sfx_theme(str(app.SFX_MODES[idx]["key"]))
-			app._sync_theme_everywhere()
+			app.theme_ui._sync_theme_everywhere()
 			_save_encrypted_settings()
 	)
 	aud_grid.add_child(_settings_sfx_opt)
@@ -411,7 +411,7 @@ func _build_settings_panel() -> void:
 	_settings_music_opt.item_selected.connect(func(idx: int) -> void:
 		if idx >= 0 and idx < app.MUSIC_MODES.size():
 			app.audio_mgr.set_music_theme(str(app.MUSIC_MODES[idx]["key"]))
-			app._sync_theme_everywhere()
+			app.theme_ui._sync_theme_everywhere()
 			_save_encrypted_settings()
 	)
 	aud_grid.add_child(_settings_music_opt)
@@ -424,7 +424,7 @@ func _build_settings_panel() -> void:
 		s["original_1997"] = on
 		app.audio_mgr.set_music_theme("playlist")
 		app.audio_mgr.set_playlist_sources(s, app.audio_mgr.music_shuffle)
-		app._sync_theme_everywhere()
+		app.theme_ui._sync_theme_everywhere()
 		_save_encrypted_settings()
 	)
 	_settings_pl_1997_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -434,7 +434,7 @@ func _build_settings_panel() -> void:
 		s["pixel_classic"] = on
 		app.audio_mgr.set_music_theme("playlist")
 		app.audio_mgr.set_playlist_sources(s, app.audio_mgr.music_shuffle)
-		app._sync_theme_everywhere()
+		app.theme_ui._sync_theme_everywhere()
 		_save_encrypted_settings()
 	)
 	_settings_pl_pixel_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -444,14 +444,14 @@ func _build_settings_panel() -> void:
 		s["0ad_ancient"] = on
 		app.audio_mgr.set_music_theme("playlist")
 		app.audio_mgr.set_playlist_sources(s, app.audio_mgr.music_shuffle)
-		app._sync_theme_everywhere()
+		app.theme_ui._sync_theme_everywhere()
 		_save_encrypted_settings()
 	)
 	_settings_pl_0ad_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_settings_pl_row.add_child(_settings_pl_0ad_btn)
 	_settings_pl_shuffle_btn = UiThemeManagerScript.create_toggle_button("Zufall", app.audio_mgr.music_shuffle, func(on: bool) -> void:
 		app.audio_mgr.set_music_shuffle(on)
-		app._sync_theme_everywhere()
+		app.theme_ui._sync_theme_everywhere()
 		_save_encrypted_settings()
 	)
 	_settings_pl_shuffle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -470,19 +470,19 @@ func _build_settings_panel() -> void:
 	prev_b.text = "⏮"
 	prev_b.pressed.connect(func() -> void:
 		app.audio_mgr.prev_music_track()
-		app._refresh_track_labels()
+		app.theme_ui._refresh_track_labels()
 	)
 	trk_row.add_child(prev_b)
 	var play_b := Button.new()
 	play_b.text = "||" if app.audio_mgr.music_enabled else "▶"
-	play_b.pressed.connect(app._on_music_pressed)
+	play_b.pressed.connect(app.theme_ui._on_music_pressed)
 	_settings_play_btn = play_b
 	trk_row.add_child(play_b)
 	var next_b := Button.new()
 	next_b.text = "⏭ Weiter"
 	next_b.pressed.connect(func() -> void:
 		app.audio_mgr.next_music_track()
-		app._refresh_track_labels()
+		app.theme_ui._refresh_track_labels()
 	)
 	trk_row.add_child(next_b)
 
@@ -737,7 +737,7 @@ func _build_settings_panel() -> void:
 
 	_build_resign_confirm_panel()
 	app.updater._setup_github_updater_nodes()
-	app._sync_theme_everywhere()
+	app.theme_ui._sync_theme_everywhere()
 	# Quietly check GitHub once after startup for available updates
 	if app._screenshot_path.is_empty():
 		app.updater._check_for_github_updates(true)
@@ -830,7 +830,7 @@ func _on_settings_pressed() -> void:
 			_settings_postgame_box.visible = ended
 		if _settings_replay_box != null:
 			_settings_replay_box.visible = in_replay
-	app._refresh_track_labels()
+	app.theme_ui._refresh_track_labels()
 	_settings_panel.visible = opening
 	app._sync_modal_backdrop()
 

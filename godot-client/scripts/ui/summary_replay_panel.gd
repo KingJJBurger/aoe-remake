@@ -472,7 +472,7 @@ func _ensure_replay_bar() -> void:
 	ui_theme_provider.bind_label(_replay_time_lbl, UiThemeProviderScript.ROLE_TEXT_ACCENT)
 	row2.add_child(_replay_time_lbl)
 
-	_apply_replay_bar_zoom(app._effective_hud_zoom(), app.top_bar_bg.offset_bottom if app.top_bar_bg != null else 44.0, app.get_viewport().get_visible_rect().size.x if app.get_viewport() != null else 1280.0)
+	_apply_replay_bar_zoom(app.theme_ui._effective_hud_zoom(), app.top_bar_bg.offset_bottom if app.top_bar_bg != null else 44.0, app.get_viewport().get_visible_rect().size.x if app.get_viewport() != null else 1280.0)
 
 
 func _apply_replay_bar_zoom(z: float, top_h: float, vp_w: float) -> void:
@@ -590,7 +590,7 @@ func _open_summary_panel() -> void:
 func _add_stats_table_cell(text_val: String, bg: Color, fg: Color, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, bold: bool = false, swatch: Color = Color(0, 0, 0, 0)) -> void:
 	if _summary_table_grid == null:
 		return
-	var z = app._effective_hud_zoom()
+	var z = app.theme_ui._effective_hud_zoom()
 	var cell := PanelContainer.new()
 	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var sb := StyleBoxFlat.new()
@@ -632,7 +632,7 @@ func _update_summary_chart() -> void:
 	const METRICS := ["score", "economy_score", "military_score", "tech_score", "population", "resources_total"]
 	var m_idx := clampi(_summary_metric_opt.selected, 0, METRICS.size() - 1)
 	if _summary_chart.has_method("set_ui_scale"):
-		_summary_chart.set_ui_scale(app._effective_hud_zoom())
+		_summary_chart.set_ui_scale(app.theme_ui._effective_hud_zoom())
 	_summary_chart.set_data(_cached_summary.get("timeline", []), _cached_summary.get("players", []), METRICS[m_idx])
 
 

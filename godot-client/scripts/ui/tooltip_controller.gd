@@ -177,10 +177,10 @@ func _update_hover_tooltip() -> void:
 	_last_hover_ms = now_ms
 	_last_hover_shift = shift_held
 	app.renderer.hovered_entity = {}
-	var z = app._effective_hud_zoom()
+	var z = app.theme_ui._effective_hud_zoom()
 	var vp_h = app.get_viewport_rect().size.y
-	var top_h = app.top_bar_bg.offset_bottom if app.top_bar_bg != null else roundf(44.0 * app._hud_bar_zoom())
-	var bot_h = -app.bottom_bar.offset_top if app.bottom_bar != null else roundf(188.0 * app._hud_bar_zoom())
+	var top_h = app.top_bar_bg.offset_bottom if app.top_bar_bg != null else roundf(44.0 * app.theme_ui._hud_bar_zoom())
+	var bot_h = -app.bottom_bar.offset_top if app.bottom_bar != null else roundf(188.0 * app.theme_ui._hud_bar_zoom())
 	var tip := ""
 	if over_action_btn:
 		if hovered.has_meta("production"):

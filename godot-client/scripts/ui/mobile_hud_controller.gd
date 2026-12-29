@@ -99,13 +99,13 @@ func _create_mobile_theme() -> Theme:
 	var th := Theme.new()
 	th.default_font_size = 21
 
-	_mobile_btn_style_normal = app._make_button_style(Color(0.16, 0.13, 0.10, 0.94), Color(0.68, 0.55, 0.30, 0.90), 2, 12, 8)
-	var sb_hover = app._make_button_style(Color(0.22, 0.18, 0.13, 0.96), Color(0.85, 0.70, 0.38, 1.0), 2, 12, 8)
-	var sb_pressed = app._make_button_style(Color(0.32, 0.25, 0.14, 0.98), Color(1.0, 0.84, 0.42, 1.0), 2, 12, 8)
-	var sb_disabled = app._make_button_style(Color(0.11, 0.10, 0.09, 0.72), Color(0.35, 0.30, 0.24, 0.65), 1, 12, 8)
-	_mobile_btn_style_active = app._make_button_style(Color(0.45, 0.33, 0.11, 0.98), Color(1.0, 0.86, 0.35, 1.0), 3, 12, 8)
-	_mobile_btn_style_ok = app._make_button_style(Color(0.14, 0.42, 0.18, 0.96), Color(0.42, 0.95, 0.48, 1.0), 2, 16, 10)
-	_mobile_btn_style_danger = app._make_button_style(Color(0.42, 0.13, 0.12, 0.96), Color(0.95, 0.40, 0.36, 1.0), 2, 16, 10)
+	_mobile_btn_style_normal = app.theme_ui._make_button_style(Color(0.16, 0.13, 0.10, 0.94), Color(0.68, 0.55, 0.30, 0.90), 2, 12, 8)
+	var sb_hover = app.theme_ui._make_button_style(Color(0.22, 0.18, 0.13, 0.96), Color(0.85, 0.70, 0.38, 1.0), 2, 12, 8)
+	var sb_pressed = app.theme_ui._make_button_style(Color(0.32, 0.25, 0.14, 0.98), Color(1.0, 0.84, 0.42, 1.0), 2, 12, 8)
+	var sb_disabled = app.theme_ui._make_button_style(Color(0.11, 0.10, 0.09, 0.72), Color(0.35, 0.30, 0.24, 0.65), 1, 12, 8)
+	_mobile_btn_style_active = app.theme_ui._make_button_style(Color(0.45, 0.33, 0.11, 0.98), Color(1.0, 0.86, 0.35, 1.0), 3, 12, 8)
+	_mobile_btn_style_ok = app.theme_ui._make_button_style(Color(0.14, 0.42, 0.18, 0.96), Color(0.42, 0.95, 0.48, 1.0), 2, 16, 10)
+	_mobile_btn_style_danger = app.theme_ui._make_button_style(Color(0.42, 0.13, 0.12, 0.96), Color(0.95, 0.40, 0.36, 1.0), 2, 16, 10)
 
 	for cls in ["Button", "OptionButton"]:
 		th.set_stylebox("normal", cls, _mobile_btn_style_normal)
@@ -119,7 +119,7 @@ func _create_mobile_theme() -> Theme:
 		th.set_color("font_pressed_color", cls, Color(1.0, 0.95, 0.75))
 		th.set_color("font_disabled_color", cls, Color(0.55, 0.52, 0.46))
 
-	var panel_sb = app._make_button_style(Color(0.10, 0.09, 0.07, 0.95), Color(0.72, 0.58, 0.32, 0.95), 2, 8, 8)
+	var panel_sb = app.theme_ui._make_button_style(Color(0.10, 0.09, 0.07, 0.95), Color(0.72, 0.58, 0.32, 0.95), 2, 8, 8)
 	th.set_stylebox("panel", "PanelContainer", panel_sb)
 	th.set_font_size("font_size", "Label", 20)
 	th.set_font_size("normal_font_size", "RichTextLabel", 20)
@@ -238,11 +238,11 @@ func _build_mobile_ui() -> void:
 		app.hud._on_theme_pressed()
 	)
 	_mobile_music_btn = add_menu_btn.call("Musik: AN ||" if app.audio_mgr.music_enabled else "Musik: AUS ▶", func() -> void:
-		app._on_music_pressed()
+		app.theme_ui._on_music_pressed()
 	)
 	add_menu_btn.call("Nächster Musiktitel", func() -> void:
 		app.audio_mgr.next_music_track()
-		app._refresh_track_labels()
+		app.theme_ui._refresh_track_labels()
 		_show_touch_toast("Titel: " + app.audio_mgr.current_track_label())
 	)
 	add_menu_btn.call("Spiel speichern", func() -> void:
@@ -454,7 +454,7 @@ func _get_safe_insets_viewport() -> Dictionary:
 func _apply_responsive_layout() -> void:
 	if not app._is_touch_ui:
 		return
-	var z = app._effective_hud_zoom()
+	var z = app.theme_ui._effective_hud_zoom()
 	var vp = app.get_viewport_rect().size
 	var ins := _get_safe_insets_viewport()
 	var ins_l: float = ins["left"]

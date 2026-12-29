@@ -26,6 +26,7 @@ const MobileHudControllerScript := preload("res://scripts/ui/mobile_hud_controll
 const InputControllerScript := preload("res://scripts/input_controller.gd")
 const ActionPanelScript := preload("res://scripts/ui/action_panel.gd")
 const TooltipControllerScript := preload("res://scripts/ui/tooltip_controller.gd")
+const ThemeControllerScript := preload("res://scripts/ui/theme_controller.gd")
 
 var assets_importer := AssetsImporterPanelScript.new(self)
 var password_dialog := PasswordPanelScript.new(self)
@@ -45,6 +46,7 @@ var mobile_hud := MobileHudControllerScript.new(self)
 var controls := InputControllerScript.new(self)
 var action_panel := ActionPanelScript.new(self)
 var tooltips := TooltipControllerScript.new(self)
+var theme_ui := ThemeControllerScript.new(self)
 
 @onready var bridge: AoeGameBridge = $AoeGameBridge
 @onready var camera: CameraController = $Camera2D
@@ -147,8 +149,6 @@ var _scenario_editor: Control:
 var _tech_tabs: TabContainer:
 	get: return tech_tree._tech_tabs
 var _hud_zoom: float = 1.00
-var _last_built_theme_zoom: float = -1.0
-var _modal_base_sizes: Dictionary = {}
 var _current_setup: Dictionary = {
 	"map_size": 1,
 	"map_type": 1,
@@ -379,13 +379,13 @@ func _ready() -> void:
 
 	if _is_touch_ui:
 		mobile_hud._build_mobile_ui()
-		camera.set_zoom_immediate(1.35 * _display_scale_factor())
+		camera.set_zoom_immediate(1.35 * theme_ui._display_scale_factor())
 
 	settings._apply_video_settings()
-	_apply_unified_ui_theme()
+	theme_ui._apply_unified_ui_theme()
 	hud._apply_hud_zoom()
 	get_viewport().size_changed.connect(hud._apply_hud_zoom)
-	_sync_music_play_icons()
+	theme_ui._sync_music_play_icons()
 	lobby_ui._try_mp_auto_login()
 
 	if _screenshot_path.is_empty():
@@ -412,7 +412,7 @@ func _ready() -> void:
 			tech_tree._on_tech_tree_pressed()
 		elif _cli_show_quick_hud and hud._theme_quick_panel != null:
 			hud._theme_quick_panel.visible = true
-			_refresh_track_labels()
+			theme_ui._refresh_track_labels()
 			hud._apply_hud_zoom()
 		elif _cli_show_pause:
 			_paused = true
@@ -995,7 +995,7 @@ func _make_modal_panel(half_w: float, half_h: float) -> PanelContainer:
 	p.add_theme_stylebox_override("panel", sb)
 	p.visibility_changed.connect(_sync_modal_backdrop)
 	_all_modals.append(p)
-	_modal_base_sizes[p] = Vector2(half_w, half_h)
+	theme_ui._modal_base_sizes[p] = Vector2(half_w, half_h)
 	canvas_layer.add_child(p)
 	return p
 
@@ -1030,227 +1030,6 @@ func _is_match_ended() -> bool:
 
 func _on_tech_tree_pressed() -> void:
 	tech_tree._on_tech_tree_pressed()
-
-func _sync_theme_everywhere() -> void:
-	ui_theme_provider.sync_from(theme_loader, settings._colorblind_mode)
-	var lbl := theme_loader.theme_display_label()
-	theme_btn.text = hud._compact_theme_btn_label()
-	if mobile_hud._mobile_theme_btn != null:
-		mobile_hud._mobile_theme_btn.text = lbl
-	if menu_screens._menu_theme_btn != null:
-		menu_screens._menu_theme_btn.text = hud._compact_theme_btn_label()
-	if menu_screens._menu_intro_btn != null:
-		menu_screens._menu_intro_btn.visible = menu_screens._has_intro_video()
-		menu_screens._menu_intro_btn.text = "▶ Intro"
-	if menu_screens._menu_badge_lbl != null:
-		var src_hint := ""
-		if theme_loader.is_original():
-			src_hint = " [Extern]" if theme_loader.original_assets_is_external else ""
-		menu_screens._menu_badge_lbl.text = "Paket: %s%s" % [lbl.replace("Theme: ", ""), src_hint]
-	if settings._settings_byoa_lbl != null:
-		if theme_loader.has_original_assets:
-			settings._settings_byoa_lbl.text = "Original-1997-Assets: %s" % theme_loader.original_assets_source_label()
-			ui_theme_provider.bind_label(settings._settings_byoa_lbl, UiThemeProviderScript.ROLE_TEXT_SUCCESS)
-		else:
-			settings._settings_byoa_lbl.text = "Original-1997-Assets nicht installiert — nutze '1997-Assets importieren'."
-			ui_theme_provider.bind_label(settings._settings_byoa_lbl, UiThemeProviderScript.ROLE_TEXT_WARNING)
-	var themes := theme_loader.available_themes()
-	var idx := themes.find(theme_loader.active_theme)
-	if settings._settings_theme_opt != null and idx >= 0:
-		settings._settings_theme_opt.selected = idx
-	if hud._theme_quick_gfx_opt != null and idx >= 0:
-		hud._theme_quick_gfx_opt.selected = idx
-	if hud._theme_quick_sfx_opt != null:
-		var sidx := 0
-		for i in range(SFX_MODES.size()):
-			if str(SFX_MODES[i]["key"]) == audio_mgr.sfx_theme:
-				sidx = i
-				break
-		hud._theme_quick_sfx_opt.selected = sidx
-	if settings._settings_sfx_opt != null:
-		var sidx2 := 0
-		for i in range(SFX_MODES.size()):
-			if str(SFX_MODES[i]["key"]) == audio_mgr.sfx_theme:
-				sidx2 = i
-				break
-		settings._settings_sfx_opt.selected = sidx2
-	if hud._theme_quick_music_opt != null:
-		var midx := 0
-		for i in range(MUSIC_MODES.size()):
-			if str(MUSIC_MODES[i]["key"]) == audio_mgr.music_theme:
-				midx = i
-				break
-		hud._theme_quick_music_opt.selected = midx
-	if settings._settings_music_opt != null:
-		var midx2 := 0
-		for i in range(MUSIC_MODES.size()):
-			if str(MUSIC_MODES[i]["key"]) == audio_mgr.music_theme:
-				midx2 = i
-				break
-		settings._settings_music_opt.selected = midx2
-	if settings._settings_pl_1997_btn != null:
-		UiThemeManagerScript.set_toggle_state(settings._settings_pl_1997_btn, bool(audio_mgr.music_playlist_sources.get("original_1997", true)))
-	if settings._settings_pl_pixel_btn != null:
-		UiThemeManagerScript.set_toggle_state(settings._settings_pl_pixel_btn, bool(audio_mgr.music_playlist_sources.get("pixel_classic", true)))
-	if settings._settings_pl_0ad_btn != null:
-		UiThemeManagerScript.set_toggle_state(settings._settings_pl_0ad_btn, bool(audio_mgr.music_playlist_sources.get("0ad_ancient", true)))
-	if settings._settings_pl_shuffle_btn != null:
-		UiThemeManagerScript.set_toggle_state(settings._settings_pl_shuffle_btn, audio_mgr.music_shuffle)
-	if settings._settings_colorblind_btn != null:
-		UiThemeManagerScript.set_toggle_state(settings._settings_colorblind_btn, settings._colorblind_mode)
-	var hud_idx := 0 if theme_loader.hud_style == "auto" else (1 if theme_loader.hud_style == "original_1997" else 2)
-	if hud._theme_quick_hud_opt != null:
-		hud._theme_quick_hud_opt.selected = hud_idx
-	if settings._settings_hud_opt != null:
-		settings._settings_hud_opt.selected = hud_idx
-	_refresh_track_labels()
-	if renderer != null:
-		renderer.colorblind_mode = settings._colorblind_mode
-		renderer.invalidate_chunks()
-	if minimap != null:
-		minimap.is_original_theme = theme_loader.is_sandstone_hud()
-		minimap.queue_redraw()
-	hud._apply_hud_theme_styling()
-	_apply_unified_ui_theme()
-	hud._apply_hud_zoom()
-	if is_instance_valid(setup_dialog._scenario_editor):
-		setup_dialog._scenario_editor.set_ui_theme(theme_loader.is_sandstone_hud())
-	controls._apply_custom_cursors()
-	action_panel._rebuild_action_panel(true)
-	menu_screens._refresh_menu_backdrops()
-	_sync_music_play_icons()
-	if tech_tree._tech_panel != null and tech_tree._tech_panel.visible:
-		tech_tree._refresh_tech_tree_panel()
-	if results._summary_panel != null and results._summary_panel.visible:
-		results._refresh_summary_panel()
-
-
-func _refresh_track_labels() -> void:
-	var tlabel := audio_mgr.current_track_label()
-	if hud._theme_quick_track_lbl != null:
-		hud._theme_quick_track_lbl.text = "♪ " + tlabel
-	if settings._settings_track_lbl != null:
-		settings._settings_track_lbl.text = "♪ " + tlabel
-
-
-func _on_music_pressed() -> void:
-	var on := audio_mgr.toggle_music()
-	_sync_music_play_icons()
-	if mobile_hud._mobile_music_btn != null:
-		mobile_hud._mobile_music_btn.text = "Musik: AN ||" if on else "Musik: AUS ▶"
-	_refresh_track_labels()
-
-
-func _sync_music_play_icons() -> void:
-	var on := audio_mgr.music_enabled
-	if music_btn != null:
-		music_btn.text = "♪ || ▾" if on else "♪ ▶ ▾"
-		music_btn.tooltip_text = ("Linksklick: Musik pausieren" if on else "Linksklick: Musik fortsetzen") + "\nRechtsklick: Grafik-, Audio-, SFX- & HUD-Einstellungen"
-	if hud._theme_quick_play_btn != null:
-		hud._theme_quick_play_btn.text = "||" if on else "▶"
-	if settings._settings_play_btn != null:
-		settings._settings_play_btn.text = "||" if on else "▶"
-
-
-func _make_button_style(bg: Color, border: Color, border_w: int = 2, pad_x: int = 12, pad_y: int = 8) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(border_w)
-	sb.set_corner_radius_all(6)
-	sb.content_margin_left = pad_x
-	sb.content_margin_right = pad_x
-	sb.content_margin_top = pad_y
-	sb.content_margin_bottom = pad_y
-	return sb
-
-
-func _apply_unified_ui_theme() -> void:
-	ui_theme_provider.sync_from(theme_loader, settings._colorblind_mode)
-	var orig := ui_theme_provider.is_light()
-	var eff_z := _effective_hud_zoom()
-	_last_built_theme_zoom = eff_z
-	var built: Dictionary = UiThemeManagerScript.build_theme(orig, eff_z, _is_touch_ui, theme_loader)
-	var th: Theme = built["theme"]
-	var panel_sb: StyleBox = built["panel_sb"]
-	var inner_sb: StyleBox = built["inner_sb"]
-
-	# Apply theme to HUD bars too so ActionScroll & TopBar get 1997 Sandstone Scrollbars & Tooltips!
-	if bottom_bar != null:
-		bottom_bar.theme = th
-	if top_bar != null:
-		top_bar.theme = th
-	if hud._top_btn_bar != null:
-		hud._top_btn_bar.theme = th
-	if lobby_ui._mp_slots_frame != null:
-		lobby_ui._mp_slots_frame.add_theme_stylebox_override("panel", inner_sb)
-	if assets_importer._assets_import_prog_panel != null:
-		assets_importer._assets_import_prog_panel.add_theme_stylebox_override("panel", inner_sb)
-	if results._summary_chart != null and results._summary_chart.has_method("set_light_theme"):
-		results._summary_chart.set_light_theme(orig)
-	if history._history_chart != null and history._history_chart.has_method("set_light_theme"):
-		history._history_chart.set_light_theme(orig)
-
-	var click_cb := func() -> void: audio_mgr.play_sfx("UiClick")
-	for modal in _all_modals:
-		if modal != null:
-			UiThemeManagerScript.clear_stale_control_overrides(modal)
-			modal.theme = th
-			modal.add_theme_stylebox_override("panel", panel_sb)
-			ui_theme_provider.apply_to_tree(modal)
-			UiThemeManagerScript.wire_button_click_sfx(modal, click_cb)
-	for extra_panel in [settings._resign_confirm_panel, hud._theme_quick_panel, results._postgame_bar, hud._pause_overlay_panel, hud._chat_cmds_panel]:
-		if extra_panel != null:
-			UiThemeManagerScript.clear_stale_control_overrides(extra_panel)
-			extra_panel.theme = th
-			extra_panel.add_theme_stylebox_override("panel", panel_sb)
-			ui_theme_provider.apply_to_tree(extra_panel)
-			UiThemeManagerScript.wire_button_click_sfx(extra_panel, click_cb)
-	if menu_screens._menu_corner_top_right != null:
-		UiThemeManagerScript.clear_stale_control_overrides(menu_screens._menu_corner_top_right)
-		menu_screens._menu_corner_top_right.theme = th
-		UiThemeManagerScript.wire_button_click_sfx(menu_screens._menu_corner_top_right, click_cb)
-	if menu_screens._menu_bot_left != null:
-		UiThemeManagerScript.clear_stale_control_overrides(menu_screens._menu_bot_left)
-		menu_screens._menu_bot_left.theme = th
-		UiThemeManagerScript.wire_button_click_sfx(menu_screens._menu_bot_left, click_cb)
-	if menu_screens._menu_layer != null:
-		menu_screens._menu_layer.theme = th
-		UiThemeManagerScript.wire_button_click_sfx(menu_screens._menu_layer, click_cb)
-	if menu_screens._loading_layer != null:
-		menu_screens._loading_layer.theme = th
-	if top_bar != null:
-		UiThemeManagerScript.wire_button_click_sfx(top_bar, click_cb)
-	if bottom_bar != null:
-		UiThemeManagerScript.wire_button_click_sfx(bottom_bar, click_cb)
-	if mobile_hud._touch_rail != null:
-		mobile_hud._touch_rail.theme = th
-		UiThemeManagerScript.wire_button_click_sfx(mobile_hud._touch_rail, click_cb)
-	if mobile_hud._touch_confirm_bar != null:
-		mobile_hud._touch_confirm_bar.theme = th
-		UiThemeManagerScript.wire_button_click_sfx(mobile_hud._touch_confirm_bar, click_cb)
-	for sl in [settings._settings_music_slider, settings._settings_sfx_slider, settings._settings_hud_zoom_slider, settings._settings_chunk_budget_slider, settings._settings_edge_scroll_slider]:
-		if sl != null:
-			sl.set_theme_style(orig, _effective_hud_zoom())
-	updater._render_update_notes_markdown()
-
-
-func _wire_1997_button_hover(btn: BaseButton) -> void:
-	# Kept as a clean reset helper: 1997 hover now uses uniform absolute-pixel StyleBox expand_margin!
-	if btn != null:
-		btn.scale = Vector2.ONE
-
-
-func _wire_1997_hover_tree(node: Node) -> void:
-	if node is BaseButton:
-		(node as BaseButton).scale = Vector2.ONE
-	for ch in node.get_children():
-		_wire_1997_hover_tree(ch)
-
-
-func _apply_sandstone_label_contrast(node: Node, _orig: bool) -> void:
-	ui_theme_provider.apply_to_tree(node)
-
 
 func _load_offline_profile() -> void:
 	_offline_profile = {"playtime_secs": 0, "matches_played": 0, "wins": 0, "losses": 0, "resources": 0, "kills": 0, "migrated_accounts": []}
@@ -1309,60 +1088,6 @@ func _migrate_offline_stats_if_needed(username: String) -> void:
 # In-App Original 1997 Assets (.zip) Importer (Android & Desktop BYOA)
 # ---------------------------------------------------------------------------
 
-func _apply_modal_zoom(z: float) -> void:
-	var vp := get_viewport_rect().size if get_viewport() != null else Vector2(1280.0, 720.0)
-	var max_hw := maxf(vp.x * 0.47, 220.0)
-	var max_hh := maxf(vp.y * 0.46, 170.0)
-	for p in _modal_base_sizes:
-		var modal := p as Control
-		if modal == null or not is_instance_valid(modal):
-			continue
-		var base_sz: Vector2 = _modal_base_sizes[p]
-		var hw := minf(roundf(base_sz.x * maxf(z, 1.0)), max_hw)
-		var hh := minf(roundf(base_sz.y * maxf(z, 1.0)), max_hh)
-		modal.offset_left = -hw
-		modal.offset_right = hw
-		modal.offset_top = -hh
-		modal.offset_bottom = hh
-	if mp_panel != null:
-		var mp_hw := minf(roundf(375.0 * maxf(z, 1.0)), max_hw)
-		var mp_hh := minf(roundf(315.0 * maxf(z, 1.0)), max_hh)
-		mp_panel.offset_left = -mp_hw
-		mp_panel.offset_right = mp_hw
-		mp_panel.offset_top = -mp_hh
-		mp_panel.offset_bottom = mp_hh
-	for modal in _all_modals:
-		if modal != null and is_instance_valid(modal):
-			_scale_modal_titles(modal, z)
-	if settings._resign_confirm_panel != null:
-		_scale_modal_titles(settings._resign_confirm_panel, z)
-	if lobby_ui._mp_title_lbl != null:
-		lobby_ui._mp_title_lbl.add_theme_font_size_override("font_size", int(round(20.0 * z)))
-	if lobby_ui._mp_room_title_lbl != null:
-		lobby_ui._mp_room_title_lbl.add_theme_font_size_override("font_size", int(round(18.0 * z)))
-	if tech_tree._tech_title_lbl != null:
-		tech_tree._tech_title_lbl.add_theme_font_size_override("font_size", int(round(22.0 * z)))
-	if results._summary_header_lbl != null:
-		results._summary_header_lbl.add_theme_font_size_override("font_size", int(round(24.0 * z)))
-	if results._summary_sub_lbl != null:
-		results._summary_sub_lbl.add_theme_font_size_override("font_size", int(round(16.0 * z)))
-	if results._summary_chart != null and results._summary_chart.has_method("set_ui_scale"):
-		results._summary_chart.set_ui_scale(z)
-	if history._history_chart != null and history._history_chart.has_method("set_ui_scale"):
-		history._history_chart.set_ui_scale(z)
-	if tech_tree._tech_panel != null and tech_tree._tech_panel.visible:
-		tech_tree._refresh_tech_tree_panel()
-	if results._summary_panel != null and results._summary_panel.visible:
-		results._refresh_summary_panel()
-
-
-func _scale_modal_titles(node: Node, z: float) -> void:
-	if node is Label and node.has_meta("_modal_title"):
-		(node as Label).add_theme_font_size_override("font_size", int(round(21.0 * z)))
-	for ch in node.get_children():
-		_scale_modal_titles(ch, z)
-
-
 func _app_version() -> String:
 	if bridge != null and bridge.has_method("get_app_version"):
 		var v := str(bridge.get_app_version()).strip_edges()
@@ -1371,51 +1096,11 @@ func _app_version() -> String:
 	return APP_VERSION
 
 
-## Automatic resolution / DPI display scale factor relative to Full HD (1920x1080 = 1.0x).
-## On 1440p -> ~1.33x, on 4K (3840x2160) -> 2.0x so UI & cursors stay crisp and never microscopic!
-func _display_scale_factor() -> float:
-	if _is_touch_ui:
-		return 1.0
-	var scale_f := 1.0
-	if get_viewport() != null:
-		var vp := get_viewport().get_visible_rect().size
-		if vp.x > 100.0 and vp.y > 100.0:
-			scale_f = maxf(scale_f, minf(vp.x / 1920.0, vp.y / 1080.0))
-	if scale_f < 1.05:
-		var scr := DisplayServer.window_get_current_screen()
-		var os_s := DisplayServer.screen_get_scale(scr)
-		if os_s > 1.05 and get_viewport() != null:
-			# On HiDPI platforms where viewport stays logical, check physical screen height
-			var scr_sz := DisplayServer.screen_get_size(scr)
-			var vp_h := get_viewport().get_visible_rect().size.y
-			if float(scr_sz.y) > vp_h * 1.35:
-				scale_f = maxf(scale_f, 1.0)
-			else:
-				scale_f = maxf(scale_f, os_s)
-	return clampf(scale_f, 1.0, 2.5)
-
-
-func _effective_hud_zoom() -> float:
-	var ds := _display_scale_factor()
-	return clampf(_hud_zoom * ds, settings.HUD_ZOOM_MIN, settings.HUD_ZOOM_MAX * ds)
-
-
-func _hud_bar_zoom() -> float:
-	var ds := _display_scale_factor()
-	var z := _effective_hud_zoom()
-	if get_viewport() != null:
-		var vp_h := get_viewport().get_visible_rect().size.y
-		if vp_h > 100.0:
-			# Allow full 200% on 1080p/4K+, while preserving map playability on smaller windows.
-			z = minf(z, clampf((vp_h * 0.76) / 232.0, settings.HUD_ZOOM_MIN, settings.HUD_ZOOM_MAX * ds))
-	return z
-
-
 func _on_assets_imported() -> void:
 	setup_dialog._refresh_classic_setup()
 	audio_mgr.set_original_assets_root(theme_loader.original_assets_root)
 	audio_mgr.set_audio_theme(ThemeLoader.THEME_ORIGINAL)
-	_sync_theme_everywhere()
+	theme_ui._sync_theme_everywhere()
 	settings._save_encrypted_settings()
 
 

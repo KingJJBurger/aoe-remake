@@ -142,13 +142,13 @@ func _rebuild_action_panel(force: bool) -> void:
 			var orig_hud = app.theme_loader.is_sandstone_hud()
 			if locked_age or locked_prereq:
 				if orig_hud:
-					btn.add_theme_stylebox_override("normal", app._make_button_style(Color(0.70, 0.63, 0.50, 0.94), Color(0.42, 0.32, 0.18, 0.92), 2, 4, 4))
-					btn.add_theme_stylebox_override("hover", app._make_button_style(Color(0.70, 0.63, 0.50, 0.94), Color(0.42, 0.32, 0.18, 0.92), 2, 4, 4))
+					btn.add_theme_stylebox_override("normal", app.theme_ui._make_button_style(Color(0.70, 0.63, 0.50, 0.94), Color(0.42, 0.32, 0.18, 0.92), 2, 4, 4))
+					btn.add_theme_stylebox_override("hover", app.theme_ui._make_button_style(Color(0.70, 0.63, 0.50, 0.94), Color(0.42, 0.32, 0.18, 0.92), 2, 4, 4))
 					btn.add_theme_color_override("font_color", Color(0.24, 0.17, 0.09))
 					btn.modulate = Color(0.84, 0.80, 0.74, 0.92)
 				else:
-					btn.add_theme_stylebox_override("normal", app._make_button_style(Color(0.16, 0.14, 0.12, 0.90), Color(0.46, 0.40, 0.32, 0.88), 2, 4, 4))
-					btn.add_theme_stylebox_override("hover", app._make_button_style(Color(0.22, 0.19, 0.15, 0.95), Color(0.72, 0.58, 0.34, 0.95), 2, 4, 4))
+					btn.add_theme_stylebox_override("normal", app.theme_ui._make_button_style(Color(0.16, 0.14, 0.12, 0.90), Color(0.46, 0.40, 0.32, 0.88), 2, 4, 4))
+					btn.add_theme_stylebox_override("hover", app.theme_ui._make_button_style(Color(0.22, 0.19, 0.15, 0.95), Color(0.72, 0.58, 0.34, 0.95), 2, 4, 4))
 					btn.add_theme_color_override("font_color", Color(0.84, 0.80, 0.72))
 					btn.modulate = Color(0.82, 0.80, 0.76, 0.90)
 				_add_tile_corner_badge(btn, "✕", Color(0.95, 0.88, 0.72))
@@ -340,11 +340,11 @@ func _format_action_label(raw_label: String) -> String:
 
 func _action_tile_size() -> Vector2:
 	if app._is_touch_ui:
-		var z = app._effective_hud_zoom()
+		var z = app.theme_ui._effective_hud_zoom()
 		return Vector2(roundf(114.0 * z), roundf(48.0 * z))
 	# Authentic 1997 proportions: large icon-first square tiles, STRICTLY max 2 rows inside BottomBar!
 	# Scales linearly with HUD zoom all the way up to 200% (3.00x) with no premature 114px cap!
-	var bar_z = app._hud_bar_zoom()
+	var bar_z = app.theme_ui._hud_bar_zoom()
 	var bot_h = -app.bottom_bar.offset_top if (app.bottom_bar != null and app.bottom_bar.offset_top < -100.0) else roundf(188.0 * bar_z)
 	var eff_z = bot_h / 188.0
 	var s := clampf(floorf((bot_h - roundf(28.0 * eff_z)) * 0.5), 54.0, 260.0)
@@ -368,7 +368,7 @@ func _sync_action_grid_columns() -> void:
 func _add_tile_corner_badge(btn: Button, badge_text: String, badge_col: Color) -> void:
 	if app._is_touch_ui or badge_text.is_empty():
 		return
-	var z = app._effective_hud_zoom()
+	var z = app.theme_ui._effective_hud_zoom()
 	var b := Label.new()
 	b.text = badge_text
 	b.set_meta("_tile_badge", true)
@@ -451,7 +451,7 @@ func _style_hud_action_button(btn: Button, icon_key: String, tip: String) -> voi
 	else:
 		btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	btn.add_theme_font_size_override("font_size", 15 if app._is_touch_ui else int(round(12.0 * app._effective_hud_zoom())))
+	btn.add_theme_font_size_override("font_size", 15 if app._is_touch_ui else int(round(12.0 * app.theme_ui._effective_hud_zoom())))
 	if app.theme_loader.is_sandstone_hud():
 		# 1997 button design: identical brightness on hover, uniform +3px outward expansion on all 4 sides!
 		var st_n := UiThemeManagerScript.make_flat(Color(0.90, 0.82, 0.65, 0.99), Color(0.36, 0.24, 0.10, 1.0), 2, 4, 4, 4, 0.0)
@@ -625,7 +625,7 @@ func _progress_text(order: Dictionary) -> String:
 
 
 func _fit_touch_action(btn: Button) -> void:
-	var z = app._effective_hud_zoom()
+	var z = app.theme_ui._effective_hud_zoom()
 	var font := btn.get_theme_font("font")
 	var icon_pad := roundf(36.0 * z) if btn.icon != null else 10.0
 	var available := btn.size.x - icon_pad
@@ -669,7 +669,7 @@ func _add_production_button(bid: int, row: Dictionary) -> void:
 	btn.clip_text = true
 	if app._is_touch_ui:
 		btn.mouse_filter = Control.MOUSE_FILTER_PASS
-		btn.add_theme_constant_override("icon_max_width", int(round(28.0 * app._effective_hud_zoom())))
+		btn.add_theme_constant_override("icon_max_width", int(round(28.0 * app.theme_ui._effective_hud_zoom())))
 		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn.resized.connect(_fit_touch_action.bind(btn))
 		_bind_action_help(btn, app.tooltips._strip_stat_tags(_production_tip(row)))

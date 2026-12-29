@@ -373,7 +373,7 @@ func _sync_pause_ui() -> void:
 		app.pause_btn.text = "▶" if app._paused else "||"
 		app.pause_btn.tooltip_text = "Spiel fortsetzen" if app._paused else "Spiel pausieren"
 		if app._paused:
-			app.pause_btn.add_theme_stylebox_override("normal", app._make_button_style(Color(0.68, 0.44, 0.08, 0.98), Color(1.0, 0.86, 0.34, 1.0), 2, 10, 4))
+			app.pause_btn.add_theme_stylebox_override("normal", app.theme_ui._make_button_style(Color(0.68, 0.44, 0.08, 0.98), Color(1.0, 0.86, 0.34, 1.0), 2, 10, 4))
 			app.pause_btn.add_theme_color_override("font_color", Color(1.0, 0.98, 0.88))
 		else:
 			_apply_hud_theme_styling()
@@ -430,7 +430,7 @@ func _build_pause_overlay() -> void:
 
 func _on_theme_pressed() -> void:
 	app.theme_loader.toggle_theme()
-	app._sync_theme_everywhere()
+	app.theme_ui._sync_theme_everywhere()
 	app.settings._save_encrypted_settings()
 	app.audio_mgr.play_sfx("UiClick")
 
@@ -539,7 +539,7 @@ func _build_modern_topbar_controls() -> void:
 				if _theme_quick_panel != null:
 					_theme_quick_panel.visible = not _theme_quick_panel.visible
 					if _theme_quick_panel.visible:
-						app._refresh_track_labels()
+						app.theme_ui._refresh_track_labels()
 						_apply_hud_zoom()
 	)
 	if app.new_game_btn != null:
@@ -680,7 +680,7 @@ func _add_sel_stat_pill(icon_key: String, val_text: String, tip: String = "") ->
 	var tex = app.action_panel._resolve_hud_icon(icon_key) if not icon_key.is_empty() else null
 	if tex != null:
 		var tr := TextureRect.new()
-		var isz := roundf(19.0 * app._effective_hud_zoom())
+		var isz := roundf(19.0 * app.theme_ui._effective_hud_zoom())
 		tr.custom_minimum_size = Vector2(isz, isz)
 		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -689,7 +689,7 @@ func _add_sel_stat_pill(icon_key: String, val_text: String, tip: String = "") ->
 	var lbl := Label.new()
 	lbl.text = val_text
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl.add_theme_font_size_override("font_size", int(round(12.5 * app._effective_hud_zoom())))
+	lbl.add_theme_font_size_override("font_size", int(round(12.5 * app.theme_ui._effective_hud_zoom())))
 	ui_theme_provider.bind_label(lbl, UiThemeProviderScript.ROLE_TEXT_PRIMARY)
 	pill.add_child(lbl)
 	_sel_icons_row.add_child(pill)
@@ -707,7 +707,7 @@ func _set_sel_stat_pills(pills: Array) -> void:
 	var sig_parts: PackedStringArray = PackedStringArray()
 	for p in pills:
 		sig_parts.append("%s=%s" % [str(p[0]), str(p[1])])
-	var sig := "|".join(sig_parts) + ("@%.2f" % app._effective_hud_zoom())
+	var sig := "|".join(sig_parts) + ("@%.2f" % app.theme_ui._effective_hud_zoom())
 	if sig == _last_sel_pills_sig and _sel_icons_row != null and _sel_icons_row.get_child_count() == pills.size():
 		return
 	_last_sel_pills_sig = sig
@@ -1305,7 +1305,7 @@ func _apply_hud_theme_styling() -> void:
 				b.add_theme_color_override("font_pressed_color", orig_txt_col)
 				b.add_theme_color_override("font_focus_color", orig_txt_col)
 		if app.hover_panel != null and app.hover_label != null:
-			app.hover_panel.add_theme_stylebox_override("panel", app._make_button_style(Color(0.14, 0.13, 0.12, 0.97) if is_dark_orig else Color(0.93, 0.87, 0.72, 0.98), z_bd_col, 2, 8, 5))
+			app.hover_panel.add_theme_stylebox_override("panel", app.theme_ui._make_button_style(Color(0.14, 0.13, 0.12, 0.97) if is_dark_orig else Color(0.93, 0.87, 0.72, 0.98), z_bd_col, 2, 8, 5))
 			ui_theme_provider.bind_label(app.hover_label, UiThemeProviderScript.ROLE_TEXT_PRIMARY)
 	else:
 		# Sleek dark ancient bronze-gold palette for 0 A.D. / Enhanced HQ / Classic Pixel (strictly zero 1997 leftovers!)
@@ -1322,7 +1322,7 @@ func _apply_hud_theme_styling() -> void:
 			_top_btns_sep.color = Color(0.68, 0.54, 0.28, 0.75)
 		if hbox != null:
 			hbox.add_theme_constant_override("separation", 10)
-		app.bottom_bar.add_theme_stylebox_override("panel", app._make_button_style(Color(0.09, 0.075, 0.06, 0.96), Color(0.76, 0.60, 0.30, 1.0), 2, 10, 8))
+		app.bottom_bar.add_theme_stylebox_override("panel", app.theme_ui._make_button_style(Color(0.09, 0.075, 0.06, 0.96), Color(0.76, 0.60, 0.30, 1.0), 2, 10, 8))
 		if _bot_left_orig_wrap != null:
 			_bot_left_orig_wrap.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 		if _sel_card_panel != null:
@@ -1361,7 +1361,7 @@ func _apply_hud_theme_styling() -> void:
 				b.add_theme_color_override("font_pressed_color", Color(1.0, 0.95, 0.78))
 				b.add_theme_color_override("font_focus_color", Color(0.96, 0.93, 0.85))
 		if app.hover_panel != null and app.hover_label != null:
-			app.hover_panel.add_theme_stylebox_override("panel", app._make_button_style(Color(0.10, 0.09, 0.07, 0.95), Color(0.76, 0.62, 0.32, 0.95), 2, 8, 5))
+			app.hover_panel.add_theme_stylebox_override("panel", app.theme_ui._make_button_style(Color(0.10, 0.09, 0.07, 0.95), Color(0.76, 0.62, 0.32, 0.95), 2, 8, 5))
 			ui_theme_provider.bind_label(app.hover_label, UiThemeProviderScript.ROLE_TEXT_PRIMARY)
 	if app._is_touch_ui:
 		var stone_tex = app.theme_loader.get_hud_texture("hud_btn_1997") if orig else null
@@ -1384,7 +1384,7 @@ func _apply_hud_theme_styling() -> void:
 				b.add_theme_stylebox_override("focus", dk_m)
 				b.add_theme_color_override("font_color", Color(0.96, 0.93, 0.86))
 	if app._paused and app.pause_btn != null:
-		app.pause_btn.add_theme_stylebox_override("normal", app._make_button_style(Color(0.68, 0.44, 0.08, 0.98), Color(1.0, 0.86, 0.34, 1.0), 2, 10, 4))
+		app.pause_btn.add_theme_stylebox_override("normal", app.theme_ui._make_button_style(Color(0.68, 0.44, 0.08, 0.98), Color(1.0, 0.86, 0.34, 1.0), 2, 10, 4))
 		app.pause_btn.add_theme_color_override("font_color", Color(1.0, 0.98, 0.88))
 
 
@@ -1693,10 +1693,10 @@ func _build_chat_feed_overlay() -> void:
 		if ev is InputEventMouseButton:
 			var mb := ev as InputEventMouseButton
 			if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
-				_chat_feed_scroll.scroll_vertical = maxi(0, _chat_feed_scroll.scroll_vertical - int(round(36.0 * app._effective_hud_zoom())))
+				_chat_feed_scroll.scroll_vertical = maxi(0, _chat_feed_scroll.scroll_vertical - int(round(36.0 * app.theme_ui._effective_hud_zoom())))
 				_chat_feed_scroll.accept_event()
 			elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-				_chat_feed_scroll.scroll_vertical = mini(int(ceil(vbar.max_value)), _chat_feed_scroll.scroll_vertical + int(round(36.0 * app._effective_hud_zoom())))
+				_chat_feed_scroll.scroll_vertical = mini(int(ceil(vbar.max_value)), _chat_feed_scroll.scroll_vertical + int(round(36.0 * app.theme_ui._effective_hud_zoom())))
 				_chat_feed_scroll.accept_event()
 		elif ev is InputEventScreenDrag:
 			var sd := ev as InputEventScreenDrag
@@ -1774,14 +1774,14 @@ func _update_score_overlay() -> void:
 			lines.append("[color=#%s]■[/color] [b]%s[/b] [color=#c8bfa8](T%d)[/color]  [color=#f6d776]%d[/color]" % [hex, pname, team, sc])
 			plain_lines.append("■ %s (T%d)  %d" % [raw_name, team, sc])
 	_score_lbl.text = "\n".join(lines)
-	var z = app._effective_hud_zoom()
+	var z = app.theme_ui._effective_hud_zoom()
 	var sfs := int(round(12.5 * z))
 	var fnt: Font = _score_lbl.get_theme_font("normal_font")
 	var max_line_w := roundf(180.0 * z)
 	if fnt != null:
 		for pl in plain_lines:
 			max_line_w = maxf(max_line_w, fnt.get_string_size(pl, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs + 1).x)
-	var bot_h = -app.bottom_bar.offset_top if app.bottom_bar != null else roundf(188.0 * app._hud_bar_zoom())
+	var bot_h = -app.bottom_bar.offset_top if app.bottom_bar != null else roundf(188.0 * app.theme_ui._hud_bar_zoom())
 	var max_sw := maxf(260.0, app.get_viewport_rect().size.x * 0.72)
 	var pw := clampf(ceilf(max_line_w + roundf(36.0 * z)), roundf(220.0 * z), max_sw)
 	_score_panel.custom_minimum_size = Vector2(pw, 0.0)
@@ -1796,9 +1796,9 @@ func _update_score_overlay() -> void:
 func _sync_chat_feed_layout() -> void:
 	if _chat_feed_panel == null or _chat_feed_scroll == null or _chat_feed_lbl == null:
 		return
-	var z = app._effective_hud_zoom()
-	var top_h = app.top_bar_bg.offset_bottom if app.top_bar_bg != null else roundf(44.0 * app._hud_bar_zoom())
-	var bot_h = -app.bottom_bar.offset_top if app.bottom_bar != null else roundf(188.0 * app._hud_bar_zoom())
+	var z = app.theme_ui._effective_hud_zoom()
+	var top_h = app.top_bar_bg.offset_bottom if app.top_bar_bg != null else roundf(44.0 * app.theme_ui._hud_bar_zoom())
+	var bot_h = -app.bottom_bar.offset_top if app.bottom_bar != null else roundf(188.0 * app.theme_ui._hud_bar_zoom())
 	var vp_sz = app.get_viewport_rect().size
 	var chat_w := clampf(roundf(440.0 * z), 320.0, maxf(320.0, vp_sz.x - 24.0))
 	var bar_h := roundf(74.0 * z)
@@ -1918,7 +1918,7 @@ func _build_theme_quick_panel() -> void:
 		var list = app.theme_loader.available_themes()
 		if idx >= 0 and idx < list.size():
 			app.theme_loader.set_theme(list[idx])
-			app._sync_theme_everywhere()
+			app.theme_ui._sync_theme_everywhere()
 			app.settings._save_encrypted_settings()
 	)
 	g.add_child(_theme_quick_gfx_opt)
@@ -1931,7 +1931,7 @@ func _build_theme_quick_panel() -> void:
 	_theme_quick_sfx_opt.item_selected.connect(func(idx: int) -> void:
 		if idx >= 0 and idx < app.SFX_MODES.size():
 			app.audio_mgr.set_sfx_theme(str(app.SFX_MODES[idx]["key"]))
-			app._sync_theme_everywhere()
+			app.theme_ui._sync_theme_everywhere()
 			app.settings._save_encrypted_settings()
 	)
 	g.add_child(_theme_quick_sfx_opt)
@@ -1944,7 +1944,7 @@ func _build_theme_quick_panel() -> void:
 	_theme_quick_music_opt.item_selected.connect(func(idx: int) -> void:
 		if idx >= 0 and idx < app.MUSIC_MODES.size():
 			app.audio_mgr.set_music_theme(str(app.MUSIC_MODES[idx]["key"]))
-			app._sync_theme_everywhere()
+			app.theme_ui._sync_theme_everywhere()
 			app.settings._save_encrypted_settings()
 	)
 	g.add_child(_theme_quick_music_opt)
@@ -1957,7 +1957,7 @@ func _build_theme_quick_panel() -> void:
 	_theme_quick_hud_opt.add_item("Modern Dunkel")
 	_theme_quick_hud_opt.item_selected.connect(func(idx: int) -> void:
 		app.theme_loader.hud_style = "auto" if idx == 0 else ("original_1997" if idx == 1 else "modern_dark")
-		app._sync_theme_everywhere()
+		app.theme_ui._sync_theme_everywhere()
 		app.settings._save_encrypted_settings()
 	)
 	g.add_child(_theme_quick_hud_opt)
@@ -1975,14 +1975,14 @@ func _build_theme_quick_panel() -> void:
 	tr.add_theme_constant_override("separation", 6)
 	v.add_child(tr)
 	var b_prev := Button.new(); b_prev.text = "⏮"; b_prev.tooltip_text = "Vorheriger Titel"; b_prev.clip_text = true; b_prev.custom_minimum_size = Vector2(0, 28); b_prev.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b_prev.pressed.connect(func() -> void: app.audio_mgr.prev_music_track(); app._refresh_track_labels())
+	b_prev.pressed.connect(func() -> void: app.audio_mgr.prev_music_track(); app.theme_ui._refresh_track_labels())
 	tr.add_child(b_prev)
 	var b_play := Button.new(); b_play.text = "||" if app.audio_mgr.music_enabled else "▶"; b_play.tooltip_text = "Musik pausieren / fortsetzen"; b_play.clip_text = true; b_play.custom_minimum_size = Vector2(0, 28); b_play.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b_play.pressed.connect(app._on_music_pressed)
+	b_play.pressed.connect(app.theme_ui._on_music_pressed)
 	_theme_quick_play_btn = b_play
 	tr.add_child(b_play)
 	var b_next := Button.new(); b_next.text = "⏭ Titel"; b_next.tooltip_text = "Nächster Titel"; b_next.clip_text = true; b_next.custom_minimum_size = Vector2(0, 28); b_next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b_next.pressed.connect(func() -> void: app.audio_mgr.next_music_track(); app._refresh_track_labels())
+	b_next.pressed.connect(func() -> void: app.audio_mgr.next_music_track(); app.theme_ui._refresh_track_labels())
 	tr.add_child(b_next)
 
 
@@ -2011,9 +2011,9 @@ func _build_desktop_toast() -> void:
 func _sync_desktop_toast_layout() -> void:
 	if _desktop_toast_panel == null or _desktop_toast_lbl == null:
 		return
-	var z = app._effective_hud_zoom()
+	var z = app.theme_ui._effective_hud_zoom()
 	var vp_w = app.get_viewport().get_visible_rect().size.x if app.get_viewport() != null else 1280.0
-	var top_h = app.top_bar_bg.offset_bottom if (app.top_bar_bg != null and app.top_bar_bg.visible) else roundf(44.0 * app._hud_bar_zoom())
+	var top_h = app.top_bar_bg.offset_bottom if (app.top_bar_bg != null and app.top_bar_bg.visible) else roundf(44.0 * app.theme_ui._hud_bar_zoom())
 	if app.results._replay_bar_panel != null and app.results._replay_bar_panel.visible:
 		top_h = maxf(top_h, app.results._replay_bar_panel.offset_bottom + 4.0)
 	var tw := clampf(roundf(560.0 * z), 320.0, maxf(300.0, vp_w - 24.0))
@@ -2090,16 +2090,16 @@ func _sync_top_bar_rows(two_row: bool) -> void:
 
 
 func _apply_hud_zoom() -> void:
-	var z = app._effective_hud_zoom()
-	var bar_z = app._hud_bar_zoom()
-	if app._last_built_theme_zoom > 0.0 and absf(z - app._last_built_theme_zoom) > 0.02:
-		app._apply_unified_ui_theme()
+	var z = app.theme_ui._effective_hud_zoom()
+	var bar_z = app.theme_ui._hud_bar_zoom()
+	if app.theme_ui._last_built_theme_zoom > 0.0 and absf(z - app.theme_ui._last_built_theme_zoom) > 0.02:
+		app.theme_ui._apply_unified_ui_theme()
 	if app.settings._settings_hud_zoom_slider != null and absf(app.settings._settings_hud_zoom_slider.value - app._hud_zoom) > 0.01:
 		app.settings._settings_hud_zoom_slider.set_value_no_signal(app._hud_zoom)
 
 	# Always zoom Startscreen, Modals, Charts, Map Builder & Tech/Stats tables on BOTH Desktop and Android!
 	app.menu_screens._apply_startscreen_zoom(z)
-	app._apply_modal_zoom(z)
+	app.theme_ui._apply_modal_zoom(z)
 	if is_instance_valid(app.setup_dialog._scenario_editor):
 		app.setup_dialog._scenario_editor.set_hud_zoom(z)
 

@@ -1307,8 +1307,8 @@ func _selected_artifact_ids() -> Array[int]:
 
 
 func _get_scaled_cursor(cursor_key: String) -> Dictionary:
-	var ds = app._display_scale_factor()
-	var scale_f := clampf(app._effective_hud_zoom(), app.settings.HUD_ZOOM_MIN, app.settings.HUD_ZOOM_MAX * ds)
+	var ds = app.theme_ui._display_scale_factor()
+	var scale_f := clampf(app.theme_ui._effective_hud_zoom(), app.settings.HUD_ZOOM_MIN, app.settings.HUD_ZOOM_MAX * ds)
 	if absf(scale_f - _scaled_cursors_zoom) > 0.02:
 		_scaled_cursors.clear()
 		_scaled_cursors_zoom = scale_f

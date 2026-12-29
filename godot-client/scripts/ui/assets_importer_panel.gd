@@ -72,7 +72,7 @@ func _build_assets_import_panel() -> void:
 	t.text = "Original 1997 Assets importieren"
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t.set_meta("_modal_title", true)
-	t.add_theme_font_size_override("font_size", int(round(20.0 * app._effective_hud_zoom())))
+	t.add_theme_font_size_override("font_size", int(round(20.0 * app.theme_ui._effective_hud_zoom())))
 	v.add_child(t)
 
 	var info := Label.new()

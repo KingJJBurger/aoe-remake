@@ -78,13 +78,13 @@ func _open_editor() -> void:
 			return
 		template.source = info.id
 		template.title = info.title
-		editor.open(template, app.theme_loader.original_assets_root, app._effective_hud_zoom(), app.theme_loader.is_sandstone_hud())
+		editor.open(template, app.theme_loader.original_assets_root, app.theme_ui._effective_hud_zoom(), app.theme_loader.is_sandstone_hud())
 	else:
 		# Open brand-new blank custom map matching current setup size & player count!
 		var size_map := [72, 96, 120, 144, 200, 200, 200]
 		var sz_idx := clampi((_setup_opts.map_size as OptionButton).selected, 0, size_map.size() - 1)
 		var pcount := clampi((_setup_opts.player_count as OptionButton).selected + 2, 2, 8)
-		editor.open_new(size_map[sz_idx], pcount, app.theme_loader.original_assets_root, app._effective_hud_zoom(), app.theme_loader.is_sandstone_hud())
+		editor.open_new(size_map[sz_idx], pcount, app.theme_loader.original_assets_root, app.theme_ui._effective_hud_zoom(), app.theme_loader.is_sandstone_hud())
 	editor.saved.connect(func(path: String) -> void:
 		var ai: int = _setup_opts.classic_ai.selected
 		var personality: int = _setup_opts.classic_profile.selected
