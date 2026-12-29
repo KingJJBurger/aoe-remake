@@ -1871,14 +1871,30 @@ func _format_resource_hover_desc(r_id: int, sp: String, r_kind: String, fallback
 		_: return "%s (%d)" % [r_kind, rem]
 
 
+func _is_tile_explored(tile: Vector2i) -> bool:
+	return renderer.fog_grid.is_empty() or renderer.fog_at(tile.x, tile.y) > 0
+
+
+func _is_tile_visible(tile: Vector2i) -> bool:
+	return renderer.fog_grid.is_empty() or renderer.fog_at(tile.x, tile.y) == 2
+
+
 func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String:
+	var tile := renderer.iso_to_tile_elevated(world_pos)
+	# Never leak terrain, hills, units, resources, artifacts, or buildings inside unexplored black shroud!
+	if not _is_tile_explored(tile):
+		return ""
 	var local_team := _local_player_team()
 	var unit_r := _touch_unit_hit_radius() if touch_mode else 26.0
 	var res_r := _touch_resource_hit_radius() if touch_mode else 32.0
 	for u in _latest_snapshot.get("units", []):
+		var u_tx := int(floor(float(u["pos_x_milli"]) / 1000.0))
+		var u_ty := int(floor(float(u["pos_y_milli"]) / 1000.0))
+		var enemy := _player_team(int(u["owner"])) != local_team
+		if enemy and not _is_tile_visible(Vector2i(u_tx, u_ty)):
+			continue
 		var upos := renderer.tile_to_iso_elevated(float(u["pos_x_milli"]) / 1000.0, float(u["pos_y_milli"]) / 1000.0)
 		if upos.distance_to(world_pos) <= unit_r:
-			var enemy := _player_team(int(u["owner"])) != local_team
 			if not touch_mode:
 				renderer.hovered_entity = {
 					"kind": "unit",
@@ -1896,13 +1912,13 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 			var uname := str(u.get("display_name", str(u["kind"])))
 			return "%s (HP %d/%d | %s)%s%s" % [uname, int(u["hp"]), int(u["max_hp"]), str(u.get("stance", "Aggressive")), extra, suffix]
 
-	var tile := renderer.iso_to_tile_elevated(world_pos)
-	# Never leak terrain, hills, or entities inside unexplored black shroud!
-	if not renderer.fog_grid.is_empty() and renderer.fog_at(tile.x, tile.y) == 0:
-		return ""
 	# 1. Dynamic resources (wildlife, fish, whales — tiny list!)
 	for r in _latest_snapshot.get("resources", []):
 		var rt: Dictionary = r["tile"]
+		var r_tile := Vector2i(int(rt["x"]), int(rt["y"]))
+		var r_is_hunt := bool(r.get("is_huntable", false))
+		if (r_is_hunt and not _is_tile_visible(r_tile)) or (not r_is_hunt and not _is_tile_explored(r_tile)):
+			continue
 		var rx := float(r.get("pos_x_milli", int(rt["x"]) * 1000 + 500)) / 1000.0
 		var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
 		var rpos := renderer.tile_to_iso_elevated(rx, ry)
@@ -1934,6 +1950,8 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 	for a in _latest_snapshot.get("artifacts", []):
 		var ax := float(a.get("pos_x_milli", int(a["tile"]["x"]) * 1000 + 500)) / 1000.0
 		var ay := float(a.get("pos_y_milli", int(a["tile"]["y"]) * 1000 + 500)) / 1000.0
+		if not _is_tile_explored(Vector2i(int(floor(ax)), int(floor(ay)))):
+			continue
 		var apos := renderer.tile_to_iso_elevated(ax, ay)
 		if apos.distance_to(world_pos) <= res_r:
 			if not touch_mode:
@@ -2634,6 +2652,18 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 	var unit_r := _touch_unit_hit_radius()
 	var res_r := _touch_resource_hit_radius()
 	var now := Time.get_ticks_msec()
+	var raw_tap_tile := renderer.iso_to_tile_elevated(world_pos)
+	var tap_tile := _clamp_map_tile(raw_tap_tile)
+
+	# Never reveal or interact with hidden resources, artifacts, units, or buildings under unexplored black shroud!
+	if not _is_tile_explored(tap_tile):
+		if not renderer.selected_unit_ids.is_empty():
+			var packed_fog := PackedInt32Array(renderer.selected_unit_ids)
+			var marker_fog := world_pos if tap_tile == raw_tap_tile else renderer.tile_to_iso_elevated(float(tap_tile.x) + 0.5, float(tap_tile.y) + 0.5)
+			bridge.issue_move_units(packed_fog, tap_tile.x, tap_tile.y)
+			renderer.add_command_marker(marker_fog, Color(0.30, 1.0, 0.45))
+			_play_selected_unit_move()
+		return
 
 	# Find nearest unit & building at tap position
 	var hit_unit: Dictionary = {}
@@ -2753,6 +2783,10 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 		var best_is_live_animal := false
 		for r in _latest_snapshot.get("resources", []):
 			var rt: Dictionary = r["tile"]
+			var r_tile := Vector2i(int(rt["x"]), int(rt["y"]))
+			var r_is_hunt := bool(r.get("is_huntable", false))
+			if (r_is_hunt and not _is_tile_visible(r_tile)) or (not r_is_hunt and not _is_tile_explored(r_tile)):
+				continue
 			var rx := float(r.get("pos_x_milli", int(rt["x"]) * 1000 + 500)) / 1000.0
 			var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
 			var rpos := renderer.tile_to_iso_elevated(rx, ry)
@@ -2981,6 +3015,15 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 	var local_pid := bridge.get_local_player_id()
 	var local_team := _local_player_team()
 	var packed := PackedInt32Array(renderer.selected_unit_ids)
+
+	# Never leak hidden trees, mines, artifacts, ruins, or enemies inside unexplored black shroud:
+	# simply issue a plain move order to the clicked tile (walks to closest reachable point!).
+	if not _is_tile_explored(tile):
+		bridge.issue_move_units(packed, tile.x, tile.y)
+		renderer.add_command_marker(marker_pos, Color(0.30, 1.0, 0.45))
+		_play_selected_unit_move()
+		return
+
 	var priests := _selected_unit_ids_of("Priest")
 	var vils := _selected_unit_ids_of("Villager")
 	var fishers := _selected_unit_ids_of("FishingBoat")
@@ -3059,6 +3102,10 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 	var best_is_live_animal := false
 	for r in _latest_snapshot.get("resources", []):
 		var rt: Dictionary = r["tile"]
+		var r_tile := Vector2i(int(rt["x"]), int(rt["y"]))
+		var r_is_hunt := bool(r.get("is_huntable", false))
+		if (r_is_hunt and not _is_tile_visible(r_tile)) or (not r_is_hunt and not _is_tile_explored(r_tile)):
+			continue
 		var rx := float(r.get("pos_x_milli", int(rt["x"]) * 1000 + 500)) / 1000.0
 		var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
 		var rpos := renderer.tile_to_iso_elevated(rx, ry)
@@ -3089,10 +3136,14 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 			_play_selected_unit_move()
 			return
 
-	# 3b. Right-click an Ancient Artifact or Ruin with own unit(s) -> walk right to it to capture/take over!
+	# 3b. Right-click a visible Ancient Artifact or explored Ruin with own unit(s) -> walk right to it!
 	for a in _latest_snapshot.get("artifacts", []):
 		var ax := float(a.get("pos_x_milli", int(a["tile"]["x"]) * 1000 + 500)) / 1000.0
 		var ay := float(a.get("pos_y_milli", int(a["tile"]["y"]) * 1000 + 500)) / 1000.0
+		var a_tile := Vector2i(int(floor(ax)), int(floor(ay)))
+		var a_own_team := a.get("owner") != null and _player_team(int(a["owner"])) == local_team
+		if not a_own_team and not _is_tile_visible(a_tile):
+			continue
 		var apos := renderer.tile_to_iso_elevated(ax, ay)
 		if apos.distance_to(world_pos) <= res_r and not renderer.selected_unit_ids.has(int(a["id"])):
 			var at: Dictionary = a["tile"]
@@ -3103,6 +3154,8 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 			return
 	for rn in _latest_snapshot.get("ruins", []):
 		var rnt: Dictionary = rn["tile"]
+		if not _is_tile_explored(Vector2i(int(rnt["x"]), int(rnt["y"]))):
+			continue
 		var rnpos := renderer.tile_to_iso_elevated(float(rnt["x"]) + 0.5, float(rnt["y"]) + 0.5)
 		if rnpos.distance_to(world_pos) <= res_r:
 			bridge.issue_move_units(packed, int(rnt["x"]), int(rnt["y"]))
@@ -3273,7 +3326,7 @@ func _rebuild_action_panel(force: bool) -> void:
 			for b in _latest_snapshot.get("buildings", []):
 				if int(b.owner) == bridge.get_local_player_id() and int(b.build_percent) == 100:
 					completed += 1
-			ctx = "villager:%s:%d:%s:%d:%d:%d:%d:%d" % [str(renderer.selected_unit_ids), _build_page, str(me.get("age", "")), completed, my_techs.size(), int(me.get("wood", 0)), int(me.get("stone", 0)), int(me.get("gold", 0))]
+			ctx = "villager:%s:%d:%s:%s:%d:%d:%d:%d:%d" % [str(renderer.selected_unit_ids), _build_page, str(me.get("age", "")), str(me.get("civ", "")), completed, my_techs.size(), int(me.get("wood", 0)), int(me.get("stone", 0)), int(me.get("gold", 0))]
 		elif not _selected_unit_ids_of("Priest").is_empty():
 			ctx = "priest:%d" % renderer.selected_unit_ids.size()
 		elif not _selected_unit_ids_of("TransportShip").is_empty():
@@ -3509,10 +3562,10 @@ func _rebuild_action_panel(force: bool) -> void:
 		if bkind == "Market" and int(selected_b.owner) == bridge.get_local_player_id():
 			var sale := 85 if my_techs.has("Coinage") else 75
 			var purchase := 115 if my_techs.has("Coinage") else 125
-			_add_action_button("100H→%dG" % sale, func() -> void: bridge.issue_market_trade(1, 2, 100), "res_wood", "100 Holz für %d Gold verkaufen" % sale)
-			_add_action_button("100N→%dG" % sale, func() -> void: bridge.issue_market_trade(0, 2, 100), "res_food", "100 Nahrung für %d Gold verkaufen" % sale)
-			_add_action_button("%dG→100N" % purchase, func() -> void: bridge.issue_market_trade(2, 0, 100), "res_gold", "100 Nahrung für %d Gold kaufen" % purchase)
-			_add_action_button("%dG→100H" % purchase, func() -> void: bridge.issue_market_trade(2, 1, 100), "res_gold", "100 Holz für %d Gold kaufen" % purchase)
+			_add_action_button("100H→%dG" % sale, func() -> void: bridge.issue_market_trade(1, 2, 100), "trade_wood_gold", "100 Holz für %d Gold verkaufen" % sale)
+			_add_action_button("100N→%dG" % sale, func() -> void: bridge.issue_market_trade(0, 2, 100), "trade_food_gold", "100 Nahrung für %d Gold verkaufen" % sale)
+			_add_action_button("%dG→100N" % purchase, func() -> void: bridge.issue_market_trade(2, 0, 100), "trade_gold_food", "100 Nahrung für %d Gold kaufen" % purchase)
+			_add_action_button("%dG→100H" % purchase, func() -> void: bridge.issue_market_trade(2, 1, 100), "trade_gold_wood", "100 Holz für %d Gold kaufen" % purchase)
 		if _is_touch_ui:
 			if bkind in ["TownCenter", "Barracks", "ArcheryRange", "Stable", "Dock", "Academy", "Temple", "SiegeWorkshop"]:
 				_add_action_button("Sammelpunkt", func() -> void: _command_mode = "rally", "cmd_rally")
@@ -3614,10 +3667,42 @@ func _add_tile_corner_badge(btn: Button, badge_text: String, badge_col: Color) -
 	btn.add_child(b)
 
 
+static func _age_str_to_idx(age_s: String) -> int:
+	match age_s:
+		"Tool": return 1
+		"Bronze": return 2
+		"Iron": return 3
+		_: return 0
+
+
+func _resolve_hud_icon(icon_key: String, owner_id: int = -1) -> Texture2D:
+	if icon_key.is_empty():
+		return null
+	if icon_key.begins_with("bldg_"):
+		var p: Dictionary = _local_player_dict()
+		if owner_id >= 0:
+			for cand in _latest_snapshot.get("players", []):
+				if int(cand.get("player_id", -1)) == owner_id:
+					p = cand
+					break
+		var age_i := _age_str_to_idx(str(p.get("age", "Stone")))
+		var civ_s := str(p.get("civ", "Greek"))
+		var p_slot := int(p.get("color_id", p.get("color_slot", int(p.get("player_id", 0)) % 8)))
+		var tier_ov := -1
+		if icon_key == "bldg_watch_tower":
+			var ptechs: Array = p.get("techs", [])
+			tier_ov = 3 if ptechs.has("BallistaTower") else (2 if ptechs.has("GuardTower") else (1 if ptechs.has("SentryTower") else 0))
+		elif icon_key == "bldg_stone_wall":
+			var ptechs: Array = p.get("techs", [])
+			tier_ov = 2 if ptechs.has("FortifiedWall") else (1 if ptechs.has("MediumWall") else 0)
+		return theme_loader.get_building_icon(icon_key, age_i, civ_s, p_slot, tier_ov)
+	return theme_loader.get_icon(icon_key)
+
+
 func _style_hud_action_button(btn: Button, icon_key: String, tip: String) -> void:
 	var has_icon := false
 	if not icon_key.is_empty():
-		var tex := theme_loader.get_icon(icon_key)
+		var tex := _resolve_hud_icon(icon_key)
 		if tex != null:
 			btn.icon = tex
 			btn.expand_icon = true
@@ -4493,7 +4578,7 @@ func _make_tech_visual_card(icon_key: String, title_txt: String, sub_txt: String
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", int(round(8.0 * z)))
 	pc.add_child(h)
-	var tex := theme_loader.get_icon(icon_key) if not icon_key.is_empty() else null
+	var tex := _resolve_hud_icon(icon_key) if not icon_key.is_empty() else null
 	if tex != null:
 		var ico := TextureRect.new()
 		var isz := roundf(40.0 * z)
@@ -6883,7 +6968,7 @@ func _add_sel_stat_pill(icon_key: String, val_text: String, tip: String = "") ->
 	pill.add_theme_constant_override("separation", 4)
 	if not tip.is_empty():
 		pill.tooltip_text = tip
-	var tex := theme_loader.get_icon(icon_key) if not icon_key.is_empty() else null
+	var tex := _resolve_hud_icon(icon_key) if not icon_key.is_empty() else null
 	if tex != null:
 		var tr := TextureRect.new()
 		var isz := roundf(22.0 * _effective_hud_zoom())
@@ -7054,7 +7139,7 @@ func _refresh_selection_portrait() -> void:
 					selection_label.visible = false
 				if hint_label != null:
 					hint_label.visible = false
-				_sel_portrait.texture = theme_loader.get_icon(_building_kind_to_icon(str(b["kind"])))
+				_sel_portrait.texture = _resolve_hud_icon(_building_kind_to_icon(str(b["kind"])), int(b.get("owner", -1)))
 				if _sel_portrait.get_parent() is Control:
 					(_sel_portrait.get_parent() as Control).visible = (_sel_portrait.texture != null)
 				var hp := int(b["hp"])

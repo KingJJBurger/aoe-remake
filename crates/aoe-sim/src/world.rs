@@ -1887,6 +1887,64 @@ impl SimWorld {
         true
     }
 
+    /// Returns true if every tile in `[tile.x..tile.x+fp, tile.y..tile.y+fp]` has been
+    /// explored (fog >= 1) by `player_id`'s team — prevents placing buildings in black shroud.
+    #[must_use]
+    pub fn footprint_explored_by_player(
+        &self,
+        player_id: PlayerId,
+        tile: TileCoord,
+        footprint: u8,
+    ) -> bool {
+        let Some(team) = self.players.get(&player_id).map(|p| p.team) else {
+            return false;
+        };
+        let fp = i32::from(footprint.max(1));
+        for dy in 0..fp {
+            for dx in 0..fp {
+                let t = TileCoord::new(tile.x + dx, tile.y + dy);
+                if self.fog.visibility_at(team, t) == 0 {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// Returns true if any living unit, wild animal (or unbutchered carcass), or unembarked
+    /// artifact currently occupies the planned building footprint (temporarily blocking placement).
+    #[must_use]
+    pub fn has_actor_in_footprint(&self, tile: TileCoord, footprint: u8) -> bool {
+        let fp = i64::from(footprint.max(1));
+        let min_x = i64::from(tile.x) * 1_000 - 200;
+        let max_x = (i64::from(tile.x) + fp) * 1_000 + 200;
+        let min_y = i64::from(tile.y) * 1_000 - 200;
+        let max_y = (i64::from(tile.y) + fp) * 1_000 + 200;
+        let overlaps = |p: FixedVec2| -> bool {
+            let x = p.x.raw();
+            let y = p.y.raw();
+            x >= min_x && x <= max_x && y >= min_y && y <= max_y
+        };
+        if self.units.values().any(|u| overlaps(u.pos)) {
+            return true;
+        }
+        if self
+            .resources
+            .values()
+            .any(|r| r.is_huntable && (r.alive || r.remaining > 0) && overlaps(r.pos))
+        {
+            return true;
+        }
+        if self
+            .artifacts
+            .values()
+            .any(|a| a.aboard_transport_id.is_none() && overlaps(a.pos))
+        {
+            return true;
+        }
+        false
+    }
+
     /// Checks whether `kind` (including coastal `Dock`!) can be placed at `tile` by `player_id`.
     #[must_use]
     pub fn can_place_building(
@@ -1907,7 +1965,10 @@ impl SimWorld {
         } else {
             self.can_place_building_footprint(tile, stats.footprint)
         };
-        if !footprint_ok {
+        if !footprint_ok
+            || !self.footprint_explored_by_player(player_id, tile, stats.footprint)
+            || self.has_actor_in_footprint(tile, stats.footprint)
+        {
             return false;
         }
         self.missing_build_requirement(player_id, kind).is_none()
@@ -2307,10 +2368,10 @@ impl SimWorld {
                 unit_ids,
                 resource_id,
             } => {
-                let Some((res_tile, res_sprite, res_remaining, res_alive)) = self
+                let Some((res_tile, res_sprite, res_remaining, res_alive, res_huntable)) = self
                     .resources
                     .get(resource_id)
-                    .map(|r| (r.tile, r.sprite, r.remaining, r.alive))
+                    .map(|r| (r.tile, r.sprite, r.remaining, r.alive, r.is_huntable))
                 else {
                     return;
                 };
@@ -2318,9 +2379,46 @@ impl SimWorld {
                 if !res_alive && res_remaining == 0 {
                     return;
                 }
+                // Fog-of-war anti-leak: never allow auto-gathering a hidden resource in unexplored
+                // black shroud (or an invisible wild animal in fog) — simply walk to the nearest
+                // reachable tile instead!
+                let is_ai = self
+                    .players
+                    .get(&player_id)
+                    .is_some_and(|p| p.is_ai);
+                let revealed = is_ai
+                    || self.players.get(&player_id).is_some_and(|p| {
+                        let vis = self.fog.visibility_at(p.team, res_tile);
+                        if res_huntable && res_alive {
+                            vis == FOG_VISIBLE
+                                || unit_ids.iter().any(|uid| {
+                                    self.units.get(uid).is_some_and(|u| {
+                                        u.owner == player_id
+                                            && u.pos.distance(FixedVec2::tile_center(res_tile))
+                                                <= Fixed::from_int(4)
+                                    })
+                                })
+                        } else {
+                            vis >= FOG_EXPLORED
+                        }
+                    });
                 for &uid in unit_ids {
                     if let Some(u) = self.units.get(&uid) {
                         if u.owner != player_id {
+                            continue;
+                        }
+                        if !revealed {
+                            let naval = u.kind.is_naval();
+                            let dest = self
+                                .map
+                                .nearest_traversable(res_tile, 12, naval)
+                                .unwrap_or(res_tile);
+                            let path = self.map.find_path_mode(u.pos.to_tile(), dest, naval);
+                            if let Some(u_mut) = self.units.get_mut(&uid) {
+                                u_mut.order = UnitOrder::MoveTo { target: dest };
+                                u_mut.guard_pos = FixedVec2::tile_center(dest);
+                                u_mut.path = path;
+                            }
                             continue;
                         }
                         let valid_gatherer = (u.kind == UnitKind::Villager
@@ -2491,12 +2589,36 @@ impl SimWorld {
                 let Some(target_tile) = self.entity_tile(*target_id) else {
                     return;
                 };
+                let is_ai = self.players.get(&player_id).is_some_and(|p| p.is_ai);
+                let revealed = is_ai
+                    || self.players.get(&player_id).is_some_and(|p| {
+                        let vis = self.fog.visibility_at(p.team, target_tile);
+                        if self.buildings.contains_key(target_id) {
+                            vis >= FOG_EXPLORED
+                        } else {
+                            vis == FOG_VISIBLE
+                        }
+                    });
                 for &uid in unit_ids {
                     if uid == *target_id {
                         continue;
                     }
                     if let Some(u) = self.units.get(&uid) {
                         if u.owner != player_id {
+                            continue;
+                        }
+                        if !revealed {
+                            let naval = u.kind.is_naval();
+                            let dest = self
+                                .map
+                                .nearest_traversable(target_tile, 12, naval)
+                                .unwrap_or(target_tile);
+                            let path = self.map.find_path_mode(u.pos.to_tile(), dest, naval);
+                            if let Some(u_mut) = self.units.get_mut(&uid) {
+                                u_mut.order = UnitOrder::MoveTo { target: dest };
+                                u_mut.guard_pos = FixedVec2::tile_center(dest);
+                                u_mut.path = path;
+                            }
                             continue;
                         }
                         if u.kind == UnitKind::Priest {
@@ -2666,7 +2788,6 @@ impl SimWorld {
                     return;
                 }
                 let bid = self.spawn_building(player_id, *kind, *tile, false);
-                let btarget = self.building_walk_target(bid).unwrap_or(*tile);
                 for &uid in builder_ids {
                     if let Some(u) = self.units.get(&uid) {
                         if u.owner != player_id || u.kind != UnitKind::Villager {
@@ -2680,7 +2801,11 @@ impl SimWorld {
                                     .push(UnitOrder::Build { building_id: bid });
                             }
                         } else {
-                            let path = self.map.find_path(u.pos.to_tile(), btarget);
+                            let from = u.pos.to_tile();
+                            let btarget = self
+                                .building_walk_target_from(bid, from)
+                                .unwrap_or(*tile);
+                            let path = self.map.find_path(from, btarget);
                             if let Some(u_mut) = self.units.get_mut(&uid) {
                                 u_mut.queued_orders.clear();
                                 u_mut.order = UnitOrder::Build { building_id: bid };
@@ -2705,9 +2830,6 @@ impl SimWorld {
                 if b_owner != player_id || (is_complete && hp >= max_hp) {
                     return;
                 }
-                let btarget = self
-                    .building_walk_target(*building_id)
-                    .unwrap_or(TileCoord::new(0, 0));
                 let target_order = if is_complete {
                     UnitOrder::Repair {
                         building_id: *building_id,
@@ -2728,7 +2850,11 @@ impl SimWorld {
                                 u_mut.queued_orders.push(target_order.clone());
                             }
                         } else {
-                            let path = self.map.find_path(u.pos.to_tile(), btarget);
+                            let from = u.pos.to_tile();
+                            let btarget = self
+                                .building_walk_target_from(*building_id, from)
+                                .unwrap_or(TileCoord::new(0, 0));
+                            let path = self.map.find_path(from, btarget);
                             if let Some(u_mut) = self.units.get_mut(&uid) {
                                 u_mut.queued_orders.clear();
                                 u_mut.order = target_order.clone();
@@ -3554,6 +3680,68 @@ impl SimWorld {
             .filter(|(d, _)| *d <= max_range)
             .min_by_key(|&(d, id)| (d, id))
             .map(|(_, id)| id)
+    }
+
+    /// Euclidean distance from `pos` to the nearest point on a building's `[tile, tile+fp]` AABB.
+    fn building_edge_distance(pos: FixedVec2, tile: TileCoord, footprint: u8) -> Fixed {
+        let fp = i64::from(footprint.max(1));
+        let min_x = i64::from(tile.x) * 1_000;
+        let max_x = (i64::from(tile.x) + fp) * 1_000;
+        let min_y = i64::from(tile.y) * 1_000;
+        let max_y = (i64::from(tile.y) + fp) * 1_000;
+        let clamped = FixedVec2 {
+            x: Fixed::from_milli(pos.x.raw().clamp(min_x, max_x)),
+            y: Fixed::from_milli(pos.y.raw().clamp(min_y, max_y)),
+        };
+        pos.distance(clamped)
+    }
+
+    /// Picks the closest reachable walkable perimeter tile adjacent to `building_id` relative to
+    /// `from_tile` so builders walk directly up to the construction edge instead of stopping far away.
+    fn building_walk_target_from(
+        &self,
+        building_id: EntityId,
+        from_tile: TileCoord,
+    ) -> Option<TileCoord> {
+        let b = self.buildings.get(&building_id)?;
+        let fp = i32::from(b.footprint.max(1));
+        let walkable_interior = building_stats(b.kind).walkable;
+        let reach = if building_stats(b.kind).coastal {
+            Fixed::from_milli(1_350)
+        } else {
+            Fixed::from_milli(1_050)
+        };
+        let mut cands: Vec<(i32, i32, TileCoord)> = Vec::new();
+        for dy in -1..=fp {
+            for dx in -1..=fp {
+                if !walkable_interior && dx >= 0 && dx < fp && dy >= 0 && dy < fp {
+                    continue;
+                }
+                let t = TileCoord::new(b.tile.x + dx, b.tile.y + dy);
+                if self.map.is_walkable(t) {
+                    let is_diag = i32::from((dx < 0 || dx >= fp) && (dy < 0 || dy >= fp));
+                    let d2 = (t.x - from_tile.x).pow(2) + (t.y - from_tile.y).pow(2);
+                    cands.push((d2 + is_diag * 2, is_diag, t));
+                }
+            }
+        }
+        cands.sort_by_key(|&(score, diag, t)| (score, diag, t.y, t.x));
+        for &(_, _, cand) in cands.iter().take(8) {
+            if cand == from_tile {
+                return Some(cand);
+            }
+            let p = self.map.find_path(from_tile, cand);
+            if let Some(&end_t) = p.last()
+                && Self::building_edge_distance(FixedVec2::tile_center(end_t), b.tile, b.footprint)
+                    <= reach
+            {
+                return Some(cand);
+            }
+        }
+        cands
+            .first()
+            .map(|&(_, _, t)| t)
+            .or_else(|| self.building_walk_target(building_id))
     }
 
     fn building_walk_target(&self, building_id: EntityId) -> Option<TileCoord> {
@@ -4781,8 +4969,13 @@ impl SimWorld {
                                 is_naval,
                             );
                         }
+                        let prev_pos = next_unit.pos;
                         Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
-                        next_unit.anim_state = UnitAnimState::Walk;
+                        next_unit.anim_state = if next_unit.pos != prev_pos {
+                            UnitAnimState::Walk
+                        } else {
+                            UnitAnimState::Idle
+                        };
                     } else {
                         Self::face_toward(&mut next_unit, res_pos);
                         next_unit.anim_state = UnitAnimState::Gather;
@@ -4886,8 +5079,13 @@ impl SimWorld {
                                 is_naval,
                             );
                         }
+                        let prev_pos = next_unit.pos;
                         Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
-                        next_unit.anim_state = UnitAnimState::Walk;
+                        next_unit.anim_state = if next_unit.pos != prev_pos {
+                            UnitAnimState::Walk
+                        } else {
+                            UnitAnimState::Idle
+                        };
                     } else {
                         let carried_kind = next_unit.carry_kind;
                         if let Some(rk) = carried_kind
@@ -4951,32 +5149,41 @@ impl SimWorld {
                     if next_unit.kind == UnitKind::Villager {
                         next_unit.villager_role = VillagerRole::Builder;
                     }
-                    let Some((b_center, b_footprint, b_kind, complete)) = self
+                    let Some((b_tile, b_center, b_footprint, b_kind, complete)) = self
                         .buildings
                         .get(&building_id)
-                        .map(|b| (b.center(), b.footprint, b.kind, b.is_complete()))
+                        .map(|b| (b.tile, b.center(), b.footprint, b.kind, b.is_complete()))
                     else {
                         self.assign_next_build_or_idle(&mut next_unit, None);
                         self.units.insert(uid, next_unit);
                         continue;
                     };
                     let is_coastal = building_stats(b_kind).coastal;
+                    // Measure distance to the building footprint edge so builders walk right up
+                    // to the construction perimeter (~0.5–0.7 tiles) instead of stopping 2+ tiles away!
                     let build_reach = if is_coastal {
-                        Fixed::from_milli(i64::from(b_footprint) * 850 + 2_200)
+                        Fixed::from_milli(1_350)
                     } else {
-                        Fixed::from_milli(i64::from(b_footprint) * 750 + 1_800)
+                        Fixed::from_milli(1_050)
                     };
                     if complete {
                         self.assign_next_build_or_idle(&mut next_unit, Some(b_center));
-                    } else if next_unit.pos.distance(b_center) > build_reach {
+                    } else if Self::building_edge_distance(next_unit.pos, b_tile, b_footprint)
+                        > build_reach
+                    {
                         if next_unit.path.is_empty() {
                             let target = self
-                                .building_walk_target(building_id)
+                                .building_walk_target_from(building_id, next_unit.pos.to_tile())
                                 .unwrap_or_else(|| b_center.to_tile());
                             next_unit.path = self.map.find_path(next_unit.pos.to_tile(), target);
                         }
+                        let prev_pos = next_unit.pos;
                         Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
-                        next_unit.anim_state = UnitAnimState::Walk;
+                        next_unit.anim_state = if next_unit.pos != prev_pos {
+                            UnitAnimState::Walk
+                        } else {
+                            UnitAnimState::Idle
+                        };
                     } else {
                         Self::face_toward(&mut next_unit, b_center);
                         next_unit.anim_state = UnitAnimState::Build;
@@ -4999,10 +5206,17 @@ impl SimWorld {
                     if next_unit.kind == UnitKind::Villager {
                         next_unit.villager_role = VillagerRole::Builder;
                     }
-                    let Some((b_center, b_footprint, is_complete, needs_repair)) = self
-                        .buildings
-                        .get(&building_id)
-                        .map(|b| (b.center(), b.footprint, b.is_complete(), b.hp < b.max_hp))
+                    let Some((b_tile, b_center, b_footprint, b_kind, is_complete, needs_repair)) =
+                        self.buildings.get(&building_id).map(|b| {
+                            (
+                                b.tile,
+                                b.center(),
+                                b.footprint,
+                                b.kind,
+                                b.is_complete(),
+                                b.hp < b.max_hp,
+                            )
+                        })
                     else {
                         self.assign_next_build_or_idle(&mut next_unit, None);
                         self.units.insert(uid, next_unit);
@@ -5015,18 +5229,29 @@ impl SimWorld {
                         self.units.insert(uid, next_unit);
                         continue;
                     }
-                    let reach = Fixed::from_milli(i64::from(b_footprint) * 750 + 1_800);
+                    let reach = if building_stats(b_kind).coastal {
+                        Fixed::from_milli(1_350)
+                    } else {
+                        Fixed::from_milli(1_050)
+                    };
                     if !needs_repair {
                         self.assign_next_build_or_idle(&mut next_unit, Some(b_center));
-                    } else if next_unit.pos.distance(b_center) > reach {
+                    } else if Self::building_edge_distance(next_unit.pos, b_tile, b_footprint)
+                        > reach
+                    {
                         if next_unit.path.is_empty() {
                             let target = self
-                                .building_walk_target(building_id)
+                                .building_walk_target_from(building_id, next_unit.pos.to_tile())
                                 .unwrap_or_else(|| b_center.to_tile());
                             next_unit.path = self.map.find_path(next_unit.pos.to_tile(), target);
                         }
+                        let prev_pos = next_unit.pos;
                         Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
-                        next_unit.anim_state = UnitAnimState::Walk;
+                        next_unit.anim_state = if next_unit.pos != prev_pos {
+                            UnitAnimState::Walk
+                        } else {
+                            UnitAnimState::Idle
+                        };
                     } else {
                         Self::face_toward(&mut next_unit, b_center);
                         next_unit.anim_state = UnitAnimState::Build;
@@ -6526,7 +6751,8 @@ impl SimWorld {
             if valid {
                 if let UnitOrder::Build { building_id } | UnitOrder::Repair { building_id } =
                     &next_ord
-                    && let Some(target) = self.building_walk_target(*building_id)
+                    && let Some(target) =
+                        self.building_walk_target_from(*building_id, unit.pos.to_tile())
                 {
                     unit.path = self.map.find_path(unit.pos.to_tile(), target);
                 }
@@ -7237,7 +7463,12 @@ impl SimWorld {
                     {
                         return true;
                     }
-                    self.fog.visibility_at(vt, a.tile) >= FOG_EXPLORED
+                    if a.owner.is_some() {
+                        // Moving enemy-owned Artifacts must only appear when directly visible!
+                        self.fog.visibility_at(vt, a.tile) == FOG_VISIBLE
+                    } else {
+                        self.fog.visibility_at(vt, a.tile) >= FOG_EXPLORED
+                    }
                 } else {
                     true
                 }

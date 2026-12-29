@@ -871,15 +871,20 @@ def extract_hud_icons(interfac: DrsArchive, pal: list[tuple[int, int, int]]) -> 
     icons_dir.mkdir(parents=True, exist_ok=True)
     out: dict[str, str] = {}
 
-    def save_frames(slp_id: int, mapping: dict[str, int]) -> None:
+    def save_frames(slp_id: int, mapping: dict[str, int], max_dim: int | None = None) -> None:
         blob = interfac.get(slp_id)
         if not blob:
             return
         frames = decode_slp_frames(blob, pal)
         for name, idx in mapping.items():
             if 0 <= idx < len(frames):
+                img = frames[idx][0]
+                # Some INTERFAC.DRS #50729 frames (e.g. Small Wall, Siegecraft, Astrology, Ships)
+                # have a stray 800x600 canvas around the actual 50x50 icon at (0, 0).
+                if max_dim is not None and (img.width > max_dim + 16 or img.height > max_dim + 16):
+                    img = img.crop((0, 0, min(max_dim, img.width), min(max_dim, img.height)))
                 p = icons_dir / f"{name}.png"
-                frames[idx][0].save(p)
+                img.save(p)
                 out[name] = f"icons/{name}.png"
 
     # Resource & stat icons (50731: 33x23)
@@ -951,7 +956,7 @@ def extract_hud_icons(interfac: DrsArchive, pal: list[tuple[int, int, int]]) -> 
     })
 
     # Research and age icons are indexed by EMPIRES.DAT, including gaps.
-    save_frames(50729, {f"tech_{i}": i for i in range(95)})
+    save_frames(50729, {f"tech_{i}": i for i in range(95)}, max_dim=50)
 
     # Command icons (50721: 50x50)
     save_frames(50721, {
@@ -1530,7 +1535,7 @@ def main() -> None:
         "building_barracks": [(254, 0, 229), (254, 0, 229), (61, 0, 79), (61, 1, 79)],
         "building_temple": [(73, 0, 92), (73, 0, 92), (73, 0, 92), (73, 1, 92)],
         "building_market": [(500, 0, 234), (500, 0, 234), (68, 0, 87), (68, 1, 87)],
-        "building_watch_tower": [(75, 0, 94), (75, 0, 94), (75, 0, 94), (75, 0, 94)],
+        "building_watch_tower": [(688, 0, 237), (688, 0, 237), (593, 0, 236), (75, 0, 94)],
         "building_stone_wall": [(599, 0, None), (599, 0, None), (69, 0, 88), (67, 0, 86)],
         "building_granary": [(64, 0, 83), (64, 0, 83), (64, 0, 83), (64, 1, 83)],
         "building_storage_pit": [(527, 0, 235), (527, 0, 235), (70, 0, 89), (70, 1, 89)],

@@ -931,23 +931,347 @@ func get_named_original_sprite(stem: String, sprite_id: int) -> Dictionary:
 	var entry := _make_static_entry(tex, sprite_id, src_dir, stem, -1)
 	_sprite_cache[key] = entry
 	return entry
-## Loads an authentic HUD icon (`res_wood`, `bldg_house`, `unit_villager`, `cmd_attack`, etc.).
+const BLDG_ICON_TO_SPRITE_ID := {
+	"bldg_town_center": 200,
+	"bldg_house": 201,
+	"bldg_granary": 202,
+	"bldg_storage_pit": 203,
+	"bldg_barracks": 204,
+	"bldg_archery_range": 205,
+	"bldg_stable": 206,
+	"bldg_watch_tower": 207,
+	"bldg_market": 208,
+	"bldg_farm": 209,
+	"bldg_stone_wall": 210,
+	"bldg_temple": 211,
+	"bldg_academy": 212,
+	"bldg_siege_workshop": 213,
+	"bldg_government_center": 214,
+	"bldg_wonder": 215,
+	"bldg_dock": 216,
+}
+
+## Loads an authentic HUD icon (`res_wood`, `bldg_house`, `unit_villager`, `cmd_attack`, `trade_wood_gold`, etc.).
 func get_icon(icon_key: String) -> Texture2D:
 	if icon_key.is_empty():
 		return null
+	if icon_key.begins_with("trade_"):
+		var parts := icon_key.split("_")
+		if parts.size() >= 3:
+			return get_trade_icon(parts[1], parts[2])
 	var ckey := ("hd:" if is_original_hd() else "sd:") + icon_key
 	if _icon_cache.has(ckey):
 		return _icon_cache[ckey]
 	var tex: Texture2D = null
 	if has_original_assets and not original_assets_root.is_empty():
+		var is_hd_icon := false
 		if is_original_hd() and not original_hd_assets_root.is_empty():
 			var hd_p := original_hd_assets_root + "icons/%s.png" % icon_key
 			if FileAccess.file_exists(hd_p):
 				tex = _load_png_texture(hd_p)
+				is_hd_icon = tex != null
 		if tex == null:
 			tex = _load_png_texture(original_assets_root + "icons/%s.png" % icon_key)
+		# Guard against uncropped 800x600 INTERFAC.DRS #50729 tech icons (e.g. Small Wall, Siegecraft, Astrology)
+		if tex != null and icon_key.begins_with("tech_") and tex.get_width() >= 400 and tex.get_height() >= 300:
+			var raw_img := tex.get_image()
+			if raw_img != null and not raw_img.is_empty():
+				var crop_sz := 200 if is_hd_icon else 50
+				var sub := raw_img.get_region(Rect2i(0, 0, mini(crop_sz, raw_img.get_width()), mini(crop_sz, raw_img.get_height())))
+				tex = ImageTexture.create_from_image(sub)
 	_icon_cache[ckey] = tex
 	return tex
+
+
+## Returns an Age- and Civilization-Culture-specific building icon (framed 64x64 preview in the player's architecture & color).
+func get_building_icon(icon_key: String, age_idx: int, civ_name: String, player_slot: int = 0, tier_override: int = -1) -> Texture2D:
+	if not BLDG_ICON_TO_SPRITE_ID.has(icon_key):
+		return get_icon(icon_key)
+	var sprite_id: int = int(BLDG_ICON_TO_SPRITE_ID[icon_key])
+	var age_clamped := clampi(age_idx, 0, 3)
+	if sprite_id == 210 and tier_override >= 0:
+		age_clamped = clampi(tier_override + 1, 1, 3)
+	elif sprite_id == 207 and tier_override >= 0:
+		age_clamped = clampi(tier_override + 1, 1, 3)
+	var style := civ_arch_style(civ_name) if not civ_name.is_empty() else "greek"
+	var pslot := clampi(player_slot, 0, 7)
+	var ckey := "bico:%s:%s:a%d:t%d:p%d:%s" % [active_theme, style, age_clamped, tier_override, pslot, icon_key]
+	if _icon_cache.has(ckey):
+		return _icon_cache[ckey]
+
+	# 1. Prefer explicit extracted CD culture/age icon if present (`icons/arch/<style>/<icon_key>_age<0..3>.png`)
+	if is_original() and not original_assets_root.is_empty():
+		var ext_rel := "icons/arch/%s/%s_age%d.png" % [style, icon_key, age_clamped]
+		var ext_p := _resolve_orig_file(ext_rel)
+		if FileAccess.file_exists(ext_p):
+			var ext_tex := _load_png_texture(ext_p)
+			if ext_tex != null:
+				_icon_cache[ckey] = ext_tex
+				return ext_tex
+
+	# 2. Compose crisp 64x64 framed icon directly from the exact Age & Civilization building sprite!
+	var stem: String = str(SPRITE_STEMS.get(sprite_id, ""))
+	var src_img: Image = null
+	var is_orig_raw := false
+
+	if is_original() and not original_assets_root.is_empty() and not stem.is_empty():
+		# Authentic EMPIRES.DAT: Watch Tower (207) uses universal watch (age1) -> sentry (age2) -> civ-specific Guard/Ballista Tower (age3)!
+		var use_arch := (
+			(sprite_id == 207 and age_clamped >= 3)
+			or (sprite_id != 207 and (age_clamped >= 2 or sprite_id in [205, 206, 211, 212, 213, 214, 215]))
+		)
+		var cand_rels: PackedStringArray = []
+		if sprite_id == 210:
+			# Use iconic wall tower/pillar frame (`f2`) for crisp square wall icon!
+			if age_clamped >= 2:
+				var arch_age := 3 if age_clamped >= 3 else 2
+				cand_rels.append("arch/%s/building_stone_wall_age%d_f2.png" % [style, arch_age])
+			cand_rels.append("building_stone_wall_age%d_f2.png" % age_clamped)
+		if use_arch:
+			var arch_age := 3 if age_clamped >= 3 else 2
+			cand_rels.append("arch/%s/%s_age%d.png" % [style, stem, arch_age])
+		cand_rels.append("%s_age%d.png" % [stem, age_clamped])
+		cand_rels.append("%s.png" % stem)
+		for rel in cand_rels:
+			var fp := _resolve_orig_file(rel)
+			if FileAccess.file_exists(fp):
+				src_img = _load_png_image(fp)
+				if src_img != null:
+					is_orig_raw = true
+					break
+	elif active_theme == THEME_HQ and not stem.is_empty():
+		for rel in ["%s_age%d.png" % [stem, age_clamped], "%s.png" % stem]:
+			var fp: String = "res://assets/themes/hq/" + str(rel)
+			src_img = _load_png_image(fp)
+			if src_img != null:
+				break
+
+	if src_img != null:
+		var composed := _compose_building_icon(src_img, pslot, is_orig_raw)
+		if composed != null:
+			_icon_cache[ckey] = composed
+			return composed
+
+	var fb := get_icon(icon_key)
+	_icon_cache[ckey] = fb
+	return fb
+
+
+func _compose_building_icon(src: Image, player_slot: int, is_orig_raw: bool) -> ImageTexture:
+	var work := src.duplicate() as Image
+	if work == null or work.is_empty():
+		return null
+	if work.is_compressed():
+		work.decompress()
+	if work.get_format() != Image.FORMAT_RGBA8:
+		work.convert(Image.FORMAT_RGBA8)
+
+	var w := work.get_width()
+	var h := work.get_height()
+	var pal_ramp: Array = []
+	if is_orig_raw:
+		var pals := get_player_palettes()
+		if pals.size() > player_slot:
+			pal_ramp = pals[player_slot]
+
+	# Decode player-color alpha 245..254 (10 PAL 50500 shades) -> real team RGB & compute tight opaque bounding box!
+	var min_x := w
+	var min_y := h
+	var max_x := -1
+	var max_y := -1
+	for py in range(h):
+		for px in range(w):
+			var c := work.get_pixel(px, py)
+			var a8 := int(round(c.a * 255.0))
+			if is_orig_raw and a8 >= 245 and a8 <= 254:
+				var shade := a8 - 245
+				var pc := Color(0.22, 0.45, 0.88, 1.0)
+				if pal_ramp.size() > shade and pal_ramp[shade] is Array and pal_ramp[shade].size() >= 3:
+					var rgb: Array = pal_ramp[shade]
+					pc = Color(float(rgb[0]) / 255.0, float(rgb[1]) / 255.0, float(rgb[2]) / 255.0, 1.0)
+				work.set_pixel(px, py, pc)
+				a8 = 255
+			elif is_orig_raw and a8 > 0 and a8 < 220:
+				# Soften ground shadow alpha slightly inside icon frame
+				work.set_pixel(px, py, Color(c.r, c.g, c.b, c.a * 0.45))
+			if a8 >= 225:
+				if px < min_x: min_x = px
+				if px > max_x: max_x = px
+				if py < min_y: min_y = py
+				if py > max_y: max_y = py
+
+	if max_x < min_x or max_y < min_y:
+		return null
+
+	var crop := work.get_region(Rect2i(min_x, min_y, max_x - min_x + 1, max_y - min_y + 1))
+	const SZ := 64
+	var out := Image.create(SZ, SZ, false, Image.FORMAT_RGBA8)
+	# Warm ancient parchment-slate vignette background matching classic 1997 building icon cards
+	for y in range(SZ):
+		var vy := float(y) / float(SZ - 1)
+		for x in range(SZ):
+			var vx := float(x) / float(SZ - 1)
+			var dx := (vx - 0.5) * 1.4
+			var dy := (vy - 0.45) * 1.4
+			var vig := clampf(1.0 - (dx * dx + dy * dy) * 0.42, 0.55, 1.0)
+			var base := Color(0.26 * vig, 0.22 * vig, 0.16 * vig, 1.0)
+			if y == 0 or x == 0:
+				base = Color(0.58, 0.48, 0.30, 1.0)
+			elif y == SZ - 1 or x == SZ - 1:
+				base = Color(0.11, 0.08, 0.05, 1.0)
+			out.set_pixel(x, y, base)
+
+	# Fit building crop cleanly inside 56x56 inner area (preserving aspect ratio!)
+	var max_dim := 56.0
+	var sc := minf(max_dim / float(maxi(crop.get_width(), 1)), max_dim / float(maxi(crop.get_height(), 1)))
+	var nw := maxi(1, int(round(float(crop.get_width()) * sc)))
+	var nh := maxi(1, int(round(float(crop.get_height()) * sc)))
+	crop.resize(nw, nh, Image.INTERPOLATE_LANCZOS)
+	var ox := (SZ - nw) / 2
+	var oy := (SZ - nh) / 2 + 1
+	out.blend_rect(crop, Rect2i(0, 0, nw, nh), Vector2i(ox, oy))
+	return ImageTexture.create_from_image(out)
+
+
+## Returns an intuitive 64x64 composite Market trade icon showing Source Resource (top-left) -> Golden Arrow -> Target Resource (bottom-right).
+func get_trade_icon(from_res: String, to_res: String) -> Texture2D:
+	var ckey := "trade:%s:%s:%s" % ["hd" if is_original_hd() else "sd", from_res, to_res]
+	if _icon_cache.has(ckey):
+		return _icon_cache[ckey]
+	var tex := _compose_trade_icon(from_res, to_res)
+	_icon_cache[ckey] = tex
+	return tex
+
+
+func _resource_icon_image(res_name: String) -> Image:
+	var t := get_icon("res_" + res_name)
+	if t != null:
+		var im := t.get_image()
+		if im != null and not im.is_empty():
+			var dup := im.duplicate() as Image
+			if dup.is_compressed():
+				dup.decompress()
+			if dup.get_format() != Image.FORMAT_RGBA8:
+				dup.convert(Image.FORMAT_RGBA8)
+			# Flood-fill out solid pure-black outer background from INTERFAC.DRS#50731 resource strips
+			var rw := dup.get_width()
+			var rh := dup.get_height()
+			var visited := PackedByteArray()
+			visited.resize(rw * rh)
+			var queue: Array[Vector2i] = []
+			for x in range(rw):
+				queue.append(Vector2i(x, 0))
+				queue.append(Vector2i(x, rh - 1))
+			for y in range(1, rh - 1):
+				queue.append(Vector2i(0, y))
+				queue.append(Vector2i(rw - 1, y))
+			var q_head := 0
+			while q_head < queue.size():
+				var p := queue[q_head]
+				q_head += 1
+				var idx := p.y * rw + p.x
+				if visited[idx] != 0:
+					continue
+				visited[idx] = 1
+				var c := dup.get_pixel(p.x, p.y)
+				if c.a < 0.05 or (c.r < 0.045 and c.g < 0.045 and c.b < 0.045):
+					dup.set_pixel(p.x, p.y, Color(0.0, 0.0, 0.0, 0.0))
+					if p.x > 0: queue.append(Vector2i(p.x - 1, p.y))
+					if p.x + 1 < rw: queue.append(Vector2i(p.x + 1, p.y))
+					if p.y > 0: queue.append(Vector2i(p.x, p.y - 1))
+					if p.y + 1 < rh: queue.append(Vector2i(p.x, p.y + 1))
+			return dup
+	# Crisp procedural fallback badge when 1997 icons aren't loaded (Pixel / HQ standalone)
+	var img := Image.create(32, 24, false, Image.FORMAT_RGBA8)
+	var col := Color(0.85, 0.75, 0.25, 1.0)
+	match res_name:
+		"wood": col = Color(0.58, 0.34, 0.14, 1.0)
+		"food": col = Color(0.84, 0.24, 0.18, 1.0)
+		"gold": col = Color(0.96, 0.78, 0.16, 1.0)
+		"stone": col = Color(0.66, 0.68, 0.72, 1.0)
+	for y in range(2, 22):
+		for x in range(2, 30):
+			var edge := (x == 2 or x == 29 or y == 2 or y == 21)
+			img.set_pixel(x, y, col.darkened(0.45) if edge else col.lightened(0.12 if y < 10 else -0.08))
+	return img
+
+
+static func _draw_thick_seg(img: Image, p0: Vector2, p1: Vector2, radius: float, col: Color) -> void:
+	var dist := maxf(p0.distance_to(p1), 1.0)
+	var steps := int(ceil(dist * 2.5))
+	var w := img.get_width()
+	var h := img.get_height()
+	var r_int := int(ceil(radius))
+	var r2 := radius * radius
+	for s in range(steps + 1):
+		var pt := p0.lerp(p1, float(s) / float(steps))
+		var cx := int(round(pt.x))
+		var cy := int(round(pt.y))
+		for dy in range(-r_int, r_int + 1):
+			for dx in range(-r_int, r_int + 1):
+				if float(dx * dx + dy * dy) <= r2:
+					var xx := cx + dx
+					var yy := cy + dy
+					if xx >= 0 and xx < w and yy >= 0 and yy < h:
+						img.set_pixel(xx, yy, col)
+
+
+func _compose_trade_icon(from_res: String, to_res: String) -> ImageTexture:
+	const SZ := 64
+	var out := Image.create(SZ, SZ, false, Image.FORMAT_RGBA8)
+	# Warm dark recessed tile with subtle diagonal split tint
+	for y in range(SZ):
+		for x in range(SZ):
+			var upper_left := (x + y) < SZ
+			var bg := Color(0.22, 0.18, 0.13, 1.0) if upper_left else Color(0.14, 0.12, 0.08, 1.0)
+			if y == 0 or x == 0:
+				bg = Color(0.64, 0.52, 0.30, 1.0)
+			elif y == SZ - 1 or x == SZ - 1:
+				bg = Color(0.08, 0.06, 0.04, 1.0)
+			out.set_pixel(x, y, bg)
+
+	var src_im := _resource_icon_image(from_res)
+	var dst_im := _resource_icon_image(to_res)
+
+	# Place Source Resource at Top-Left (max 34x26)
+	if src_im != null:
+		var s1 := minf(34.0 / float(maxi(src_im.get_width(), 1)), 26.0 / float(maxi(src_im.get_height(), 1)))
+		var w1 := maxi(1, int(round(float(src_im.get_width()) * s1)))
+		var h1 := maxi(1, int(round(float(src_im.get_height()) * s1)))
+		src_im.resize(w1, h1, Image.INTERPOLATE_LANCZOS)
+		out.blend_rect(src_im, Rect2i(0, 0, w1, h1), Vector2i(3 + (34 - w1) / 2, 4 + (26 - h1) / 2))
+
+	# Place Target Resource at Bottom-Right (max 34x26)
+	if dst_im != null:
+		var s2 := minf(34.0 / float(maxi(dst_im.get_width(), 1)), 26.0 / float(maxi(dst_im.get_height(), 1)))
+		var w2 := maxi(1, int(round(float(dst_im.get_width()) * s2)))
+		var h2 := maxi(1, int(round(float(dst_im.get_height()) * s2)))
+		dst_im.resize(w2, h2, Image.INTERPOLATE_LANCZOS)
+		out.blend_rect(dst_im, Rect2i(0, 0, w2, h2), Vector2i(27 + (34 - w2) / 2, 34 + (26 - h2) / 2))
+
+	# Overlaid bold diagonal golden arrow (Top-Left -> Bottom-Right) with crisp dark outline!
+	var a0 := Vector2(21.0, 22.0)
+	var a1 := Vector2(41.0, 41.0)
+	var head_l := Vector2(29.0, 41.0)
+	var head_t := Vector2(41.0, 29.0)
+	var outline := Color(0.05, 0.03, 0.01, 1.0)
+	var fill := Color(1.0, 0.88, 0.24, 1.0)
+	var hi := Color(1.0, 0.98, 0.72, 1.0)
+	# Dark outline pass
+	_draw_thick_seg(out, a0, a1, 4.4, outline)
+	_draw_thick_seg(out, a1, head_l, 4.2, outline)
+	_draw_thick_seg(out, a1, head_t, 4.2, outline)
+	_draw_thick_seg(out, head_l, head_t, 3.8, outline)
+	# Bright gold fill pass
+	_draw_thick_seg(out, a0, a1, 2.4, fill)
+	_draw_thick_seg(out, a1, head_l, 2.2, fill)
+	_draw_thick_seg(out, a1, head_t, 2.2, fill)
+	_draw_thick_seg(out, head_l, head_t, 2.2, fill)
+	# Fill arrowhead center & specular highlight
+	_draw_thick_seg(out, Vector2(36.0, 36.0), a1, 2.8, fill)
+	_draw_thick_seg(out, a0 + Vector2(1.0, -0.5), a1 - Vector2(3.0, 3.0), 0.9, hi)
+
+	return ImageTexture.create_from_image(out)
 
 
 ## Returns an animated sprite sheet descriptor for `sprite_id` (Original 1997 5-angle).
@@ -1105,9 +1429,11 @@ func get_building_texture(bridge: AoeGameBridge, sprite_id: int, owner_age: int,
 		var style := civ_arch_style(owner_civ) if not owner_civ.is_empty() else "greek"
 		var stem: String = str(SPRITE_STEMS[sprite_id])
 		# Authentic 1997 4-Architecture sets (Egyptian, Greek, Asian, Babylonian) in Bronze/Iron Age
-		# and for Bronze/Iron-specific structures (Range, Stable, Tower, Temple, Academy, Siege, GovCenter, Wonder)!
+		# and for Bronze/Iron-specific structures (Range, Stable, Temple, Academy, Siege, GovCenter, Wonder).
+		# Note: Watch Tower (207) uses universal watch (Tool) -> sentry (Bronze) -> civ-specific Guard/Ballista Tower (Iron)!
 		var use_arch := is_original() and not original_assets_root.is_empty() and (
-			age_clamped >= 2 or sprite_id in [205, 206, 207, 211, 212, 213, 214, 215]
+			(sprite_id == 207 and age_clamped >= 3)
+			or (sprite_id != 207 and (age_clamped >= 2 or sprite_id in [205, 206, 211, 212, 213, 214, 215]))
 		)
 		if use_arch:
 			var arch_age := 3 if age_clamped >= 3 else 2
@@ -1144,6 +1470,14 @@ func get_building_texture(bridge: AoeGameBridge, sprite_id: int, owner_age: int,
 			if not is_original_hd():
 				break
 	return get_sprite_texture(bridge, sprite_id, color_rgb)
+
+
+## Returns the authentic 1997 Watch Tower progression sprite for `tower_tier`:
+## 0 = Watch Tower (Beobachtungsturm, SLP 688), 1 = Sentry Tower (Abwehrturm, SLP 593),
+## 2/3 = Civ-specific Guard Tower / Ballista Tower (Egyptian 31, Greek 75, Asian 119, Babylonian 175).
+func get_tower_texture(bridge: AoeGameBridge, tower_tier: int, color_rgb: Array, civ_name: String) -> Dictionary:
+	var age_for_tier := 3 if tower_tier >= 2 else (2 if tower_tier == 1 else 1)
+	return get_building_texture(bridge, 207, age_for_tier, color_rgb, civ_name)
 
 
 ## Returns the connected 1997 Stone Wall sprite for `variant`:

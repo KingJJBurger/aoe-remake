@@ -12,8 +12,26 @@ const TILE_W := 64.0
 const TILE_H := 32.0
 const HALF_W := 32.0
 const HALF_H := 16.0
-const ELEV_STEP := 8.0
+const ELEV_STEP := 16.0
+const MAX_ELEV_LEVEL := 8.0
 const CHUNK_SIZE := 16
+
+## Exact 1-to-1 mapping from 4-corner elevation bitmask `(dN<<3)|(dE<<2)|(dS<<1)|dW` (for 1-step slopes)
+## to original 1997 TERRAIN.DRS hand-drawn pre-shaded slope frame index (9..24) and top-Y offset relative to min_h!
+const SLOPE_MASK_TO_FRAME := {
+	1: [11, -16],   # W up
+	2: [9, -16],    # S up
+	3: [13, -16],   # S+W up
+	4: [12, -16],   # E up
+	6: [15, -16],   # E+S up
+	7: [21, -16],   # E+S+W up
+	8: [10, -32],   # N up
+	9: [14, -32],   # N+W up
+	11: [24, -32],  # N+S+W up
+	12: [16, -32],  # N+E up
+	13: [22, -32],  # N+E+W up
+	14: [23, -32],  # N+E+S up
+}
 const MAX_CHUNK_BAKES_PER_FRAME := 6
 const MAX_CACHED_CHUNKS := 320
 
@@ -349,10 +367,10 @@ func tile_to_iso_elevated(tx: float, ty: float) -> Vector2:
 	return base
 
 
-## Elevation-aware isometric picking: tests from highest hill level (3) down to valley (0)
+## Elevation-aware isometric picking: tests from highest hill level (8) down to valley (0)
 ## so clicking on a hilltop selects the exact elevated tile!
 func iso_to_tile_elevated(world_pos: Vector2) -> Vector2i:
-	for step_i in range(6, -1, -1):
+	for step_i in range(16, -1, -1):
 		var h := float(step_i) * 0.5
 		var adj := Vector2(world_pos.x, world_pos.y + h * ELEV_STEP)
 		var cand := iso_to_tile(adj)
@@ -542,6 +560,8 @@ func find_nearest_static_resource(world_pos: Vector2, max_radius: float, tile_hi
 		for dx in range(-1, 2):
 			var ckey := Vector2i(cx + dx, cy + dy)
 			for sr in _static_res_by_chunk.get(ckey, []):
+				if _fog_at(int(sr["tx"]), int(sr["ty"])) == 0:
+					continue
 				var wp: Vector2 = sr["world_p"]
 				var d := wp.distance_to(world_pos)
 				if d < best_d or (int(sr["tx"]) == t.x and int(sr["ty"]) == t.y and best.is_empty()):
@@ -549,6 +569,8 @@ func find_nearest_static_resource(world_pos: Vector2, max_radius: float, tile_hi
 					best = sr
 			if best.is_empty():
 				for st in _stumps_by_chunk.get(ckey, []):
+					if _fog_at(int(st["tx"]), int(st["ty"])) == 0:
+						continue
 					if int(st["tx"]) == t.x and int(st["ty"]) == t.y:
 						best = st
 	return best
@@ -639,7 +661,7 @@ func _chunk_bounds(cx: int, cy: int) -> Dictionary:
 	var ch := mini(CHUNK_SIZE, map_height - y0)
 	var origin_x := (x0 - (y0 + ch - 1)) * int(HALF_W) - 36
 	var max_wx := ((x0 + cw - 1) - y0) * int(HALF_W) + 36
-	var origin_y := (x0 + y0) * int(HALF_H) - int(ELEV_STEP * 3.0) - 20
+	var origin_y := (x0 + y0) * int(HALF_H) - int(ELEV_STEP * MAX_ELEV_LEVEL) - 24
 	var max_wy := ((x0 + cw - 1) + (y0 + ch - 1)) * int(HALF_H) + 56
 	return {
 		"x0": x0, "y0": y0, "cw": cw, "ch": ch,
@@ -705,7 +727,7 @@ func _slope_facet_shade(dh_du: float, dh_dv: float) -> float:
 	# Isometric screen-right = +u - v, screen-down = +u + v; sunlight from NW illuminates SE-rising slopes
 	var dh_dx := dh_du - dh_dv
 	var dh_dy := dh_du + dh_dv
-	return clampf(1.0 + dh_dx * 0.13 + dh_dy * 0.10, 0.74, 1.20)
+	return clampf(1.0 + dh_dx * 0.22 + dh_dy * 0.16, 0.62, 1.28)
 
 
 ## Rasterizes a 17-slope Genie Engine tile quad (N, E, S, W) along its exact crease diagonal
@@ -825,7 +847,8 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 			var hE := 0.0 if is_water else corner_elev(tx + 1, ty)
 			var hS := 0.0 if is_water else corner_elev(tx + 1, ty + 1)
 			var hW := 0.0 if is_water else corner_elev(tx, ty + 1)
-			var is_sloped := (not video_fast_slopes) and (absf(hN - hE) > 0.01 or absf(hN - hS) > 0.01 or absf(hN - hW) > 0.01)
+			var has_slope := absf(hN - hE) > 0.01 or absf(hN - hS) > 0.01 or absf(hN - hW) > 0.01
+			var is_sloped := has_slope and (is_orig or not video_fast_slopes)
 
 			var center_x := (tx - ty) * int(HALF_W) - origin.x
 			var base_y := (tx + ty) * int(HALF_H) - origin.y
@@ -837,6 +860,7 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 			var src_r := Rect2i(0, 0, 65, 33)
 			var anim_img: Image = null
 			var anim_r := Rect2i(0, 0, 65, 33)
+			var orig_slope_used := false
 
 			if is_orig:
 				var brd_atlas: Dictionary = {}
@@ -880,19 +904,40 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 						var tcols: int = tatlas["cols"]
 						var tcw: int = tatlas["cell_w"]
 						var tch: int = tatlas["cell_h"]
-						# Water (3) and Shallows (5) atlases only have 4 flat 65x33 frames (2x2);
-						# frames 4..8 are sloped half-tiles (65x17 / 65x49) which caused black triangles!
-						var flat_side := 2 if (tid == 3 or tid == 5) else 3
-						var fidx := (tx % flat_side) + (ty % flat_side) * flat_side
-						if fidx >= int(tatlas["count"]):
-							fidx = 0
-						src_img = tatlas["image"]
-						src_r = Rect2i((fidx % tcols) * tcw, (fidx / tcols) * tch, 65, 33)
-						if tid == 3 or tid == 5:
-							var ta: Dictionary = ter_anim_atlases.get(tid, {})
-							if not ta.is_empty() and fidx < int(ta["count"]):
-								anim_img = ta["image"]
-								anim_r = Rect2i((fidx % int(ta["cols"])) * int(ta["cell_w"]), (fidx / int(ta["cols"])) * int(ta["cell_h"]), 65, 33)
+						var tcount: int = int(tatlas["count"])
+						# Authentic 1997 TERRAIN.DRS hand-drawn pre-shaded 16 slope tiles (frames 9..24)!
+						if is_sloped and not is_water and tcount >= 25:
+							var min_h := minf(minf(hN, hE), minf(hS, hW))
+							var max_h := maxf(maxf(hN, hE), maxf(hS, hW))
+							if absf((max_h - min_h) - 1.0) < 0.05:
+								var smask := (
+									(8 if hN > min_h + 0.5 else 0)
+									| (4 if hE > min_h + 0.5 else 0)
+									| (2 if hS > min_h + 0.5 else 0)
+									| (1 if hW > min_h + 0.5 else 0)
+								)
+								if SLOPE_MASK_TO_FRAME.has(smask):
+									var sp: Array = SLOPE_MASK_TO_FRAME[smask]
+									var sfi: int = int(sp[0])
+									var top_y: int = int(sp[1])
+									var sdst := Vector2i(center_x - 32, base_y - int(round(min_h * ELEV_STEP)) + top_y)
+									var sr := Rect2i((sfi % tcols) * tcw, (sfi / tcols) * tch, 65, 49)
+									img.blend_rect(tatlas["image"], sr, sdst)
+									orig_slope_used = true
+						if not orig_slope_used:
+							# Water (3) and Shallows (5) atlases only have 4 flat 65x33 frames (2x2);
+							# frames 4..8 are sloped half-tiles (65x17 / 65x49) which caused black triangles!
+							var flat_side := 2 if (tid == 3 or tid == 5) else 3
+							var fidx := (tx % flat_side) + (ty % flat_side) * flat_side
+							if fidx >= tcount:
+								fidx = 0
+							src_img = tatlas["image"]
+							src_r = Rect2i((fidx % tcols) * tcw, (fidx / tcols) * tch, 65, 33)
+							if tid == 3 or tid == 5:
+								var ta: Dictionary = ter_anim_atlases.get(tid, {})
+								if not ta.is_empty() and fidx < int(ta["count"]):
+									anim_img = ta["image"]
+									anim_r = Rect2i((fidx % int(ta["cols"])) * int(ta["cell_w"]), (fidx / int(ta["cols"])) * int(ta["cell_h"]), 65, 33)
 
 			if anim_img != null:
 				if water_anim_img == null:
@@ -912,13 +957,13 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 								water_anim_img.set_pixel(px, py, Color(wc.r, 1.0, wc.b, 1.0))
 				has_water_anim = true
 
-			if src_img == null:
+			if not orig_slope_used and src_img == null:
 				var timg := theme_loader.get_tile_image(bridge, tid)
 				if timg != null:
 					src_img = timg
 					src_r = Rect2i(0, 0, timg.get_width(), timg.get_height())
 
-			if src_img != null:
+			if not orig_slope_used and src_img != null:
 				if is_sloped:
 					var pN := Vector2(float(center_x), float(base_y) - 16.0 - hN * ELEV_STEP)
 					var pE := Vector2(float(center_x) + 32.0, float(base_y) - hE * ELEV_STEP)
@@ -1152,8 +1197,8 @@ func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
 
 	var origin: Vector2i = b["origin"]
 	if unexp_cnt == total:
-		# 6-point extruded bounding hull covering EVERY possible hill height (0..3) with ZERO sliver leaks!
-		var top_lift := ELEV_STEP * 3.5 + 4.0
+		# 6-point extruded bounding hull covering EVERY possible hill height (0..8) with ZERO sliver leaks!
+		var top_lift := ELEV_STEP * (MAX_ELEV_LEVEL + 0.5) + 8.0
 		var p_top := tile_to_iso(float(x0), float(y0)) + Vector2(0.0, -HALF_H - top_lift)
 		var p_right_top := tile_to_iso(float(x0 + cw - 1), float(y0)) + Vector2(HALF_W + 4.0, -top_lift)
 		var p_right_bot := tile_to_iso(float(x0 + cw - 1), float(y0)) + Vector2(HALF_W + 4.0, 4.0)
@@ -1203,7 +1248,7 @@ func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
 			var hE := 0.0 if is_water else corner_elev(tx + 1, ty)
 			var hS := 0.0 if is_water else corner_elev(tx + 1, ty + 1)
 			var hW := 0.0 if is_water else corner_elev(tx, ty + 1)
-			var is_sloped := (not video_fast_slopes) and (absf(hN - hE) > 0.01 or absf(hN - hS) > 0.01 or absf(hN - hW) > 0.01)
+			var is_sloped := (theme_loader.is_original() or not video_fast_slopes) and (absf(hN - hE) > 0.01 or absf(hN - hS) > 0.01 or absf(hN - hW) > 0.01)
 			var cx_px := (tx - ty) * int(HALF_W) - origin.x
 			var base_y := (tx + ty) * int(HALF_H) - origin.y
 			if fv == 1:
@@ -1245,7 +1290,7 @@ func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
 		var hE := 0.0 if is_water else corner_elev(tx + 1, ty)
 		var hS := 0.0 if is_water else corner_elev(tx + 1, ty + 1)
 		var hW := 0.0 if is_water else corner_elev(tx, ty + 1)
-		var is_sloped := (not video_fast_slopes) and (absf(hN - hE) > 0.01 or absf(hN - hS) > 0.01 or absf(hN - hW) > 0.01)
+		var is_sloped := (theme_loader.is_original() or not video_fast_slopes) and (absf(hN - hE) > 0.01 or absf(hN - hS) > 0.01 or absf(hN - hW) > 0.01)
 		var cx_px := (tx - ty) * int(HALF_W) - origin.x
 		var base_y := (tx + ty) * int(HALF_H) - origin.y
 		if is_sloped:
@@ -1322,7 +1367,7 @@ func _draw() -> void:
 	var is_orig := theme_loader.is_original()
 
 	var vis_rect := _visible_world_rect()
-	var vis_rect_ent := vis_rect.grow(110.0)
+	var vis_rect_ent := vis_rect.grow(180.0)
 	_far_zoom_lod = (camera != null and camera.zoom.x < 0.45)
 	_selected_unit_set.clear()
 	for suid in selected_unit_ids:
@@ -1334,10 +1379,10 @@ func _draw() -> void:
 		iso_to_tile(vis_rect.position + Vector2(0, vis_rect.size.y)),
 		iso_to_tile(vis_rect.position + vis_rect.size),
 	]
-	var min_x: int = clampi(mini(mini(corners[0].x, corners[1].x), mini(corners[2].x, corners[3].x)) - 4, 0, map_width - 1)
-	var max_x: int = clampi(maxi(maxi(corners[0].x, corners[1].x), maxi(corners[2].x, corners[3].x)) + 4, 0, map_width - 1)
+	var min_x: int = clampi(mini(mini(corners[0].x, corners[1].x), mini(corners[2].x, corners[3].x)) - 6, 0, map_width - 1)
+	var max_x: int = clampi(maxi(maxi(corners[0].x, corners[1].x), maxi(corners[2].x, corners[3].x)) + 6, 0, map_width - 1)
 	var min_y: int = clampi(mini(mini(corners[0].y, corners[1].y), mini(corners[2].y, corners[3].y)) - 4, 0, map_height - 1)
-	var max_y: int = clampi(maxi(maxi(corners[0].y, corners[1].y), maxi(corners[2].y, corners[3].y)) + 6, 0, map_height - 1)
+	var max_y: int = clampi(maxi(maxi(corners[0].y, corners[1].y), maxi(corners[2].y, corners[3].y)) + 14, 0, map_height - 1)
 
 	# 1. Chunked 16x16 GPU-baked Terrain & Dirty-Checked Fog with true screen-space frustum culling (~50% fewer chunks!)
 	var min_cx := min_x / CHUNK_SIZE
@@ -1358,7 +1403,7 @@ func _draw() -> void:
 			var cw := mini(CHUNK_SIZE, map_width - x0)
 			var c_ox := float((x0 - (y0 + ch - 1)) * int(HALF_W) - 36)
 			var c_mx := float(((x0 + cw - 1) - y0) * int(HALF_W) + 36)
-			var c_oy := float((x0 + y0) * int(HALF_H) - int(ELEV_STEP * 3.0) - 20)
+			var c_oy := float((x0 + y0) * int(HALF_H) - int(ELEV_STEP * MAX_ELEV_LEVEL) - 24)
 			var c_my := float(((x0 + cw - 1) + (y0 + ch - 1)) * int(HALF_H) + 56)
 			if c_mx < vis_rect.position.x or c_ox > vis_rect.end.x or c_my < vis_rect.position.y or c_oy > vis_rect.end.y:
 				continue
@@ -1581,8 +1626,11 @@ func _draw() -> void:
 			continue
 		if not vis_rect_ent.has_point(tile_to_iso(ax, ay)):
 			continue
+		var afog := _fog_at(int(floor(ax)), int(floor(ay)))
+		if afog == 0:
+			continue
 		var bi := clampi(int((ax + ay) * 2.0) - min_depth_b, 0, num_buckets - 1)
-		var entry_item := {"kind": 3, "fog": maxi(_fog_at(int(floor(ax)), int(floor(ay))), 1), "data": a}
+		var entry_item := {"kind": 3, "fog": afog, "data": a}
 		if depth_buckets[bi] == null:
 			depth_buckets[bi] = [entry_item]
 		else:
@@ -1597,8 +1645,11 @@ func _draw() -> void:
 			continue
 		if not vis_rect_ent.has_point(tile_to_iso(rx, ry)):
 			continue
+		var rnfog := _fog_at(int(rt["x"]), int(rt["y"]))
+		if rnfog == 0:
+			continue
 		var bi := clampi(int((rx + ry) * 2.0) - min_depth_b, 0, num_buckets - 1)
-		var entry_item := {"kind": 4, "fog": maxi(_fog_at(int(rt["x"]), int(rt["y"])), 1), "data": rn}
+		var entry_item := {"kind": 4, "fog": rnfog, "data": rn}
 		if depth_buckets[bi] == null:
 			depth_buckets[bi] = [entry_item]
 		else:
@@ -2428,6 +2479,9 @@ func _draw_building(b: Dictionary, player_colors: Dictionary, player_color_slots
 		var wall_tier := int(b.get("upgrade_tier", -1))
 		var wall_age := clampi(wall_tier + 1, 1, 3) if wall_tier >= 0 else clampi(owner_age, 1, 3)
 		entry = theme_loader.get_wall_texture(bridge, wall_age, col_arr, owner_civ, wall_variant)
+	elif bkind == "WatchTower":
+		var tower_tier := int(b.get("upgrade_tier", 0))
+		entry = theme_loader.get_tower_texture(bridge, tower_tier, col_arr, owner_civ)
 	else:
 		entry = theme_loader.get_building_texture(bridge, sprite_id, owner_age, col_arr, owner_civ)
 	if entry.is_empty():
@@ -2644,7 +2698,12 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary, player_color_slots: Di
 		else:
 			flip_x = -1.0 if facing_left else 1.0
 		if col_idx < 0:
-			col_idx = _clip_frame(sheet, state_idx, uid, fps)
+			if sprite_id == 100 and is_carrying_visual and anim != "Walk":
+				# Carry SLPs (c_wood, c_gold, c_stone, c_meat, c_berry, c_fish) only contain walking frames:
+				# freeze cleanly on frame 0 whenever the worker is standing still!
+				col_idx = 0
+			else:
+				col_idx = _clip_frame(sheet, state_idx, uid, fps)
 		var pivot: Vector2 = sheet["pivot"]
 		hp_bar_y = pivot.y
 		var umod := _encode_pcol_modulate(p_slot, Color.WHITE, is_orig)
@@ -2767,14 +2826,38 @@ func _draw_build_ghost() -> void:
 			draw_colored_polygon(poly, col)
 
 	var sprite_id := 200 + build_ghost_kind
-	var entry := theme_loader.get_sprite_texture(bridge, sprite_id, [100, 180, 255])
+	var my_age := 0
+	var my_civ := "Greek"
+	var my_col: Array = [100, 180, 255]
+	var my_slot := 0
+	var my_techs: Array = []
+	var local_pid := bridge.get_local_player_id() if bridge != null else 0
+	for pl in snapshot.get("players", []):
+		if int(pl.get("player_id", -1)) == local_pid:
+			my_civ = str(pl.get("civ", "Greek"))
+			my_col = pl.get("color_rgb", [100, 180, 255])
+			my_slot = int(pl.get("color_id", local_pid % 8))
+			my_techs = pl.get("techs", [])
+			match str(pl.get("age", "Stone")):
+				"Tool": my_age = 1
+				"Bronze": my_age = 2
+				"Iron": my_age = 3
+				_: my_age = 0
+			break
+	var entry: Dictionary
+	if build_ghost_kind == 7:
+		var tower_tier := 3 if my_techs.has("BallistaTower") else (2 if my_techs.has("GuardTower") else (1 if my_techs.has("SentryTower") else 0))
+		entry = theme_loader.get_tower_texture(bridge, tower_tier, my_col, my_civ)
+	else:
+		entry = theme_loader.get_building_texture(bridge, sprite_id, my_age, my_col, my_civ)
 	if not entry.is_empty():
 		var pivot: Vector2 = entry["pivot"]
 		var draw_size: Vector2 = entry["draw_size"]
 		var center_off := float(fp - 1) * 0.5
 		var center := tile_to_iso_elevated(float(build_ghost_tile.x) + center_off, float(build_ghost_tile.y) + center_off)
 		var g_tint := Color(0.6, 1.0, 0.65, 0.72) if build_ghost_valid else Color(1.0, 0.45, 0.45, 0.72)
-		draw_texture_rect(entry["texture"], Rect2(center - pivot, draw_size), false, g_tint)
+		var g_mod := _encode_pcol_modulate(my_slot, g_tint, theme_loader.is_original())
+		draw_texture_rect(entry["texture"], Rect2(center - pivot, draw_size), false, g_mod)
 
 
 func _draw_hp_bar(pos: Vector2, width: float, hp: int, max_hp: int) -> void:

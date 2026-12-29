@@ -185,7 +185,7 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
                 });
             } else if player.can_afford(civ_building_cost(civ, BuildingKind::TownCenter))
                 && let Some(anchor) = world.units.get(&idle_vils[0]).map(|u| u.pos.to_tile())
-                && let Some(spot) = find_build_spot(world, anchor, 3)
+                && let Some(spot) = find_build_spot(world, ai_player, anchor, 3)
             {
                 cmds.push(TurnCommand {
                     player_id: ai_player,
@@ -410,7 +410,7 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
                 plan.and_then(|order| {
                     order.building_site(world, tc_center.to_tile(), kind, stats.footprint)
                 })
-                .or_else(|| find_build_spot(world, tc_tile, stats.footprint))
+                .or_else(|| find_build_spot(world, ai_player, tc_tile, stats.footprint))
             };
             if player.age >= stats.required_age
                 && player.can_afford(cost)
@@ -824,8 +824,17 @@ pub fn compute_ai_commands(world: &SimWorld, ai_player: PlayerId) -> Vec<TurnCom
     cmds
 }
 
-fn find_build_spot(world: &SimWorld, anchor: TileCoord, footprint: u8) -> Option<TileCoord> {
+fn find_build_spot(
+    world: &SimWorld,
+    player_id: PlayerId,
+    anchor: TileCoord,
+    footprint: u8,
+) -> Option<TileCoord> {
     let offsets = [
+        (2, 0),
+        (-3, 0),
+        (0, 2),
+        (0, -3),
         (4, 2),
         (-4, 2),
         (2, 5),
@@ -845,16 +854,22 @@ fn find_build_spot(world: &SimWorld, anchor: TileCoord, footprint: u8) -> Option
     ];
     for (ox, oy) in offsets {
         let cand = TileCoord::new(anchor.x + ox, anchor.y + oy);
-        if world.can_place_building_footprint(cand, footprint) {
+        if world.can_place_building_footprint(cand, footprint)
+            && world.footprint_explored_by_player(player_id, cand, footprint)
+            && !world.has_actor_in_footprint(cand, footprint)
+        {
             return Some(cand);
         }
     }
     // On crowded or hilly maps the preferred sites can all be occupied.
-    for r in 3_i32..=20 {
+    for r in 1_i32..=20 {
         for offset in -r..r {
             for (dx, dy) in [(offset, -r), (r, offset), (-offset, r), (-r, -offset)] {
                 let tile = TileCoord::new(anchor.x + dx, anchor.y + dy);
-                if world.can_place_building_footprint(tile, footprint) {
+                if world.can_place_building_footprint(tile, footprint)
+                    && world.footprint_explored_by_player(player_id, tile, footprint)
+                    && !world.has_actor_in_footprint(tile, footprint)
+                {
                     return Some(tile);
                 }
             }

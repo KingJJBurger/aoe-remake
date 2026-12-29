@@ -3465,4 +3465,164 @@ mod tests {
             "Custom HuntingDogs must be Unavailable when custom_techs=false"
         );
     }
+
+    #[test]
+    fn building_placement_blocks_unexplored_and_actors_and_builders_stand_close() {
+        let mut init = sample_8_player_init(202_601, MapSize::Small);
+        init.players.truncate(2);
+        init.players[0].is_ai = false;
+        init.players[1].is_ai = false;
+        let mut w = SimWorld::new(&init);
+        w.players.get_mut(&0).unwrap().wood += 500;
+
+        let tc = w
+            .buildings
+            .values()
+            .find(|b| b.owner == 0 && b.kind == BuildingKind::TownCenter)
+            .cloned()
+            .expect("P0 TC");
+
+        // 1. Unexplored black fog must reject building placement
+        let unexplored_spot = (4..i32::from(w.map.width) - 4)
+            .flat_map(|y| (4..i32::from(w.map.height) - 4).map(move |x| TileCoord::new(x, y)))
+            .find(|&t| {
+                w.can_place_building_footprint(t, 2)
+                    && !w.footprint_explored_by_player(0, t, 2)
+                    && !w.has_actor_in_footprint(t, 2)
+            })
+            .expect("flat unexplored 2x2 spot");
+        assert!(
+            !w.can_place_building(0, BuildingKind::House, unexplored_spot),
+            "Must NOT allow placing a building in unexplored black fog"
+        );
+
+        // 2. Explored spot becomes temporarily blocked when a worker or wild animal stands on it
+        let explored_spot = (-6..=6)
+            .flat_map(|dy| (-6..=6).map(move |dx| TileCoord::new(tc.tile.x + dx, tc.tile.y + dy)))
+            .find(|&t| w.can_place_building(0, BuildingKind::House, t))
+            .expect("valid explored 2x2 spot near TC");
+
+        let vil_id = w
+            .units
+            .values()
+            .find(|u| u.owner == 0 && u.kind == UnitKind::Villager)
+            .map(|u| u.id)
+            .expect("P0 villager");
+        let saved_vil_pos = w.units[&vil_id].pos;
+
+        // Place worker inside the planned footprint -> must block placement
+        w.units.get_mut(&vil_id).unwrap().pos = FixedVec2::tile_center(explored_spot);
+        assert!(
+            !w.can_place_building(0, BuildingKind::House, explored_spot),
+            "Worker standing on footprint must temporarily block placement"
+        );
+        // Move worker back out -> placement immediately allowed again
+        w.units.get_mut(&vil_id).unwrap().pos = saved_vil_pos;
+        assert!(
+            w.can_place_building(0, BuildingKind::House, explored_spot),
+            "Placement must become valid once worker leaves footprint"
+        );
+
+        // Place living wild animal (Gazelle) inside the footprint -> must block placement
+        let animal_id = w
+            .spawn_resource(
+                ResourceKind::Food,
+                crate::ids::SpriteId::ResourceGazelle,
+                explored_spot,
+                150,
+                true,
+                None,
+            )
+            .expect("spawn gazelle");
+        assert!(
+            !w.can_place_building(0, BuildingKind::House, explored_spot),
+            "Wild animal on footprint must temporarily block placement"
+        );
+        // Move animal away -> placement valid again
+        w.resources.remove(&animal_id);
+        assert!(
+            w.can_place_building(0, BuildingKind::House, explored_spot),
+            "Placement must become valid once animal leaves footprint"
+        );
+
+        // 3. Builder must walk right up to the building's edge (<= 1.05 tiles) before hammering
+        w.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::ConstructBuilding {
+                builder_ids: vec![vil_id],
+                kind: BuildingKind::House,
+                tile: explored_spot,
+                append: false,
+            },
+        }]);
+        let mut saw_building = false;
+        for _ in 0..200 {
+            w.apply_turn(&[]);
+            if let Some(u) = w.units.get(&vil_id)
+                && u.anim_state == crate::ids::UnitAnimState::Build
+            {
+                let min_x = i64::from(explored_spot.x) * 1_000;
+                let max_x = i64::from(explored_spot.x + 2) * 1_000;
+                let min_y = i64::from(explored_spot.y) * 1_000;
+                let max_y = i64::from(explored_spot.y + 2) * 1_000;
+                let clamped = FixedVec2::new(
+                    Fixed::from_milli(u.pos.x.raw().clamp(min_x, max_x)),
+                    Fixed::from_milli(u.pos.y.raw().clamp(min_y, max_y)),
+                );
+                let edge_dist = u.pos.distance(clamped);
+                assert!(
+                    edge_dist <= Fixed::from_milli(1_050),
+                    "Builder must stand close to building edge when building, got {} milli-tiles",
+                    edge_dist.raw()
+                );
+                saw_building = true;
+                break;
+            }
+        }
+        assert!(saw_building, "Builder must reach the house and start building");
+    }
+
+    #[test]
+    fn clicking_unexplored_fog_resource_or_target_only_moves_never_gathers() {
+        let mut init = sample_8_player_init(202_602, MapSize::Small);
+        init.players.truncate(2);
+        init.players[0].is_ai = false;
+        init.players[1].is_ai = false;
+        let mut w = SimWorld::new(&init);
+
+        let vil_id = w
+            .units
+            .values()
+            .find(|u| u.owner == 0 && u.kind == UnitKind::Villager)
+            .map(|u| u.id)
+            .expect("P0 villager");
+
+        // Find a tree completely inside unexplored black shroud for Player 0
+        let hidden_tree_id = w
+            .resources
+            .values()
+            .find(|r| {
+                r.sprite == crate::ids::SpriteId::ResourceTree
+                    && w.fog.visibility_at(w.players[&0].team, r.tile) == 0
+            })
+            .map(|r| r.id)
+            .expect("tree in unexplored black fog");
+
+        // Issuing GatherResource onto an unexplored tree must downgrade to MoveTo (never auto-gather!)
+        w.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::GatherResource {
+                unit_ids: vec![vil_id],
+                resource_id: hidden_tree_id,
+            },
+        }]);
+        assert!(
+            matches!(
+                w.units[&vil_id].order,
+                crate::entity::UnitOrder::MoveTo { .. }
+            ),
+            "GatherResource targeting an unexplored fog tree must only MoveTo nearest point, got {:?}",
+            w.units[&vil_id].order
+        );
+    }
 }
