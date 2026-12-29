@@ -329,13 +329,20 @@ impl AppState {
             .unwrap_or(PlayerColor::Blue);
         let slot_index = room.state.slots.len() as u8;
 
+        let join_pool: &[CivilizationId] = if room.state.config.ror_techs {
+            &CivilizationId::ALL
+        } else {
+            &CivilizationId::CLASSIC_1997
+        };
+        let default_join_civ = join_pool[usize::from(slot_index) % join_pool.len()];
+
         room.state.slots.push(LobbySlot {
             slot_index,
             user_id: identity.user_id,
             username: identity.username,
             color: next_color,
             team: slot_index + 1,
-            civ: CivilizationId::Roman,
+            civ: default_join_civ,
             ready: false,
             is_host: false,
             is_ai: false,
@@ -411,7 +418,19 @@ impl AppState {
             .unwrap_or(PlayerColor::Red);
         let slot_index = room.state.slots.len() as u8;
         let bot_num = room.state.slots.iter().filter(|s| s.is_ai).count() + 1;
-        let bot_civ = civ.unwrap_or(CivilizationId::ALL[(bot_num + 2) % CivilizationId::ALL.len()]);
+        let ror_on = room.state.config.ror_techs;
+        if let Some(req_civ) = civ
+            && !ror_on
+            && req_civ.is_ror()
+        {
+            return Err("Rise-of-Rome-Völker sind in dieser Lobby deaktiviert.".to_string());
+        }
+        let bot_pool: &[CivilizationId] = if ror_on {
+            &CivilizationId::ALL
+        } else {
+            &CivilizationId::CLASSIC_1997
+        };
+        let bot_civ = civ.unwrap_or(bot_pool[(bot_num + 2) % bot_pool.len()]);
         let min_uid = room
             .state
             .slots
@@ -640,6 +659,16 @@ impl AppState {
             .get_mut(&lobby_id)
             .ok_or_else(|| "lobby no longer exists".to_string())?;
 
+        if let Some(cv) = civ
+            && !room.state.config.ror_techs
+            && cv.is_ror()
+        {
+            return Err(
+                "Rise-of-Rome-Völker sind nur verfügbar, wenn RoR in dieser Lobby aktiviert ist."
+                    .to_string(),
+            );
+        }
+
         if let Some(slot) = room.state.slots.iter_mut().find(|s| s.user_id == user_id) {
             if let Some(c) = color {
                 slot.color = c;
@@ -713,6 +742,7 @@ impl AppState {
             .map_seed
             .unwrap_or_else(|| rand::rngs::OsRng.next_u64());
 
+        let ror_on = room.state.config.ror_techs;
         let mut players: Vec<MatchPlayerConfig> = room
             .state
             .slots
@@ -724,7 +754,7 @@ impl AppState {
                 username: slot.username.clone(),
                 color: slot.color,
                 team: slot.team,
-                civ: slot.civ,
+                civ: slot.civ.clamp_for_rules(ror_on),
                 is_ai: slot.is_ai,
                 ai_difficulty: if slot.is_ai {
                     slot.ai_difficulty
@@ -737,7 +767,7 @@ impl AppState {
         // Optionally populate empty lobby seats with AI opponents (e.g. 2v2 Co-op vs AI!)
         if room.state.config.fill_with_ai {
             let target_count = usize::from(room.state.config.max_players.clamp(2, 8));
-            let ai_civs = [
+            let ai_civs_ror = [
                 CivilizationId::Egyptian,
                 CivilizationId::Babylonian,
                 CivilizationId::Persian,
@@ -747,6 +777,21 @@ impl AppState {
                 CivilizationId::Assyrian,
                 CivilizationId::Sumerian,
             ];
+            let ai_civs_classic = [
+                CivilizationId::Egyptian,
+                CivilizationId::Babylonian,
+                CivilizationId::Persian,
+                CivilizationId::Hittite,
+                CivilizationId::Assyrian,
+                CivilizationId::Sumerian,
+                CivilizationId::Minoan,
+                CivilizationId::Phoenician,
+            ];
+            let ai_civs: &[CivilizationId] = if ror_on {
+                &ai_civs_ror
+            } else {
+                &ai_civs_classic
+            };
             let all_humans_same_team =
                 players.len() >= 2 && players.iter().all(|p| p.team == players[0].team);
             let ai_coop_team = if all_humans_same_team {

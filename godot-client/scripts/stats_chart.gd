@@ -1,6 +1,8 @@
 class_name StatsChart
 extends Control
 
+const UiThemeProviderScript = preload("res://scripts/ui_theme_provider.gd")
+
 ## Interactive Post-Game Score & Economy Curve Chart (inspired by Original AoE 1 Timeline!).
 ## Renders smooth multi-player color-coded polylines, grid lines, legend, and time axis.
 
@@ -19,6 +21,13 @@ var timeline: Array = []
 var players: Array = []
 var metric: String = "score"  # "score", "economy_score", "military_score", "tech_score", "population", "resources_total"
 var ui_scale: float = 1.0
+var is_light_theme: bool = false
+
+
+func set_light_theme(light: bool) -> void:
+	if is_light_theme != light:
+		is_light_theme = light
+		queue_redraw()
 
 
 func set_ui_scale(new_scale: float) -> void:
@@ -50,14 +59,19 @@ func _draw() -> void:
 	var plot_w := maxf(w - pad_l - pad_r, 40.0)
 	var plot_h := maxf(h - pad_t - pad_b, 40.0)
 
-	# Background & frame
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.045, 0.038, 0.96), true)
-	draw_rect(Rect2(pad_l, pad_t, plot_w, plot_h), Color(0.09, 0.08, 0.065, 1.0), true)
+	# Background & frame (Light sandstone vs Dark)
+	var bg_outer := Color(0.92, 0.86, 0.72, 0.99) if is_light_theme else Color(0.05, 0.045, 0.038, 0.96)
+	var bg_plot := Color(0.97, 0.93, 0.83, 1.0) if is_light_theme else Color(0.09, 0.08, 0.065, 1.0)
+	var grid_col := Color(0.56, 0.46, 0.30, 0.48) if is_light_theme else Color(0.32, 0.28, 0.20, 0.50)
+	var txt_col := UiThemeProviderScript.color_for(UiThemeProviderScript.ROLE_TEXT_PRIMARY, is_light_theme)
+	var axis_col := UiThemeProviderScript.color_for(UiThemeProviderScript.ROLE_TEXT_SECONDARY, is_light_theme)
+	draw_rect(Rect2(Vector2.ZERO, size), bg_outer, true)
+	draw_rect(Rect2(pad_l, pad_t, plot_w, plot_h), bg_plot, true)
 
 	var font := ThemeDB.fallback_font
 
 	if timeline.is_empty():
-		draw_string(font, Vector2(pad_l + 20.0, pad_t + plot_h * 0.5), "Noch keine Verlaufsdaten vorhanden (Proben alle 30 Sekunden).", HORIZONTAL_ALIGNMENT_LEFT, int(plot_w - 30.0), int(round(16.0 * sc)), Color(0.84, 0.80, 0.70))
+		draw_string(font, Vector2(pad_l + 20.0, pad_t + plot_h * 0.5), "Noch keine Verlaufsdaten vorhanden (Proben alle 30 Sekunden).", HORIZONTAL_ALIGNMENT_LEFT, int(plot_w - 30.0), int(round(16.0 * sc)), axis_col)
 		return
 
 	var max_t: float = maxf(float(timeline[timeline.size() - 1].get("time_secs", 30)), 30.0)
@@ -72,18 +86,18 @@ func _draw() -> void:
 	for gi in range(5):
 		var frac := float(gi) / 4.0
 		var y := pad_t + plot_h - frac * plot_h
-		draw_line(Vector2(pad_l, y), Vector2(pad_l + plot_w, y), Color(0.32, 0.28, 0.20, 0.50), 1.0)
+		draw_line(Vector2(pad_l, y), Vector2(pad_l + plot_w, y), grid_col, 1.0)
 		var val_lbl := str(int(round(max_v * frac)))
-		draw_string(font, Vector2(6.0, y + float(fsize) * 0.35), val_lbl, HORIZONTAL_ALIGNMENT_LEFT, int(pad_l - 10.0), fsize, Color(0.88, 0.84, 0.74))
+		draw_string(font, Vector2(6.0, y + float(fsize) * 0.35), val_lbl, HORIZONTAL_ALIGNMENT_LEFT, int(pad_l - 10.0), fsize, axis_col)
 
 	# Vertical time gridlines & X labels
 	for ti in range(5):
 		var frac := float(ti) / 4.0
 		var x := pad_l + frac * plot_w
-		draw_line(Vector2(x, pad_t), Vector2(x, pad_t + plot_h), Color(0.32, 0.28, 0.20, 0.40), 1.0)
+		draw_line(Vector2(x, pad_t), Vector2(x, pad_t + plot_h), Color(grid_col.r, grid_col.g, grid_col.b, grid_col.a * 0.8), 1.0)
 		var secs := int(round(max_t * frac))
 		var t_str := "%02d:%02d" % [secs / 60, secs % 60]
-		draw_string(font, Vector2(clampf(x - 20.0 * sc, pad_l - 6.0, w - 52.0 * sc), h - roundf(12.0 * sc)), t_str, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(0.88, 0.84, 0.74))
+		draw_string(font, Vector2(clampf(x - 20.0 * sc, pad_l - 6.0, w - 52.0 * sc), h - roundf(12.0 * sc)), t_str, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, axis_col)
 
 	# Plot each player polyline
 	var leg_x := pad_l
@@ -116,5 +130,5 @@ func _draw() -> void:
 		var item_w := maxf(float(pname.length()) * 8.6 * sc + sw_sz + 20.0 * sc, 96.0 * sc)
 		if leg_x + item_w < w:
 			draw_rect(Rect2(leg_x, roundf(8.0 * sc), sw_sz, sw_sz), col, true)
-			draw_string(font, Vector2(leg_x + sw_sz + 5.0 * sc, roundf(8.0 * sc) + sw_sz * 0.92), pname, HORIZONTAL_ALIGNMENT_LEFT, int(item_w - sw_sz), fsize, Color(0.97, 0.94, 0.86))
+			draw_string(font, Vector2(leg_x + sw_sz + 5.0 * sc, roundf(8.0 * sc) + sw_sz * 0.92), pname, HORIZONTAL_ALIGNMENT_LEFT, int(item_w - sw_sz), fsize, txt_col)
 			leg_x += item_w

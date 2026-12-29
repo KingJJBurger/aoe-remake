@@ -1,6 +1,8 @@
 class_name ThemeLoader
 extends RefCounted
 
+const UiThemeProviderScript = preload("res://scripts/ui_theme_provider.gd")
+
 ## Interchangeable ThemeLoader supporting live runtime switching:
 ## - `original_1997`: Local BYOA extracted Age of Empires (1997) DRS/SLP graphics + 4-Age buildings + animated sheets
 ## - `0ad_ancient`: Authentic 0 A.D. (Wildfire Games, CC-BY-SA 3.0) pre-rendered 2:1 isometric sprites & 4x4 sheets
@@ -307,11 +309,11 @@ func get_intro_video_path() -> String:
 
 
 func is_sandstone_hud() -> bool:
-	if hud_style == "original_1997":
-		return true
-	if hud_style == "modern_dark":
-		return false
-	return is_original()
+	return UiThemeProviderScript.resolve_is_light(active_theme, hud_style)
+
+
+func is_light_ui_theme() -> bool:
+	return UiThemeProviderScript.resolve_is_light(active_theme, hud_style)
 
 
 ## Maps a civilization name to its exact EMPIRES.DAT / EMPIRES.EXE (`0x43dd95`) HUD style index `0..3`:

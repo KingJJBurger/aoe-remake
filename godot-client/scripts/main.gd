@@ -49,6 +49,8 @@ extends Node2D
 enum AppScreen { INTRO_VIDEO, LOADING, MAIN_MENU, IN_GAME }
 
 var theme_loader := ThemeLoader.new()
+var ui_theme_provider = UiThemeProviderScript.new()
+var _mp_room_ror_enabled: bool = true
 var _app_screen: int = AppScreen.MAIN_MENU
 var _intro_return_to_menu: bool = false
 var _loading_target_screen: int = AppScreen.MAIN_MENU
@@ -530,6 +532,7 @@ const StartScreenParallaxScript := preload("res://scripts/startscreen_parallax.g
 const ClassicSliderScript := preload("res://scripts/classic_slider.gd")
 const MarkdownBBCodeScript := preload("res://scripts/markdown_bbcode.gd")
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
+const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 const MUSIC_MODES := [
 	{"key": "original_1997", "label": "Original 1997 (CD)"},
 	{"key": "0ad_ancient", "label": "Standard (Antike)"},
@@ -761,6 +764,7 @@ func _ready() -> void:
 			"hq", "enhanced": theme_loader.set_theme(ThemeLoader.THEME_HQ)
 			"pixel": theme_loader.set_theme(ThemeLoader.THEME_PIXEL_CLASSIC)
 	_load_offline_profile()
+	ui_theme_provider.sync_from(theme_loader, _colorblind_mode)
 	theme_btn.text = _compact_theme_btn_label()
 	audio_mgr.set_original_assets_root(theme_loader.original_assets_root)
 	audio_mgr.set_audio_theme(theme_loader.active_theme)
@@ -4352,14 +4356,23 @@ func _build_setup_panel() -> void:
 	grid.add_theme_constant_override("v_separation", 10 if _is_touch_ui else 6)
 	scroll.add_child(grid)
 
-	var civ_names: Array[String] = []
-	if _civ_catalog.is_empty():
-		civ_names = ["Griechen", "Ägypter", "Babylonier", "Assyrer", "Minoer", "Hethiter", "Phönizier", "Sumerer", "Perser", "Shang", "Yamato", "Choson", "Römer", "Karthager", "Palmyrer", "Makedonier"]
-	else:
-		for c in _civ_catalog:
-			civ_names.append(str(c["name"]))
-
-	_add_setup_dropdown(grid, "Zivilisation:", "player_civ", civ_names, 0)
+	var civ_opt := OptionButton.new()
+	civ_opt.fit_to_longest_item = false
+	civ_opt.clip_text = true
+	civ_opt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	civ_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if _is_touch_ui:
+		civ_opt.custom_minimum_size = Vector2(0, 46)
+		civ_opt.mouse_filter = Control.MOUSE_FILTER_PASS
+		civ_opt.action_mode = BaseButton.ACTION_MODE_BUTTON_RELEASE
+	var civ_lbl := Label.new()
+	civ_lbl.text = "Zivilisation:"
+	grid.add_child(civ_lbl)
+	_populate_civ_option(civ_opt, bool(_current_setup.get("ror_techs", true)), false)
+	civ_opt.tooltip_text = civ_opt.text
+	civ_opt.item_selected.connect(func(_idx: int) -> void: civ_opt.tooltip_text = civ_opt.text)
+	grid.add_child(civ_opt)
+	_setup_opts["player_civ"] = civ_opt
 	_add_setup_dropdown(grid, "Farbe:", "player_color", ["Blau", "Rot", "Gelb", "Braun", "Orange", "Grün", "Grau", "Türkis"], 0)
 	_add_setup_dropdown(grid, "Gegner-Stärke:", "ai_difficulty", ["Sehr Leicht", "Leicht", "Mittel", "Schwer", "Sehr Schwer"], 2)
 	_add_setup_dropdown(grid, "Spieleranzahl:", "player_count", ["2 Spieler", "3 Spieler", "4 Spieler", "5 Spieler", "6 Spieler", "7 Spieler", "8 Spieler"], 2)
@@ -4376,8 +4389,15 @@ func _build_setup_panel() -> void:
 	grid.add_child(ext_box)
 	_setup_ror_techs_chk = CheckBox.new()
 	_setup_ror_techs_chk.text = "RoR"
-	_setup_ror_techs_chk.tooltip_text = "The Rise of Rome (1998) Erweiterungs-Technologien (Medizin, Logistik, Martyrium, Sichelwagen, Gepanzerter Elefant)"
+	_setup_ror_techs_chk.tooltip_text = "The Rise of Rome (1998) Erweiterungs-Völker & -Technologien (Römer, Karthager, Palmyrer, Makedonier; Medizin, Logistik, Martyrium, Sichelwagen, Gepanzerter Elefant)"
 	_setup_ror_techs_chk.button_pressed = bool(_current_setup.get("ror_techs", true))
+	_setup_ror_techs_chk.toggled.connect(func(enabled: bool) -> void:
+		if _setup_opts.has("player_civ"):
+			var co: OptionButton = _setup_opts["player_civ"]
+			_populate_civ_option(co, enabled, false)
+			co.tooltip_text = co.text
+			_refresh_civ_bonus_label(co.selected)
+	)
 	ext_box.add_child(_setup_ror_techs_chk)
 	_setup_custom_techs_chk = CheckBox.new()
 	_setup_custom_techs_chk.text = "Eigene"
@@ -4414,7 +4434,6 @@ func _build_setup_panel() -> void:
 	vbox.add_child(_setup_civ_bonus_lbl)
 	_refresh_civ_bonus_label(0)
 
-	var civ_opt: OptionButton = _setup_opts["player_civ"]
 	civ_opt.item_selected.connect(_refresh_civ_bonus_label)
 
 	var btn_row := HBoxContainer.new()
@@ -4470,8 +4489,13 @@ func _add_setup_dropdown(grid: GridContainer, label_text: String, key: String, i
 
 
 func _refresh_civ_bonus_label(idx: int) -> void:
-	if idx >= 0 and idx < _civ_catalog.size():
-		var c: Dictionary = _civ_catalog[idx]
+	var civ_id := idx
+	if _setup_opts.has("player_civ"):
+		var co: OptionButton = _setup_opts["player_civ"]
+		if idx >= 0 and idx < co.item_count:
+			civ_id = co.get_item_id(idx)
+	if civ_id >= 0 and civ_id < _civ_catalog.size():
+		var c: Dictionary = _civ_catalog[civ_id]
 		_setup_civ_bonus_lbl.text = "Volksbonus (%s): %s" % [str(c["name"]), str(c["bonus"])]
 	else:
 		_setup_civ_bonus_lbl.text = "Volksbonus aktiv!"
@@ -4484,8 +4508,10 @@ func _read_setup_from_ui() -> void:
 		raw_seed = int(Time.get_ticks_usec() ^ (int(Time.get_unix_time_from_system()) * 2654435761)) & 0x7FFFFFFF
 		if raw_seed == 0:
 			raw_seed = 1997
+	var p_civ_opt: OptionButton = _setup_opts["player_civ"]
+	var p_civ_id := p_civ_opt.get_selected_id() if p_civ_opt.selected >= 0 else 0
 	_current_setup = {
-		"player_civ": (_setup_opts["player_civ"] as OptionButton).selected,
+		"player_civ": p_civ_id,
 		"player_color": (_setup_opts["player_color"] as OptionButton).selected,
 		"ai_difficulty": (_setup_opts["ai_difficulty"] as OptionButton).selected,
 		"player_count": (_setup_opts["player_count"] as OptionButton).selected + 2,
@@ -5139,6 +5165,7 @@ func _on_theme_pressed() -> void:
 
 
 func _sync_theme_everywhere() -> void:
+	ui_theme_provider.sync_from(theme_loader, _colorblind_mode)
 	var lbl := theme_loader.theme_display_label()
 	theme_btn.text = _compact_theme_btn_label()
 	if _mobile_theme_btn != null:
@@ -5156,10 +5183,10 @@ func _sync_theme_everywhere() -> void:
 	if _settings_byoa_lbl != null:
 		if theme_loader.has_original_assets:
 			_settings_byoa_lbl.text = "Original-1997-Assets: %s" % theme_loader.original_assets_source_label()
-			_settings_byoa_lbl.add_theme_color_override("font_color", Color(0.65, 0.90, 0.65))
+			ui_theme_provider.bind_label(_settings_byoa_lbl, UiThemeProviderScript.ROLE_TEXT_SUCCESS)
 		else:
 			_settings_byoa_lbl.text = "Original-1997-Assets nicht installiert — nutze '1997-Assets importieren'."
-			_settings_byoa_lbl.add_theme_color_override("font_color", Color(0.95, 0.82, 0.48))
+			ui_theme_provider.bind_label(_settings_byoa_lbl, UiThemeProviderScript.ROLE_TEXT_WARNING)
 	var themes := theme_loader.available_themes()
 	var idx := themes.find(theme_loader.active_theme)
 	if _settings_theme_opt != null and idx >= 0:
@@ -5335,13 +5362,13 @@ func _build_multiplayer_panel() -> void:
 	title.text = "⚔  Multiplayer-Lobby"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.add_theme_font_size_override("font_size", int(round(20.0 * _hud_zoom)))
-	title.add_theme_color_override("font_color", Color(0.98, 0.85, 0.45))
+	ui_theme_provider.bind_label(title, UiThemeProviderScript.ROLE_TEXT_HEADING)
 	_mp_title_lbl = title
 	hdr.add_child(title)
 
 	_mp_pill_lbl = Label.new()
 	_mp_pill_lbl.text = "● Nicht verbunden"
-	_mp_pill_lbl.add_theme_color_override("font_color", Color(0.82, 0.65, 0.55))
+	ui_theme_provider.bind_label(_mp_pill_lbl, UiThemeProviderScript.ROLE_TEXT_DANGER)
 	hdr.add_child(_mp_pill_lbl)
 
 	root.add_child(HSeparator.new())
@@ -5366,7 +5393,7 @@ func _build_multiplayer_panel() -> void:
 
 	var step1_hdr := Label.new()
 	step1_hdr.text = "Schritt 1: Mit Server verbinden & anmelden"
-	step1_hdr.add_theme_color_override("font_color", Color(0.95, 0.88, 0.68))
+	ui_theme_provider.bind_label(step1_hdr, UiThemeProviderScript.ROLE_TEXT_SUBHEADING)
 	_mp_auth_view.add_child(step1_hdr)
 
 	var auth_grid := GridContainer.new()
@@ -5433,7 +5460,7 @@ func _build_multiplayer_panel() -> void:
 	var auth_tip := Label.new()
 	auth_tip.text = "Tipp: Beim ersten Mal 'Neu registrieren & Verbinden' wählen — Name & Server werden automatisch gemerkt. Danach seht ihr eure offenen Lobbys live in Echtzeit!"
 	auth_tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	auth_tip.add_theme_color_override("font_color", Color(0.75, 0.73, 0.66))
+	ui_theme_provider.bind_label(auth_tip, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 	_mp_auth_view.add_child(auth_tip)
 
 	# =========================================================================
@@ -5451,7 +5478,7 @@ func _build_multiplayer_panel() -> void:
 	_mp_account_lbl = Label.new()
 	_mp_account_lbl.text = "Angemeldet als: -"
 	_mp_account_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_mp_account_lbl.add_theme_color_override("font_color", Color(0.68, 0.92, 0.68))
+	ui_theme_provider.bind_label(_mp_account_lbl, UiThemeProviderScript.ROLE_TEXT_SUCCESS)
 	acct_row.add_child(_mp_account_lbl)
 
 	var hist_btn := Button.new()
@@ -5475,7 +5502,7 @@ func _build_multiplayer_panel() -> void:
 	var list_lbl := Label.new()
 	list_lbl.text = "Offene Lobbys (aktualisiert automatisch live):"
 	list_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list_lbl.add_theme_color_override("font_color", Color(0.95, 0.88, 0.68))
+	ui_theme_provider.bind_label(list_lbl, UiThemeProviderScript.ROLE_TEXT_SUBHEADING)
 	list_hdr.add_child(list_lbl)
 
 	lobby_list = ItemList.new()
@@ -5489,7 +5516,7 @@ func _build_multiplayer_panel() -> void:
 	_mp_empty_lobbies_lbl = Label.new()
 	_mp_empty_lobbies_lbl.text = "Aktuell keine offenen Lobbys — erstelle unten eine neue Lobby."
 	_mp_empty_lobbies_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_mp_empty_lobbies_lbl.add_theme_color_override("font_color", Color(0.76, 0.73, 0.65))
+	ui_theme_provider.bind_label(_mp_empty_lobbies_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 	_mp_browser_view.add_child(_mp_empty_lobbies_lbl)
 
 	_mp_join_btn = Button.new()
@@ -5502,7 +5529,7 @@ func _build_multiplayer_panel() -> void:
 
 	var cr_lbl := Label.new()
 	cr_lbl.text = "+ Neue Lobby erstellen:"
-	cr_lbl.add_theme_color_override("font_color", Color(0.95, 0.88, 0.68))
+	ui_theme_provider.bind_label(cr_lbl, UiThemeProviderScript.ROLE_TEXT_SUBHEADING)
 	_mp_browser_view.add_child(cr_lbl)
 
 	var cr_grid := GridContainer.new()
@@ -5645,7 +5672,7 @@ func _build_multiplayer_panel() -> void:
 	_mp_create_full_tech_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chk_row.add_child(_mp_create_full_tech_chk)
 
-	_mp_create_ror_chk = UiThemeManagerScript.create_toggle_button("RoR", true, Callable(), "Rise of Rome Erweiterungs-Technologien aktivieren")
+	_mp_create_ror_chk = UiThemeManagerScript.create_toggle_button("RoR", true, Callable(), "Rise of Rome Erweiterungs-Völker & -Technologien aktivieren (Römer, Karthager, Palmyrer, Makedonier)")
 	_mp_create_ror_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chk_row.add_child(_mp_create_ror_chk)
 
@@ -5670,13 +5697,13 @@ func _build_multiplayer_panel() -> void:
 	_mp_room_title_lbl = Label.new()
 	_mp_room_title_lbl.text = "★  Lobby-Warteraum"
 	_mp_room_title_lbl.add_theme_font_size_override("font_size", int(round(18.0 * _hud_zoom)))
-	_mp_room_title_lbl.add_theme_color_override("font_color", Color(0.98, 0.86, 0.48))
+	ui_theme_provider.bind_label(_mp_room_title_lbl, UiThemeProviderScript.ROLE_TEXT_HEADING)
 	_mp_room_view.add_child(_mp_room_title_lbl)
 
 	_mp_room_info_lbl = Label.new()
 	_mp_room_info_lbl.text = ""
 	_mp_room_info_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_mp_room_info_lbl.add_theme_color_override("font_color", Color(0.80, 0.78, 0.70))
+	ui_theme_provider.bind_label(_mp_room_info_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 	_mp_room_view.add_child(_mp_room_info_lbl)
 
 	_mp_slots_frame = PanelContainer.new()
@@ -5703,11 +5730,7 @@ func _build_multiplayer_panel() -> void:
 
 	_mp_room_civ_opt = OptionButton.new()
 	_mp_room_civ_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for c in _civ_catalog:
-		_mp_room_civ_opt.add_item(str(c.get("name", "Volk")))
-	if _mp_room_civ_opt.item_count == 0:
-		for nm in ["Griechen", "Römer", "Ägypter", "Babylonier", "Assyrer", "Minoer", "Hethiter", "Phönizier", "Sumerer", "Perser", "Shang", "Yamato", "Choson", "Makedonen", "Karthager", "Palmyra"]:
-			_mp_room_civ_opt.add_item(nm)
+	_populate_civ_option(_mp_room_civ_opt, true, false)
 	_mp_room_civ_opt.item_selected.connect(func(_i: int) -> void: _send_my_lobby_slot_update())
 	my_row.add_child(_mp_room_civ_opt)
 
@@ -5739,9 +5762,7 @@ func _build_multiplayer_panel() -> void:
 	_mp_bot_bar.add_child(_mp_bot_diff_opt)
 
 	_mp_bot_civ_opt = OptionButton.new()
-	_mp_bot_civ_opt.add_item("Zufall")
-	for c in _civ_catalog:
-		_mp_bot_civ_opt.add_item(str(c.get("name", "Volk")))
+	_populate_civ_option(_mp_bot_civ_opt, true, true)
 	_mp_bot_civ_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_mp_bot_bar.add_child(_mp_bot_civ_opt)
 
@@ -5754,7 +5775,7 @@ func _build_multiplayer_panel() -> void:
 	var add_bot_btn := Button.new()
 	add_bot_btn.text = "+ KI-Bot"
 	add_bot_btn.pressed.connect(func() -> void:
-		var civ_arg := (_mp_bot_civ_opt.selected - 1) if _mp_bot_civ_opt.selected > 0 else -1
+		var civ_arg := _mp_bot_civ_opt.get_selected_id() if _mp_bot_civ_opt.selected >= 0 else -1
 		bridge.add_lobby_bot(_mp_bot_diff_opt.selected, civ_arg, _mp_bot_team_opt.selected + 1)
 	)
 	_mp_bot_bar.add_child(add_bot_btn)
@@ -5763,7 +5784,7 @@ func _build_multiplayer_panel() -> void:
 	_mp_room_hint_lbl.text = ""
 	_mp_room_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_mp_room_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_mp_room_hint_lbl.add_theme_color_override("font_color", Color(0.95, 0.86, 0.52))
+	ui_theme_provider.bind_label(_mp_room_hint_lbl, UiThemeProviderScript.ROLE_TEXT_ACCENT)
 	_mp_room_view.add_child(_mp_room_hint_lbl)
 
 	var room_btns := HBoxContainer.new()
@@ -5800,7 +5821,7 @@ func _build_multiplayer_panel() -> void:
 	status_label.text = "Bereit zum Verbinden."
 	status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status_label.add_theme_color_override("font_color", Color(0.84, 0.82, 0.74))
+	ui_theme_provider.bind_label(status_label, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 	bot.add_child(status_label)
 
 	var close_btn := Button.new()
@@ -5818,20 +5839,19 @@ func _refresh_mp_view_visibility() -> void:
 	_mp_auth_view.visible = not logged_in
 	_mp_browser_view.visible = logged_in and not _mp_in_lobby
 	_mp_room_view.visible = logged_in and _mp_in_lobby
-	var orig := theme_loader.is_sandstone_hud()
 	if _mp_pill_lbl != null:
 		if not _mp_connected:
 			_mp_pill_lbl.text = "● Nicht verbunden"
-			_mp_pill_lbl.add_theme_color_override("font_color", Color(0.56, 0.14, 0.08) if orig else Color(0.92, 0.65, 0.56))
+			ui_theme_provider.bind_label(_mp_pill_lbl, UiThemeProviderScript.ROLE_TEXT_DANGER)
 		elif _mp_local_user_id < 0:
 			_mp_pill_lbl.text = "● Verbunden (Anmelden...)"
-			_mp_pill_lbl.add_theme_color_override("font_color", Color(0.46, 0.28, 0.02) if orig else Color(0.95, 0.85, 0.45))
+			ui_theme_provider.bind_label(_mp_pill_lbl, UiThemeProviderScript.ROLE_TEXT_WARNING)
 		elif _mp_in_lobby:
 			_mp_pill_lbl.text = "● In Lobby (%s)" % _mp_local_username
-			_mp_pill_lbl.add_theme_color_override("font_color", Color(0.06, 0.40, 0.12) if orig else Color(0.50, 0.95, 0.55))
+			ui_theme_provider.bind_label(_mp_pill_lbl, UiThemeProviderScript.ROLE_TEXT_SUCCESS)
 		else:
 			_mp_pill_lbl.text = "● Online: %s" % _mp_local_username
-			_mp_pill_lbl.add_theme_color_override("font_color", Color(0.06, 0.38, 0.18) if orig else Color(0.55, 0.90, 0.70))
+			ui_theme_provider.bind_label(_mp_pill_lbl, UiThemeProviderScript.ROLE_TEXT_SUCCESS)
 	if _mp_account_lbl != null and logged_in:
 		_mp_account_lbl.text = "Angemeldet als: %s %s" % [_mp_local_username, _mp_local_stats]
 
@@ -6016,10 +6036,81 @@ func _on_toggle_ready_pressed() -> void:
 	_send_my_lobby_slot_update()
 
 
+# Canonical Rust CivilizationId::ALL order (0..11 Classic 1997, 12..15 Rise of Rome).
+const FALLBACK_CIV_ENUMS := [
+	"Greek", "Egyptian", "Babylonian", "Assyrian", "Minoan", "Hittite",
+	"Phoenician", "Sumerian", "Persian", "Shang", "Yamato", "Choson",
+	"Roman", "Carthaginian", "Palmyran", "Macedonian",
+]
+const FALLBACK_CIV_LABELS := [
+	"Griechen", "Ägypter", "Babylonier", "Assyrer", "Minoer", "Hethiter",
+	"Phönizier", "Sumerer", "Perser", "Shang", "Yamato", "Choson",
+	"Römer", "Karthager", "Palmyrer", "Makedonier",
+]
+const COLOR_ENUM_NAMES := ["Blue", "Red", "Yellow", "Brown", "Orange", "Green", "Grey", "Cyan"]
+const COLOR_GERMAN_LABELS := ["Blau", "Rot", "Gelb", "Braun", "Orange", "Grün", "Grau", "Türkis"]
+
+
+func _civ_enum_to_id(enum_name: String) -> int:
+	for i in range(_civ_catalog.size()):
+		var c: Dictionary = _civ_catalog[i]
+		if str(c.get("enum_name", "")) == enum_name or str(c.get("name", "")) == enum_name:
+			return int(c.get("id", i))
+	return FALLBACK_CIV_ENUMS.find(enum_name)
+
+
+func _civ_display_name(enum_name: String) -> String:
+	var cid := _civ_enum_to_id(enum_name)
+	if cid >= 0 and cid < _civ_catalog.size():
+		return str(_civ_catalog[cid].get("name", enum_name))
+	if cid >= 0 and cid < FALLBACK_CIV_LABELS.size():
+		return FALLBACK_CIV_LABELS[cid]
+	return enum_name
+
+
+func _color_enum_to_id(enum_name: String) -> int:
+	if enum_name == "Teal":
+		return 7
+	return COLOR_ENUM_NAMES.find(enum_name)
+
+
+func _color_display_name(enum_name: String) -> String:
+	var idx := _color_enum_to_id(enum_name)
+	if idx >= 0 and idx < COLOR_GERMAN_LABELS.size():
+		return COLOR_GERMAN_LABELS[idx]
+	return enum_name
+
+
+func _populate_civ_option(opt: OptionButton, include_ror: bool, include_random: bool = false) -> void:
+	if opt == null:
+		return
+	var prev_id := opt.get_selected_id() if opt.selected >= 0 and opt.item_count > 0 else (-1 if include_random else 0)
+	opt.clear()
+	if include_random:
+		opt.add_item("Zufall", -1)
+	if not _civ_catalog.is_empty():
+		for i in range(_civ_catalog.size()):
+			var c: Dictionary = _civ_catalog[i]
+			var cid := int(c.get("id", i))
+			var is_ror := bool(c.get("is_ror", cid >= 12))
+			if is_ror and not include_ror:
+				continue
+			opt.add_item(str(c.get("name", "Volk")), cid)
+	else:
+		var max_count := FALLBACK_CIV_LABELS.size() if include_ror else 12
+		for cid in range(max_count):
+			opt.add_item(FALLBACK_CIV_LABELS[cid], cid)
+	var restored := opt.get_item_index(prev_id)
+	if restored >= 0:
+		opt.selected = restored
+	elif opt.item_count > 0:
+		opt.selected = 0
+
+
 func _send_my_lobby_slot_update() -> void:
 	if _mp_syncing_slot_ui or not _mp_in_lobby:
 		return
-	var civ_idx := _mp_room_civ_opt.selected if _mp_room_civ_opt != null else -1
+	var civ_idx := _mp_room_civ_opt.get_selected_id() if (_mp_room_civ_opt != null and _mp_room_civ_opt.selected >= 0) else -1
 	var col_idx := _mp_room_color_opt.selected if _mp_room_color_opt != null else -1
 	var team_num := _mp_room_team_opt.get_selected_id() if _mp_room_team_opt != null else -1
 	var is_host := (_mp_local_user_id >= 0 and _mp_local_user_id == _mp_lobby_host_id)
@@ -6053,19 +6144,29 @@ func _render_mp_room(l: Dictionary) -> void:
 	var slots: Array = l.get("slots", [])
 	var max_p: int = int(cfg.get("max_players", 4))
 	var fill_ai: bool = bool(cfg.get("fill_with_ai", false))
+	var room_ror: bool = bool(cfg.get("ror_techs", true))
 	var lid: String = str(l.get("lobby_id", ""))
 	var is_host: bool = (_mp_local_user_id >= 0 and _mp_local_user_id == _mp_lobby_host_id)
+
+	var expected_civ_count := 16 if room_ror else 12
+	if _mp_room_ror_enabled != room_ror or (_mp_room_civ_opt != null and _mp_room_civ_opt.item_count != expected_civ_count):
+		_mp_room_ror_enabled = room_ror
+		_mp_syncing_slot_ui = true
+		_populate_civ_option(_mp_room_civ_opt, room_ror, false)
+		_populate_civ_option(_mp_bot_civ_opt, room_ror, true)
+		_mp_syncing_slot_ui = false
 
 	if _mp_room_title_lbl != null:
 		_mp_room_title_lbl.text = "★  %s   [ID: %s]" % [str(cfg.get("name", "Lobby")), lid]
 	if _mp_room_info_lbl != null:
-		_mp_room_info_lbl.text = "Karte: %s (%s)  ·  Plätze: %d/%d  ·  KI auffüllen: %s  ·  Auto-Feld: %s" % [
+		_mp_room_info_lbl.text = "Karte: %s (%s)  ·  Plätze: %d/%d  ·  KI auffüllen: %s  ·  Auto-Feld: %s  ·  RoR: %s" % [
 			str(cfg.get("map_type", "Inland")),
 			str(cfg.get("map_size", "Medium")),
 			slots.size(),
 			max_p,
 			"AN" if fill_ai else "AUS",
 			"AN" if bool(cfg.get("auto_reseed_allowed", true)) else "AUS",
+			"AN" if room_ror else "AUS",
 		]
 
 	var all_ready := true
@@ -6089,17 +6190,18 @@ func _render_mp_room(l: Dictionary) -> void:
 			var badges := (" (Host)" if bool(s.get("is_host", false)) else "") + (" [KI]" if is_ai_slot else "") + (" [DU]" if is_me else "")
 			name_l.text = "%d. %s%s" % [i + 1, str(s.get("username", "?")), badges]
 			name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			name_l.add_theme_color_override("font_color", Color(1.0, 0.92, 0.62) if is_me else (Color(0.68, 0.86, 1.0) if is_ai_slot else Color(0.92, 0.90, 0.84)))
+			var name_role := UiThemeProviderScript.ROLE_TEXT_ACCENT if is_me else (UiThemeProviderScript.ROLE_TEXT_INFO if is_ai_slot else UiThemeProviderScript.ROLE_TEXT_PRIMARY)
+			ui_theme_provider.bind_label(name_l, name_role)
 			row.add_child(name_l)
 
 			var meta_l := Label.new()
-			meta_l.text = "%s · %s · Team %d" % [str(s.get("civ", "Greek")), str(s.get("color", "Blue")), int(s.get("team", i + 1))]
-			meta_l.add_theme_color_override("font_color", Color(0.78, 0.78, 0.74))
+			meta_l.text = "%s · %s · Team %d" % [_civ_display_name(str(s.get("civ", "Greek"))), _color_display_name(str(s.get("color", "Blue"))), int(s.get("team", i + 1))]
+			ui_theme_provider.bind_label(meta_l, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 			row.add_child(meta_l)
 
 			var r_l := Label.new()
 			r_l.text = "✓ Bereit" if r else "… Wartet"
-			r_l.add_theme_color_override("font_color", Color(0.45, 0.95, 0.52) if r else Color(0.98, 0.78, 0.35))
+			ui_theme_provider.bind_label(r_l, UiThemeProviderScript.ROLE_TEXT_SUCCESS if r else UiThemeProviderScript.ROLE_TEXT_WARNING)
 			row.add_child(r_l)
 
 			if is_host and is_ai_slot:
@@ -6114,7 +6216,7 @@ func _render_mp_room(l: Dictionary) -> void:
 		for j in range(slots.size(), max_p):
 			var empty_l := Label.new()
 			empty_l.text = "%d. %s" % [j + 1, "[KI-Gegner beim Start]" if fill_ai else "[Freier Platz — warte auf Mitspieler]"]
-			empty_l.add_theme_color_override("font_color", Color(0.55, 0.54, 0.50))
+			ui_theme_provider.bind_label(empty_l, UiThemeProviderScript.ROLE_TEXT_MUTED)
 			_mp_room_slots_box.add_child(empty_l)
 
 	if _mp_bot_bar != null:
@@ -6140,13 +6242,12 @@ func _render_mp_room(l: Dictionary) -> void:
 func _sync_my_slot_dropdowns(slot: Dictionary) -> void:
 	_mp_syncing_slot_ui = true
 	if _mp_room_civ_opt != null:
-		const CIV_ENUM_NAMES := ["Greek", "Roman", "Egyptian", "Babylonian", "Assyrian", "Minoan", "Hittite", "Phoenician", "Sumerian", "Persian", "Shang", "Yamato", "Choson", "Macedonian", "Carthaginian", "Palmyran"]
-		var ci := CIV_ENUM_NAMES.find(str(slot.get("civ", "Greek")))
-		if ci >= 0 and ci < _mp_room_civ_opt.item_count:
-			_mp_room_civ_opt.selected = ci
+		var civ_id := _civ_enum_to_id(str(slot.get("civ", "Greek")))
+		var item_idx := _mp_room_civ_opt.get_item_index(civ_id)
+		if item_idx >= 0:
+			_mp_room_civ_opt.selected = item_idx
 	if _mp_room_color_opt != null:
-		const COL_ENUM_NAMES := ["Blue", "Red", "Yellow", "Brown", "Orange", "Green", "Grey", "Teal"]
-		var coli := COL_ENUM_NAMES.find(str(slot.get("color", "Blue")))
+		var coli := _color_enum_to_id(str(slot.get("color", "Blue")))
 		if coli >= 0 and coli < _mp_room_color_opt.item_count:
 			_mp_room_color_opt.selected = coli
 	if _mp_room_team_opt != null:
@@ -7831,7 +7932,8 @@ func _apply_hud_theme_styling() -> void:
 
 
 func _apply_unified_ui_theme() -> void:
-	var orig := theme_loader.is_sandstone_hud()
+	ui_theme_provider.sync_from(theme_loader, _colorblind_mode)
+	var orig := ui_theme_provider.is_light()
 	var eff_z := _effective_hud_zoom()
 	_last_built_theme_zoom = eff_z
 	var built: Dictionary = UiThemeManagerScript.build_theme(orig, eff_z, _is_touch_ui, theme_loader)
@@ -7848,6 +7950,12 @@ func _apply_unified_ui_theme() -> void:
 		_top_btn_bar.theme = th
 	if _mp_slots_frame != null:
 		_mp_slots_frame.add_theme_stylebox_override("panel", inner_sb)
+	if _assets_import_prog_panel != null:
+		_assets_import_prog_panel.add_theme_stylebox_override("panel", inner_sb)
+	if _summary_chart != null and _summary_chart.has_method("set_light_theme"):
+		_summary_chart.set_light_theme(orig)
+	if _history_chart != null and _history_chart.has_method("set_light_theme"):
+		_history_chart.set_light_theme(orig)
 
 	var click_cb := func() -> void: audio_mgr.play_sfx("UiClick")
 	for modal in _all_modals:
@@ -7855,14 +7963,14 @@ func _apply_unified_ui_theme() -> void:
 			UiThemeManagerScript.clear_stale_control_overrides(modal)
 			modal.theme = th
 			modal.add_theme_stylebox_override("panel", panel_sb)
-			_apply_sandstone_label_contrast(modal, orig)
+			ui_theme_provider.apply_to_tree(modal)
 			UiThemeManagerScript.wire_button_click_sfx(modal, click_cb)
 	for extra_panel in [_resign_confirm_panel, _theme_quick_panel, _postgame_bar, _pause_overlay_panel, _chat_cmds_panel]:
 		if extra_panel != null:
 			UiThemeManagerScript.clear_stale_control_overrides(extra_panel)
 			extra_panel.theme = th
 			extra_panel.add_theme_stylebox_override("panel", panel_sb)
-			_apply_sandstone_label_contrast(extra_panel, orig)
+			ui_theme_provider.apply_to_tree(extra_panel)
 			UiThemeManagerScript.wire_button_click_sfx(extra_panel, click_cb)
 	if _menu_corner_top_right != null:
 		UiThemeManagerScript.clear_stale_control_overrides(_menu_corner_top_right)
@@ -7906,23 +8014,8 @@ func _wire_1997_hover_tree(node: Node) -> void:
 		_wire_1997_hover_tree(ch)
 
 
-func _apply_sandstone_label_contrast(node: Node, orig: bool) -> void:
-	if node is Label:
-		var lbl := node as Label
-		if lbl.has_theme_color_override("font_color"):
-			var c := lbl.get_theme_color("font_color")
-			var lum := 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
-			if orig and lum > 0.52:
-				# Light gold/cream/green text intended for dark panels -> crisp dark burgundy/espresso on bright sandstone!
-				lbl.set_meta("_orig_dark_col", c)
-				if c.g > c.r * 1.15:
-					lbl.add_theme_color_override("font_color", Color(0.06, 0.34, 0.10))
-				else:
-					lbl.add_theme_color_override("font_color", Color(0.28, 0.12, 0.02))
-			elif not orig and lbl.has_meta("_orig_dark_col"):
-				lbl.add_theme_color_override("font_color", lbl.get_meta("_orig_dark_col"))
-	for ch in node.get_children():
-		_apply_sandstone_label_contrast(ch, orig)
+func _apply_sandstone_label_contrast(node: Node, _orig: bool) -> void:
+	ui_theme_provider.apply_to_tree(node)
 
 
 func _build_discreet_chat_bar() -> void:
@@ -8911,7 +9004,7 @@ func _build_cheat_panel() -> void:
 	var title := Label.new()
 	title.text = "Chat, Original-1997 & Moderne Cheats + Taunts" if _is_touch_ui else "Chat, Original-1997 & Moderne Cheats + Taunts [Enter]"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_color_override("font_color", Color(0.98, 0.85, 0.45))
+	ui_theme_provider.bind_label(title, UiThemeProviderScript.ROLE_TEXT_HEADING)
 	vbox.add_child(title)
 
 	var input_row := HBoxContainer.new()
@@ -8935,7 +9028,7 @@ func _build_cheat_panel() -> void:
 
 	_cheat_status_lbl = Label.new()
 	_cheat_status_lbl.text = "Alle eingesetzten Cheats werden mit Zeitstempel im Spiel-Protokoll gespeichert!"
-	_cheat_status_lbl.add_theme_color_override("font_color", Color(0.82, 0.78, 0.66))
+	ui_theme_provider.bind_label(_cheat_status_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 	vbox.add_child(_cheat_status_lbl)
 
 	var scroll := ScrollContainer.new()
@@ -8951,7 +9044,7 @@ func _build_cheat_panel() -> void:
 	var add_section := func(hdr: String, entries: Array) -> void:
 		var lbl := Label.new()
 		lbl.text = hdr
-		lbl.add_theme_color_override("font_color", Color(0.95, 0.82, 0.48))
+		ui_theme_provider.bind_label(lbl, UiThemeProviderScript.ROLE_TEXT_SUBHEADING)
 		inner.add_child(lbl)
 		var g := GridContainer.new()
 		g.columns = 3 if _is_touch_ui else 4
@@ -9090,7 +9183,7 @@ func _build_settings_panel() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.set_meta("_modal_title", true)
 	title.add_theme_font_size_override("font_size", int(round(21.0 * _hud_zoom)))
-	title.add_theme_color_override("font_color", Color(0.98, 0.85, 0.45))
+	ui_theme_provider.bind_label(title, UiThemeProviderScript.ROLE_TEXT_HEADING)
 	vbox.add_child(title)
 
 	_settings_tabs = TabContainer.new()
@@ -9271,10 +9364,10 @@ func _build_settings_panel() -> void:
 	byoa_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if theme_loader.has_original_assets:
 		byoa_lbl.text = "Original-1997-Assets: %s" % theme_loader.original_assets_source_label()
-		byoa_lbl.add_theme_color_override("font_color", Color(0.65, 0.90, 0.65))
+		ui_theme_provider.bind_label(byoa_lbl, UiThemeProviderScript.ROLE_TEXT_SUCCESS)
 	else:
 		byoa_lbl.text = "Original-1997-Assets nicht gefunden. Importiere das .zip-Paket."
-		byoa_lbl.add_theme_color_override("font_color", Color(0.95, 0.82, 0.48))
+		ui_theme_provider.bind_label(byoa_lbl, UiThemeProviderScript.ROLE_TEXT_WARNING)
 	_settings_byoa_lbl = byoa_lbl
 	byoa_row.add_child(byoa_lbl)
 
@@ -9736,7 +9829,7 @@ func _build_resign_confirm_panel() -> void:
 	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hdr.set_meta("_modal_title", true)
 	hdr.add_theme_font_size_override("font_size", int(round(20.0 * _hud_zoom)))
-	hdr.add_theme_color_override("font_color", Color(0.98, 0.85, 0.45))
+	ui_theme_provider.bind_label(hdr, UiThemeProviderScript.ROLE_TEXT_HEADING)
 	v.add_child(hdr)
 
 	var msg := Label.new()
@@ -10615,7 +10708,7 @@ func _build_theme_quick_panel() -> void:
 	_theme_quick_track_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_theme_quick_track_lbl.clip_text = true
 	_theme_quick_track_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_theme_quick_track_lbl.add_theme_color_override("font_color", Color(0.88, 0.84, 0.70))
+	ui_theme_provider.bind_label(_theme_quick_track_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 	v.add_child(_theme_quick_track_lbl)
 
 	var tr := HBoxContainer.new()
@@ -10715,7 +10808,7 @@ func _build_save_load_panel() -> void:
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t.set_meta("_modal_title", true)
 	t.add_theme_font_size_override("font_size", int(round(20.0 * _hud_zoom)))
-	t.add_theme_color_override("font_color", Color(0.98, 0.85, 0.45))
+	ui_theme_provider.bind_label(t, UiThemeProviderScript.ROLE_TEXT_HEADING)
 	v.add_child(t)
 
 	_save_list = ItemList.new()
@@ -10862,12 +10955,12 @@ func _build_history_panel() -> void:
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t.set_meta("_modal_title", true)
 	t.add_theme_font_size_override("font_size", int(round(21.0 * _hud_zoom)))
-	t.add_theme_color_override("font_color", Color(0.98, 0.85, 0.45))
+	ui_theme_provider.bind_label(t, UiThemeProviderScript.ROLE_TEXT_HEADING)
 	v.add_child(t)
 
 	_history_offline_lbl = Label.new()
 	_history_offline_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_history_offline_lbl.add_theme_color_override("font_color", Color(0.75, 0.90, 0.72))
+	ui_theme_provider.bind_label(_history_offline_lbl, UiThemeProviderScript.ROLE_TEXT_SUCCESS)
 	v.add_child(_history_offline_lbl)
 
 	var split := HSplitContainer.new()
@@ -10963,7 +11056,7 @@ func _build_password_panel() -> void:
 	var t := Label.new()
 	t.text = "Passwort ändern"
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.add_theme_color_override("font_color", Color(0.98, 0.85, 0.45))
+	ui_theme_provider.bind_label(t, UiThemeProviderScript.ROLE_TEXT_HEADING)
 	v.add_child(t)
 
 	_pwd_cur_input = LineEdit.new()
@@ -11304,7 +11397,7 @@ func _build_assets_import_panel() -> void:
 
 	_assets_import_spinner_lbl = Label.new()
 	_assets_import_spinner_lbl.text = "◐ Bereite Import vor…  0%"
-	_assets_import_spinner_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.52))
+	ui_theme_provider.bind_label(_assets_import_spinner_lbl, UiThemeProviderScript.ROLE_TEXT_HEADING)
 	_assets_import_spinner_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	pv.add_child(_assets_import_spinner_lbl)
 
@@ -11330,7 +11423,7 @@ func _build_assets_import_panel() -> void:
 	_assets_import_detail_lbl.text = ""
 	_assets_import_detail_lbl.clip_text = true
 	_assets_import_detail_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_assets_import_detail_lbl.add_theme_color_override("font_color", Color(0.86, 0.82, 0.72))
+	ui_theme_provider.bind_label(_assets_import_detail_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 	pv.add_child(_assets_import_detail_lbl)
 
 	_assets_import_status_lbl = Label.new()

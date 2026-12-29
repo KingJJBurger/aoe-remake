@@ -1,5 +1,7 @@
 extends Control
 
+const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
+
 ## Modular Scenario & Map Builder with HUD-Zoom support and clean public interfaces.
 ## A copy of the playable layer is saved separately (`user://scenarios/`). The source SCN remains immutable.
 
@@ -584,7 +586,8 @@ func _build_ui() -> void:
 	canvas_wrap.add_child(_hover_panel)
 	_hover_lbl = Label.new()
 	_hover_lbl.text = "Rechtsklick/Mittelklick: Verschieben · Mausrad: Zoom · Strg+Z/Y: Rückgängig"
-	_hover_lbl.add_theme_color_override("font_color", Color("f4e6c2"))
+	_hover_lbl.set_meta("_theme_role", UiThemeProviderScript.ROLE_TEXT_PRIMARY)
+	_hover_lbl.add_theme_color_override("font_color", UiThemeProviderScript.color_for(UiThemeProviderScript.ROLE_TEXT_PRIMARY, is_original_theme))
 	_hover_panel.add_child(_hover_lbl)
 
 	# Right: Scrollable HUD-zoomed Sidebar inside PanelContainer
@@ -892,9 +895,11 @@ func _close_editor() -> void:
 func _apply_editor_theme() -> void:
 	if _back_rect == null:
 		return
-	_back_rect.color = Color(0.11, 0.09, 0.06, 1.0) if is_original_theme else Color("101917")
-	var panel_bg := Color(0.18, 0.14, 0.09, 0.96) if is_original_theme else Color(0.08, 0.12, 0.12, 0.95)
-	var border_col := Color(0.76, 0.60, 0.30, 0.92) if is_original_theme else Color(0.32, 0.44, 0.40, 0.85)
+	var prov := UiThemeProviderScript.new()
+	prov.set_tone_direct(is_original_theme, false)
+	_back_rect.color = Color(0.16, 0.13, 0.09, 1.0) if is_original_theme else Color("101917")
+	var panel_bg := Color(0.91, 0.84, 0.69, 0.99) if is_original_theme else Color(0.08, 0.12, 0.12, 0.95)
+	var border_col := Color(0.38, 0.25, 0.11, 1.0) if is_original_theme else Color(0.32, 0.44, 0.40, 0.85)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = panel_bg
 	sb.border_color = border_col
@@ -906,9 +911,10 @@ func _apply_editor_theme() -> void:
 	sb.content_margin_bottom = 10.0
 	if _sidebar_panel != null:
 		_sidebar_panel.add_theme_stylebox_override("panel", sb)
+		prov.apply_to_tree(_sidebar_panel)
 	if _hover_panel != null:
 		var hsb := StyleBoxFlat.new()
-		hsb.bg_color = Color(0.06, 0.07, 0.08, 0.86)
+		hsb.bg_color = Color(0.95, 0.89, 0.75, 0.96) if is_original_theme else Color(0.06, 0.07, 0.08, 0.86)
 		hsb.border_color = border_col
 		hsb.set_border_width_all(1)
 		hsb.set_corner_radius_all(5)
@@ -917,6 +923,7 @@ func _apply_editor_theme() -> void:
 		hsb.content_margin_top = 4.0
 		hsb.content_margin_bottom = 4.0
 		_hover_panel.add_theme_stylebox_override("panel", hsb)
+		prov.apply_to_tree(_hover_panel)
 
 
 func _apply_editor_layout() -> void:
@@ -1216,7 +1223,8 @@ func _label(parent: Control, text: String) -> Label:
 	var label := Label.new()
 	label.text = text
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.add_theme_color_override("font_color", Color("e8d8ad"))
+	label.set_meta("_theme_role", UiThemeProviderScript.ROLE_TEXT_PRIMARY)
+	label.add_theme_color_override("font_color", UiThemeProviderScript.color_for(UiThemeProviderScript.ROLE_TEXT_PRIMARY, is_original_theme))
 	parent.add_child(label)
 	return label
 

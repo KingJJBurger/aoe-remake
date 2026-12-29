@@ -385,6 +385,42 @@ impl CivilizationId {
         Self::Macedonian,
     ];
 
+    /// The 12 classic Age of Empires (1997) base-game civilizations (without Rise of Rome).
+    pub const CLASSIC_1997: [Self; 12] = [
+        Self::Greek,
+        Self::Egyptian,
+        Self::Babylonian,
+        Self::Assyrian,
+        Self::Minoan,
+        Self::Hittite,
+        Self::Phoenician,
+        Self::Sumerian,
+        Self::Persian,
+        Self::Shang,
+        Self::Yamato,
+        Self::Choson,
+    ];
+
+    /// Returns `true` for the 4 civilizations introduced in *The Rise of Rome* (1998):
+    /// Roman, Carthaginian, Palmyran, Macedonian.
+    #[must_use]
+    pub const fn is_ror(self) -> bool {
+        matches!(
+            self,
+            Self::Roman | Self::Carthaginian | Self::Palmyran | Self::Macedonian
+        )
+    }
+
+    /// Ensures a civilization is valid under the active Rise of Rome setting.
+    #[must_use]
+    pub const fn clamp_for_rules(self, ror_enabled: bool) -> Self {
+        if !ror_enabled && self.is_ror() {
+            Self::Greek
+        } else {
+            self
+        }
+    }
+
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {

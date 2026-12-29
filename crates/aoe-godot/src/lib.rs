@@ -422,7 +422,10 @@ impl AoeGameBridge {
         let map_type = map_type_from_index(cfg.map_type);
         let count = cfg.player_count.clamp(1, limit as i32) as u8;
         let ai_diff = ai_difficulty_from_index(cfg.ai_difficulty);
-        let player_civ = civ_from_index(cfg.player_civ);
+        let ror_enabled = cfg
+            .ror_techs
+            .unwrap_or_else(|| cfg.extended_techs.unwrap_or(true));
+        let player_civ = civ_from_index(cfg.player_civ).clamp_for_rules(ror_enabled);
         let player_color_idx = (cfg.player_color.clamp(0, 7)) as usize;
 
         // Build distinct color order starting with the player's chosen color
@@ -434,7 +437,7 @@ impl AoeGameBridge {
             }
         }
 
-        let ai_civs = [
+        let ai_civs_ror = [
             CivilizationId::Roman,
             CivilizationId::Egyptian,
             CivilizationId::Persian,
@@ -444,6 +447,21 @@ impl AoeGameBridge {
             CivilizationId::Hittite,
             CivilizationId::Assyrian,
         ];
+        let ai_civs_classic = [
+            CivilizationId::Egyptian,
+            CivilizationId::Babylonian,
+            CivilizationId::Persian,
+            CivilizationId::Hittite,
+            CivilizationId::Assyrian,
+            CivilizationId::Sumerian,
+            CivilizationId::Minoan,
+            CivilizationId::Phoenician,
+        ];
+        let ai_civs: &[CivilizationId] = if ror_enabled {
+            &ai_civs_ror
+        } else {
+            &ai_civs_classic
+        };
 
         let players = (0..count)
             .map(|i| {
@@ -610,8 +628,10 @@ impl AoeGameBridge {
             .map(|(i, &c)| {
                 serde_json::json!({
                     "id": i,
+                    "enum_name": format!("{c:?}"),
                     "name": c.label(),
                     "bonus": c.bonus_summary(),
+                    "is_ror": c.is_ror(),
                 })
             })
             .collect();

@@ -105,4 +105,26 @@ mod tests {
         assert_eq!(cfg.name, "AoE 1 Match");
         assert_eq!(MapSize::XlArena.dimensions(), (256, 256));
     }
+
+    #[test]
+    fn ror_civilizations_are_classified_and_clamped_correctly() {
+        use crate::lobby::CivilizationId;
+
+        assert_eq!(CivilizationId::CLASSIC_1997.len(), 12);
+        for &c in &CivilizationId::CLASSIC_1997 {
+            assert!(!c.is_ror(), "{c:?} must not be classified as RoR");
+            assert_eq!(c.clamp_for_rules(false), c);
+            assert_eq!(c.clamp_for_rules(true), c);
+        }
+        for c in [
+            CivilizationId::Roman,
+            CivilizationId::Carthaginian,
+            CivilizationId::Palmyran,
+            CivilizationId::Macedonian,
+        ] {
+            assert!(c.is_ror(), "{c:?} must be classified as RoR");
+            assert_eq!(c.clamp_for_rules(false), CivilizationId::Greek);
+            assert_eq!(c.clamp_for_rules(true), c);
+        }
+    }
 }
