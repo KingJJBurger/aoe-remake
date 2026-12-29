@@ -20,6 +20,7 @@ const MultiplayerLobbyPanelScript := preload("res://scripts/ui/multiplayer_lobby
 const SkirmishSetupPanelScript := preload("res://scripts/ui/skirmish_setup_panel.gd")
 const SettingsPanelScript := preload("res://scripts/ui/settings_panel.gd")
 const GithubUpdaterScript := preload("res://scripts/ui/github_updater.gd")
+const MainMenuScreensScript := preload("res://scripts/ui/main_menu_screens.gd")
 
 var assets_importer := AssetsImporterPanelScript.new(self)
 var password_dialog := PasswordPanelScript.new(self)
@@ -33,6 +34,7 @@ var lobby_ui := MultiplayerLobbyPanelScript.new(self)
 var setup_dialog := SkirmishSetupPanelScript.new(self)
 var settings := SettingsPanelScript.new(self)
 var updater := GithubUpdaterScript.new(self)
+var menu_screens := MainMenuScreensScript.new(self)
 
 @onready var bridge: AoeGameBridge = $AoeGameBridge
 @onready var camera: CameraController = $Camera2D
@@ -77,11 +79,7 @@ enum AppScreen { INTRO_VIDEO, LOADING, MAIN_MENU, IN_GAME }
 var theme_loader := ThemeLoader.new()
 var ui_theme_provider = UiThemeProviderScript.new()
 var _app_screen: int = AppScreen.MAIN_MENU
-var _intro_return_to_menu: bool = false
 var _loading_target_screen: int = AppScreen.MAIN_MENU
-var _loading_elapsed: float = 0.0
-var _loading_duration: float = 1.25
-var _loading_start_match_after: bool = false
 var _last_seen_taunt_turn: int = -1
 
 var _sandbox_accum: float = 0.0
@@ -109,7 +107,6 @@ var _control_groups: Dictionary = {}  # key 1..9 -> {"units": Array[int], "build
 var _last_group_key: int = -1
 var _last_group_tap_ms: int = 0
 var _last_alert_tile: Vector2i = Vector2i(-1, -1)
-var _menu_replay_btn: Button
 var _last_sel_pills_sig: String = ""
 var _civ_catalog: Array = []
 var _screenshot_path: String = ""
@@ -169,35 +166,6 @@ var _mobile_btn_style_danger: StyleBoxFlat
 
 # Full Game Screens (Intro Video, Loading, Main Menu) & Modern QoL Modals
 var _all_modals: Array[Control] = []
-var _intro_layer: Control
-var _intro_video: VideoStreamPlayer
-var _intro_hint_lbl: Label
-var _loading_layer: Control
-var _loading_bg: TextureRect
-var _loading_title_lbl: Label
-var _loading_bar: ProgressBar
-var _loading_tip_lbl: Label
-var _loading_skip_lbl: Label
-var _menu_layer: Control
-var _menu_parallax: Control
-var _menu_bg_ambient: TextureRect
-var _menu_bg: TextureRect
-var _menu_edge_left: TextureRect
-var _menu_edge_right: TextureRect
-var _menu_hero_box: Control
-var _menu_hero_title: Label
-var _menu_hero_sub: Label
-var _menu_sp_btn: Button
-var _menu_mp_btn: Button
-var _menu_load_btn: Button
-var _menu_corner_top_right: HBoxContainer
-var _menu_bot_left: HBoxContainer
-var _menu_quit_btn: Button
-var _menu_assets_import_btn: Button
-var _menu_theme_btn: Button
-var _menu_intro_btn: Button
-var _menu_badge_lbl: Label
-var _menu_cta_tweens: Array[Tween] = []
 var _top_bar_tex: Panel
 var _pause_overlay_panel: PanelContainer
 var _pause_overlay_lbl: Label
@@ -226,7 +194,6 @@ var _chat_feed_lbl: RichTextLabel
 var _debug_panel: PanelContainer
 var _debug_lbl: Label
 var _modal_scrim: ColorRect
-var _menu_card: PanelContainer
 var _theme_drop_btn: Button
 var _theme_quick_panel: PanelContainer
 var _theme_quick_sfx_opt: OptionButton
@@ -297,7 +264,6 @@ var _orig_hud_slices_built: bool = false
 var _orig_hud_slices_style: int = -1
 var _orig_hud_slices_hd: bool = false
 var _custom_cursor_mode: String = ""
-var _menu_update_btn: Button
 var _current_setup: Dictionary = {
 	"map_size": 1,
 	"map_type": 1,
@@ -323,7 +289,6 @@ var _current_setup: Dictionary = {
 	"custom_techs": true,
 }
 
-const INTRO_VIDEO_PATH := "res://assets/video/intro_original.ogv"
 const StatsChartScript := preload("res://scripts/stats_chart.gd")
 const StartScreenParallaxScript := preload("res://scripts/startscreen_parallax.gd")
 const ClassicSliderScript := preload("res://scripts/classic_slider.gd")
@@ -375,16 +340,6 @@ const TAUNT_TEXTS := {
 	24: "Verdammt nochmal!",
 	25: "Nieder mit den Feinden!",
 }
-
-const LOADING_TIPS := [
-	"Tipp: Einheiten auf Hügeln erhalten +50% Bergab-Kampfbonus und +1 Sichtweite — bergauf marschieren sie langsamer!",
-	"Tipp: Halte [Shift] beim Bauen, um mehrere Gebäude als Arbeiterkette nacheinander in Auftrag zu geben!",
-	"Tipp: Im Gefecht führen Holzfäller ihre Arbeit selbstständig fort, bis der gesamte zusammenhängende Wald gefällt ist.",
-	"Tipp: Mit 'Auto-Feld' in der oberen Leiste säen Dorfbewohner erschöpfte Weizenfelder automatisch neu aus.",
-	"Tipp: Alle 4 Zeitalter (Stein, Werkzeug, Bronze, Eisen) verändern die Architektur deiner Gebäude sichtbar!",
-	"Tipp: Tippe Zahlen 1 bis 25 im Chat ein, um originale AoE-Sprach-Taunts abzuspielen (z.B. 11 = Lachen, 14 = Fang an!).",
-	"Tipp: Probier die Kartentypen 'Binnenland', 'Hügelland' und 'Engpass' im Gefechts-Setup aus!",
-]
 
 const BUILD_ECON := [
 	{"idx": 0, "fp": 3, "icon": "bldg_town_center", "label": "Dorfzentrum [N]", "tip": "Dorfbewohner, Ressourcen-Abgabe & Zeitalter (Nomaden-Start / Regierungszentrum)", "key": KEY_N},
@@ -534,9 +489,9 @@ func _ready() -> void:
 		_set_debug_overlay(true)
 
 	# Build Full-Screen Lifecycle Screens (Main Menu -> Loading -> Intro Video)
-	_build_main_menu_screen()
-	_build_loading_screen()
-	_build_intro_video_screen()
+	menu_screens._build_main_menu_screen()
+	menu_screens._build_loading_screen()
+	menu_screens._build_intro_video_screen()
 
 	# Darkened scrim sits above Main Menu / HUD and below all modal dialogs (zero overlap!)
 	_modal_scrim = ColorRect.new()
@@ -587,7 +542,7 @@ func _ready() -> void:
 
 	# Authentic AoE Game Flow: NEVER spawn directly into an active game unless CLI flag asks for it!
 	if _cli_show_loading:
-		_enter_loading_screen(AppScreen.MAIN_MENU, 10.0, false, "AGE OF EMPIRES — WIRD GELADEN...")
+		menu_screens._enter_loading_screen(AppScreen.MAIN_MENU, 10.0, false, "AGE OF EMPIRES — WIRD GELADEN...")
 	elif _cli_show_menu or _screenshot_open_setup or _cli_show_mp:
 		_set_app_screen(AppScreen.MAIN_MENU)
 		if _screenshot_open_setup:
@@ -611,10 +566,10 @@ func _ready() -> void:
 			_paused = true
 			_sync_pause_ui()
 	else:
-		if _has_intro_video():
-			_enter_intro_video(false)
+		if menu_screens._has_intro_video():
+			menu_screens._enter_intro_video(false)
 		else:
-			_enter_loading_screen(AppScreen.MAIN_MENU, 1.15, false, "AGE OF EMPIRES — WIRD GELADEN...")
+			menu_screens._enter_loading_screen(AppScreen.MAIN_MENU, 1.15, false, "AGE OF EMPIRES — WIRD GELADEN...")
 
 
 func _exit_tree() -> void:
@@ -643,9 +598,9 @@ func _exit_tree() -> void:
 	if assets_importer._assets_stage_dst != null:
 		assets_importer._assets_stage_dst.close()
 		assets_importer._assets_stage_dst = null
-	if _intro_video != null and _intro_video.is_playing():
-		_intro_video.stop()
-		_intro_video.stream = null
+	if menu_screens._intro_video != null and menu_screens._intro_video.is_playing():
+		menu_screens._intro_video.stop()
+		menu_screens._intro_video.stream = null
 	if renderer != null:
 		renderer.invalidate_chunks()
 	if theme_loader != null:
@@ -668,10 +623,10 @@ func _handle_android_back_button() -> void:
 		setup_dialog._scenario_editor.queue_free()
 		return
 	if _app_screen == AppScreen.INTRO_VIDEO:
-		_finish_intro_video()
+		menu_screens._finish_intro_video()
 		return
 	if _app_screen == AppScreen.LOADING and not _cli_show_loading:
-		_complete_loading_screen()
+		menu_screens._complete_loading_screen()
 		return
 	if _any_modal_open() or _is_chat_bar_open() or (_theme_quick_panel != null and _theme_quick_panel.visible):
 		_close_all_modals()
@@ -724,10 +679,6 @@ func _update_mouse_confinement() -> void:
 		Input.mouse_mode = desired
 
 
-func _has_intro_video() -> bool:
-	return not theme_loader.get_intro_video_path().is_empty()
-
-
 func _set_ingame_hud_visible(vis: bool) -> void:
 	top_bar_bg.visible = vis
 	top_bar.visible = vis
@@ -776,101 +727,19 @@ func _set_ingame_hud_visible(vis: bool) -> void:
 
 func _set_app_screen(screen: int) -> void:
 	_app_screen = screen
-	if _intro_layer != null:
-		_intro_layer.visible = (screen == AppScreen.INTRO_VIDEO)
-	if _loading_layer != null:
-		_loading_layer.visible = (screen == AppScreen.LOADING)
-	if _menu_layer != null:
-		_menu_layer.visible = (screen == AppScreen.MAIN_MENU)
+	if menu_screens._intro_layer != null:
+		menu_screens._intro_layer.visible = (screen == AppScreen.INTRO_VIDEO)
+	if menu_screens._loading_layer != null:
+		menu_screens._loading_layer.visible = (screen == AppScreen.LOADING)
+	if menu_screens._menu_layer != null:
+		menu_screens._menu_layer.visible = (screen == AppScreen.MAIN_MENU)
 	_set_ingame_hud_visible(screen == AppScreen.IN_GAME)
 	_sync_modal_backdrop()
 	if screen == AppScreen.MAIN_MENU:
-		_refresh_menu_backdrops()
+		menu_screens._refresh_menu_backdrops()
 		audio_mgr.pause_music_temporarily(false)
 	elif screen == AppScreen.IN_GAME:
 		audio_mgr.pause_music_temporarily(false)
-
-
-func _enter_intro_video(return_to_menu: bool) -> void:
-	_intro_return_to_menu = return_to_menu
-	_close_all_modals()
-	_set_app_screen(AppScreen.INTRO_VIDEO)
-	audio_mgr.pause_music_temporarily(true)
-	if _intro_video != null:
-		var video_path := theme_loader.get_intro_video_path()
-		var stream: VideoStream = null
-		if video_path.begins_with("res://") and ResourceLoader.exists(video_path):
-			var loaded = ResourceLoader.load(video_path)
-			if loaded is VideoStream:
-				stream = loaded
-		if stream == null and not video_path.is_empty():
-			var th := VideoStreamTheora.new()
-			th.file = video_path
-			stream = th
-		_intro_video.stream = stream
-		if stream != null:
-			_intro_video.play()
-
-
-func _finish_intro_video() -> void:
-	if _app_screen != AppScreen.INTRO_VIDEO:
-		return
-	if bridge != null and bridge.has_method("cancel_zip_extract"):
-		bridge.cancel_zip_extract()
-	DisplayServer.screen_set_keep_on(false)
-	if assets_importer._assets_import_thread != null and assets_importer._assets_import_thread.is_started():
-		assets_importer._assets_import_cancel = true
-		assets_importer._assets_import_thread.wait_to_finish()
-		assets_importer._assets_import_thread = null
-	if assets_importer._assets_stage_src != null:
-		assets_importer._assets_stage_src.close()
-		assets_importer._assets_stage_src = null
-	if assets_importer._assets_stage_dst != null:
-		assets_importer._assets_stage_dst.close()
-		assets_importer._assets_stage_dst = null
-	if _intro_video != null and _intro_video.is_playing():
-		_intro_video.stop()
-	audio_mgr.pause_music_temporarily(false)
-	if _intro_return_to_menu:
-		_set_app_screen(AppScreen.MAIN_MENU)
-	else:
-		_enter_loading_screen(AppScreen.MAIN_MENU, 1.15, false, "AGE OF EMPIRES — WIRD GELADEN...")
-
-
-func _enter_loading_screen(target_screen: int, duration_secs: float, start_match: bool, title_txt: String) -> void:
-	_loading_target_screen = target_screen
-	_loading_duration = maxf(duration_secs, 0.01) if _cli_show_loading else 0.0
-	_loading_elapsed = 0.0
-	_loading_start_match_after = start_match
-	_close_all_modals()
-	_refresh_menu_backdrops()
-	if _loading_title_lbl != null:
-		_loading_title_lbl.text = title_txt
-	if _loading_bar != null:
-		_loading_bar.value = 100.0 if not _cli_show_loading else 0.0
-	if _loading_tip_lbl != null and not LOADING_TIPS.is_empty():
-		var pool: Array[String] = []
-		for tip in LOADING_TIPS:
-			if _is_touch_ui and (tip.contains("[Shift]") or tip.contains("Chat")):
-				continue
-			pool.append(tip)
-		if pool.is_empty():
-			pool.append("Tipp: Nutze 2 Finger zum Zoomen und tippe doppelt auf eine Einheit, um alle gleichen Typs auszuwählen!")
-		_loading_tip_lbl.text = pool[randi() % pool.size()]
-	_set_app_screen(AppScreen.LOADING)
-	if not _cli_show_loading:
-		# No artificial waiting delay: proceed directly on the next deferred step!
-		call_deferred("_complete_loading_screen")
-
-
-func _complete_loading_screen() -> void:
-	if _app_screen != AppScreen.LOADING:
-		return
-	if _loading_start_match_after:
-		_loading_start_match_after = false
-		_start_skirmish_from_setup()
-	else:
-		_set_app_screen(_loading_target_screen)
 
 
 func _close_all_modals() -> void:
@@ -899,12 +768,12 @@ func _sync_modal_backdrop() -> void:
 	var open := _any_modal_open()
 	if _modal_scrim != null:
 		_modal_scrim.visible = open
-	if _menu_card != null:
-		_menu_card.visible = (_app_screen == AppScreen.MAIN_MENU and not open)
-	if _menu_hero_box != null:
-		_menu_hero_box.visible = (_app_screen == AppScreen.MAIN_MENU and not open)
-	if _menu_corner_top_right != null:
-		_menu_corner_top_right.visible = (_app_screen == AppScreen.MAIN_MENU and not open)
+	if menu_screens._menu_card != null:
+		menu_screens._menu_card.visible = (_app_screen == AppScreen.MAIN_MENU and not open)
+	if menu_screens._menu_hero_box != null:
+		menu_screens._menu_hero_box.visible = (_app_screen == AppScreen.MAIN_MENU and not open)
+	if menu_screens._menu_corner_top_right != null:
+		menu_screens._menu_corner_top_right.visible = (_app_screen == AppScreen.MAIN_MENU and not open)
 	if _pause_overlay_panel != null:
 		_pause_overlay_panel.visible = (_app_screen == AppScreen.IN_GAME and _paused and not _is_match_ended() and not open)
 	if _touch_rail != null:
@@ -1022,12 +891,12 @@ func _process(delta: float) -> void:
 	_update_mouse_confinement()
 
 	if _app_screen == AppScreen.LOADING:
-		_loading_elapsed += delta
-		var pct := clampf(_loading_elapsed / maxf(_loading_duration, 0.1), 0.0, 1.0) * 100.0
-		if _loading_bar != null:
-			_loading_bar.value = pct
-		if not _cli_show_loading and _loading_elapsed >= _loading_duration:
-			_complete_loading_screen()
+		menu_screens._loading_elapsed += delta
+		var pct := clampf(menu_screens._loading_elapsed / maxf(menu_screens._loading_duration, 0.1), 0.0, 1.0) * 100.0
+		if menu_screens._loading_bar != null:
+			menu_screens._loading_bar.value = pct
+		if not _cli_show_loading and menu_screens._loading_elapsed >= menu_screens._loading_duration:
+			menu_screens._complete_loading_screen()
 
 	var net_events := bridge.poll_network()
 	for raw in net_events:
@@ -2021,12 +1890,12 @@ func _input(event: InputEvent) -> void:
 	# Allow skipping Intro Video or Loading Screen with ANY key, click, or touch immediately!
 	if _app_screen == AppScreen.INTRO_VIDEO:
 		if (event is InputEventKey and event.pressed and not event.echo) or (event is InputEventMouseButton and event.pressed) or (event is InputEventScreenTouch and event.pressed):
-			_finish_intro_video()
+			menu_screens._finish_intro_video()
 			get_viewport().set_input_as_handled()
 		return
 	if _app_screen == AppScreen.LOADING and not _cli_show_loading:
 		if (event is InputEventKey and event.pressed and not event.echo) or (event is InputEventMouseButton and event.pressed) or (event is InputEventScreenTouch and event.pressed):
-			_complete_loading_screen()
+			menu_screens._complete_loading_screen()
 			get_viewport().set_input_as_handled()
 		return
 	# Auto-dismiss Quick Design/Theme/Audio dropdown whenever clicking back into the game
@@ -4059,16 +3928,16 @@ func _sync_theme_everywhere() -> void:
 	theme_btn.text = _compact_theme_btn_label()
 	if _mobile_theme_btn != null:
 		_mobile_theme_btn.text = lbl
-	if _menu_theme_btn != null:
-		_menu_theme_btn.text = _compact_theme_btn_label()
-	if _menu_intro_btn != null:
-		_menu_intro_btn.visible = _has_intro_video()
-		_menu_intro_btn.text = "▶ Intro"
-	if _menu_badge_lbl != null:
+	if menu_screens._menu_theme_btn != null:
+		menu_screens._menu_theme_btn.text = _compact_theme_btn_label()
+	if menu_screens._menu_intro_btn != null:
+		menu_screens._menu_intro_btn.visible = menu_screens._has_intro_video()
+		menu_screens._menu_intro_btn.text = "▶ Intro"
+	if menu_screens._menu_badge_lbl != null:
 		var src_hint := ""
 		if theme_loader.is_original():
 			src_hint = " [Extern]" if theme_loader.original_assets_is_external else ""
-		_menu_badge_lbl.text = "Paket: %s%s" % [lbl.replace("Theme: ", ""), src_hint]
+		menu_screens._menu_badge_lbl.text = "Paket: %s%s" % [lbl.replace("Theme: ", ""), src_hint]
 	if settings._settings_byoa_lbl != null:
 		if theme_loader.has_original_assets:
 			settings._settings_byoa_lbl.text = "Original-1997-Assets: %s" % theme_loader.original_assets_source_label()
@@ -4139,7 +4008,7 @@ func _sync_theme_everywhere() -> void:
 		setup_dialog._scenario_editor.set_ui_theme(theme_loader.is_sandstone_hud())
 	_apply_custom_cursors()
 	_rebuild_action_panel(true)
-	_refresh_menu_backdrops()
+	menu_screens._refresh_menu_backdrops()
 	_sync_music_play_icons()
 	if tech_tree._tech_panel != null and tech_tree._tech_panel.visible:
 		tech_tree._refresh_tech_tree_panel()
@@ -4493,8 +4362,8 @@ func _build_mobile_ui() -> void:
 		cheat_dialog._cheat_panel,
 		settings._settings_panel,
 		results._summary_panel,
-		_menu_layer,
-		_loading_layer,
+		menu_screens._menu_layer,
+		menu_screens._loading_layer,
 		_mobile_menu_panel,
 		_touch_rail,
 		_touch_confirm_bar,
@@ -5755,19 +5624,19 @@ func _apply_unified_ui_theme() -> void:
 			extra_panel.add_theme_stylebox_override("panel", panel_sb)
 			ui_theme_provider.apply_to_tree(extra_panel)
 			UiThemeManagerScript.wire_button_click_sfx(extra_panel, click_cb)
-	if _menu_corner_top_right != null:
-		UiThemeManagerScript.clear_stale_control_overrides(_menu_corner_top_right)
-		_menu_corner_top_right.theme = th
-		UiThemeManagerScript.wire_button_click_sfx(_menu_corner_top_right, click_cb)
-	if _menu_bot_left != null:
-		UiThemeManagerScript.clear_stale_control_overrides(_menu_bot_left)
-		_menu_bot_left.theme = th
-		UiThemeManagerScript.wire_button_click_sfx(_menu_bot_left, click_cb)
-	if _menu_layer != null:
-		_menu_layer.theme = th
-		UiThemeManagerScript.wire_button_click_sfx(_menu_layer, click_cb)
-	if _loading_layer != null:
-		_loading_layer.theme = th
+	if menu_screens._menu_corner_top_right != null:
+		UiThemeManagerScript.clear_stale_control_overrides(menu_screens._menu_corner_top_right)
+		menu_screens._menu_corner_top_right.theme = th
+		UiThemeManagerScript.wire_button_click_sfx(menu_screens._menu_corner_top_right, click_cb)
+	if menu_screens._menu_bot_left != null:
+		UiThemeManagerScript.clear_stale_control_overrides(menu_screens._menu_bot_left)
+		menu_screens._menu_bot_left.theme = th
+		UiThemeManagerScript.wire_button_click_sfx(menu_screens._menu_bot_left, click_cb)
+	if menu_screens._menu_layer != null:
+		menu_screens._menu_layer.theme = th
+		UiThemeManagerScript.wire_button_click_sfx(menu_screens._menu_layer, click_cb)
+	if menu_screens._loading_layer != null:
+		menu_screens._loading_layer.theme = th
 	if top_bar != null:
 		UiThemeManagerScript.wire_button_click_sfx(top_bar, click_cb)
 	if bottom_bar != null:
@@ -6274,502 +6143,6 @@ func _sync_chat_feed_layout() -> void:
 		_scroll_chat_to_bottom()
 
 
-func _build_intro_video_screen() -> void:
-	_intro_layer = Control.new()
-	_intro_layer.visible = false
-	_intro_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	canvas_layer.add_child(_intro_layer)
-
-	var black_bg := ColorRect.new()
-	black_bg.color = Color(0.0, 0.0, 0.0, 1.0)
-	black_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_intro_layer.add_child(black_bg)
-
-	_intro_video = VideoStreamPlayer.new()
-	_intro_video.expand = true
-	_intro_video.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_intro_video.finished.connect(_finish_intro_video)
-	_intro_layer.add_child(_intro_video)
-	_intro_hint_lbl = null
-
-
-func _build_loading_screen() -> void:
-	_loading_layer = Control.new()
-	_loading_layer.visible = false
-	_loading_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	canvas_layer.add_child(_loading_layer)
-
-	var fallback_bg := ColorRect.new()
-	fallback_bg.color = Color(0.08, 0.06, 0.04, 1.0)
-	fallback_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_loading_layer.add_child(fallback_bg)
-
-	_loading_bg = TextureRect.new()
-	_loading_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_loading_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_loading_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_loading_layer.add_child(_loading_bg)
-
-	var scrim := ColorRect.new()
-	scrim.color = Color(0.04, 0.03, 0.02, 0.42)
-	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_loading_layer.add_child(scrim)
-
-	var card := PanelContainer.new()
-	card.anchor_left = 0.5
-	card.anchor_right = 0.5
-	card.anchor_top = 1.0
-	card.anchor_bottom = 1.0
-	card.offset_left = -360.0
-	card.offset_right = 360.0
-	card.offset_top = -188.0
-	card.offset_bottom = -28.0
-	card.add_theme_stylebox_override("panel", _make_card_style(Color(0.09, 0.07, 0.05, 0.90), Color(0.84, 0.68, 0.34, 1.0), 2, 10))
-	_loading_layer.add_child(card)
-
-	var m := MarginContainer.new()
-	m.add_theme_constant_override("margin_left", 24)
-	m.add_theme_constant_override("margin_right", 24)
-	m.add_theme_constant_override("margin_top", 16)
-	m.add_theme_constant_override("margin_bottom", 14)
-	card.add_child(m)
-
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
-	m.add_child(vbox)
-
-	_loading_title_lbl = Label.new()
-	_loading_title_lbl.text = "AGE OF EMPIRES — WIRD GELADEN..."
-	_loading_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_loading_title_lbl.add_theme_font_size_override("font_size", 22)
-	_loading_title_lbl.add_theme_color_override("font_color", Color(0.98, 0.86, 0.48))
-	vbox.add_child(_loading_title_lbl)
-
-	_loading_bar = ProgressBar.new()
-	_loading_bar.min_value = 0.0
-	_loading_bar.max_value = 100.0
-	_loading_bar.value = 35.0
-	_loading_bar.custom_minimum_size = Vector2(0, 22)
-	var bar_bg := _make_card_style(Color(0.16, 0.13, 0.09, 1.0), Color(0.65, 0.52, 0.26, 1.0), 1, 4)
-	var bar_fill := _make_card_style(Color(0.84, 0.64, 0.22, 1.0), Color(1.0, 0.88, 0.48, 1.0), 1, 4)
-	_loading_bar.add_theme_stylebox_override("background", bar_bg)
-	_loading_bar.add_theme_stylebox_override("fill", bar_fill)
-	vbox.add_child(_loading_bar)
-
-	_loading_tip_lbl = Label.new()
-	_loading_tip_lbl.text = LOADING_TIPS[0]
-	_loading_tip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_loading_tip_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD
-	_loading_tip_lbl.add_theme_color_override("font_color", Color(0.92, 0.89, 0.82))
-	vbox.add_child(_loading_tip_lbl)
-
-	var skip_lbl := Label.new()
-	skip_lbl.text = "Tippen zum sofortigen Überspringen" if _is_touch_ui else "Beliebige Taste / Klick zum sofortigen Überspringen"
-	skip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	skip_lbl.add_theme_color_override("font_color", Color(0.75, 0.70, 0.58))
-	_loading_skip_lbl = skip_lbl
-	vbox.add_child(skip_lbl)
-
-
-func _make_edge_fade_rect(from_left: bool) -> TextureRect:
-	var tr := TextureRect.new()
-	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	tr.stretch_mode = TextureRect.STRETCH_SCALE
-	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var grad := Gradient.new()
-	if from_left:
-		grad.offsets = PackedFloat32Array([0.0, 0.56, 1.0])
-		grad.colors = PackedColorArray([Color(0.05, 0.035, 0.02, 1.0), Color(0.05, 0.035, 0.02, 1.0), Color(0.05, 0.035, 0.02, 0.0)])
-	else:
-		grad.offsets = PackedFloat32Array([0.0, 0.44, 1.0])
-		grad.colors = PackedColorArray([Color(0.05, 0.035, 0.02, 0.0), Color(0.05, 0.035, 0.02, 1.0), Color(0.05, 0.035, 0.02, 1.0)])
-	var gt := GradientTexture2D.new()
-	gt.gradient = grad
-	gt.width = 160
-	gt.height = 8
-	gt.fill_from = Vector2(0.0, 0.5)
-	gt.fill_to = Vector2(1.0, 0.5)
-	tr.texture = gt
-	return tr
-
-
-func _attach_cta_hover_anim(btn: Button) -> void:
-	btn.pivot_offset = btn.custom_minimum_size * 0.5
-	btn.resized.connect(func() -> void: btn.pivot_offset = btn.size * 0.5)
-	btn.mouse_entered.connect(func() -> void:
-		var tw := create_tween()
-		tw.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		tw.tween_property(btn, "scale", Vector2(1.04, 1.04), 0.14)
-	)
-	btn.mouse_exited.connect(func() -> void:
-		var tw := create_tween()
-		tw.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		tw.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.14)
-	)
-
-
-func _build_main_menu_screen() -> void:
-	_menu_layer = Control.new()
-	_menu_layer.visible = false
-	_menu_layer.clip_contents = true
-	_menu_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	canvas_layer.add_child(_menu_layer)
-
-	var fallback_bg := ColorRect.new()
-	fallback_bg.color = Color(0.05, 0.035, 0.02, 1.0)
-	fallback_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_menu_layer.add_child(fallback_bg)
-
-	# 1. Interactive 2.5D Parallax Startscreen (used in 0 A.D. / HQ / Pixel themes)
-	_menu_parallax = StartScreenParallaxScript.new()
-	_menu_parallax.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_menu_layer.add_child(_menu_parallax)
-
-	# 2. Seamless Original 1997 Backdrop (ambient stretched dark backing + fitted 4:3 center + soft edge fades)
-	_menu_bg_ambient = TextureRect.new()
-	_menu_bg_ambient.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_menu_bg_ambient.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_menu_bg_ambient.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_menu_bg_ambient.modulate = Color(0.28, 0.22, 0.16, 1.0)
-	_menu_bg_ambient.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_menu_layer.add_child(_menu_bg_ambient)
-
-	_menu_bg = TextureRect.new()
-	_menu_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_menu_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_menu_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_menu_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_menu_layer.add_child(_menu_bg)
-
-	_menu_edge_left = _make_edge_fade_rect(true)
-	_menu_edge_left.anchor_left = 0.0
-	_menu_edge_left.anchor_right = 0.24
-	_menu_edge_left.anchor_top = 0.0
-	_menu_edge_left.anchor_bottom = 1.0
-	_menu_layer.add_child(_menu_edge_left)
-
-	_menu_edge_right = _make_edge_fade_rect(false)
-	_menu_edge_right.anchor_left = 0.76
-	_menu_edge_right.anchor_right = 1.0
-	_menu_edge_right.anchor_top = 0.0
-	_menu_edge_right.anchor_bottom = 1.0
-	_menu_layer.add_child(_menu_edge_right)
-
-	# Soft lower gradient scrim so hero title & CTAs pop with crisp readability
-	var scrim := TextureRect.new()
-	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	scrim.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	scrim.stretch_mode = TextureRect.STRETCH_SCALE
-	scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sgrad := Gradient.new()
-	sgrad.offsets = PackedFloat32Array([0.0, 0.35, 0.78, 1.0])
-	sgrad.colors = PackedColorArray([
-		Color(0.03, 0.02, 0.01, 0.42),
-		Color(0.03, 0.02, 0.01, 0.08),
-		Color(0.03, 0.02, 0.01, 0.46),
-		Color(0.03, 0.02, 0.01, 0.80),
-	])
-	var sgt := GradientTexture2D.new()
-	sgt.gradient = sgrad
-	sgt.width = 16
-	sgt.height = 160
-	sgt.fill_from = Vector2(0.5, 0.0)
-	sgt.fill_to = Vector2(0.5, 1.0)
-	scrim.texture = sgt
-	_menu_layer.add_child(scrim)
-
-	# 3. Clean Inviting Center Hero Layout (Title + 2 Large Animated CTAs + Compact Save/Load)
-	var hero := VBoxContainer.new()
-	_menu_hero_box = hero
-	_menu_card = null
-	hero.anchor_left = 0.5
-	hero.anchor_right = 0.5
-	hero.anchor_top = 0.52
-	hero.anchor_bottom = 0.52
-	hero.offset_left = -330.0
-	hero.offset_right = 330.0
-	hero.offset_top = -175.0
-	hero.offset_bottom = 175.0
-	hero.alignment = BoxContainer.ALIGNMENT_CENTER
-	hero.add_theme_constant_override("separation", 14)
-	_menu_layer.add_child(hero)
-
-	_menu_hero_title = Label.new()
-	_menu_hero_title.text = "AGE OF EMPIRES"
-	_menu_hero_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_menu_hero_title.add_theme_font_size_override("font_size", 54 if not _is_touch_ui else 46)
-	_menu_hero_title.add_theme_color_override("font_color", Color(1.0, 0.88, 0.48))
-	_menu_hero_title.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.92))
-	_menu_hero_title.add_theme_constant_override("shadow_offset_x", 3)
-	_menu_hero_title.add_theme_constant_override("shadow_offset_y", 4)
-	_menu_hero_title.add_theme_constant_override("outline_size", 4)
-	_menu_hero_title.add_theme_color_override("font_outline_color", Color(0.14, 0.08, 0.02, 0.95))
-	hero.add_child(_menu_hero_title)
-
-	_menu_hero_sub = Label.new()
-	_menu_hero_sub.text = "1997 Classic & Rise of Rome — Remake"
-	_menu_hero_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_menu_hero_sub.add_theme_font_size_override("font_size", 17)
-	_menu_hero_sub.add_theme_color_override("font_color", Color(0.95, 0.90, 0.76))
-	_menu_hero_sub.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.90))
-	_menu_hero_sub.add_theme_constant_override("shadow_offset_x", 2)
-	_menu_hero_sub.add_theme_constant_override("shadow_offset_y", 2)
-	hero.add_child(_menu_hero_sub)
-
-	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0, 18)
-	hero.add_child(spacer)
-
-	var cta_row := HBoxContainer.new()
-	cta_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	cta_row.add_theme_constant_override("separation", 20)
-	hero.add_child(cta_row)
-
-	_menu_sp_btn = Button.new()
-	_menu_sp_btn.text = "⚔  EINZELSPIELER"
-	_menu_sp_btn.set_meta("_keep_custom_style", true)
-	_menu_sp_btn.custom_minimum_size = Vector2(340, 76 if _is_touch_ui else 74)
-	_menu_sp_btn.add_theme_font_size_override("font_size", 28)
-	_menu_sp_btn.pressed.connect(func() -> void:
-		audio_mgr.play_sfx("UiClick")
-		_close_all_modals()
-		setup_dialog._setup_panel.visible = true
-		_sync_modal_backdrop()
-	)
-	_attach_cta_hover_anim(_menu_sp_btn)
-	cta_row.add_child(_menu_sp_btn)
-
-	_menu_mp_btn = Button.new()
-	_menu_mp_btn.text = "★  MEHRSPIELER"
-	_menu_mp_btn.set_meta("_keep_custom_style", true)
-	_menu_mp_btn.custom_minimum_size = Vector2(340, 76 if _is_touch_ui else 74)
-	_menu_mp_btn.add_theme_font_size_override("font_size", 28)
-	_menu_mp_btn.pressed.connect(func() -> void:
-		audio_mgr.play_sfx("UiClick")
-		_close_all_modals()
-		mp_panel.visible = true
-		lobby_ui._refresh_mp_view_visibility()
-		if lobby_ui._mp_connected and lobby_ui._mp_local_user_id >= 0 and not lobby_ui._mp_in_lobby:
-			bridge.request_lobbies()
-		_sync_modal_backdrop()
-	)
-	_attach_cta_hover_anim(_menu_mp_btn)
-	cta_row.add_child(_menu_mp_btn)
-
-	var util_row := HBoxContainer.new()
-	util_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	util_row.add_theme_constant_override("separation", 20)
-	hero.add_child(util_row)
-
-	_menu_load_btn = Button.new()
-	_menu_load_btn.text = "Spielstand laden"
-	_menu_load_btn.set_meta("_keep_custom_style", true)
-	_menu_load_btn.custom_minimum_size = Vector2(340, 50 if _is_touch_ui else 48)
-	_menu_load_btn.pressed.connect(func() -> void:
-		audio_mgr.play_sfx("UiClick")
-		saves._open_save_load_panel(false)
-	)
-	util_row.add_child(_menu_load_btn)
-
-	_menu_replay_btn = Button.new()
-	_menu_replay_btn.text = "▶ Letztes Replay"
-	_menu_replay_btn.set_meta("_keep_custom_style", true)
-	_menu_replay_btn.custom_minimum_size = Vector2(340, 50 if _is_touch_ui else 48)
-	_menu_replay_btn.pressed.connect(func() -> void:
-		audio_mgr.play_sfx("UiClick")
-		results._start_latest_replay()
-	)
-	util_row.add_child(_menu_replay_btn)
-
-	# 4. Unobtrusive Top-Right Corner Utility Icons (Theme, History, Intro, Settings, Quit — ~30% larger to match Load/Replay!)
-	var corner := HBoxContainer.new()
-	_menu_corner_top_right = corner
-	corner.anchor_left = 1.0
-	corner.anchor_right = 1.0
-	corner.anchor_top = 0.0
-	corner.anchor_bottom = 0.0
-	corner.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	corner.offset_left = -640.0
-	corner.offset_right = -18.0
-	corner.offset_top = 14.0
-	corner.offset_bottom = 62.0
-	corner.alignment = BoxContainer.ALIGNMENT_END
-	corner.add_theme_constant_override("separation", 10)
-	_menu_layer.add_child(corner)
-
-	_menu_theme_btn = Button.new()
-	_menu_theme_btn.text = _compact_theme_btn_label()
-	_menu_theme_btn.tooltip_text = "Grafik-Theme wechseln"
-	_menu_theme_btn.pressed.connect(func() -> void:
-		audio_mgr.play_sfx("UiClick")
-		_on_theme_pressed()
-	)
-	corner.add_child(_menu_theme_btn)
-
-	var hist_btn := Button.new()
-	hist_btn.text = "Verlauf"
-	hist_btn.tooltip_text = "Statistiken & Spielverlauf"
-	hist_btn.pressed.connect(func() -> void:
-		audio_mgr.play_sfx("UiClick")
-		history._open_history_panel()
-	)
-	corner.add_child(hist_btn)
-
-	_menu_intro_btn = Button.new()
-	_menu_intro_btn.text = "▶ Intro"
-	_menu_intro_btn.tooltip_text = "Intro-Video abspielen"
-	_menu_intro_btn.visible = _has_intro_video()
-	_menu_intro_btn.pressed.connect(func() -> void:
-		audio_mgr.play_sfx("UiClick")
-		_enter_intro_video(true)
-	)
-	corner.add_child(_menu_intro_btn)
-
-	var opt_btn := Button.new()
-	opt_btn.text = "⚙ Optionen"
-	opt_btn.tooltip_text = "Audio, Theme, 1997-Assets & QoL"
-	opt_btn.pressed.connect(func() -> void:
-		audio_mgr.play_sfx("UiClick")
-		_close_all_modals()
-		settings._on_settings_pressed()
-	)
-	corner.add_child(opt_btn)
-
-	if not _is_touch_ui:
-		var quit_btn := Button.new()
-		quit_btn.text = "✕"
-		quit_btn.tooltip_text = "Spiel beenden"
-		quit_btn.custom_minimum_size = Vector2(46, 0)
-		quit_btn.pressed.connect(func() -> void: get_tree().quit())
-		_menu_quit_btn = quit_btn
-		corner.add_child(quit_btn)
-
-	# 5. Subtle Bottom-Left Asset Badge + In-App 1997-Assets Importer CTA
-	var bot_left := HBoxContainer.new()
-	_menu_bot_left = bot_left
-	bot_left.anchor_left = 0.0
-	bot_left.anchor_right = 0.65
-	bot_left.anchor_top = 1.0
-	bot_left.anchor_bottom = 1.0
-	bot_left.offset_left = 18.0
-	bot_left.offset_right = 0.0
-	bot_left.offset_top = -54.0
-	bot_left.offset_bottom = -12.0
-	bot_left.add_theme_constant_override("separation", 10)
-	_menu_layer.add_child(bot_left)
-
-	_menu_badge_lbl = Label.new()
-	var init_src_hint := ""
-	if theme_loader.is_original():
-		init_src_hint = " [Extern]" if theme_loader.original_assets_is_external else ""
-	_menu_badge_lbl.text = "Paket: %s%s" % [theme_loader.theme_display_label().replace("Theme: ", ""), init_src_hint]
-	_menu_badge_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_menu_badge_lbl.add_theme_color_override("font_color", Color(0.84, 0.90, 0.78))
-	_menu_badge_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.9))
-	bot_left.add_child(_menu_badge_lbl)
-
-	_menu_assets_import_btn = Button.new()
-	_menu_assets_import_btn.text = "1997-Assets importieren"
-	_menu_assets_import_btn.visible = not theme_loader.has_original_assets
-	_menu_assets_import_btn.pressed.connect(func() -> void:
-		audio_mgr.play_sfx("UiClick")
-		assets_importer._open_assets_import_panel()
-	)
-	bot_left.add_child(_menu_assets_import_btn)
-
-	_menu_update_btn = Button.new()
-	_menu_update_btn.text = "⬇ Update verfügbar!"
-	_menu_update_btn.visible = false
-	_menu_update_btn.pressed.connect(func() -> void:
-		audio_mgr.play_sfx("UiClick")
-		_close_all_modals()
-		settings._on_settings_pressed()
-		if settings._settings_tabs != null and settings._settings_tabs.get_tab_count() >= 3:
-			settings._settings_tabs.current_tab = 2
-	)
-	bot_left.add_child(_menu_update_btn)
-
-	_refresh_menu_backdrops()
-
-
-func _refresh_menu_backdrops() -> void:
-	if _loading_bg != null:
-		_loading_bg.texture = theme_loader.get_menu_backdrop("loading")
-	if results._summary_bg != null:
-		results._summary_bg.texture = theme_loader.get_menu_backdrop("summary")
-	# Always use the modern Parallax Startscreen (1997 flat startscreen removed per user preference!)
-	if _menu_parallax != null:
-		_menu_parallax.visible = true
-	if _menu_bg_ambient != null:
-		_menu_bg_ambient.visible = false
-	if _menu_bg != null:
-		_menu_bg.visible = false
-	if _menu_edge_left != null:
-		_menu_edge_left.visible = false
-	if _menu_edge_right != null:
-		_menu_edge_right.visible = false
-	if _menu_hero_title != null:
-		_menu_hero_title.visible = true
-	if _menu_hero_sub != null:
-		_menu_hero_sub.visible = true
-	if _menu_hero_box != null:
-		_menu_hero_box.anchor_top = 0.50
-		_menu_hero_box.anchor_bottom = 0.50
-		_menu_hero_box.offset_top = -175.0
-		_menu_hero_box.offset_bottom = 175.0
-	if _menu_assets_import_btn != null:
-		_menu_assets_import_btn.visible = not theme_loader.has_original_assets
-	if _menu_sp_btn != null and _menu_mp_btn != null:
-		for b in [_menu_sp_btn, _menu_mp_btn, _menu_load_btn, _menu_replay_btn]:
-			if b != null:
-				for st in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
-					b.remove_theme_stylebox_override(st)
-				for col in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color", "font_disabled_color"]:
-					b.remove_theme_color_override(col)
-		_menu_sp_btn.modulate = Color.WHITE
-		_menu_mp_btn.modulate = Color.WHITE
-		var sp_n := UiThemeManagerScript.make_flat(Color(0.46, 0.30, 0.08, 0.95), Color(1.0, 0.84, 0.38, 1.0), 2, 18, 10, 5)
-		var sp_h := UiThemeManagerScript.make_flat(Color(0.58, 0.39, 0.11, 0.98), Color(1.0, 0.92, 0.54, 1.0), 3, 18, 10, 5)
-		var sp_p := UiThemeManagerScript.make_flat(Color(0.36, 0.23, 0.06, 1.0), Color(1.0, 0.88, 0.48, 1.0), 2, 18, 10, 5)
-		_menu_sp_btn.add_theme_stylebox_override("normal", sp_n)
-		_menu_sp_btn.add_theme_stylebox_override("hover", sp_h)
-		_menu_sp_btn.add_theme_stylebox_override("focus", sp_h)
-		_menu_sp_btn.add_theme_stylebox_override("pressed", sp_p)
-		_menu_sp_btn.add_theme_color_override("font_color", Color(1.0, 0.96, 0.86))
-		_menu_sp_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.92))
-		_menu_sp_btn.add_theme_color_override("font_pressed_color", Color(1.0, 0.95, 0.82))
-		var mp_n := UiThemeManagerScript.make_flat(Color(0.14, 0.24, 0.36, 0.95), Color(0.55, 0.82, 1.0, 1.0), 2, 18, 10, 5)
-		var mp_h := UiThemeManagerScript.make_flat(Color(0.18, 0.32, 0.48, 0.98), Color(0.75, 0.92, 1.0, 1.0), 3, 18, 10, 5)
-		var mp_p := UiThemeManagerScript.make_flat(Color(0.10, 0.19, 0.30, 1.0), Color(0.70, 0.88, 1.0, 1.0), 2, 18, 10, 5)
-		_menu_mp_btn.add_theme_stylebox_override("normal", mp_n)
-		_menu_mp_btn.add_theme_stylebox_override("hover", mp_h)
-		_menu_mp_btn.add_theme_stylebox_override("focus", mp_h)
-		_menu_mp_btn.add_theme_stylebox_override("pressed", mp_p)
-		_menu_mp_btn.add_theme_color_override("font_color", Color(0.92, 0.97, 1.0))
-		_menu_mp_btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
-		_menu_mp_btn.add_theme_color_override("font_pressed_color", Color(0.88, 0.95, 1.0))
-		var ld_n := UiThemeManagerScript.make_flat(Color(0.14, 0.12, 0.09, 0.90), Color(0.76, 0.62, 0.34, 0.90), 2, 14, 6, 4)
-		var ld_h := UiThemeManagerScript.make_flat(Color(0.22, 0.18, 0.13, 0.96), Color(0.94, 0.78, 0.42, 1.0), 2, 14, 6, 4)
-		var ld_p := UiThemeManagerScript.make_flat(Color(0.30, 0.24, 0.16, 1.0), Color(1.0, 0.86, 0.48, 1.0), 2, 14, 6, 4)
-		for ub in [_menu_load_btn, _menu_replay_btn]:
-			if ub != null:
-				ub.add_theme_stylebox_override("normal", ld_n)
-				ub.add_theme_stylebox_override("hover", ld_h)
-				ub.add_theme_stylebox_override("focus", ld_h)
-				ub.add_theme_stylebox_override("pressed", ld_p)
-				ub.add_theme_color_override("font_color", Color(0.96, 0.92, 0.82))
-				ub.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.88))
-				ub.add_theme_color_override("font_pressed_color", Color(1.0, 0.94, 0.78))
-	if _loading_bg != null:
-		_loading_bg.texture = theme_loader.get_menu_backdrop("loading")
-	if results._summary_bg != null:
-		results._summary_bg.texture = theme_loader.get_menu_backdrop("summary")
-
-
-# ---------------------------------------------------------------------------
-# Chat, Original 1997 & Modern Cheats + Taunts Modal ([Enter])
-# ---------------------------------------------------------------------------
-
 func _build_theme_quick_panel() -> void:
 	_theme_quick_panel = PanelContainer.new()
 	_theme_quick_panel.visible = false
@@ -7023,46 +6396,6 @@ func _selected_artifact_ids() -> Array[int]:
 	return out
 
 
-func _apply_startscreen_zoom(z: float) -> void:
-	var vp := get_viewport_rect().size if get_viewport() != null else Vector2(1280.0, 720.0)
-	var safe_w := maxf(vp.x - 40.0, 480.0)
-	var btn_w := clampf(roundf(340.0 * z), 210.0, (safe_w - 30.0) * 0.48)
-	var cta_h := roundf((76.0 if _is_touch_ui else 74.0) * z)
-	var util_h := roundf((50.0 if _is_touch_ui else 48.0) * z)
-	var cta_fs := int(round(28.0 * minf(z, btn_w / 280.0)))
-	var util_fs := int(round(16.0 * z))
-
-	if _menu_hero_box != null:
-		var hero_hw := minf(btn_w + 30.0, safe_w * 0.48)
-		_menu_hero_box.offset_left = -hero_hw
-		_menu_hero_box.offset_right = hero_hw
-	if _menu_hero_title != null:
-		_menu_hero_title.add_theme_font_size_override("font_size", int(round((44.0 if _is_touch_ui else 54.0) * minf(z, safe_w / 900.0))))
-	if _menu_hero_sub != null:
-		_menu_hero_sub.add_theme_font_size_override("font_size", int(round(18.0 * z)))
-	for cta in [_menu_sp_btn, _menu_mp_btn]:
-		if cta != null:
-			cta.custom_minimum_size = Vector2(btn_w, cta_h)
-			cta.add_theme_font_size_override("font_size", cta_fs)
-	for ub in [_menu_load_btn, _menu_replay_btn]:
-		if ub != null:
-			ub.custom_minimum_size = Vector2(btn_w, util_h)
-			ub.add_theme_font_size_override("font_size", util_fs)
-	if _menu_corner_top_right != null:
-		var ch := roundf(48.0 * z)
-		_menu_corner_top_right.offset_top = 14.0
-		_menu_corner_top_right.offset_bottom = 14.0 + ch
-		_menu_corner_top_right.offset_right = -18.0
-		_menu_corner_top_right.offset_left = -(minf(roundf(680.0 * z), safe_w))
-		_menu_corner_top_right.add_theme_constant_override("separation", int(round(10.0 * z)))
-		if _menu_quit_btn != null:
-			_menu_quit_btn.custom_minimum_size = Vector2(roundf(44.0 * z), 0.0)
-	if _menu_bot_left != null:
-		var bh := roundf(44.0 * z)
-		_menu_bot_left.offset_top = -(12.0 + bh)
-		_menu_bot_left.offset_bottom = -12.0
-
-
 func _apply_modal_zoom(z: float) -> void:
 	var vp := get_viewport_rect().size if get_viewport() != null else Vector2(1280.0, 720.0)
 	var max_hw := maxf(vp.x * 0.47, 220.0)
@@ -7214,7 +6547,7 @@ func _apply_hud_zoom() -> void:
 		settings._settings_hud_zoom_slider.set_value_no_signal(_hud_zoom)
 
 	# Always zoom Startscreen, Modals, Charts, Map Builder & Tech/Stats tables on BOTH Desktop and Android!
-	_apply_startscreen_zoom(z)
+	menu_screens._apply_startscreen_zoom(z)
 	_apply_modal_zoom(z)
 	if is_instance_valid(setup_dialog._scenario_editor):
 		setup_dialog._scenario_editor.set_hud_zoom(z)
@@ -7543,4 +6876,4 @@ func _on_assets_imported() -> void:
 
 
 func _on_skirmish_requested() -> void:
-	_enter_loading_screen(AppScreen.IN_GAME, 0.55, true, "KARTE WIRD GENERIERT...")
+	menu_screens._enter_loading_screen(AppScreen.IN_GAME, 0.55, true, "KARTE WIRD GENERIERT...")

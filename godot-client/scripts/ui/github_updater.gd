@@ -147,9 +147,9 @@ func _on_github_release_checked(result: int, code: int, _hdrs: PackedStringArray
 				_update_dl_btn.text = "⬇ APK im Browser laden (%s)" % _latest_release_tag
 			else:
 				_update_dl_btn.text = "⬇ Update %s herunterladen" % _latest_release_tag
-		if app._menu_update_btn != null:
-			app._menu_update_btn.text = "⬇ Update %s verfügbar" % _latest_release_tag
-			app._menu_update_btn.visible = true
+		if app.menu_screens._menu_update_btn != null:
+			app.menu_screens._menu_update_btn.text = "⬇ Update %s verfügbar" % _latest_release_tag
+			app.menu_screens._menu_update_btn.visible = true
 	else:
 		if _update_status_lbl != null:
 			_update_status_lbl.text = "✓ Du spielst bereits die neueste Version (v%s, GitHub: %s)." % [local_ver, _latest_release_tag]
