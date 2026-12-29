@@ -83,6 +83,12 @@ pub struct Unit {
     pub carry_kind: Option<ResourceKind>,
     pub carry_amount: u16,
     pub action_timer: u16,
+    /// Remaining wind-up ticks before a ranged attack releases its projectile (`EMPIRES.DAT` `frame_delay`).
+    #[serde(default)]
+    pub attack_windup_ticks: u16,
+    /// Total wind-up ticks of the active attack cycle (used for continuous sprite frame sync).
+    #[serde(default)]
+    pub attack_windup_total_ticks: u16,
     pub facing_left: bool,
     /// 8-way facing compass (`0=E, 1=SE, 2=S, 3=SW, 4=W, 5=NW, 6=N, 7=NE`).
     pub facing_dir: u8,

@@ -362,6 +362,7 @@ mod tests {
             buildings: vec![],
             units: vec![],
             techs: vec![],
+            ..Default::default()
         };
         assert_eq!(order.raid_size(6, 0, 0, 4), 0);
         assert_eq!(order.raid_size(7, 0, 0, 4), 4);
@@ -458,6 +459,7 @@ mod tests {
             buildings: vec![(0, BuildingKind::Barracks, 1)],
             units: vec![(0, BuildingKind::Barracks, UnitKind::Clubman, 2)],
             techs: vec![],
+            ..Default::default()
         };
         add_host(&mut world, BuildingKind::Barracks, 90004);
         let before = world.state_hash();
@@ -3698,5 +3700,201 @@ mod tests {
         let snap = w.render_snapshot_for(Some(0));
         let any_u = snap.units.first().expect("at least one unit in snapshot");
         assert!(any_u.max_hp > 0 && any_u.reload_ms > 0 && any_u.speed_milli > 0);
+    }
+
+    #[test]
+    fn full_per_parameters_and_ai_batch_steps_work_deterministically() {
+        use crate::skirmish::{AiController, BuildOrder, BuildStep, Personality};
+
+        let aggres2 = Personality {
+            name: "AGGRES_2".into(),
+            cap_civ_builders: Some(2),
+            attack_groups: 2,
+            attack_min: 4,
+            attack_max: 7,
+            separation: 30,
+            enemy_sighted_response_pct: Some(50),
+            enemy_sighted_response_dist: Some(75),
+            attack_response_separation: Some(30),
+            lock_attack_and_response: Some(1),
+            unit_health_retreat_pct: Some(90),
+            target_eval_distance: Some(1),
+            target_eval_hp: Some(1),
+            target_eval_damage: Some(10),
+            scaling_frequency: Some(5),
+            scale_min_attack: Some(1),
+            scale_max_attack: Some(2),
+            ..Default::default()
+        };
+        assert_eq!(aggres2.builder_cap(), 2);
+        assert_eq!(aggres2.unit_retreat_remaining_hp_pct(0), Some(10));
+        assert_eq!(aggres2.effective_attack_bounds(0), (4, 7));
+        // After 10 minutes (2 scaling steps of 5 min): min 4+2=6, max 7+4=11
+        assert_eq!(aggres2.effective_attack_bounds(10 * 60 * 20), (6, 11));
+        assert_eq!(aggres2.sighted_response_count(10, 40, 1000, None, None), 5);
+        assert_eq!(aggres2.sighted_response_count(10, 90, 1000, None, None), 0);
+        // Lock attack & response blocks response within separation window
+        assert_eq!(
+            aggres2.sighted_response_count(10, 40, 1000, None, Some(800)),
+            0
+        );
+        // High damage target beats low damage target at similar distance when SN 79 = 10
+        let high_dmg = aggres2.score_target(20, 100, 100, 12, 5, 0, 100, 1);
+        let low_dmg = aggres2.score_target(20, 100, 100, 0, 0, 0, 100, 2);
+        assert!(high_dmg > low_dmg);
+
+        // Verify `.AI` `T` batch training (`batch = 2`) queues across 2 Barracks in a single AI turn
+        let mut world = research_world();
+        world.set_player_ai(0, true);
+        add_host(&mut world, BuildingKind::Barracks, 91001);
+        add_host(&mut world, BuildingKind::Barracks, 91002);
+        let plan = BuildOrder {
+            name: "batch-test".into(),
+            personality: Some(aggres2),
+            steps: vec![BuildStep::Train {
+                phase: 0,
+                building: BuildingKind::Barracks,
+                unit: UnitKind::Clubman,
+                target: 4,
+                batch: 2,
+            }],
+            ..Default::default()
+        };
+        world.controllers.insert(0, AiController::Classic(plan));
+        let cmds = crate::ai::compute_ai_commands(&world, 0);
+        let trained = cmds
+            .iter()
+            .filter(|tc| {
+                matches!(
+                    tc.command,
+                    PlayerCommand::TrainUnit {
+                        unit_kind: UnitKind::Clubman,
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(
+            trained, 2,
+            "T-step with batch=2 should train from both idle Barracks"
+        );
+    }
+
+    #[test]
+    fn ranged_attack_windup_frame_delay_and_walk_speed_ratio_match_cd() {
+        let mut init = sample_8_player_init(202_604, MapSize::Small);
+        init.players.truncate(2);
+        init.players[0].is_ai = false;
+        init.players[1].is_ai = false;
+        init.ticks_per_turn = 1;
+        init.map_type = MapType::Inland;
+        let mut w = SimWorld::new(&init);
+        w.players.get_mut(&0).unwrap().age = Age::Tool;
+
+        let base = w
+            .buildings
+            .values()
+            .find(|b| b.owner == 0 && b.kind == BuildingKind::TownCenter)
+            .unwrap()
+            .tile;
+        let mut archer_tile = None;
+        let mut target_tile = None;
+        'outer: for dy in -12..=12 {
+            for dx in -12..=12 {
+                let a = TileCoord::new(base.x + dx, base.y + dy);
+                let b = TileCoord::new(a.x + 3, a.y);
+                if w.map.is_walkable(a) && w.map.is_walkable(b) {
+                    archer_tile = Some(a);
+                    target_tile = Some(b);
+                    break 'outer;
+                }
+            }
+        }
+        let a_tile = archer_tile.expect("open tile for archer");
+        let t_tile = target_tile.expect("open tile for target");
+
+        let bowman = w.spawn_unit(0, UnitKind::Bowman, a_tile);
+        // Refresh fog around Bowman before spawning target so AttackTarget sees it without pre-aggro
+        w.apply_turn(&[]);
+        let dummy = w.spawn_unit(1, UnitKind::Clubman, t_tile);
+        w.units.get_mut(&dummy).unwrap().stance = aoe_protocol::sim_types::UnitStance::StandGround;
+        w.units.get_mut(&bowman).unwrap().stance = aoe_protocol::sim_types::UnitStance::StandGround;
+        w.units.get_mut(&dummy).unwrap().hp = 500;
+        w.units.get_mut(&dummy).unwrap().max_hp = 500;
+
+        w.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::AttackTarget {
+                unit_ids: vec![bowman],
+                target_id: dummy,
+            },
+        }]);
+        // Tick 1: enters wind-up (frame_delay = 7 ticks = 350ms), NO projectile yet!
+        assert!(
+            w.projectiles.is_empty(),
+            "Bowman must wind up before releasing arrow on frame 0"
+        );
+        let snap1 = w.render_snapshot_for(None);
+        let bu1 = snap1.units.iter().find(|u| u.id == bowman).unwrap();
+        assert_eq!(bu1.anim_state, crate::ids::UnitAnimState::Attack);
+        assert_eq!(bu1.attack_elapsed_ms, 0);
+
+        // Advance until first arrow launches (exact tick 7 of wind-up)
+        let mut first_shot_tick = None;
+        for step in 2..=15 {
+            w.apply_turn(&[]);
+            if !w.projectiles.is_empty() && first_shot_tick.is_none() {
+                first_shot_tick = Some(step);
+                break;
+            }
+        }
+        assert_eq!(
+            first_shot_tick,
+            Some(8),
+            "Bowman arrow must release exactly after 7 wind-up ticks (350ms)"
+        );
+
+        // Verify total reload cycle to 2nd arrow stays exactly 28 ticks (1.40s = zero DPS drift!)
+        let first_proj_id = *w.projectiles.keys().next().unwrap();
+        let mut second_shot_delta = None;
+        for dt in 1..=35 {
+            w.apply_turn(&[]);
+            if w.projectiles.keys().any(|&id| id > first_proj_id) {
+                second_shot_delta = Some(dt);
+                break;
+            }
+        }
+        assert_eq!(
+            second_shot_delta,
+            Some(28),
+            "Total Bowman attack period must remain exactly 28 ticks (1.40s)"
+        );
+
+        // Verify Wheel increases Villager walk_speed_ratio_milli (~1300)
+        let vil = w
+            .units
+            .values()
+            .find(|u| u.owner == 0 && u.kind == UnitKind::Villager)
+            .unwrap()
+            .id;
+        let before_ratio = w
+            .render_snapshot_for(Some(0))
+            .units
+            .into_iter()
+            .find(|u| u.id == vil)
+            .unwrap()
+            .walk_speed_ratio_milli;
+        w.players.get_mut(&0).unwrap().techs.insert(TechId::Wheel);
+        let after_ratio = w
+            .render_snapshot_for(Some(0))
+            .units
+            .into_iter()
+            .find(|u| u.id == vil)
+            .unwrap()
+            .walk_speed_ratio_milli;
+        assert!(
+            after_ratio > before_ratio + 200,
+            "Wheel must raise walk_speed_ratio_milli (before={before_ratio}, after={after_ratio})"
+        );
     }
 }

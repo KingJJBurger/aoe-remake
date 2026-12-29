@@ -358,8 +358,8 @@ def pick_angle_frames(
     return decode_slp_frames(blob, palette, player_color_base=player_color_base, frame_indices=indices)
 
 
-def read_animation_timings() -> dict[int, tuple[int, int, int, int]]:
-    """Classic DAT graphics: SLP -> frames, stored directions, frame and replay time in ms."""
+def read_animation_timings() -> dict[int, tuple[int, int, int, int, float]]:
+    """Classic DAT graphics: SLP -> frames, stored directions, frame_ms, replay_ms, speed_multiplier (F61)."""
     raw = zlib.decompress((EXTRACT_DIR / "GAME/DATA/EMPIRES.DAT").read_bytes(), -15)
     records = {}
     for match in re.finditer(rb"(?=[A-Za-z0-9][A-Za-z0-9_ +\-]*\x00)", raw[:91500]):
@@ -367,10 +367,16 @@ def read_animation_timings() -> dict[int, tuple[int, int, int, int]]:
         if raw[start+20] or raw[start+33]:
             continue
         slp = struct.unpack_from("<i", raw, start+34)[0]
-        n, angles, _, seconds, pause = struct.unpack_from("<hhfff", raw, start+57)
+        n, angles, spd_mult, seconds, pause = struct.unpack_from("<hhfff", raw, start+57)
         if 200 <= slp <= 725 and 0 < n <= 100 and angles in (1, 8, 16):
-            records[slp] = n, angles // 2 + 1, round(1000 * seconds), round(1000 * pause)
-    if records.get(657) != (15, 5, 70, 0):
+            records[slp] = (
+                n,
+                angles // 2 + 1,
+                round(1000 * seconds),
+                round(1000 * pause),
+                round(float(spd_mult), 3),
+            )
+    if records.get(657)[:4] != (15, 5, 70, 0):
         raise ValueError("Unrecognized EMPIRES.DAT graphics table")
     return records
 
@@ -384,7 +390,7 @@ def build_unit_sheet(
     die_slp: int,
     out_sheet: Path,
     out_static: Path,
-    timings: dict[int, tuple[int, int, int, int]],
+    timings: dict[int, tuple[int, int, int, int, float]],
     player_color_base: int = 16,
     tint_rgb: tuple[float, float, float] | None = None,
 ) -> dict[str, Any]:
@@ -393,7 +399,7 @@ def build_unit_sheet(
     """
     state_slps = [idle_slp, walk_slp, act_slp, die_slp]
     rows_raw: list[list[tuple[Image.Image, int, int]]] = []
-    frame_ms, replay_ms, state_frames = [], [], []
+    frame_ms, replay_ms, state_frames, speed_mult = [], [], [], []
     for slp in state_slps:
         blob = drs.get(slp)
         if not blob:
@@ -402,7 +408,9 @@ def build_unit_sheet(
         # A few graphics have extra, unused frames. Address angles by the SLP
         # stride but only play the frames declared in the animation record.
         default_angles = 5 if total % 5 == 0 else 1
-        frames, angles, duration, pause = timings.get(slp, (total // default_angles, default_angles, 100, 0))
+        frames, angles, duration, pause, spdm = timings.get(
+            slp, (total // default_angles, default_angles, 100, 0, 1.0 if slp == walk_slp else 0.0)
+        )
         stride = total // angles
         count = min(frames, stride)
         if count < 1:
@@ -410,6 +418,7 @@ def build_unit_sheet(
         frame_ms.append(duration or 100)
         replay_ms.append(pause)
         state_frames.append(count)
+        speed_mult.append(spdm)
         for direction in range(5):
             first = direction * (angles - 1) // 4 * stride
             row = decode_slp_frames(blob, palette, player_color_base=player_color_base,
@@ -474,6 +483,7 @@ def build_unit_sheet(
         "state_frames": state_frames,
         "frame_ms": frame_ms,
         "replay_ms": replay_ms,
+        "speed_mult": speed_mult,
         "rows": 20,
         "angles": 5,
         "frame_w": fw,

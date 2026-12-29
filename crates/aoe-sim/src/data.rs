@@ -111,6 +111,31 @@ pub struct TechStats {
     pub building: BuildingKind,
 }
 
+/// Authentic `EMPIRES.DAT` (VER 3.7) ranged attack wind-up delay (`frame_delay * frame_ms`)
+/// quantized to 20 Hz simulation ticks (50 ms/tick).
+/// Projectiles launch and firing SFX play at the exact release frame of the attack sprite
+/// rather than frame 0, while total reload period (`attack_cooldown_ticks`) remains unchanged.
+#[must_use]
+pub const fn unit_attack_frame_delay_ticks(kind: UnitKind) -> u16 {
+    match kind {
+        // EMPIRES.DAT IDs 4/5/6 (a_archr1/2, a_lngbow): frame_delay=5 * 70ms = 350ms
+        UnitKind::Bowman | UnitKind::CompositeBowman => 7,
+        // EMPIRES.DAT ID 41 (a_2char): frame_delay=6 * 80ms = 480ms
+        UnitKind::ChariotArcher => 10,
+        // EMPIRES.DAT IDs 39/281 (a_cav_a): frame_delay=7 * 90ms = 630ms
+        UnitKind::HorseArcher => 13,
+        // EMPIRES.DAT ID 25 (a_elarch): frame_delay=5 * 80ms = 400ms
+        UnitKind::ElephantArcher => 8,
+        // EMPIRES.DAT Catapult (2*100ms=200ms), Ballista (6*30ms=180ms), CatapultTrireme (1*200ms)
+        UnitKind::Catapult | UnitKind::Ballista | UnitKind::CatapultTrireme => 4,
+        // EMPIRES.DAT WarGalley (1*100ms), BigDaddy (1*100ms)
+        UnitKind::WarGalley | UnitKind::BigDaddy => 2,
+        // EMPIRES.DAT Trireme (1*150ms)
+        UnitKind::Trireme => 3,
+        _ => 0,
+    }
+}
+
 /// Returns original AoE 1 + Rise of Rome unit stats (all 22 land & naval units).
 #[must_use]
 pub const fn unit_stats(kind: UnitKind) -> UnitStats {

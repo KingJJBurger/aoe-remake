@@ -1503,6 +1503,7 @@ func _load_named_sheet(stem: String, sprite_id: int) -> Dictionary:
 		"state_frames": meta.get("state_frames", []),
 		"frame_ms": meta.get("frame_ms", []),
 		"replay_ms": meta.get("replay_ms", []),
+		"speed_mult": meta.get("speed_mult", []),
 		"rects": meta.get("rects", []),
 		"scale": scale,
 		"src_scale": src_scale,

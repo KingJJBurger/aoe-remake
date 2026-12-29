@@ -4194,11 +4194,17 @@ func _local_config() -> Dictionary:
 		config["orders_json"] = FileAccess.get_file_as_string(base + "classic/orders.json")
 		var profile_name := str(config.get("classic_profile", ""))
 		if _classic_profiles.has(profile_name):
-			config["personality"] = _classic_profiles[profile_name].duplicate()
+			config["personality"] = _classic_profiles[profile_name].duplicate(true)
 			# JSON.parse_string produces floats. Rust expects integer strategic numbers.
 			for key in config.personality:
-				if key != "name":
-					config.personality[key] = int(config.personality[key])
+				var v = config.personality[key]
+				if key == "raw_params" and v is Dictionary:
+					var clean_raw := {}
+					for rk in v:
+						clean_raw[str(rk)] = int(v[rk])
+					config.personality[key] = clean_raw
+				elif key != "name" and (v is float or v is int):
+					config.personality[key] = int(v)
 	return config
 
 

@@ -29,8 +29,8 @@ use crate::data::{
     accepts_dropoff, building_stats, can_train, civ_allows_unit, civ_attack_cooldown,
     civ_building_cost, civ_unit_cost, civ_unit_max_hp, civ_unit_speed, damage_vs_building,
     next_age, resolve_class_damage, unit_accuracy_pct, unit_armor_for_class, unit_attack_classes,
-    unit_base_armor, unit_conversion_resistance, unit_display_name, unit_stats,
-    unit_upgrade_bonuses,
+    unit_attack_frame_delay_ticks, unit_base_armor, unit_conversion_resistance, unit_display_name,
+    unit_stats, unit_upgrade_bonuses,
 };
 use crate::entity::{
     Artifact, Building, Corpse, PlayerState, Projectile, ResourceNode, RubbleMarker, Ruin,
@@ -176,6 +176,13 @@ pub struct RenderUnit {
     pub attack_elapsed_ms: u32,
     #[serde(default)]
     pub attack_cooldown_ms: u32,
+    /// Effective walk speed relative to the unit's base speed (`1000` = `1.0x`), for `EMPIRES.DAT` `F61` stride scaling.
+    #[serde(default = "default_walk_speed_ratio")]
+    pub walk_speed_ratio_milli: u16,
+}
+
+const fn default_walk_speed_ratio() -> u16 {
+    1_000
 }
 
 const fn default_render_trade_res() -> ResourceKind {
@@ -1688,6 +1695,8 @@ impl SimWorld {
                 carry_kind: None,
                 carry_amount: 0,
                 action_timer: 0,
+                attack_windup_ticks: 0,
+                attack_windup_total_ticks: 0,
                 facing_left: false,
                 facing_dir: 1,
                 anim_state: UnitAnimState::Idle,
@@ -2054,11 +2063,20 @@ impl SimWorld {
             let ai_ids: Vec<PlayerId> = self.ai_players.iter().copied().collect();
             for pid in ai_ids {
                 let orders = compute_ai_commands(self, pid);
-                if let Some(crate::skirmish::AiController::Classic(plan)) = self.controllers.get_mut(&pid)
+                if let Some(crate::skirmish::AiController::Classic(plan)) =
+                    self.controllers.get_mut(&pid)
                     && plan.personality.is_some()
-                    && orders.iter().any(|tc| matches!(tc.command, PlayerCommand::AttackTarget { target_id, .. } if self.buildings.contains_key(&target_id)))
                 {
-                    plan.last_attack = Some(self.tick);
+                    if orders.iter().any(|tc| {
+                        matches!(tc.command, PlayerCommand::AttackTarget { target_id, .. } if self.buildings.contains_key(&target_id))
+                    }) {
+                        plan.last_attack = Some(self.tick);
+                    }
+                    if orders.iter().any(|tc| {
+                        matches!(tc.command, PlayerCommand::AttackTarget { target_id, .. } if self.units.contains_key(&target_id))
+                    }) {
+                        plan.last_response = Some(self.tick);
+                    }
                 }
                 sorted.extend(orders);
             }
@@ -5474,13 +5492,33 @@ impl SimWorld {
                     {
                         // Authentic 1997 AoE 1 Siege minimum range (2 tiles): cannot fire point-blank!
                         next_unit.path.clear();
+                        next_unit.attack_windup_ticks = 0;
+                        next_unit.attack_windup_total_ticks = 0;
                         Self::face_toward(&mut next_unit, target_pos);
                         next_unit.anim_state = UnitAnimState::Idle;
                     } else if dist_to_target <= eff_range + extra_reach {
                         next_unit.path.clear();
                         Self::face_toward(&mut next_unit, target_pos);
                         next_unit.anim_state = UnitAnimState::Attack;
-                        if next_unit.action_timer == 0 {
+                        let full_cd = self.effective_unit_cooldown(next_unit.owner, next_unit.kind);
+                        let windup_cfg = unit_attack_frame_delay_ticks(next_unit.kind)
+                            .min(full_cd.saturating_sub(1));
+                        let mut should_fire = false;
+                        if next_unit.attack_windup_ticks > 0 {
+                            next_unit.attack_windup_ticks -= 1;
+                            if next_unit.attack_windup_ticks == 0 {
+                                should_fire = true;
+                            }
+                        } else if next_unit.action_timer == 0 {
+                            if windup_cfg > 0 && stats.projectile.is_some() {
+                                next_unit.attack_windup_ticks = windup_cfg;
+                                next_unit.attack_windup_total_ticks = windup_cfg;
+                            } else {
+                                next_unit.attack_windup_total_ticks = 0;
+                                should_fire = true;
+                            }
+                        }
+                        if should_fire {
                             let mut atk =
                                 self.effective_unit_attack(next_unit.owner, next_unit.kind);
                             // Authentic 1997 AoE 1 High-Ground Combat Multiplier (+50% downhill, -33% uphill!)
@@ -5541,21 +5579,28 @@ impl SimWorld {
                                     Some(next_unit.owner),
                                 ));
                             }
-                            next_unit.action_timer =
-                                self.effective_unit_cooldown(next_unit.owner, next_unit.kind);
+                            next_unit.action_timer = full_cd
+                                .saturating_sub(next_unit.attack_windup_total_ticks)
+                                .max(1);
                         }
                     } else if next_unit.stance == UnitStance::StandGround {
+                        next_unit.attack_windup_ticks = 0;
+                        next_unit.attack_windup_total_ticks = 0;
                         next_unit.order = UnitOrder::Idle;
                         next_unit.anim_state = UnitAnimState::Idle;
                     } else if next_unit.stance == UnitStance::Defensive
                         && next_unit.pos.distance(next_unit.guard_pos) > Fixed::from_int(7)
                     {
+                        next_unit.attack_windup_ticks = 0;
+                        next_unit.attack_windup_total_ticks = 0;
                         let gtile = next_unit.guard_pos.to_tile();
                         next_unit.path =
                             self.map
                                 .find_path_mode(next_unit.pos.to_tile(), gtile, is_naval);
                         next_unit.order = UnitOrder::MoveTo { target: gtile };
                     } else {
+                        next_unit.attack_windup_ticks = 0;
+                        next_unit.attack_windup_total_ticks = 0;
                         if next_unit.path.is_empty() || self.tick.is_multiple_of(12) {
                             next_unit.path = self.map.find_path_mode(
                                 next_unit.pos.to_tile(),
@@ -7298,11 +7343,39 @@ impl SimWorld {
                     0
                 };
                 let attack_elapsed_ms = if attack_cd_ticks > 0 {
-                    u32::from(attack_cd_ticks.saturating_sub(u.action_timer)) * 50
+                    if u.attack_windup_ticks > 0 {
+                        u32::from(
+                            u.attack_windup_total_ticks
+                                .saturating_sub(u.attack_windup_ticks),
+                        ) * 50
+                    } else if u.attack_windup_total_ticks > 0 {
+                        let post_ticks =
+                            attack_cd_ticks.saturating_sub(u.attack_windup_total_ticks);
+                        u32::from(
+                            u.attack_windup_total_ticks + post_ticks.saturating_sub(u.action_timer),
+                        ) * 50
+                    } else {
+                        u32::from(attack_cd_ticks.saturating_sub(u.action_timer)) * 50
+                    }
                 } else {
                     0
                 };
                 let attack_cooldown_ms = u32::from(attack_cd_ticks) * 50;
+                let base_spd_raw = unit_stats(u.kind).speed_per_tick.raw().max(1);
+                let mut eff_spd_raw = self.effective_unit_speed(u.owner, u.kind).raw();
+                if u.anim_state == UnitAnimState::Walk
+                    && let Some(&next_tile) = u.path.first()
+                {
+                    let cur_e = self.map.elevation_at(u.pos.to_tile());
+                    let nxt_e = self.map.elevation_at(next_tile);
+                    if nxt_e > cur_e {
+                        eff_spd_raw = (eff_spd_raw * 3) / 4;
+                    } else if nxt_e < cur_e {
+                        eff_spd_raw = (eff_spd_raw * 11) / 10;
+                    }
+                }
+                let walk_speed_ratio_milli =
+                    ((eff_spd_raw * 1_000) / base_spd_raw).clamp(400, 2_500) as u16;
                 RenderUnit {
                     id: u.id,
                     owner: u.owner,
@@ -7354,6 +7427,7 @@ impl SimWorld {
                         * SIM_TICKS_PER_SECOND as i64,
                     attack_elapsed_ms,
                     attack_cooldown_ms,
+                    walk_speed_ratio_milli,
                 }
             })
             .collect();

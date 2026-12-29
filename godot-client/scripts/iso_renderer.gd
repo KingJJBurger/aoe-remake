@@ -120,6 +120,10 @@ var _last_res_sig: int = -1
 var _static_res_dirty: bool = true
 var _selected_unit_set: Dictionary = {}     # int -> true (O(1) lookup per unit in _draw)
 var _far_zoom_lod: bool = false             # true when camera.zoom.x < 0.45 (skips sub-pixel micro-decorations)
+var _unit_anim_state_prev: Dictionary = {}  # uid -> last anim state string (for clean action-start frame 0)
+var _unit_anim_start_tick: Dictionary = {}  # uid -> sim tick when unit entered current action state
+var _unit_walk_phase_ms: Dictionary = {}    # uid -> accumulated speed-scaled walk animation ms
+var _unit_walk_last_tick: Dictionary = {}   # uid -> last sim tick processed for walk phase
 
 
 const _ORIG_1997_SHADER_CODE := """
@@ -2007,14 +2011,42 @@ func _draw() -> void:
 
 
 # Original clips run on the simulation clock, including pauses and replay speed.
-func _clip_frame(sheet: Dictionary, state: int, uid: int, fallback_fps: float) -> int:
+func _clip_frame(sheet: Dictionary, state: int, uid: int, fallback_fps: float, speed_ratio: float = 1.0, anim_key: String = "") -> int:
+	var cur_tick := int(snapshot.get("tick", 0))
+	if not anim_key.is_empty():
+		var prev_anim := str(_unit_anim_state_prev.get(uid, ""))
+		if prev_anim != anim_key:
+			_unit_anim_state_prev[uid] = anim_key
+			_unit_anim_start_tick[uid] = cur_tick
 	if sheet["state_frames"].is_empty():
-		return int(floor(_anim_time * fallback_fps + float(uid) * 0.73)) % int(sheet["cols"])
+		var eff_fps := fallback_fps * (speed_ratio if state == 1 else 1.0)
+		return int(floor(_anim_time * eff_fps + float(uid) * 0.73)) % int(sheet["cols"])
 	var count := int(sheet["state_frames"][state])
 	var duration := maxi(1, int(sheet["frame_ms"][state]))
 	var delay := int(sheet["replay_ms"][state])
-	var elapsed := int(snapshot.get("tick", 0)) * 50 + uid * 137
-	var phase := elapsed % (count * duration + delay)
+	var cycle_ms := maxi(1, count * duration + delay)
+	var elapsed := 0
+	if state == 1:
+		# EMPIRES.DAT F61 (`speed_mult`): scale Walk stride speed proportionally to effective unit speed!
+		var spm_arr: Array = sheet.get("speed_mult", [])
+		var spm := float(spm_arr[1]) if spm_arr.size() > 1 else 1.0
+		var ratio := clampf(speed_ratio, 0.45, 2.40) if spm > 0.05 else 1.0
+		var prev_t := int(_unit_walk_last_tick.get(uid, -1))
+		var acc_ms := float(_unit_walk_phase_ms.get(uid, float((uid * 137) % cycle_ms)))
+		if prev_t >= 0 and cur_tick > prev_t and cur_tick - prev_t <= 40:
+			acc_ms = fmod(acc_ms + float((cur_tick - prev_t) * 50) * ratio, float(cycle_ms))
+		elif prev_t < 0 or cur_tick < prev_t:
+			acc_ms = fmod(float(cur_tick * 50) * ratio + float(uid * 137), float(cycle_ms))
+		_unit_walk_last_tick[uid] = cur_tick
+		_unit_walk_phase_ms[uid] = acc_ms
+		elapsed = int(acc_ms)
+	elif state == 2 and not anim_key.is_empty():
+		# Start Gather / Build / Heal / Convert cleanly on frame 0 when entering the action state!
+		var start_t := int(_unit_anim_start_tick.get(uid, cur_tick))
+		elapsed = maxi(0, cur_tick - start_t) * 50
+	else:
+		elapsed = cur_tick * 50 + uid * 137
+	var phase := elapsed % cycle_ms
 	return int(phase / duration) if phase < count * duration else 0
 
 
@@ -2705,7 +2737,8 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary, player_color_slots: Di
 				# freeze cleanly on frame 0 whenever the worker is standing still!
 				col_idx = 0
 			else:
-				col_idx = _clip_frame(sheet, state_idx, uid, fps)
+				var spd_ratio := float(u.get("walk_speed_ratio_milli", 1000)) / 1000.0
+				col_idx = _clip_frame(sheet, state_idx, uid, fps, spd_ratio, anim)
 		var pivot: Vector2 = sheet["pivot"]
 		hp_bar_y = pivot.y
 		var umod := _encode_pcol_modulate(p_slot, Color.WHITE, is_orig)
