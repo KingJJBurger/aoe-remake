@@ -140,10 +140,10 @@ func _set_ingame_hud_visible(vis: bool) -> void:
 		_chat_cmds_panel.visible = false
 	if _debug_panel != null:
 		_debug_panel.visible = vis and _debug_overlay_visible
-	if app._touch_rail != null:
-		app._touch_rail.visible = vis and app._is_touch_ui
-	if app._touch_confirm_bar != null and not vis:
-		app._touch_confirm_bar.visible = false
+	if app.mobile_hud._touch_rail != null:
+		app.mobile_hud._touch_rail.visible = vis and app._is_touch_ui
+	if app.mobile_hud._touch_confirm_bar != null and not vis:
+		app.mobile_hud._touch_confirm_bar.visible = false
 	if not vis:
 		if app.results._replay_bar_panel != null:
 			app.results._replay_bar_panel.visible = false
@@ -153,8 +153,8 @@ func _set_ingame_hud_visible(vis: bool) -> void:
 			_score_panel.visible = false
 		if _pause_overlay_panel != null:
 			_pause_overlay_panel.visible = false
-		if app._touch_toast_panel != null:
-			app._touch_toast_panel.visible = false
+		if app.mobile_hud._touch_toast_panel != null:
+			app.mobile_hud._touch_toast_panel.visible = false
 		if _desktop_toast_panel != null:
 			_desktop_toast_panel.visible = false
 
@@ -293,9 +293,9 @@ func _update_hud(snap: Dictionary) -> void:
 			if _autofarm_btn != null:
 				_autofarm_btn.visible = af_allowed and not app._is_touch_ui
 				_autofarm_btn.text = "Feld:AN" if af else "Feld:AUS"
-			if app._mobile_autofarm_btn != null:
-				app._mobile_autofarm_btn.disabled = not af_allowed
-				app._mobile_autofarm_btn.text = ("Auto-Feld: AN" if af else "Auto-Feld: AUS") if af_allowed else "Auto-Feld: Gesperrt"
+			if app.mobile_hud._mobile_autofarm_btn != null:
+				app.mobile_hud._mobile_autofarm_btn.disabled = not af_allowed
+				app.mobile_hud._mobile_autofarm_btn.text = ("Auto-Feld: AN" if af else "Auto-Feld: AUS") if af_allowed else "Auto-Feld: Gesperrt"
 			app.settings._settings_autofarm_on = af
 			if app.settings._settings_autofarm_btn != null:
 				app.settings._settings_autofarm_btn.disabled = not af_allowed
@@ -1387,7 +1387,7 @@ func _bind_action_help(btn: Button, tip: String) -> void:
 	btn.button_up.connect(timer.stop)
 	timer.timeout.connect(func() -> void:
 		btn.set_meta("help_shown", true)
-		app._show_touch_toast(tip)
+		app.mobile_hud._show_touch_toast(tip)
 	)
 
 
@@ -2503,7 +2503,7 @@ func _apply_hud_theme_styling() -> void:
 			ui_theme_provider.bind_label(app.hover_label, UiThemeProviderScript.ROLE_TEXT_PRIMARY)
 	if app._is_touch_ui:
 		var stone_tex = app.theme_loader.get_hud_texture("hud_btn_1997") if orig else null
-		for b in [app._mobile_base_btn, app._mobile_menu_btn, app.idle_btn, app.speed_btn, app.pause_btn]:
+		for b in [app.mobile_hud._mobile_base_btn, app.mobile_hud._mobile_menu_btn, app.idle_btn, app.speed_btn, app.pause_btn]:
 			if b == null:
 				continue
 			UiThemeManagerScript.clear_stale_control_overrides(b)
@@ -3177,7 +3177,7 @@ func _sync_desktop_toast_layout() -> void:
 
 func _show_toast(msg: String) -> void:
 	if app._is_touch_ui:
-		app._show_touch_toast(msg)
+		app.mobile_hud._show_touch_toast(msg)
 		return
 	if _desktop_toast_panel == null or _desktop_toast_lbl == null:
 		return
@@ -3242,7 +3242,7 @@ func _apply_hud_zoom() -> void:
 		app.setup_dialog._scenario_editor.set_hud_zoom(z)
 
 	if app._is_touch_ui:
-		app._apply_responsive_layout()
+		app.mobile_hud._apply_responsive_layout()
 		return
 
 	var vp_sz = app.get_viewport().get_visible_rect().size if app.get_viewport() != null else Vector2(1280.0, 720.0)
