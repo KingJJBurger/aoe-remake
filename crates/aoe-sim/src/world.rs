@@ -163,6 +163,15 @@ pub struct RenderUnit {
     /// Onboard gold currently carried back to home dock by a `TradeBoat`.
     #[serde(default)]
     pub trade_gold: u32,
+    /// Milliseconds between attacks (`attack_cooldown_ticks * 50`).
+    #[serde(default)]
+    pub reload_ms: u32,
+    /// Effective attack/heal/convert range in milli-tiles.
+    #[serde(default)]
+    pub range_milli: i64,
+    /// Effective movement speed in milli-tiles per second (`speed_per_tick * 20`).
+    #[serde(default)]
+    pub speed_milli: i64,
     #[serde(default)]
     pub attack_elapsed_ms: u32,
     #[serde(default)]
@@ -1443,7 +1452,8 @@ impl SimWorld {
         }
     }
 
-    fn effective_unit_max_hp(&self, owner: PlayerId, kind: UnitKind) -> i32 {
+    #[must_use]
+    pub fn effective_unit_max_hp(&self, owner: PlayerId, kind: UnitKind) -> i32 {
         let base = unit_stats(kind).max_hp;
         let Some(p) = self.players.get(&owner) else {
             return base;
@@ -1480,7 +1490,8 @@ impl SimWorld {
         hp
     }
 
-    fn effective_unit_speed(&self, owner: PlayerId, kind: UnitKind) -> Fixed {
+    #[must_use]
+    pub fn effective_unit_speed(&self, owner: PlayerId, kind: UnitKind) -> Fixed {
         let base = unit_stats(kind).speed_per_tick;
         let Some(p) = self.players.get(&owner) else {
             return base;
@@ -1509,7 +1520,8 @@ impl SimWorld {
         spd
     }
 
-    fn effective_unit_cooldown(&self, owner: PlayerId, kind: UnitKind) -> u16 {
+    #[must_use]
+    pub fn effective_unit_cooldown(&self, owner: PlayerId, kind: UnitKind) -> u16 {
         let base = unit_stats(kind).attack_cooldown_ticks;
         let Some(p) = self.players.get(&owner) else {
             return base;
@@ -1575,7 +1587,8 @@ impl SimWorld {
         cap
     }
 
-    fn effective_unit_los(&self, owner: PlayerId, kind: UnitKind) -> u8 {
+    #[must_use]
+    pub fn effective_unit_los(&self, owner: PlayerId, kind: UnitKind) -> u8 {
         let base = unit_stats(kind).line_of_sight;
         let Some(p) = self.players.get(&owner) else {
             return base;
@@ -2098,6 +2111,10 @@ impl SimWorld {
         }
 
         for b in self.buildings.values() {
+            // Unfinished building foundations must NOT reveal fog of war until completed!
+            if !b.is_complete() {
+                continue;
+            }
             if let Some(teams) = team_shares.get(&b.owner) {
                 let btile = b.center().to_tile();
                 let elev_bonus = u8::from(self.map.elevation_at(btile) >= 2);
@@ -2382,10 +2399,7 @@ impl SimWorld {
                 // Fog-of-war anti-leak: never allow auto-gathering a hidden resource in unexplored
                 // black shroud (or an invisible wild animal in fog) — simply walk to the nearest
                 // reachable tile instead!
-                let is_ai = self
-                    .players
-                    .get(&player_id)
-                    .is_some_and(|p| p.is_ai);
+                let is_ai = self.players.get(&player_id).is_some_and(|p| p.is_ai);
                 let revealed = is_ai
                     || self.players.get(&player_id).is_some_and(|p| {
                         let vis = self.fog.visibility_at(p.team, res_tile);
@@ -2802,9 +2816,8 @@ impl SimWorld {
                             }
                         } else {
                             let from = u.pos.to_tile();
-                            let btarget = self
-                                .building_walk_target_from(bid, from)
-                                .unwrap_or(*tile);
+                            let btarget =
+                                self.building_walk_target_from(bid, from).unwrap_or(*tile);
                             let path = self.map.find_path(from, btarget);
                             if let Some(u_mut) = self.units.get_mut(&uid) {
                                 u_mut.queued_orders.clear();
@@ -3933,7 +3946,8 @@ impl SimWorld {
         ticks.max(3)
     }
 
-    fn effective_unit_attack(&self, owner: PlayerId, kind: UnitKind) -> i32 {
+    #[must_use]
+    pub fn effective_unit_attack(&self, owner: PlayerId, kind: UnitKind) -> i32 {
         let mut atk = unit_stats(kind).attack;
         let Some(p) = self.players.get(&owner) else {
             return atk;
@@ -3998,7 +4012,8 @@ impl SimWorld {
         atk
     }
 
-    fn effective_unit_armor(&self, owner: PlayerId, kind: UnitKind, ranged: bool) -> i32 {
+    #[must_use]
+    pub fn effective_unit_armor(&self, owner: PlayerId, kind: UnitKind, ranged: bool) -> i32 {
         use UnitKind::{
             Axeman, Bowman, CamelRider, Cavalry, Chariot, ChariotArcher, Clubman, CompositeBowman,
             ElephantArcher, Hoplite, HorseArcher, Scout, Slinger, Swordsman, WarElephant,
@@ -4046,7 +4061,8 @@ impl SimWorld {
         arm
     }
 
-    fn effective_unit_range(&self, owner: PlayerId, kind: UnitKind) -> Fixed {
+    #[must_use]
+    pub fn effective_unit_range(&self, owner: PlayerId, kind: UnitKind) -> Fixed {
         let mut r = unit_stats(kind).range;
         let Some(p) = self.players.get(&owner) else {
             return r;
@@ -4971,10 +4987,10 @@ impl SimWorld {
                         }
                         let prev_pos = next_unit.pos;
                         Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
-                        next_unit.anim_state = if next_unit.pos != prev_pos {
-                            UnitAnimState::Walk
-                        } else {
+                        next_unit.anim_state = if next_unit.pos == prev_pos {
                             UnitAnimState::Idle
+                        } else {
+                            UnitAnimState::Walk
                         };
                     } else {
                         Self::face_toward(&mut next_unit, res_pos);
@@ -5081,10 +5097,10 @@ impl SimWorld {
                         }
                         let prev_pos = next_unit.pos;
                         Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
-                        next_unit.anim_state = if next_unit.pos != prev_pos {
-                            UnitAnimState::Walk
-                        } else {
+                        next_unit.anim_state = if next_unit.pos == prev_pos {
                             UnitAnimState::Idle
+                        } else {
+                            UnitAnimState::Walk
                         };
                     } else {
                         let carried_kind = next_unit.carry_kind;
@@ -5179,10 +5195,10 @@ impl SimWorld {
                         }
                         let prev_pos = next_unit.pos;
                         Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
-                        next_unit.anim_state = if next_unit.pos != prev_pos {
-                            UnitAnimState::Walk
-                        } else {
+                        next_unit.anim_state = if next_unit.pos == prev_pos {
                             UnitAnimState::Idle
+                        } else {
+                            UnitAnimState::Walk
                         };
                     } else {
                         Self::face_toward(&mut next_unit, b_center);
@@ -5247,10 +5263,10 @@ impl SimWorld {
                         }
                         let prev_pos = next_unit.pos;
                         Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
-                        next_unit.anim_state = if next_unit.pos != prev_pos {
-                            UnitAnimState::Walk
-                        } else {
+                        next_unit.anim_state = if next_unit.pos == prev_pos {
                             UnitAnimState::Idle
+                        } else {
+                            UnitAnimState::Walk
                         };
                     } else {
                         Self::face_toward(&mut next_unit, b_center);
@@ -7332,6 +7348,10 @@ impl SimWorld {
                         UnitOrder::TradeDock { carrying_gold, .. } => carrying_gold,
                         _ => 0,
                     },
+                    reload_ms: u32::from(self.effective_unit_cooldown(u.owner, u.kind)) * 50,
+                    range_milli: self.effective_unit_range(u.owner, u.kind).raw(),
+                    speed_milli: self.effective_unit_speed(u.owner, u.kind).raw()
+                        * SIM_TICKS_PER_SECOND as i64,
                     attack_elapsed_ms,
                     attack_cooldown_ms,
                 }

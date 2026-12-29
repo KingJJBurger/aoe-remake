@@ -371,6 +371,7 @@ var _last_built_theme_zoom: float = -1.0
 var _hover_rtl: RichTextLabel
 var _last_hover_mouse: Vector2 = Vector2(-9999.0, -9999.0)
 var _last_hover_ms: int = 0
+var _last_hover_shift: bool = false
 var _wall_dragging: bool = false
 var _wall_drag_start: Vector2i = Vector2i(-1, -1)
 var _wall_chain_segments: int = 0
@@ -409,7 +410,7 @@ var _postgame_bar: PanelContainer
 var _postgame_lbl: Label
 var _sel_card_panel: PanelContainer
 var _sel_hp_lbl: Label
-var _sel_icons_row: HBoxContainer
+var _sel_icons_row: HFlowContainer
 var _sel_title_lbl: Label
 var _bot_left_orig_wrap: PanelContainer
 var _bot_mid_orig_bg: Control
@@ -547,7 +548,7 @@ const SETTINGS_ENC_PATH := "user://settings.enc"
 const CREDS_ENC_PATH := "user://credentials.enc"
 const OFFLINE_ENC_PATH := "user://offline_profile.enc"
 const SAVES_DIR := "user://saves"
-const APP_VERSION := "0.6.4"
+const APP_VERSION := "0.6.5"
 const GITHUB_REPO := "KingJJBurger/aoe-remake"
 const GITHUB_RELEASES_API := "https://api.github.com/repos/KingJJBurger/aoe-remake/releases/latest"
 
@@ -1797,6 +1798,87 @@ func _format_hover_bbcode(raw_tip: String) -> String:
 	return "\n".join(out)
 
 
+static func _strip_stat_tags(raw_tip: String) -> String:
+	var out: Array[String] = []
+	for ln in raw_tip.split("\n"):
+		if ln.begins_with("@stat:"):
+			var p := ln.substr(6).split("|")
+			if p.size() >= 3:
+				out.append("%s: %s" % [p[1], p[2]])
+			continue
+		out.append(ln)
+	return "\n".join(out)
+
+
+func _populate_hover_rich_text(raw_tip: String, z: float) -> void:
+	if _hover_rtl == null:
+		return
+	_hover_rtl.clear()
+	if raw_tip.is_empty():
+		return
+	var orig := theme_loader.is_sandstone_hud()
+	var hdr_col := "#6b2b04" if orig else "#f6d776"
+	var sep_col := "#8a6d43" if orig else "#6b5a3a"
+	var cost_col := "#8a4200" if orig else "#ffcb6b"
+	var ok_col := "#0f5c1a" if orig else "#6ee787"
+	var warn_col := "#9c1c14" if orig else "#ff7a6b"
+	var hint_col := "#1d4f78" if orig else "#8fd3ff"
+	var body_col := "#2b1c0e" if orig else "#ede6d6"
+	var stat_val_col := "#4a2204" if orig else "#fff2c6"
+	var ico_w := int(round(20.0 * z))
+	var ico_h := int(round(14.0 * z))
+
+	var lines := raw_tip.split("\n")
+	var first_out := true
+	for i in range(lines.size()):
+		var ln := lines[i].strip_edges()
+		if ln.is_empty():
+			continue
+		if not first_out:
+			_hover_rtl.append_text("\n")
+		first_out = false
+		if ln.begins_with("@stat:"):
+			var sp := ln.substr(6).split("|")
+			if sp.size() >= 3:
+				var ikey := sp[0]
+				var slbl := sp[1].replace("[", "[lb]").replace("]", "[rb]")
+				var sval := sp[2].replace("[", "[lb]").replace("]", "[rb]")
+				var tex := _resolve_hud_icon(ikey) if not ikey.is_empty() else null
+				if tex != null:
+					_hover_rtl.add_image(tex, ico_w, ico_h, Color.WHITE, INLINE_ALIGNMENT_CENTER)
+					_hover_rtl.append_text(" ")
+				_hover_rtl.append_text("[color=%s]%s:[/color] [b][color=%s]%s[/color][/b]" % [body_col, slbl, stat_val_col, sval])
+			continue
+		var esc := ln.replace("[", "[lb]").replace("]", "[rb]")
+		if i == 0:
+			var pipe_parts := esc.split(" | ")
+			var first_part := pipe_parts[0]
+			var paren_i := first_part.find(" (")
+			if paren_i > 0 and first_part.ends_with(")"):
+				var title_s := first_part.substr(0, paren_i)
+				var meta_s := first_part.substr(paren_i + 2, first_part.length() - paren_i - 3)
+				_hover_rtl.append_text("[b][color=%s]%s[/color][/b]\n[color=%s]──────────[/color]\n[color=%s]%s[/color]" % [hdr_col, title_s, sep_col, body_col, meta_s])
+			else:
+				_hover_rtl.append_text("[b][color=%s]%s[/color][/b]" % [hdr_col, first_part])
+				if lines.size() > 1 or pipe_parts.size() > 1:
+					_hover_rtl.append_text("\n[color=%s]──────────[/color]" % sep_col)
+			for pi in range(1, pipe_parts.size()):
+				var pp := pipe_parts[pi]
+				var pcol := hint_col if ("Rechtsklick" in pp or "Linksklick" in pp or "Schicke" in pp) else (warn_col if "Feind" in pp else body_col)
+				_hover_rtl.append_text("\n[color=%s]• %s[/color]" % [pcol, pp])
+		else:
+			var lcol := body_col
+			if "Gesperrt" in ln or "fehlen" in ln or "Zu wenig" in ln or "Benötigt" in ln or "Noch " in ln:
+				lcol = warn_col
+			elif ln == "Bereit" or ln.begins_with("✓"):
+				lcol = ok_col
+			elif "Nahrung" in ln or "Holz" in ln or "Gold" in ln or "Stein" in ln or " · " in ln:
+				lcol = cost_col
+			elif "Klicken" in ln or "Rechtsklick" in ln:
+				lcol = hint_col
+			_hover_rtl.append_text("[color=%s]%s[/color]" % [lcol, esc])
+
+
 func _update_hover_tooltip() -> void:
 	if _is_touch_ui or _latest_snapshot.is_empty() or renderer.build_ghost_kind >= 0 or _any_modal_open():
 		renderer.hovered_entity = {}
@@ -1805,12 +1887,14 @@ func _update_hover_tooltip() -> void:
 	var mouse_vp := get_viewport().get_mouse_position()
 	var hovered := get_viewport().gui_get_hovered_control()
 	var over_action_btn := (hovered is Button and action_grid.is_ancestor_of(hovered))
+	var shift_held := Input.is_key_pressed(KEY_SHIFT)
 	var now_ms := Time.get_ticks_msec()
-	# Only throttle map-entity queries when mouse is stationary; HUD action buttons stay instant!
-	if not over_action_btn and mouse_vp.distance_squared_to(_last_hover_mouse) < 1.0 and (now_ms - _last_hover_ms) < 90:
+	# Only throttle map-entity queries when mouse is stationary & Shift state unchanged; HUD action buttons stay instant!
+	if not over_action_btn and shift_held == _last_hover_shift and mouse_vp.distance_squared_to(_last_hover_mouse) < 1.0 and (now_ms - _last_hover_ms) < 90:
 		return
 	_last_hover_mouse = mouse_vp
 	_last_hover_ms = now_ms
+	_last_hover_shift = shift_held
 	renderer.hovered_entity = {}
 	var z := _effective_hud_zoom()
 	var vp_h := get_viewport_rect().size.y
@@ -1825,11 +1909,15 @@ func _update_hover_tooltip() -> void:
 		else:
 			tip = str(hovered.get_meta("hud_tip", ""))
 	elif mouse_vp.y >= top_h and mouse_vp.y <= vp_h - bot_h:
-		tip = _describe_entity_at(get_global_mouse_position())
+		# Always update hovered_entity (highlight ring & dynamic cursor),
+		# but only show floating map-entity help box while holding Shift!
+		var map_tip := _describe_entity_at(get_global_mouse_position())
+		if shift_held:
+			tip = map_tip
 	if tip.is_empty():
 		hover_panel.visible = false
 	else:
-		hover_label.text = tip
+		hover_label.text = _strip_stat_tags(tip)
 		_ensure_hover_rich_label()
 		if _hover_rtl != null:
 			var fs := int(round(13.0 * z))
@@ -1837,7 +1925,7 @@ func _update_hover_tooltip() -> void:
 			_hover_rtl.add_theme_font_size_override("bold_font_size", fs + 2)
 			var max_hw := maxf(240.0, get_viewport_rect().size.x * 0.65)
 			_hover_rtl.custom_minimum_size = Vector2(clampf(roundf(235.0 * z), 210.0, minf(720.0, max_hw)), 0.0)
-			_hover_rtl.text = _format_hover_bbcode(tip)
+			_populate_hover_rich_text(tip, z)
 		hover_panel.visible = true
 		hover_panel.move_to_front()
 		hover_panel.reset_size()
@@ -1869,6 +1957,32 @@ func _format_resource_hover_desc(r_id: int, sp: String, r_kind: String, fallback
 		"ResourceGoldMine": return "Goldmine (%d Gold)" % rem
 		"ResourceStoneMine": return "Steinbruch (%d Stein)" % rem
 		_: return "%s (%d)" % [r_kind, rem]
+
+
+static func _fmt_de_num(val: float) -> String:
+	var rounded := snappedf(val, 0.1)
+	if absf(rounded - roundf(rounded)) < 0.05:
+		return str(int(roundf(rounded)))
+	return ("%.1f" % rounded).replace(".", ",")
+
+
+static func _format_unit_stat_lines(hp_val: String, atk: int, armor: int, r_armor: int, reload_ms: int, range_milli: int, speed_milli: int = 0, los_val: int = 0) -> Array[String]:
+	var lines: Array[String] = []
+	if not hp_val.is_empty():
+		lines.append("@stat:stat_hp|Lebenspunkte|%s" % hp_val)
+	if atk > 0:
+		lines.append("@stat:stat_attack|Angriff|%d" % atk)
+	lines.append("@stat:stat_armor|Abwehr|%d" % armor)
+	lines.append("@stat:stat_shield|Schild|%d" % r_armor)
+	if atk > 0 and reload_ms > 0:
+		lines.append("@stat:stat_time|Schlagfolge|%s s" % _fmt_de_num(float(reload_ms) / 1000.0))
+	if range_milli > 1500:
+		lines.append("@stat:stat_range|Reichweite|%s" % _fmt_de_num(float(range_milli) / 1000.0))
+	if speed_milli > 0:
+		lines.append("@stat:stat_speed|Tempo|%s" % _fmt_de_num(float(speed_milli) / 1000.0))
+	if los_val > 0:
+		lines.append("@stat:stat_los|Sichtweite|%d" % los_val)
+	return lines
 
 
 func _is_tile_explored(tile: Vector2i) -> bool:
@@ -1910,20 +2024,32 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 			if str(u["kind"]) == "Priest":
 				extra += " | Glaube: %d%%" % int(round(float(u.get("faith", 1000)) / 10.0))
 			var uname := str(u.get("display_name", str(u["kind"])))
-			return "%s (HP %d/%d | %s)%s%s" % [uname, int(u["hp"]), int(u["max_hp"]), str(u.get("stance", "Aggressive")), extra, suffix]
+			var u_lines: Array[String] = ["%s (%s)%s%s" % [uname, str(u.get("stance", "Aggressive")), extra, suffix]]
+			u_lines.append_array(_format_unit_stat_lines(
+				"%d / %d" % [int(u["hp"]), int(u["max_hp"])],
+				int(u.get("attack", 0)),
+				int(u.get("armor", 0)),
+				int(u.get("ranged_armor", 0)),
+				int(u.get("reload_ms", 0)),
+				int(u.get("range_milli", 0)),
+				int(u.get("speed_milli", 0))
+			))
+			var res_txt := "\n".join(u_lines)
+			return _strip_stat_tags(res_txt) if touch_mode else res_txt
 
-	# 1. Dynamic resources (wildlife, fish, whales — tiny list!)
+	# 1. Dynamic resources (wildlife, fish, whales, farms — tiny list!)
 	for r in _latest_snapshot.get("resources", []):
 		var rt: Dictionary = r["tile"]
 		var r_tile := Vector2i(int(rt["x"]), int(rt["y"]))
+		var sp := str(r.get("sprite", ""))
 		var r_is_hunt := bool(r.get("is_huntable", false))
 		if (r_is_hunt and not _is_tile_visible(r_tile)) or (not r_is_hunt and not _is_tile_explored(r_tile)):
 			continue
 		var rx := float(r.get("pos_x_milli", int(rt["x"]) * 1000 + 500)) / 1000.0
 		var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
 		var rpos := renderer.tile_to_iso_elevated(rx, ry)
-		if rpos.distance_to(world_pos) <= res_r or (int(rt["x"]) == tile.x and int(rt["y"]) == tile.y):
-			var sp := str(r.get("sprite", ""))
+		var is_farm_hit := sp == "ResourceFarmPlot" and absi(tile.x - int(rt["x"])) <= 1 and absi(tile.y - int(rt["y"])) <= 1
+		if is_farm_hit or rpos.distance_to(world_pos) <= res_r or (int(rt["x"]) == tile.x and int(rt["y"]) == tile.y):
 			var r_alive := bool(r.get("alive", false))
 			if not touch_mode and sp != "ResourceTreeStump":
 				var is_predator := r_alive and sp in ["ResourceLion", "ResourceCrocodile", "ResourceElephant"]
@@ -2678,7 +2804,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 	var hit_building: Dictionary = {}
 	var best_b_dist := 999999.0
 	for b in _latest_snapshot.get("buildings", []):
-		if str(b["kind"]) == "Farm":
+		if str(b["kind"]) == "Farm" and int(b.get("build_percent", 100)) >= 100:
 			continue
 		var bt: Dictionary = b["tile"]
 		var fp := float(b.get("footprint", 2))
@@ -2781,9 +2907,11 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 		var best_rpos := world_pos
 		var best_dist := res_r
 		var best_is_live_animal := false
+		var best_is_farm := false
 		for r in _latest_snapshot.get("resources", []):
 			var rt: Dictionary = r["tile"]
 			var r_tile := Vector2i(int(rt["x"]), int(rt["y"]))
+			var r_sp := str(r.get("sprite", ""))
 			var r_is_hunt := bool(r.get("is_huntable", false))
 			if (r_is_hunt and not _is_tile_visible(r_tile)) or (not r_is_hunt and not _is_tile_explored(r_tile)):
 				continue
@@ -2791,21 +2919,25 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 			var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
 			var rpos := renderer.tile_to_iso_elevated(rx, ry)
 			var d := rpos.distance_to(world_pos)
-			if d < best_dist:
-				best_dist = d
+			var farm_hit := r_sp == "ResourceFarmPlot" and absi(tap_tile.x - int(rt["x"])) <= 1 and absi(tap_tile.y - int(rt["y"])) <= 1
+			if farm_hit or d < best_dist:
+				best_dist = minf(d, best_dist) if farm_hit else d
 				best_rid = int(r["id"])
 				best_rpos = rpos
-				best_is_live_animal = bool(r.get("is_huntable", false)) and bool(r.get("alive", false))
+				best_is_live_animal = r_is_hunt and bool(r.get("alive", false))
+				best_is_farm = r_sp == "ResourceFarmPlot"
 		if best_rid < 0:
 			var sr_tap := renderer.find_nearest_static_resource(world_pos, res_r)
 			if not sr_tap.is_empty() and str(sr_tap.get("sprite", "")) != "ResourceTreeStump":
 				best_rid = int(sr_tap.get("id", -1))
 				best_rpos = sr_tap["world_p"]
 				best_is_live_animal = false
+				best_is_farm = false
 		if best_rid >= 0:
 			var acted := false
-			if not gatherers.is_empty():
-				bridge.issue_gather_resource(PackedInt32Array(gatherers), best_rid)
+			var res_gatherers: Array[int] = vils if best_is_farm else gatherers
+			if not res_gatherers.is_empty():
+				bridge.issue_gather_resource(PackedInt32Array(res_gatherers), best_rid)
 				acted = true
 			if best_is_live_animal and not combat_ids.is_empty():
 				bridge.issue_attack_target(PackedInt32Array(combat_ids), best_rid)
@@ -3055,9 +3187,9 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 				_play_selected_unit_move()
 				return
 
-	# 2. Right-click a building (TradeBoat -> Dock trade! Enemy -> Attack/Convert! Damaged friendly -> Repair!)
+	# 2. Right-click a building (TradeBoat -> Dock trade! Enemy -> Attack/Convert! Damaged/unfinished friendly -> Repair/Build!)
 	for b in _latest_snapshot.get("buildings", []):
-		if str(b["kind"]) == "Farm":
+		if str(b["kind"]) == "Farm" and int(b.get("build_percent", 100)) >= 100:
 			continue
 		var t: Dictionary = b["tile"]
 		var fp := float(b.get("footprint", 2))
@@ -3100,9 +3232,11 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 	var best_rpos := world_pos
 	var best_dist := res_r
 	var best_is_live_animal := false
+	var best_is_farm := false
 	for r in _latest_snapshot.get("resources", []):
 		var rt: Dictionary = r["tile"]
 		var r_tile := Vector2i(int(rt["x"]), int(rt["y"]))
+		var r_sp := str(r.get("sprite", ""))
 		var r_is_hunt := bool(r.get("is_huntable", false))
 		if (r_is_hunt and not _is_tile_visible(r_tile)) or (not r_is_hunt and not _is_tile_explored(r_tile)):
 			continue
@@ -3110,21 +3244,25 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 		var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
 		var rpos := renderer.tile_to_iso_elevated(rx, ry)
 		var d := rpos.distance_to(world_pos)
-		if d < best_dist:
-			best_dist = d
+		var farm_hit := r_sp == "ResourceFarmPlot" and absi(tile.x - int(rt["x"])) <= 1 and absi(tile.y - int(rt["y"])) <= 1
+		if farm_hit or d < best_dist:
+			best_dist = minf(d, best_dist) if farm_hit else d
 			best_rid = int(r["id"])
 			best_rpos = rpos
-			best_is_live_animal = bool(r.get("is_huntable", false)) and bool(r.get("alive", false))
+			best_is_live_animal = r_is_hunt and bool(r.get("alive", false))
+			best_is_farm = r_sp == "ResourceFarmPlot"
 	if best_rid < 0:
 		var sr_rc := renderer.find_nearest_static_resource(world_pos, res_r, tile)
 		if not sr_rc.is_empty() and str(sr_rc.get("sprite", "")) != "ResourceTreeStump":
 			best_rid = int(sr_rc.get("id", -1))
 			best_rpos = sr_rc["world_p"]
 			best_is_live_animal = false
+			best_is_farm = false
 	if best_rid >= 0:
 		var acted := false
-		if not gatherers.is_empty():
-			bridge.issue_gather_resource(PackedInt32Array(gatherers), best_rid)
+		var res_gatherers: Array[int] = vils if best_is_farm else gatherers
+		if not res_gatherers.is_empty():
+			bridge.issue_gather_resource(PackedInt32Array(res_gatherers), best_rid)
 			acted = true
 		if best_is_live_animal and not combat_ids.is_empty():
 			bridge.issue_attack_target(PackedInt32Array(combat_ids), best_rid)
@@ -3801,6 +3939,17 @@ func _production_detail(row: Dictionary) -> String:
 		for kind in row.choices:
 			choices.append(("✓ " if row.built.has(kind) else "") + _building_german_name(str(kind)))
 		lines.append(" · ".join(choices))
+	elif row.has("unit") and row.has("hp"):
+		lines.append_array(_format_unit_stat_lines(
+			str(int(row.get("hp", 0))),
+			int(row.get("attack", 0)),
+			int(row.get("armor", 0)),
+			int(row.get("ranged_armor", 0)),
+			int(row.get("reload_ms", 0)),
+			int(row.get("range_milli", 0)),
+			int(row.get("speed_milli", 0)),
+			int(row.get("los", 0))
+		))
 	elif row.has("tech"):
 		var key := str(row.tech)
 		var effect := str(TECH_EFFECTS.get(key, ""))
@@ -3934,7 +4083,7 @@ func _add_production_button(bid: int, row: Dictionary) -> void:
 		btn.add_theme_constant_override("icon_max_width", int(round(28.0 * _effective_hud_zoom())))
 		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn.resized.connect(_fit_touch_action.bind(btn))
-		_bind_action_help(btn, _production_tip(row))
+		_bind_action_help(btn, _strip_stat_tags(_production_tip(row)))
 	elif btn.icon == null:
 		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -3969,7 +4118,7 @@ func _add_production_button(bid: int, row: Dictionary) -> void:
 		if running_here:
 			bridge.issue_cancel_research(bid)
 		elif not ready:
-			_show_toast(_production_tip(row))
+			_show_toast(_strip_stat_tags(_production_tip(row)))
 			audio_mgr.play_sfx("UiError")
 			return
 		elif row.has("unit"):
@@ -6579,7 +6728,7 @@ func _apply_responsive_layout() -> void:
 	bottom_bar.offset_top = -(ins_b + bottom_h)
 	bottom_bar.offset_bottom = -ins_b
 
-	var left_w := clampf(roundf(168.0 * z), 130.0, safe_w * 0.24)
+	var left_w := clampf(roundf(204.0 * z), 156.0, safe_w * 0.27)
 	if _bot_left_orig_wrap != null:
 		_bot_left_orig_wrap.custom_minimum_size = Vector2(left_w, 0.0)
 		left_info.custom_minimum_size = Vector2.ZERO
@@ -6936,9 +7085,11 @@ func _build_selection_portrait_card() -> void:
 	_sel_hp_lbl.add_theme_constant_override("outline_size", 3)
 	hp_wrap.add_child(_sel_hp_lbl)
 
-	# Modern icon-stat pill row (Resource carry, Attack, Armor, Queue, Passengers)
-	_sel_icons_row = HBoxContainer.new()
-	_sel_icons_row.add_theme_constant_override("separation", 10)
+	# Modern wrapping icon-stat pill grid (Attack, Armor, Shield, Attack Speed, Range, Move Speed, Carry, Passengers)
+	_sel_icons_row = HFlowContainer.new()
+	_sel_icons_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_sel_icons_row.add_theme_constant_override("h_separation", 8)
+	_sel_icons_row.add_theme_constant_override("v_separation", 3)
 	stat_col.add_child(_sel_icons_row)
 
 	_sel_stats_lbl = Label.new()
@@ -6971,7 +7122,7 @@ func _add_sel_stat_pill(icon_key: String, val_text: String, tip: String = "") ->
 	var tex := _resolve_hud_icon(icon_key) if not icon_key.is_empty() else null
 	if tex != null:
 		var tr := TextureRect.new()
-		var isz := roundf(22.0 * _effective_hud_zoom())
+		var isz := roundf(19.0 * _effective_hud_zoom())
 		tr.custom_minimum_size = Vector2(isz, isz)
 		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -6980,7 +7131,7 @@ func _add_sel_stat_pill(icon_key: String, val_text: String, tip: String = "") ->
 	var lbl := Label.new()
 	lbl.text = val_text
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl.add_theme_font_size_override("font_size", int(round(14.0 * _effective_hud_zoom())))
+	lbl.add_theme_font_size_override("font_size", int(round(12.5 * _effective_hud_zoom())))
 	lbl.add_theme_color_override("font_color", Color(0.98, 0.94, 0.82))
 	pill.add_child(lbl)
 	_sel_icons_row.add_child(pill)
@@ -7087,12 +7238,25 @@ func _refresh_selection_portrait() -> void:
 				if u.get("carrying") != null and int(u.get("carry_amount", 0)) > 0:
 					var ck := str(u["carrying"])
 					pills.append([_carry_kind_to_icon(ck), str(int(u["carry_amount"])), "Getragene Rohstoffe: %s" % ck])
-				if int(u.get("attack", 0)) > 0:
-					pills.append(["stat_attack", str(int(u["attack"])), "Angriffskraft"])
-				if int(u.get("armor", 0)) > 0:
-					pills.append(["stat_armor", str(int(u["armor"])), "Rüstung"])
-				if int(u.get("ranged_armor", 0)) > int(u.get("armor", 0)):
-					pills.append(["stat_shield", str(int(u.ranged_armor)), "Rüstung gegen Fernangriffe"])
+				var u_atk := int(u.get("attack", 0))
+				var u_arm := int(u.get("armor", 0))
+				var u_rarm := int(u.get("ranged_armor", 0))
+				var u_rel := int(u.get("reload_ms", 0))
+				var u_rng := int(u.get("range_milli", 0))
+				var u_spd := int(u.get("speed_milli", 0))
+				var is_civilian := ukind in ["Villager", "FishingBoat", "TradeBoat", "TransportShip"]
+				if u_atk > 0:
+					pills.append(["stat_attack", str(u_atk), "Angriffskraft"])
+				if u_arm > 0 or not is_civilian:
+					pills.append(["stat_armor", str(u_arm), "Abwehr (Nahkampfrüstung)"])
+				if u_rarm > 0 or not is_civilian:
+					pills.append(["stat_shield", str(u_rarm), "Schild (Fernkampfrüstung)"])
+				if u_atk > 0 and u_rel > 0:
+					pills.append(["stat_time", "%ss" % _fmt_de_num(float(u_rel) / 1000.0), "Schlagfolge (Angriffsintervall)"])
+				if u_rng > 1500:
+					pills.append(["stat_range", _fmt_de_num(float(u_rng) / 1000.0), "Reichweite (Felder)"])
+				if u_spd > 0:
+					pills.append(["stat_speed", _fmt_de_num(float(u_spd) / 1000.0), "Bewegungstempo (Felder/s)"])
 				if ukind == "Priest":
 					var faith_pct := clampi(int(u.get("faith", 1000)) / 10, 0, 100)
 					pills.append(["unit_priest", "%d%%" % faith_pct, "Glaube (Bekehrungskraft)"])

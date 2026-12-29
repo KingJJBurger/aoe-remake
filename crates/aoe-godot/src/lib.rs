@@ -1222,6 +1222,14 @@ impl AoeGameBridge {
                     "cost": cost, "age": stats.required_age, "status": status,
                     "seconds": if p.steroids_mode { 0.05 } else { f64::from(stats.train_ticks) / 20.0 },
                     "missing": required.into_iter().collect::<Vec<_>>(),
+                    "hp": w.effective_unit_max_hp(pid, unit),
+                    "attack": w.effective_unit_attack(pid, unit),
+                    "armor": w.effective_unit_armor(pid, unit, false),
+                    "ranged_armor": w.effective_unit_armor(pid, unit, true),
+                    "reload_ms": u32::from(w.effective_unit_cooldown(pid, unit)) * 50,
+                    "range_milli": w.effective_unit_range(pid, unit).raw(),
+                    "speed_milli": w.effective_unit_speed(pid, unit).raw() * 20,
+                    "los": w.effective_unit_los(pid, unit),
                 }));
             }
         }
@@ -1784,7 +1792,12 @@ impl AoeGameBridge {
                 let mut snap = w.render_snapshot_for(viewer);
                 snap.resources.retain(|r| {
                     r.is_huntable
-                        || matches!(r.sprite, SpriteId::ResourceWhale | SpriteId::ResourceFish)
+                        || matches!(
+                            r.sprite,
+                            SpriteId::ResourceWhale
+                                | SpriteId::ResourceFish
+                                | SpriteId::ResourceFarmPlot
+                        )
                 });
                 snap.cliffs.clear();
                 let json = serde_json::to_string(&snap).unwrap_or_default();
@@ -1804,7 +1817,11 @@ impl AoeGameBridge {
         let mut h: u64 = 0xcbf29ce484222325;
         let mut count: u64 = 0;
         for r in w.resources.values() {
-            if r.is_huntable || matches!(r.sprite, SpriteId::ResourceWhale | SpriteId::ResourceFish)
+            if r.is_huntable
+                || matches!(
+                    r.sprite,
+                    SpriteId::ResourceWhale | SpriteId::ResourceFish | SpriteId::ResourceFarmPlot
+                )
             {
                 continue;
             }
@@ -1827,7 +1844,12 @@ impl AoeGameBridge {
             .values()
             .filter(|r| {
                 !r.is_huntable
-                    && !matches!(r.sprite, SpriteId::ResourceWhale | SpriteId::ResourceFish)
+                    && !matches!(
+                        r.sprite,
+                        SpriteId::ResourceWhale
+                            | SpriteId::ResourceFish
+                            | SpriteId::ResourceFarmPlot
+                    )
             })
             .map(|r| {
                 serde_json::json!({

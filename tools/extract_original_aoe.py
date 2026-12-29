@@ -879,26 +879,27 @@ def extract_hud_icons(interfac: DrsArchive, pal: list[tuple[int, int, int]]) -> 
         for name, idx in mapping.items():
             if 0 <= idx < len(frames):
                 img = frames[idx][0]
-                # Some INTERFAC.DRS #50729 frames (e.g. Small Wall, Siegecraft, Astrology, Ships)
-                # have a stray 800x600 canvas around the actual 50x50 icon at (0, 0).
+                # Some INTERFAC.DRS #50729/#50731 frames have a stray oversized canvas around the icon at (0, 0).
                 if max_dim is not None and (img.width > max_dim + 16 or img.height > max_dim + 16):
-                    img = img.crop((0, 0, min(max_dim, img.width), min(max_dim, img.height)))
+                    crop_h = 23 if (slp_id == 50731 and max_dim == 33) else max_dim
+                    img = img.crop((0, 0, min(max_dim, img.width), min(crop_h, img.height)))
                 p = icons_dir / f"{name}.png"
                 img.save(p)
                 out[name] = f"icons/{name}.png"
 
-    # Resource & stat icons (50731: 33x23)
+    # Resource & stat icons (50731: 33x23; frame 6 is stat_range on a 319x192 canvas -> crop to 33x23!)
     save_frames(50731, {
         "res_wood": 0,
         "res_stone": 1,
         "res_food": 2,
         "res_gold": 3,
         "res_pop": 4,
+        "stat_range": 6,
         "stat_attack": 7,
         "stat_armor": 8,
         "stat_time": 9,
         "stat_shield": 10,
-    })
+    }, max_dim=33)
 
     # Building icons (50704: 50x50)
     save_frames(50704, {

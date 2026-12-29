@@ -3579,7 +3579,10 @@ mod tests {
                 break;
             }
         }
-        assert!(saw_building, "Builder must reach the house and start building");
+        assert!(
+            saw_building,
+            "Builder must reach the house and start building"
+        );
     }
 
     #[test]
@@ -3624,5 +3627,76 @@ mod tests {
             "GatherResource targeting an unexplored fog tree must only MoveTo nearest point, got {:?}",
             w.units[&vil_id].order
         );
+    }
+
+    #[test]
+    fn unfinished_building_does_not_reveal_fog_until_complete_and_render_unit_has_stats() {
+        let mut init = sample_8_player_init(202_603, MapSize::Small);
+        init.players.truncate(2);
+        init.players[0].is_ai = false;
+        init.players[1].is_ai = false;
+        let mut w = SimWorld::new(&init);
+        w.players.get_mut(&0).unwrap().age = Age::Tool;
+        w.players.get_mut(&0).unwrap().stone += 500;
+        w.players
+            .get_mut(&0)
+            .unwrap()
+            .techs
+            .insert(TechId::WatchTower);
+
+        // Reveal a single edge tile far from TC/villagers so a WatchTower foundation can be placed there,
+        // while keeping tiles 5 tiles further out unexplored (fog == 0).
+        let team0 = w.players[&0].team;
+        let mut chosen: Option<(TileCoord, TileCoord)> = None;
+        for y in 8..i32::from(w.map.height) - 8 {
+            for x in 8..i32::from(w.map.width) - 8 {
+                let t = TileCoord::new(x, y);
+                let probe = TileCoord::new(x + 5, y);
+                if w.can_place_building_footprint(t, 2)
+                    && !w.has_actor_in_footprint(t, 2)
+                    && w.fog.visibility_at(team0, t) == 0
+                    && w.fog.visibility_at(team0, probe) == 0
+                {
+                    // Check no P0 unit/building is within 10 tiles
+                    let far = w.units.values().filter(|u| u.owner == 0).all(|u| {
+                        u.pos.distance(FixedVec2::tile_center(probe)) > Fixed::from_int(12)
+                    }) && w.buildings.values().filter(|b| b.owner == 0).all(|b| {
+                        b.center().distance(FixedVec2::tile_center(probe)) > Fixed::from_int(14)
+                    });
+                    if far {
+                        chosen = Some((t, probe));
+                        break;
+                    }
+                }
+            }
+            if chosen.is_some() {
+                break;
+            }
+        }
+        let (tower_tile, probe_tile) = chosen.expect("far unexplored spot for watch tower");
+
+        // Spawn an UNFINISHED Watch Tower foundation directly and run a turn to refresh fog
+        let bid = w.spawn_building(0, BuildingKind::WatchTower, tower_tile, false);
+        w.apply_turn(&[]);
+        assert_eq!(
+            w.fog.visibility_at(team0, probe_tile),
+            0,
+            "Unfinished Watch Tower foundation must NOT reveal fog around it"
+        );
+
+        // Complete the Watch Tower and run a turn -> full LOS must now reveal probe_tile!
+        let req = w.buildings[&bid].build_required;
+        w.buildings.get_mut(&bid).unwrap().build_progress = req;
+        w.apply_turn(&[]);
+        assert_eq!(
+            w.fog.visibility_at(team0, probe_tile),
+            2,
+            "Completed Watch Tower must immediately reveal its LOS circle"
+        );
+
+        // Also verify RenderUnit exposes combat stats (reload_ms, range_milli, speed_milli)
+        let snap = w.render_snapshot_for(Some(0));
+        let any_u = snap.units.first().expect("at least one unit in snapshot");
+        assert!(any_u.max_hp > 0 && any_u.reload_ms > 0 && any_u.speed_milli > 0);
     }
 }

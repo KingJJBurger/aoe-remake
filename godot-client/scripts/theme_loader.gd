@@ -979,8 +979,115 @@ func get_icon(icon_key: String) -> Texture2D:
 				var crop_sz := 200 if is_hd_icon else 50
 				var sub := raw_img.get_region(Rect2i(0, 0, mini(crop_sz, raw_img.get_width()), mini(crop_sz, raw_img.get_height())))
 				tex = ImageTexture.create_from_image(sub)
+	if tex == null and icon_key.begins_with("stat_"):
+		tex = _make_procedural_stat_icon(icon_key)
 	_icon_cache[ckey] = tex
 	return tex
+
+
+## Crisp 33x23 stat icons matching the original 1997 INTERFAC.DRS #50731 dark-framed style
+## for stats without a separate CD bitmap (HP, Tempo, Sichtweite) and as fallback for non-original themes.
+func _make_procedural_stat_icon(icon_key: String) -> ImageTexture:
+	var w := 33
+	var h := 23
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.05, 0.04, 0.03, 0.96))
+	var px_set := func(x: int, y: int, c: Color) -> void:
+		if x >= 0 and x < w and y >= 0 and y < h:
+			img.set_pixel(x, y, c)
+	var fill_r := func(x0: int, y0: int, x1: int, y1: int, c: Color) -> void:
+		for yy in range(maxi(0, y0), mini(h, y1)):
+			for xx in range(maxi(0, x0), mini(w, x1)):
+				img.set_pixel(xx, yy, c)
+	match icon_key:
+		"stat_hp":
+			# Vivid ruby heart icon (Lebenspunkte)
+			var red := Color(0.88, 0.16, 0.16, 1.0)
+			var hi := Color(1.0, 0.48, 0.44, 1.0)
+			var dk := Color(0.55, 0.06, 0.06, 1.0)
+			for yy in range(3, 20):
+				for xx in range(7, 26):
+					var nx := (float(xx) - 16.0) / 7.5
+					var ny := -(float(yy) - 11.5) / 7.2
+					var eq := pow(nx * nx + ny * ny - 0.82, 3.0) - nx * nx * ny * ny * ny * 1.15
+					if eq <= 0.0:
+						var col := hi if (nx < -0.15 and ny > 0.15) else (dk if (nx > 0.35 or ny < -0.35) else red)
+						px_set.call(xx, yy, col)
+		"stat_speed":
+			# Golden winged boot / swift chevrons (Bewegungstempo)
+			var gold := Color(0.95, 0.78, 0.24, 1.0)
+			var hi := Color(1.0, 0.94, 0.62, 1.0)
+			var br := Color(0.68, 0.46, 0.14, 1.0)
+			for off_x in [5, 13, 21]:
+				for dy in range(-6, 7):
+					var sx: int = off_x + (6 - absi(dy))
+					px_set.call(sx, 11 + dy, br)
+					px_set.call(sx + 1, 11 + dy, gold)
+					px_set.call(sx + 2, 11 + dy, hi if dy <= 0 else gold)
+					px_set.call(sx + 3, 11 + dy, br)
+		"stat_los":
+			# Crisp golden-iris eye icon (Sichtweite)
+			var rim := Color(0.86, 0.76, 0.56, 1.0)
+			var scl := Color(0.95, 0.93, 0.86, 1.0)
+			var iris := Color(0.24, 0.62, 0.92, 1.0)
+			var pup := Color(0.06, 0.08, 0.12, 1.0)
+			for yy in range(4, 19):
+				for xx in range(4, 29):
+					var dx := (float(xx) - 16.0) / 11.5
+					var dy := (float(yy) - 11.0) / 6.2
+					var d := dx * dx + dy * dy
+					if d <= 1.0 and absf(dy) <= (1.0 - absf(dx)) * 1.15:
+						var rd := sqrt((float(xx) - 16.0) * (float(xx) - 16.0) + (float(yy) - 11.0) * (float(yy) - 11.0))
+						if rd <= 2.2:
+							px_set.call(xx, yy, pup)
+						elif rd <= 4.6:
+							px_set.call(xx, yy, iris)
+						elif d >= 0.78:
+							px_set.call(xx, yy, rim)
+						else:
+							px_set.call(xx, yy, scl)
+		"stat_range":
+			# Red/white bullseye target with arrow (Reichweite fallback)
+			var wht := Color(0.94, 0.92, 0.88, 1.0)
+			var red := Color(0.86, 0.18, 0.16, 1.0)
+			for yy in range(3, 20):
+				for xx in range(6, 25):
+					var d := sqrt((float(xx) - 14.0) * (float(xx) - 14.0) + (float(yy) - 11.0) * (float(yy) - 11.0))
+					if d <= 2.5:
+						px_set.call(xx, yy, red)
+					elif d <= 5.0:
+						px_set.call(xx, yy, wht)
+					elif d <= 7.8:
+						px_set.call(xx, yy, red)
+			for i in range(11):
+				px_set.call(14 + i, 11 - i / 2, Color(0.82, 0.66, 0.34, 1.0))
+		"stat_attack":
+			# Silver sword fallback
+			fill_r.call(10, 10, 27, 13, Color(0.84, 0.88, 0.94, 1.0))
+			fill_r.call(8, 6, 10, 17, Color(0.86, 0.68, 0.24, 1.0))
+			fill_r.call(4, 10, 8, 13, Color(0.54, 0.34, 0.16, 1.0))
+		"stat_armor":
+			# Steel breastplate fallback
+			fill_r.call(10, 4, 23, 19, Color(0.72, 0.76, 0.82, 1.0))
+			fill_r.call(14, 4, 19, 7, Color(0.05, 0.04, 0.03, 1.0))
+		"stat_shield":
+			# Bronze shield fallback
+			for yy in range(3, 20):
+				for xx in range(8, 25):
+					var d := sqrt((float(xx) - 16.0) * (float(xx) - 16.0) + (float(yy) - 11.0) * (float(yy) - 11.0))
+					if d <= 8.0:
+						px_set.call(xx, yy, Color(0.82, 0.62, 0.26, 1.0) if d > 2.2 else Color(0.96, 0.84, 0.44, 1.0))
+		"stat_time":
+			# Hourglass fallback
+			var g := Color(0.88, 0.76, 0.42, 1.0)
+			fill_r.call(10, 3, 23, 5, g)
+			fill_r.call(10, 18, 23, 20, g)
+			for dy in range(1, 7):
+				fill_r.call(10 + dy, 4 + dy, 23 - dy, 5 + dy, Color(0.78, 0.72, 0.56, 1.0))
+				fill_r.call(10 + dy, 18 - dy, 23 - dy, 19 - dy, g)
+		_:
+			return null
+	return ImageTexture.create_from_image(img)
 
 
 ## Returns an Age- and Civilization-Culture-specific building icon (framed 64x64 preview in the player's architecture & color).

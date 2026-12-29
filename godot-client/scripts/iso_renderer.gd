@@ -448,6 +448,8 @@ func _sync_resource_spatial_cache() -> void:
 	if has_split:
 		_dynamic_resources.clear()
 		for r in dyn_arr:
+			if str(r.get("sprite", "")) == "ResourceFarmPlot":
+				continue
 			_dynamic_resources.append(r)
 		var sig: int = int(snapshot.get("static_res_sig", static_arr.size()))
 		if not _static_res_dirty and sig == _last_res_sig:
