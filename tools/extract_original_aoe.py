@@ -14,7 +14,6 @@ mechanics and writes a summary report to `docs/ORIGINAL_AOE_ANALYSIS.md`.
 from __future__ import annotations
 
 import json
-import os
 import re
 import struct
 import subprocess
@@ -25,12 +24,10 @@ from typing import Any
 
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parent.parent
-ISO_DIR = ROOT / "AOE"
-EXTRACT_DIR = ROOT / "assets" / "original" / "cd_extract"
-OUT_THEME = ROOT / "godot-client" / "assets" / "themes" / "original"
-OUT_AUDIO = OUT_THEME / "audio"
-OUT_VIDEO = ROOT / "godot-client" / "assets" / "video"
+if __package__:
+    from .aoe_extract import ROOT, ISO_DIR, EXTRACT_DIR, OUT_THEME, OUT_AUDIO, OUT_VIDEO
+else:
+    from aoe_extract import ROOT, ISO_DIR, EXTRACT_DIR, OUT_THEME, OUT_AUDIO, OUT_VIDEO
 
 
 # ---------------------------------------------------------------------------
