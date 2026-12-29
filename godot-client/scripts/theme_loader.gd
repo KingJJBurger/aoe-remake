@@ -2,6 +2,7 @@ class_name ThemeLoader
 extends RefCounted
 
 const ProceduralIconsScript := preload("res://scripts/theme/procedural_icons.gd")
+const OriginalManifestScript := preload("res://scripts/theme/original_manifest.gd")
 const UiThemeProviderScript = preload("res://scripts/ui_theme_provider.gd")
 
 ## Interchangeable ThemeLoader supporting live runtime switching:
@@ -128,154 +129,23 @@ func _init() -> void:
 
 
 func _detect_and_load_original_assets() -> void:
-	var candidates: Array[Dictionary] = []
-
-	# 1. Explicit CLI override: --original-assets=/path/to/original_assets
-	var all_args: PackedStringArray = OS.get_cmdline_user_args()
-	all_args.append_array(OS.get_cmdline_args())
-	for arg in all_args:
-		if arg.begins_with("--original-assets="):
-			var custom := arg.substr("--original-assets=".length()).strip_edges()
-			if not custom.is_empty():
-				candidates.append({"path": custom, "external": true})
-
-	# 2. External folder placed right next to the binary (Windows .exe / Linux .x86_64)
-	var exe_dir := OS.get_executable_path().get_base_dir()
-	if not exe_dir.is_empty() and not OS.has_feature("editor"):
-		candidates.append({"path": exe_dir.path_join("original_assets"), "external": true})
-		candidates.append({"path": exe_dir.path_join("assets/themes/original"), "external": true})
-
-	# 3. Current working directory (handy when launching from a folder or script)
-	var cwd_da := DirAccess.open(".")
-	if cwd_da != null:
-		var cwd := cwd_da.get_current_dir()
-		if not cwd.is_empty():
-			candidates.append({"path": cwd.path_join("original_assets"), "external": true})
-
-	# 4. Godot user data directory (Desktop user:// & Android internal app files)
-	var user_dir := OS.get_user_data_dir()
-	if not user_dir.is_empty():
-		candidates.append({"path": user_dir.path_join("original_assets"), "external": true})
-
-	# 5. Android USB-accessible app-specific external files directory (no root/permissions needed)
-	if OS.has_feature("android"):
-		candidates.append({"path": "/storage/emulated/0/Android/data/com.kingjjburger.aoeremake/files/original_assets", "external": true})
-		candidates.append({"path": "/sdcard/Android/data/com.kingjjburger.aoeremake/files/original_assets", "external": true})
-		var docs_dir := OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
-		if not docs_dir.is_empty():
-			candidates.append({"path": docs_dir.path_join("AoE-Original-Assets"), "external": true})
-
-	# 6. Embedded fallback (Godot Editor or legacy all-in-one dev build)
-	candidates.append({"path": "res://assets/themes/original", "external": false})
-
-	for cand in candidates:
-		var base: String = str(cand["path"]).rstrip("/")
-		if base.is_empty():
-			continue
-		var manifest_path := base + "/manifest.json"
-		if _try_load_manifest_exact(THEME_ORIGINAL, manifest_path):
-			original_assets_root = base + "/"
-			original_assets_is_external = bool(cand["external"])
-			has_original_assets = true
-			return
-
-	original_assets_root = ""
-	original_assets_is_external = false
-	has_original_assets = false
+	OriginalManifestScript._detect_and_load_original_assets(self)
 
 
 func _detect_and_load_original_hd_assets() -> void:
-	var candidates: PackedStringArray = []
-
-	var all_args: PackedStringArray = OS.get_cmdline_user_args()
-	all_args.append_array(OS.get_cmdline_args())
-	for arg in all_args:
-		if arg.begins_with("--original-hd-assets="):
-			var custom := arg.substr("--original-hd-assets=".length()).strip_edges()
-			if not custom.is_empty():
-				candidates.append(custom)
-
-	var exe_dir := OS.get_executable_path().get_base_dir()
-	if not exe_dir.is_empty() and not OS.has_feature("editor"):
-		candidates.append(exe_dir.path_join("original_assets_hd"))
-		candidates.append(exe_dir.path_join("assets/themes/original_hd"))
-
-	var cwd_da := DirAccess.open(".")
-	if cwd_da != null:
-		var cwd := cwd_da.get_current_dir()
-		if not cwd.is_empty():
-			candidates.append(cwd.path_join("original_assets_hd"))
-
-	var user_dir := OS.get_user_data_dir()
-	if not user_dir.is_empty():
-		candidates.append(user_dir.path_join("original_assets_hd"))
-
-	if not original_assets_root.is_empty():
-		var orig_parent := original_assets_root.rstrip("/").get_base_dir()
-		if not orig_parent.is_empty():
-			candidates.append(orig_parent.path_join("original_assets_hd"))
-			candidates.append(orig_parent.path_join("original_hd"))
-
-	if OS.has_feature("android"):
-		candidates.append("/storage/emulated/0/Android/data/com.kingjjburger.aoeremake/files/original_assets_hd")
-		candidates.append("/sdcard/Android/data/com.kingjjburger.aoeremake/files/original_assets_hd")
-		var docs_dir := OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
-		if not docs_dir.is_empty():
-			candidates.append(docs_dir.path_join("AoE-Original-Assets/original_assets_hd"))
-
-	candidates.append("res://assets/themes/original_hd")
-
-	const MARKERS: PackedStringArray = [
-		"hud_mid_hd_s0.png",
-		"hud_top_s0.png",
-		"manifest_hd.json",
-		"building_town_center_age0.png",
-		"sheet_unit_villager.png",
-	]
-	for raw in candidates:
-		var base := raw.rstrip("/")
-		if base.is_empty():
-			continue
-		for mk in MARKERS:
-			if FileAccess.file_exists(base + "/" + mk):
-				original_hd_assets_root = base + "/"
-				has_original_hd_assets = true
-				original_hd_scale = 4.0
-				var mhd_path := base + "/manifest_hd.json"
-				if FileAccess.file_exists(mhd_path):
-					var parsed = JSON.parse_string(FileAccess.get_file_as_string(mhd_path))
-					if parsed is Dictionary and parsed.has("scale"):
-						original_hd_scale = maxf(float(parsed["scale"]), 1.0)
-				return
-
-	original_hd_assets_root = ""
-	has_original_hd_assets = false
-	original_hd_scale = 4.0
+	OriginalManifestScript._detect_and_load_original_hd_assets(self)
 
 
 func _resolve_orig_file(rel_path: String) -> String:
-	if active_theme == THEME_ORIGINAL_HD and not original_hd_assets_root.is_empty():
-		var hd_p := original_hd_assets_root + rel_path
-		if FileAccess.file_exists(hd_p):
-			return hd_p
-	return original_assets_root + rel_path
+	return OriginalManifestScript._resolve_orig_file(self, rel_path)
 
 
 func _is_orig_dir(dir: String) -> bool:
-	return (not original_assets_root.is_empty() and dir == original_assets_root) or (not original_hd_assets_root.is_empty() and dir == original_hd_assets_root)
+	return OriginalManifestScript._is_orig_dir(self, dir)
 
 
 func _try_load_manifest_exact(theme_key: String, path: String) -> bool:
-	if not FileAccess.file_exists(path):
-		return false
-	var txt := FileAccess.get_file_as_string(path)
-	if txt.is_empty():
-		return false
-	var parsed = JSON.parse_string(txt)
-	if parsed is Dictionary and not parsed.is_empty():
-		_manifests[theme_key] = parsed
-		return true
-	return false
+	return OriginalManifestScript._try_load_manifest_exact(self, theme_key, path)
 
 
 func get_original_intro_video_path() -> String:
@@ -413,18 +283,7 @@ func original_assets_source_label() -> String:
 
 
 func _load_manifest(theme_key: String, res_path: String) -> void:
-	var txt := ""
-	if FileAccess.file_exists(res_path):
-		txt = FileAccess.get_file_as_string(res_path)
-	elif OS.has_feature("editor"):
-		var abs_path := ProjectSettings.globalize_path(res_path)
-		if FileAccess.file_exists(abs_path):
-			txt = FileAccess.get_file_as_string(abs_path)
-	if txt.is_empty():
-		return
-	var parsed = JSON.parse_string(txt)
-	if parsed is Dictionary:
-		_manifests[theme_key] = parsed
+	OriginalManifestScript._load_manifest(self, theme_key, res_path)
 
 
 func available_themes() -> Array[String]:
@@ -954,38 +813,8 @@ const BLDG_ICON_TO_SPRITE_ID := {
 	"bldg_dock": 216,
 }
 
-## Loads an authentic HUD icon (`res_wood`, `bldg_house`, `unit_villager`, `cmd_attack`, `trade_wood_gold`, etc.).
 func get_icon(icon_key: String) -> Texture2D:
-	if icon_key.is_empty():
-		return null
-	if icon_key.begins_with("trade_"):
-		var parts := icon_key.split("_")
-		if parts.size() >= 3:
-			return get_trade_icon(parts[1], parts[2])
-	var ckey := ("hd:" if is_original_hd() else "sd:") + icon_key
-	if _icon_cache.has(ckey):
-		return _icon_cache[ckey]
-	var tex: Texture2D = null
-	if has_original_assets and not original_assets_root.is_empty():
-		var is_hd_icon := false
-		if is_original_hd() and not original_hd_assets_root.is_empty():
-			var hd_p := original_hd_assets_root + "icons/%s.png" % icon_key
-			if FileAccess.file_exists(hd_p):
-				tex = _load_png_texture(hd_p)
-				is_hd_icon = tex != null
-		if tex == null:
-			tex = _load_png_texture(original_assets_root + "icons/%s.png" % icon_key)
-		# Guard against uncropped 800x600 INTERFAC.DRS #50729 tech icons (e.g. Small Wall, Siegecraft, Astrology)
-		if tex != null and icon_key.begins_with("tech_") and tex.get_width() >= 400 and tex.get_height() >= 300:
-			var raw_img := tex.get_image()
-			if raw_img != null and not raw_img.is_empty():
-				var crop_sz := 200 if is_hd_icon else 50
-				var sub := raw_img.get_region(Rect2i(0, 0, mini(crop_sz, raw_img.get_width()), mini(crop_sz, raw_img.get_height())))
-				tex = ImageTexture.create_from_image(sub)
-	if tex == null and icon_key.begins_with("stat_"):
-		tex = _make_procedural_stat_icon(icon_key)
-	_icon_cache[ckey] = tex
-	return tex
+	return OriginalManifestScript.get_icon(self, icon_key)
 
 
 func _make_procedural_stat_icon(icon_key: String) -> ImageTexture:
