@@ -4,6 +4,7 @@ extends RefCounted
 const ProceduralIconsScript := preload("res://scripts/theme/procedural_icons.gd")
 const OriginalManifestScript := preload("res://scripts/theme/original_manifest.gd")
 const AtlasesScript := preload("res://scripts/theme/atlases.gd")
+const SpriteSheetsScript := preload("res://scripts/theme/sprite_sheets.gd")
 const UiThemeProviderScript = preload("res://scripts/ui_theme_provider.gd")
 
 ## Interchangeable ThemeLoader supporting live runtime switching:
@@ -545,140 +546,32 @@ func _compose_trade_icon(from_res: String, to_res: String) -> ImageTexture:
 	return ProceduralIconsScript._compose_trade_icon(self, from_res, to_res)
 
 
-## Returns an animated sprite sheet descriptor for `sprite_id` (Original 1997 5-angle).
 func get_unit_sheet(sprite_id: int, tier: int = 0) -> Dictionary:
-	if not is_original() or not SPRITE_STEMS.has(sprite_id):
-		return {}
-	var stem: String = SPRITE_STEMS[sprite_id]
-	if tier > 0 and is_original():
-		var sheets: Dictionary = _manifests.get(THEME_ORIGINAL, {}).get("sheets", {})
-		for level in range(tier, 0, -1):
-			var upgraded := "%s_%d" % [stem, level]
-			if sheets.has(upgraded):
-				return _load_named_sheet(upgraded, sprite_id)
-	return _load_named_sheet(stem, sprite_id)
+	return SpriteSheetsScript.get_unit_sheet(self, sprite_id, tier)
 
 
-## Returns the authentic 1997 contextual Villager role sheet (bare-chested Default, Builder, Lumber, Miner, Forager, Hunter, Butcher, Farmer).
 func get_villager_sheet(role_name: String) -> Dictionary:
-	if not is_original():
-		return get_unit_sheet(100)
-	var stem := "unit_villager"
-	match role_name:
-		"Builder": stem = "unit_villager_builder"
-		"Lumberjack": stem = "unit_villager_lumber"
-		"Miner": stem = "unit_villager_miner"
-		"Forager": stem = "unit_villager_forager"
-		"Hunter": stem = "unit_villager_hunter"
-		"Butcher": stem = "unit_villager_butcher"
-		"Farmer": stem = "unit_villager_farmer"
-		_: stem = "unit_villager"
-	var s := _load_named_sheet(stem, 100)
-	if not s.is_empty():
-		return s
-	return _load_named_sheet("unit_villager", 100)
+	return SpriteSheetsScript.get_villager_sheet(self, role_name)
 
 
-## Returns the authentic 1997 Villager resource-carrying sheet (Wood logs, Gold ore, Stone blocks, Meat steak, Berry/Farm basket, Fish).
 func get_villager_carry_sheet(carry_kind: String, role_name: String) -> Dictionary:
-	if not is_original():
-		return get_unit_sheet(100)
-	var stem := "unit_villager_carry_food"
-	match carry_kind:
-		"Wood": stem = "unit_villager_carry_wood"
-		"Gold": stem = "unit_villager_carry_gold"
-		"Stone": stem = "unit_villager_carry_stone"
-		"Food":
-			if role_name == "Hunter" or role_name == "Butcher":
-				stem = "unit_villager_carry_meat"
-			elif role_name == "Fisher":
-				stem = "unit_villager_carry_fish"
-			else:
-				stem = "unit_villager_carry_food"
-		_: stem = "unit_villager"
-	var s := _load_named_sheet(stem, 100)
-	if not s.is_empty():
-		return s
-	return get_villager_sheet(role_name)
+	return SpriteSheetsScript.get_villager_carry_sheet(self, carry_kind, role_name)
 
 
-## Returns the animated 5-direction rolling Ancient Artifact sheet (`map_artifact` with player color, or `map_artifact_gaia` neutral).
 func get_artifact_sheet(is_owned: bool) -> Dictionary:
-	if not is_original():
-		return {}
-	var stem := "map_artifact" if is_owned else "map_artifact_gaia"
-	return _load_named_sheet(stem, 308)
+	return SpriteSheetsScript.get_artifact_sheet(self, is_owned)
 
 
-## Returns the animated 5-direction sheet for Gazelles (304) and Elephants (305) in Original 1997 mode.
 func get_wildlife_sheet(sprite_id: int) -> Dictionary:
-	if not is_original() or not SPRITE_STEMS.has(sprite_id):
-		return {}
-	return _load_named_sheet(SPRITE_STEMS[sprite_id], sprite_id)
+	return SpriteSheetsScript.get_wildlife_sheet(self, sprite_id)
 
 
-## Returns the authentic 1997 sprint/run sheet for chasing Lions (`SLP 528 r_lion`) and fleeing Gazelles (`SLP 480 gazleap`).
 func get_wildlife_run_sheet(sprite_id: int) -> Dictionary:
-	if not is_original() or not SPRITE_STEMS.has(sprite_id):
-		return {}
-	var run_stem := ""
-	if sprite_id == 309:
-		run_stem = "resource_lion_run"
-	elif sprite_id == 304:
-		run_stem = "resource_gazelle_run"
-	if run_stem.is_empty():
-		return {}
-	return _load_named_sheet(run_stem, sprite_id)
+	return SpriteSheetsScript.get_wildlife_run_sheet(self, sprite_id)
 
 
 func _load_named_sheet(stem: String, sprite_id: int) -> Dictionary:
-	var cache_key := "%s:%s" % [active_theme, stem]
-	if _sheet_cache.has(cache_key):
-		return _sheet_cache[cache_key]
-
-	var manifest_key := THEME_ORIGINAL if is_original() else active_theme
-	var manifest: Dictionary = _manifests.get(manifest_key, {})
-	var sheets: Dictionary = manifest.get("sheets", {})
-	var meta: Dictionary = sheets.get(stem, {})
-	var sheet_file: String = str(meta.get("file", "sheet_%s.png" % stem))
-	var full_path := _resolve_orig_file(sheet_file) if is_original() else ("res://assets/themes/0ad/" + sheet_file)
-	if is_original() and original_assets_root.is_empty():
-		_sheet_cache[cache_key] = {}
-		return {}
-	var tex := _load_png_texture_raw(full_path) if is_original() else _load_png_texture(full_path)
-	if tex == null:
-		_sheet_cache[cache_key] = {}
-		return {}
-
-	var cols: int = int(meta.get("cols", 4))
-	var rows: int = int(meta.get("rows", 4))
-	var angles: int = int(meta.get("angles", 1))
-	var fw: int = int(meta.get("frame_w", int(tex.get_width() / maxi(cols, 1))))
-	var fh: int = int(meta.get("frame_h", int(tex.get_height() / maxi(rows, 1))))
-	var is_hd_file := is_original() and not original_hd_assets_root.is_empty() and full_path.begins_with(original_hd_assets_root)
-	var src_scale: float = original_hd_scale if is_hd_file else 1.0
-	var scale := _original_sheet_scale(sprite_id) if is_original() else _sheet_display_scale(sprite_id)
-	var draw_size := Vector2(float(fw) * scale, float(fh) * scale)
-	var pivot := Vector2(draw_size.x * float(meta.get("pivot_x", 0.50)), draw_size.y * float(meta.get("pivot_y", 0.80)))
-	var entry := {
-		"texture": tex,
-		"state_frames": meta.get("state_frames", []),
-		"frame_ms": meta.get("frame_ms", []),
-		"replay_ms": meta.get("replay_ms", []),
-		"speed_mult": meta.get("speed_mult", []),
-		"rects": meta.get("rects", []),
-		"scale": scale,
-		"src_scale": src_scale,
-		"cols": cols,
-		"rows": rows,
-		"angles": angles,
-		"frame_w": fw,
-		"frame_h": fh,
-		"draw_size": draw_size,
-		"pivot": pivot,
-	}
-	_sheet_cache[cache_key] = entry
-	return entry
+	return SpriteSheetsScript._load_named_sheet(self, stem, sprite_id)
 
 
 ## Maps any of the 16 CivilizationId names to one of the 4 authentic 1997 architecture sets!
@@ -694,259 +587,44 @@ static func civ_arch_style(civ_name: String) -> String:
 			return "greek"
 
 
-## Returns a Civ- & Age-specific building texture (`arch/<style>/<stem>_age2|3.png` or `<stem>_age0..3.png`)!
 func get_building_texture(bridge: AoeGameBridge, sprite_id: int, owner_age: int, color_rgb: Array, owner_civ: String = "") -> Dictionary:
-	var age_clamped := clampi(owner_age, 0, 3)
-	if active_theme != THEME_PIXEL_CLASSIC and SPRITE_STEMS.has(sprite_id):
-		var style := civ_arch_style(owner_civ) if not owner_civ.is_empty() else "greek"
-		var stem: String = str(SPRITE_STEMS[sprite_id])
-		# Authentic 1997 4-Architecture sets (Egyptian, Greek, Asian, Babylonian) in Bronze/Iron Age
-		# and for Bronze/Iron-specific structures (Range, Stable, Temple, Academy, Siege, GovCenter, Wonder).
-		# Note: Watch Tower (207) uses universal watch (Tool) -> sentry (Bronze) -> civ-specific Guard/Ballista Tower (Iron)!
-		var use_arch := is_original() and not original_assets_root.is_empty() and (
-			(sprite_id == 207 and age_clamped >= 3)
-			or (sprite_id != 207 and (age_clamped >= 2 or sprite_id in [205, 206, 211, 212, 213, 214, 215]))
-		)
-		if use_arch:
-			var arch_age := 3 if age_clamped >= 3 else 2
-			var akey := "%s:arch:%s:%d:a%d" % [active_theme, style, sprite_id, arch_age]
-			if _sprite_cache.has(akey):
-				return _sprite_cache[akey]
-			var arch_rel := "arch/%s/%s_age%d.png" % [style, stem, arch_age]
-			var arch_path := _resolve_orig_file(arch_rel)
-			var atex := _load_png_texture_raw(arch_path)
-			if atex != null:
-				var orig_m: Dictionary = _manifests.get(THEME_ORIGINAL, {})
-				var ameta: Dictionary = orig_m.get("arch_buildings", {}).get(style, {}).get(stem, {}).get(str(arch_age), {})
-				var is_hd_file := not original_hd_assets_root.is_empty() and arch_path.begins_with(original_hd_assets_root)
-				var sz := Vector2(float(ameta["w"]), float(ameta["h"])) if (ameta.has("w") and ameta.has("h")) else (atex.get_size() / (4.0 if is_hd_file else 1.0))
-				var px := float(ameta.get("pivot_x", 0.5))
-				var py := float(ameta.get("pivot_y", _pivot_y(sprite_id)))
-				var aentry := {
-					"texture": atex,
-					"draw_size": sz,
-					"pivot": Vector2(sz.x * px, sz.y * py),
-				}
-				_sprite_cache[akey] = aentry
-				return aentry
-		var key := "%s:b:%d:a%d" % [active_theme, sprite_id, age_clamped]
-		if _sprite_cache.has(key):
-			return _sprite_cache[key]
-		var age_fname := "%s_age%d.png" % [stem, age_clamped]
-		for dir in _theme_dirs():
-			var tex := _load_png_texture_raw(dir + age_fname) if (is_original() and _is_orig_dir(dir)) else _load_png_texture(dir + age_fname)
-			if tex != null:
-				var entry := _make_static_entry(tex, sprite_id, dir, stem, age_clamped)
-				_sprite_cache[key] = entry
-				return entry
-			if not is_original_hd():
-				break
-	return get_sprite_texture(bridge, sprite_id, color_rgb)
+	return SpriteSheetsScript.get_building_texture(self, bridge, sprite_id, owner_age, color_rgb, owner_civ)
 
 
-## Returns the authentic 1997 Watch Tower progression sprite for `tower_tier`:
-## 0 = Watch Tower (Beobachtungsturm, SLP 688), 1 = Sentry Tower (Abwehrturm, SLP 593),
-## 2/3 = Civ-specific Guard Tower / Ballista Tower (Egyptian 31, Greek 75, Asian 119, Babylonian 175).
 func get_tower_texture(bridge: AoeGameBridge, tower_tier: int, color_rgb: Array, civ_name: String) -> Dictionary:
-	var age_for_tier := 3 if tower_tier >= 2 else (2 if tower_tier == 1 else 1)
-	return get_building_texture(bridge, 207, age_for_tier, color_rgb, civ_name)
+	return SpriteSheetsScript.get_tower_texture(self, bridge, tower_tier, color_rgb, civ_name)
 
 
-## Returns the connected 1997 Stone Wall sprite for `variant`:
-## 0 = SW-NE straight (Y-axis neighbors), 1 = NW-SE straight (X-axis neighbors), 2 = Corner / Pillar / Junction.
 func get_wall_texture(bridge: AoeGameBridge, wall_age_idx: int, color_rgb: Array, civ_name: String, variant: int) -> Dictionary:
-	var age_clamped := clampi(wall_age_idx, 0, 3)
-	var v_idx := clampi(variant, 0, 2)
-	if is_original() and not original_assets_root.is_empty():
-		var style := civ_arch_style(civ_name)
-		var orig_m: Dictionary = _manifests.get(THEME_ORIGINAL, {})
-		var wv: Dictionary = orig_m.get("wall_variants", {})
-		if age_clamped >= 2:
-			var arch_age := 3 if age_clamped >= 3 else 2
-			var akey := "%s:wall:arch:%s:a%d:f%d" % [active_theme, style, arch_age, v_idx]
-			if _sprite_cache.has(akey):
-				return _sprite_cache[akey]
-			var arch_rel := "arch/%s/building_stone_wall_age%d_f%d.png" % [style, arch_age, v_idx]
-			var arch_path := _resolve_orig_file(arch_rel)
-			var atex := _load_png_texture_raw(arch_path)
-			if atex != null:
-				var ameta: Dictionary = wv.get("arch", {}).get(style, {}).get(str(arch_age), {}).get(str(v_idx), {})
-				var is_hd_file := not original_hd_assets_root.is_empty() and arch_path.begins_with(original_hd_assets_root)
-				var sz := Vector2(float(ameta["w"]), float(ameta["h"])) if (ameta.has("w") and ameta.has("h")) else (atex.get_size() / (4.0 if is_hd_file else 1.0))
-				var px := float(ameta.get("pivot_x", 0.5))
-				var py := float(ameta.get("pivot_y", 0.78))
-				var aentry := {"texture": atex, "draw_size": sz, "pivot": Vector2(sz.x * px, sz.y * py)}
-				_sprite_cache[akey] = aentry
-				return aentry
-		var gkey := "%s:wall:age:a%d:f%d" % [active_theme, age_clamped, v_idx]
-		if _sprite_cache.has(gkey):
-			return _sprite_cache[gkey]
-		var age_rel := "building_stone_wall_age%d_f%d.png" % [age_clamped, v_idx]
-		var age_path := _resolve_orig_file(age_rel)
-		var gtex := _load_png_texture_raw(age_path)
-		if gtex != null:
-			var gmeta: Dictionary = wv.get("age", {}).get(str(age_clamped), {}).get(str(v_idx), {})
-			var is_hd_file := not original_hd_assets_root.is_empty() and age_path.begins_with(original_hd_assets_root)
-			var gsz := Vector2(float(gmeta["w"]), float(gmeta["h"])) if (gmeta.has("w") and gmeta.has("h")) else (gtex.get_size() / (4.0 if is_hd_file else 1.0))
-			var gpx := float(gmeta.get("pivot_x", 0.5))
-			var gpy := float(gmeta.get("pivot_y", 0.78))
-			var gentry := {"texture": gtex, "draw_size": gsz, "pivot": Vector2(gsz.x * gpx, gsz.y * gpy)}
-			_sprite_cache[gkey] = gentry
-			return gentry
-	return get_building_texture(bridge, 210, age_clamped, color_rgb, civ_name)
+	return SpriteSheetsScript.get_wall_texture(self, bridge, wall_age_idx, color_rgb, civ_name, variant)
 
 
 func get_sprite_texture(bridge: AoeGameBridge, sprite_id: int, color_rgb: Array) -> Dictionary:
-	if active_theme != THEME_PIXEL_CLASSIC and SPRITE_STEMS.has(sprite_id):
-		var key := "%s:%d" % [active_theme, sprite_id]
-		if _sprite_cache.has(key):
-			return _sprite_cache[key]
-		var stem := str(SPRITE_STEMS[sprite_id])
-		var fname := "%s.png" % stem
-		for dir in _theme_dirs():
-			var tex := _load_png_texture_raw(dir + fname) if (is_original() and _is_orig_dir(dir)) else _load_png_texture(dir + fname)
-			if tex != null:
-				var entry := _make_static_entry(tex, sprite_id, dir, stem, -1)
-				_sprite_cache[key] = entry
-				return entry
-
-	var r: int = int(color_rgb[0]) if color_rgb.size() >= 3 else 200
-	var g: int = int(color_rgb[1]) if color_rgb.size() >= 3 else 200
-	var b: int = int(color_rgb[2]) if color_rgb.size() >= 3 else 200
-	var pkey := "px:%d:%d,%d,%d" % [sprite_id, r, g, b]
-	if _sprite_cache.has(pkey):
-		return _sprite_cache[pkey]
-	var data: Dictionary = bridge.get_sprite_surface(sprite_id, r, g, b)
-	var entry := _dict_to_texture_entry(data)
-	_sprite_cache[pkey] = entry
-	return entry
+	return SpriteSheetsScript.get_sprite_texture(self, bridge, sprite_id, color_rgb)
 
 
 func _make_static_entry(tex: Texture2D, sprite_id: int, dir: String, stem: String, age_idx: int) -> Dictionary:
-	var sz := tex.get_size()
-	if _is_orig_dir(dir):
-		# Authentic 1997 Genie SLP native 1x logical proportions + exact SLP hotspot pivot (works identically for 1x & 4x HD textures!)
-		var scale := 1.0
-		if sprite_id == 209 or sprite_id == 307:
-			scale = 0.92
-		elif sprite_id >= 117 and sprite_id <= 121:
-			scale = 1.08
-		var px := 0.5
-		var py := _pivot_y(sprite_id)
-		var orig_m: Dictionary = _manifests.get(THEME_ORIGINAL, {})
-		var meta: Dictionary = {}
-		if age_idx >= 0:
-			var ab: Dictionary = orig_m.get("age_buildings", {}).get(stem, {})
-			meta = ab.get(str(age_idx), {})
-		if meta.is_empty():
-			meta = orig_m.get("sprites", {}).get(stem, {})
-		var is_hd_dir := not original_hd_assets_root.is_empty() and dir == original_hd_assets_root
-		var logical_sz := sz
-		if meta.has("w") and meta.has("h"):
-			logical_sz = Vector2(float(meta["w"]), float(meta["h"]))
-		elif is_hd_dir:
-			logical_sz = sz / 4.0
-		if not meta.is_empty():
-			px = float(meta.get("pivot_x", 0.5))
-			py = float(meta.get("pivot_y", py))
-		var draw_size := logical_sz * scale
-		return {
-			"texture": tex,
-			"draw_size": draw_size,
-			"pivot": Vector2(draw_size.x * px, draw_size.y * py),
-		}
-
-	# HQ / 0 A.D. normalized scaling so Nano Banana 1024px or 256px renders fit neatly on isometric tiles
-	var target_h := _target_display_height(sprite_id)
-	var scale := target_h / maxf(sz.y, 1.0) if sz.y > 260.0 else _display_scale(sprite_id)
-	var draw_size := sz * scale
-	var pivot := Vector2(draw_size.x * 0.5, draw_size.y * _pivot_y(sprite_id))
-	return {
-		"texture": tex,
-		"draw_size": draw_size,
-		"pivot": pivot,
-	}
+	return SpriteSheetsScript._make_static_entry(self, tex, sprite_id, dir, stem, age_idx)
 
 
 func _target_display_height(sprite_id: int) -> float:
-	if sprite_id == 215: return 195.0  # Wonder (4x4)
-	if sprite_id == 200: return 155.0  # Town Center (3x3)
-	if sprite_id == 209 or sprite_id == 307: return 88.0  # Farm
-	if sprite_id == 210: return 74.0   # Stone Wall
-	if sprite_id == 201: return 105.0  # House (2x2)
-	if sprite_id == 207: return 120.0  # Watch Tower
-	if sprite_id >= 200 and sprite_id < 300: return 140.0  # 3x3 Buildings
-	if sprite_id >= 117 and sprite_id <= 121: return 92.0  # Naval Ships
-	if sprite_id == 116 or sprite_id == 122: return 92.0   # Elephant / BigDaddy
-	if sprite_id >= 100 and sprite_id < 200: return 64.0   # Infantry / Cavalry / Cheat troopers
-	return 76.0
+	return SpriteSheetsScript._target_display_height(sprite_id)
 
 
 func _original_sheet_scale(sprite_id: int) -> float:
-	match sprite_id:
-		117, 118, 119, 120, 121: return 1.04  # Naval ships
-		122: return 1.12  # BigDaddy sports car!
-		123, 124: return 1.20  # Photon Man / Nuke Trooper
-		116, 305: return 1.08  # War Elephant & Wild Elephant
-		304, 309, 313: return 1.06  # Wild Gazelle, Lion & Crocodile
-		_: return 1.14
+	return SpriteSheetsScript._original_sheet_scale(sprite_id)
 
 
 func _sheet_display_scale(sprite_id: int) -> float:
-	match sprite_id:
-		116: return 0.62
-		110, 111: return 0.56
-		113, 114: return 0.58
-		104, 106, 115: return 0.56
-		_: return 0.54
+	return SpriteSheetsScript._sheet_display_scale(sprite_id)
 
 
 func _display_scale(sprite_id: int) -> float:
-	if sprite_id >= 117 and sprite_id <= 121:
-		return 0.62
-	if sprite_id == 116 or sprite_id == 122:
-		return 0.72
-	if sprite_id == 110 or sprite_id == 111 or sprite_id == 113 or sprite_id == 114:
-		return 0.68
-	if sprite_id >= 100 and sprite_id < 200:
-		return 0.56
-	if sprite_id == 209 or sprite_id == 307:
-		return 0.85
-	if sprite_id == 210:
-		return 0.78
-	if sprite_id == 215:
-		return 0.94
-	if sprite_id == 200:
-		return 0.78
-	if sprite_id == 216:
-		return 0.76
-	if sprite_id == 201:
-		return 0.74
-	if sprite_id == 207:
-		return 0.72
-	if sprite_id >= 200 and sprite_id < 300:
-		return 0.76
-	if sprite_id == 301:
-		return 0.66
-	if sprite_id == 305:
-		return 0.68
-	if sprite_id == 304 or sprite_id == 306 or sprite_id == 308 or sprite_id == 309:
-		return 0.64
-	return 0.62
+	return SpriteSheetsScript._display_scale(sprite_id)
 
 
 func _pivot_y(sprite_id: int) -> float:
-	if sprite_id == 209 or sprite_id == 307:
-		return 0.54
-	if sprite_id >= 117 and sprite_id <= 121:
-		return 0.72
-	if sprite_id >= 100 and sprite_id < 200:
-		return 0.88
-	if sprite_id == 207 or sprite_id == 210:
-		return 0.82
-	if sprite_id >= 200 and sprite_id < 300:
-		return 0.70
-	return 0.76
+	return SpriteSheetsScript._pivot_y(sprite_id)
 
 
 func _load_png_image(path: String) -> Image:
