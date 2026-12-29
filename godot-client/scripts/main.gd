@@ -25,6 +25,7 @@ const HudControllerScript := preload("res://scripts/ui/hud_controller.gd")
 const MobileHudControllerScript := preload("res://scripts/ui/mobile_hud_controller.gd")
 const InputControllerScript := preload("res://scripts/input_controller.gd")
 const ActionPanelScript := preload("res://scripts/ui/action_panel.gd")
+const TooltipControllerScript := preload("res://scripts/ui/tooltip_controller.gd")
 
 var assets_importer := AssetsImporterPanelScript.new(self)
 var password_dialog := PasswordPanelScript.new(self)
@@ -43,6 +44,7 @@ var hud := HudControllerScript.new(self)
 var mobile_hud := MobileHudControllerScript.new(self)
 var controls := InputControllerScript.new(self)
 var action_panel := ActionPanelScript.new(self)
+var tooltips := TooltipControllerScript.new(self)
 
 @onready var bridge: AoeGameBridge = $AoeGameBridge
 @onready var camera: CameraController = $Camera2D
@@ -365,7 +367,7 @@ func _ready() -> void:
 	assets_importer._build_assets_import_panel()
 	hud._build_pause_overlay()
 	hud._build_score_overlay()
-	hud._ensure_hover_rich_label()
+	tooltips._ensure_hover_rich_label()
 
 	# Keep mp_panel, pwd_panel & assets import above _menu_layer + _modal_scrim
 	_all_modals.append(mp_panel)
@@ -762,7 +764,7 @@ func _process(delta: float) -> void:
 			elif not _latest_snapshot.is_empty():
 				minimap.update_minimap(_latest_snapshot, renderer.fog_grid, delta)
 			controls._update_build_ghost_hover()
-			hud._update_hover_tooltip()
+			tooltips._update_hover_tooltip()
 			controls._update_dynamic_cursor()
 			hud._update_score_overlay()
 			if _is_touch_ui:
@@ -934,7 +936,7 @@ func _any_modal_open() -> bool:
 
 
 func _update_hover_tooltip() -> void:
-	hud._update_hover_tooltip()
+	tooltips._update_hover_tooltip()
 
 
 func _input(event: InputEvent) -> void:

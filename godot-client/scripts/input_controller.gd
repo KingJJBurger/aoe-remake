@@ -628,7 +628,7 @@ func _process_touch_timers() -> void:
 					if app.renderer.selected_unit_ids.is_empty() and app.renderer.selected_building_id >= 0:
 						app.mobile_hud._show_touch_toast("Sammelpunkt gesetzt!")
 				else:
-					var tip = app.hud._describe_entity_at(world_pos, true)
+					var tip = app.tooltips._describe_entity_at(world_pos, true)
 					if not tip.is_empty():
 						app.mobile_hud._show_touch_toast(tip)
 
@@ -872,7 +872,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 		app.action_panel._rebuild_action_panel(true)
 		return
 
-	var info = app.hud._describe_entity_at(world_pos, true)
+	var info = app.tooltips._describe_entity_at(world_pos, true)
 	if not info.is_empty():
 		app.mobile_hud._show_touch_toast(info)
 

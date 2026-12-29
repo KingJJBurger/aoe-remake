@@ -527,7 +527,7 @@ func _production_detail(row: Dictionary) -> String:
 			choices.append(("✓ " if row.built.has(kind) else "") + _building_german_name(str(kind)))
 		lines.append(" · ".join(choices))
 	elif row.has("unit") and row.has("hp"):
-		lines.append_array(app.hud._format_unit_stat_lines(
+		lines.append_array(app.tooltips._format_unit_stat_lines(
 			str(int(row.get("hp", 0))),
 			int(row.get("attack", 0)),
 			int(row.get("armor", 0)),
@@ -672,7 +672,7 @@ func _add_production_button(bid: int, row: Dictionary) -> void:
 		btn.add_theme_constant_override("icon_max_width", int(round(28.0 * app._effective_hud_zoom())))
 		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn.resized.connect(_fit_touch_action.bind(btn))
-		_bind_action_help(btn, app.hud._strip_stat_tags(_production_tip(row)))
+		_bind_action_help(btn, app.tooltips._strip_stat_tags(_production_tip(row)))
 	elif btn.icon == null:
 		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -707,7 +707,7 @@ func _add_production_button(bid: int, row: Dictionary) -> void:
 		if running_here:
 			app.bridge.issue_cancel_research(bid)
 		elif not ready:
-			app.hud._show_toast(app.hud._strip_stat_tags(_production_tip(row)))
+			app.hud._show_toast(app.tooltips._strip_stat_tags(_production_tip(row)))
 			app.audio_mgr.play_sfx("UiError")
 			return
 		elif row.has("unit"):
