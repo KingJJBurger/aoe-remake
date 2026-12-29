@@ -1076,7 +1076,7 @@ func _handle_net_event_json(raw: String) -> void:
 		_mp_local_stats = "(S:%d / N:%d)" % [int(prof.get("wins", 0)), int(prof.get("losses", 0))]
 		_mp_in_lobby = false
 		app.status_label.text = "Erfolgreich angemeldet als %s!" % _mp_local_username
-		app._migrate_offline_stats_if_needed(_mp_local_username)
+		app.profile_store._migrate_offline_stats_if_needed(_mp_local_username)
 		_refresh_mp_view_visibility()
 		app.bridge.request_lobbies()
 		if _mp_must_change_pwd:

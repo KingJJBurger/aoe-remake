@@ -27,6 +27,7 @@ const InputControllerScript := preload("res://scripts/input_controller.gd")
 const ActionPanelScript := preload("res://scripts/ui/action_panel.gd")
 const TooltipControllerScript := preload("res://scripts/ui/tooltip_controller.gd")
 const ThemeControllerScript := preload("res://scripts/ui/theme_controller.gd")
+const OfflineProfileScript := preload("res://scripts/ui/offline_profile.gd")
 
 var assets_importer := AssetsImporterPanelScript.new(self)
 var password_dialog := PasswordPanelScript.new(self)
@@ -47,6 +48,7 @@ var controls := InputControllerScript.new(self)
 var action_panel := ActionPanelScript.new(self)
 var tooltips := TooltipControllerScript.new(self)
 var theme_ui := ThemeControllerScript.new(self)
+var profile_store := OfflineProfileScript.new(self)
 
 @onready var bridge: AoeGameBridge = $AoeGameBridge
 @onready var camera: CameraController = $Camera2D
@@ -136,8 +138,6 @@ var _window_focused: bool = true
 var _modal_scrim: ColorRect
 var _ambient_sound_timer: float = 4.0
 var _playtime_accum: float = 0.0
-var _offline_playtime_accum: float = 0.0
-var _offline_profile: Dictionary = {}
 var _setup_panel: PanelContainer:
 	get: return setup_dialog._setup_panel
 var _setup_opts: Dictionary:
@@ -195,7 +195,6 @@ const SFX_MODES := [
 ]
 const ENC_KEY := "aoe-remake-local-v050-keystore"
 const CREDS_ENC_PATH := "user://credentials.enc"
-const OFFLINE_ENC_PATH := "user://offline_profile.enc"
 const SAVES_DIR := "user://saves"
 const APP_VERSION := "0.6.5"
 const TAUNT_TEXTS := {
@@ -316,7 +315,7 @@ func _ready() -> void:
 			"0ad": theme_loader.set_theme(ThemeLoader.THEME_HQ)
 			"hq", "enhanced": theme_loader.set_theme(ThemeLoader.THEME_HQ)
 			"pixel": theme_loader.set_theme(ThemeLoader.THEME_PIXEL_CLASSIC)
-	_load_offline_profile()
+	profile_store._load_offline_profile()
 	ui_theme_provider.sync_from(theme_loader, settings._colorblind_mode)
 	theme_btn.text = hud._compact_theme_btn_label()
 	audio_mgr.set_original_assets_root(theme_loader.original_assets_root)
@@ -673,12 +672,12 @@ func _process(delta: float) -> void:
 				_playtime_accum -= float(secs)
 				bridge.report_playtime(secs)
 		elif not bridge.is_multiplayer_active():
-			_offline_playtime_accum += delta
-			if _offline_playtime_accum >= 30.0:
-				var osecs := int(floor(_offline_playtime_accum))
-				_offline_playtime_accum -= float(osecs)
-				_offline_profile["playtime_secs"] = int(_offline_profile.get("playtime_secs", 0)) + osecs
-				_save_offline_profile()
+			profile_store._offline_playtime_accum += delta
+			if profile_store._offline_playtime_accum >= 30.0:
+				var osecs := int(floor(profile_store._offline_playtime_accum))
+				profile_store._offline_playtime_accum -= float(osecs)
+				profile_store._offline_profile["playtime_secs"] = int(profile_store._offline_profile.get("playtime_secs", 0)) + osecs
+				profile_store._save_offline_profile()
 
 	# Periodically refresh Diplomacy panel while open so stance updates reflect immediately
 	if diplomacy._diplo_panel != null and diplomacy._diplo_panel.visible:
@@ -757,7 +756,7 @@ func _process(delta: float) -> void:
 							var lp := _local_player_dict()
 							if not lp.is_empty():
 								won_sp = (int(snap.get("winner_team", -1)) == int(lp.get("team", -2))) and not bool(lp.get("defeated", false))
-							_record_offline_match(won_sp)
+							profile_store._record_offline_match(won_sp)
 						results._open_summary_panel()
 					if not bridge.is_replay_active():
 						results._sync_postgame_ui()
@@ -1030,63 +1029,6 @@ func _is_match_ended() -> bool:
 
 func _on_tech_tree_pressed() -> void:
 	tech_tree._on_tech_tree_pressed()
-
-func _load_offline_profile() -> void:
-	_offline_profile = {"playtime_secs": 0, "matches_played": 0, "wins": 0, "losses": 0, "resources": 0, "kills": 0, "migrated_accounts": []}
-	if not FileAccess.file_exists(OFFLINE_ENC_PATH):
-		return
-	var f := FileAccess.open_encrypted_with_pass(OFFLINE_ENC_PATH, FileAccess.READ, ENC_KEY)
-	if f == null:
-		return
-	var parsed = JSON.parse_string(f.get_as_text())
-	if parsed is Dictionary:
-		for k in parsed:
-			_offline_profile[k] = parsed[k]
-
-
-func _save_offline_profile() -> void:
-	var f := FileAccess.open_encrypted_with_pass(OFFLINE_ENC_PATH, FileAccess.WRITE, ENC_KEY)
-	if f == null:
-		return
-	f.store_string(JSON.stringify(_offline_profile))
-
-
-func _record_offline_match(won: bool) -> void:
-	_offline_profile["matches_played"] = int(_offline_profile.get("matches_played", 0)) + 1
-	if won:
-		_offline_profile["wins"] = int(_offline_profile.get("wins", 0)) + 1
-	else:
-		_offline_profile["losses"] = int(_offline_profile.get("losses", 0)) + 1
-	var lp := _local_player_dict()
-	_offline_profile["resources"] = int(_offline_profile.get("resources", 0)) + int(lp.get("food_gathered", 0)) + int(lp.get("wood_gathered", 0)) + int(lp.get("gold_gathered", 0)) + int(lp.get("stone_gathered", 0))
-	_save_offline_profile()
-
-
-func _migrate_offline_stats_if_needed(username: String) -> void:
-	var migrated: Array = _offline_profile.get("migrated_accounts", [])
-	if migrated.has(username):
-		return
-	var pt := int(_offline_profile.get("playtime_secs", 0))
-	var mp := int(_offline_profile.get("matches_played", 0))
-	if pt == 0 and mp == 0:
-		return
-	var payload := {
-		"migration_id": "offline-%s-%d" % [username, mp + pt],
-		"offline_playtime_secs": pt,
-		"offline_matches": mp,
-		"offline_wins": int(_offline_profile.get("wins", 0)),
-		"offline_resources": int(_offline_profile.get("resources", 0)),
-		"offline_kills": int(_offline_profile.get("kills", 0)),
-	}
-	if bridge.sync_offline_stats_json(JSON.stringify(payload)):
-		migrated.append(username)
-		_offline_profile["migrated_accounts"] = migrated
-		_save_offline_profile()
-
-
-# ---------------------------------------------------------------------------
-# In-App Original 1997 Assets (.zip) Importer (Android & Desktop BYOA)
-# ---------------------------------------------------------------------------
 
 func _app_version() -> String:
 	if bridge != null and bridge.has_method("get_app_version"):

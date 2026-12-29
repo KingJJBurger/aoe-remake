@@ -91,10 +91,10 @@ func _open_history_panel() -> void:
 	if _history_panel == null:
 		return
 	app._close_all_modals()
-	var pt := int(app._offline_profile.get("playtime_secs", 0))
+	var pt := int(app.profile_store._offline_profile.get("playtime_secs", 0))
 	_history_offline_lbl.text = "Offline-Profil: %d Spiele (%d Siege) | Spielzeit: %d min" % [
-		int(app._offline_profile.get("matches_played", 0)),
-		int(app._offline_profile.get("wins", 0)),
+		int(app.profile_store._offline_profile.get("matches_played", 0)),
+		int(app.profile_store._offline_profile.get("wins", 0)),
 		pt / 60,
 	]
 	if app.lobby_ui._mp_connected and app.lobby_ui._mp_local_user_id >= 0:
