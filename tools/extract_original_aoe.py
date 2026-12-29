@@ -18,7 +18,6 @@ import re
 import struct
 import subprocess
 import sys
-import zlib
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +39,7 @@ if __package__:
         tint_image,
         save_single_slp,
     )
+    from .aoe_extract.dat import read_animation_timings
 else:
     from aoe_extract import ROOT, ISO_DIR, EXTRACT_DIR, OUT_THEME, OUT_AUDIO, OUT_VIDEO
     from aoe_extract.drs import DrsArchive
@@ -56,29 +56,7 @@ else:
         tint_image,
         save_single_slp,
     )
-
-
-def read_animation_timings() -> dict[int, tuple[int, int, int, int, float]]:
-    """Classic DAT graphics: SLP -> frames, stored directions, frame_ms, replay_ms, speed_multiplier (F61)."""
-    raw = zlib.decompress((EXTRACT_DIR / "GAME/DATA/EMPIRES.DAT").read_bytes(), -15)
-    records = {}
-    for match in re.finditer(rb"(?=[A-Za-z0-9][A-Za-z0-9_ +\-]*\x00)", raw[:91500]):
-        start = match.start()
-        if raw[start+20] or raw[start+33]:
-            continue
-        slp = struct.unpack_from("<i", raw, start+34)[0]
-        n, angles, spd_mult, seconds, pause = struct.unpack_from("<hhfff", raw, start+57)
-        if 200 <= slp <= 725 and 0 < n <= 100 and angles in (1, 8, 16):
-            records[slp] = (
-                n,
-                angles // 2 + 1,
-                round(1000 * seconds),
-                round(1000 * pause),
-                round(float(spd_mult), 3),
-            )
-    if records.get(657)[:4] != (15, 5, 70, 0):
-        raise ValueError("Unrecognized EMPIRES.DAT graphics table")
-    return records
+    from aoe_extract.dat import read_animation_timings
 
 
 def build_unit_sheet(
