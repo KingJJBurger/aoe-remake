@@ -12468,6 +12468,10 @@ func _on_github_release_checked(result: int, code: int, _hdrs: PackedStringArray
 			_update_status_lbl.text = "✓ Neues Update verfügbar: %s (aktuell: v%s)!" % [_latest_release_tag, local_ver]
 		if _update_dl_btn != null:
 			_update_dl_btn.visible = not _latest_asset_url.is_empty()
+			if OS.has_feature("android"):
+				_update_dl_btn.text = "⬇ APK im Browser laden (%s)" % _latest_release_tag
+			else:
+				_update_dl_btn.text = "⬇ Update %s herunterladen" % _latest_release_tag
 		if _menu_update_btn != null:
 			_menu_update_btn.text = "⬇ Update %s verfügbar" % _latest_release_tag
 			_menu_update_btn.visible = true
@@ -12476,11 +12480,31 @@ func _on_github_release_checked(result: int, code: int, _hdrs: PackedStringArray
 			_update_status_lbl.text = "✓ Du spielst bereits die neueste Version (v%s, GitHub: %s)." % [local_ver, _latest_release_tag]
 		if _update_dl_btn != null:
 			_update_dl_btn.visible = not _latest_asset_url.is_empty()
-			_update_dl_btn.text = "⬇ %s erneut laden" % _latest_release_tag
+			if OS.has_feature("android"):
+				_update_dl_btn.text = "⬇ %s APK im Browser laden" % _latest_release_tag
+			else:
+				_update_dl_btn.text = "⬇ %s erneut laden" % _latest_release_tag
 
 
 func _start_github_update_download() -> void:
 	if _latest_asset_url.is_empty() or _update_downloading:
+		return
+	# On Android, app-private user://updates/ cannot be opened directly by the system package
+	# installer without a FileProvider + REQUEST_INSTALL_PACKAGES permission. Opening the direct
+	# GitHub APK download URL in the system browser downloads into public Downloads/ so the user
+	# can tap the download notification to install/update in-place!
+	if OS.has_feature("android"):
+		var target_url := _latest_asset_url if not _latest_asset_url.is_empty() else _latest_release_url
+		var open_err := OS.shell_open(target_url)
+		if open_err != OK and not _latest_release_url.is_empty() and target_url != _latest_release_url:
+			open_err = OS.shell_open(_latest_release_url)
+		if _update_progress != null:
+			_update_progress.visible = false
+		if _update_status_lbl != null:
+			if open_err == OK:
+				_update_status_lbl.text = "✓ APK-Download im Browser gestartet (%s).\nNach dem Download auf die Benachrichtigung tippen, um direkt zu aktualisieren!" % _latest_asset_name
+			else:
+				_update_status_lbl.text = "Browser konnte nicht geöffnet werden — bitte auf GitHub laden:\n%s" % _latest_release_url
 		return
 	var upd_dir := OS.get_user_data_dir().path_join("updates")
 	DirAccess.make_dir_recursive_absolute(upd_dir)

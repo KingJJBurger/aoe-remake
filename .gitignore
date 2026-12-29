@@ -39,6 +39,9 @@ godot-client/assets/video/.intro_fixed*
 .env
 .env.*
 !.env.example
+*.keystore
+*.jks
+*.p12
 
 # OS / Editor / Python
 .DS_Store

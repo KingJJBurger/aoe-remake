@@ -300,36 +300,62 @@ jobs:
           rm -rf godot.zip templates.tpz templates_tmp
 
       - name: Configure Keystore & Export Signed Android ARM64 APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           KEYSTORE="$HOME/aoe-release.keystore"
-          keytool -genkeypair -v \
-            -keystore "$KEYSTORE" \
-            -storetype PKCS12 \
-            -alias aoeremake \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass aoeremake-release \
-            -keypass aoeremake-release \
-            -dname "CN=AoE 1 Remake, OU=Release, O=KingJJBurger, L=Berlin, C=DE"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "==> Using persistent Android release keystore from GitHub Secrets"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+            chmod 600 "$KEYSTORE"
+            export KS_ALIAS="${ANDROID_KEY_ALIAS:-aoeremake}"
+            export KS_PASS="${ANDROID_KEYSTORE_PASS}"
+            export KS_KEY_PASS="${ANDROID_KEY_PASS:-$ANDROID_KEYSTORE_PASS}"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret not set — generating ephemeral keystore (in-place Android updates will fail across releases!)"
+            export KS_ALIAS="aoeremake"
+            export KS_PASS="aoeremake-release"
+            export KS_KEY_PASS="aoeremake-release"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE" \
+              -storetype PKCS12 \
+              -alias "$KS_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" \
+              -keypass "$KS_KEY_PASS" \
+              -dname "CN=AoE 1 Remake, OU=Release, O=KingJJBurger, L=Berlin, C=DE"
+          fi
+          export KS_PATH="$KEYSTORE"
 
           mkdir -p "$HOME/.config/godot"
-          cat > "$HOME/.config/godot/editor_settings-4.4.tres" <<EOF
-          [gd_resource type="EditorSettings" format=3]
+          python3 - <<'PY'
+          import os
+          def esc(s: str) -> str:
+              return s.replace("\\", "\\\\").replace('"', '\\"')
+          ks_path = esc(os.environ["KS_PATH"])
+          ks_alias = esc(os.environ["KS_ALIAS"])
+          ks_pass = esc(os.environ["KS_PASS"])
+          java_home = esc(os.environ["JAVA_HOME"])
+          android_home = esc(os.environ["ANDROID_HOME"])
 
-          [resource]
-          export/android/java_sdk_path = "${JAVA_HOME}"
-          export/android/android_sdk_path = "${ANDROID_HOME}"
-          export/android/debug_keystore = "${KEYSTORE}"
-          export/android/debug_keystore_user = "aoeremake"
-          export/android/debug_keystore_pass = "aoeremake-release"
-          EOF
+          editor_cfg = os.path.expanduser("~/.config/godot/editor_settings-4.4.tres")
+          with open(editor_cfg, "w", encoding="utf-8") as f:
+              f.write('[gd_resource type="EditorSettings" format=3]\n\n[resource]\n')
+              f.write(f'export/android/java_sdk_path = "{java_home}"\n')
+              f.write(f'export/android/android_sdk_path = "{android_home}"\n')
+              f.write(f'export/android/debug_keystore = "{ks_path}"\n')
+              f.write(f'export/android/debug_keystore_user = "{ks_alias}"\n')
+              f.write(f'export/android/debug_keystore_pass = "{ks_pass}"\n')
 
-          python3 - <<PY
           p = "godot-client/export_presets.cfg"
-          txt = open(p).read()
-          txt = txt.replace('keystore/release=""', 'keystore/release="${KEYSTORE}"')
-          txt = txt.replace('keystore/release_user=""', 'keystore/release_user="aoeremake"')
-          txt = txt.replace('keystore/release_password=""', 'keystore/release_password="aoeremake-release"')
-          open(p, "w").write(txt)
+          txt = open(p, encoding="utf-8").read()
+          txt = txt.replace('keystore/release=""', f'keystore/release="{ks_path}"')
+          txt = txt.replace('keystore/release_user=""', f'keystore/release_user="{ks_alias}"')
+          txt = txt.replace('keystore/release_password=""', f'keystore/release_password="{ks_pass}"')
+          open(p, "w", encoding="utf-8").write(txt)
           PY
 
           mkdir -p dist/android
