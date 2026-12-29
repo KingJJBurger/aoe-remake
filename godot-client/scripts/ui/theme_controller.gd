@@ -184,7 +184,7 @@ func _apply_unified_ui_theme() -> void:
 			modal.add_theme_stylebox_override("panel", panel_sb)
 			ui_theme_provider.apply_to_tree(modal)
 			UiThemeManagerScript.wire_button_click_sfx(modal, click_cb)
-	for extra_panel in [app.settings._resign_confirm_panel, app.hud._theme_quick_panel, app.results._postgame_bar, app.hud._pause_overlay_panel, app.hud._chat_cmds_panel]:
+	for extra_panel in [app.settings._resign_confirm_panel, app.hud._theme_quick_panel, app.results._postgame_bar, app.hud._pause_overlay_panel, app.chat_ui._chat_cmds_panel]:
 		if extra_panel != null:
 			UiThemeManagerScript.clear_stale_control_overrides(extra_panel)
 			extra_panel.theme = th

@@ -28,6 +28,7 @@ const ActionPanelScript := preload("res://scripts/ui/action_panel.gd")
 const TooltipControllerScript := preload("res://scripts/ui/tooltip_controller.gd")
 const ThemeControllerScript := preload("res://scripts/ui/theme_controller.gd")
 const OfflineProfileScript := preload("res://scripts/ui/offline_profile.gd")
+const ChatControllerScript := preload("res://scripts/ui/chat_controller.gd")
 
 var assets_importer := AssetsImporterPanelScript.new(self)
 var password_dialog := PasswordPanelScript.new(self)
@@ -49,6 +50,7 @@ var action_panel := ActionPanelScript.new(self)
 var tooltips := TooltipControllerScript.new(self)
 var theme_ui := ThemeControllerScript.new(self)
 var profile_store := OfflineProfileScript.new(self)
+var chat_ui := ChatControllerScript.new(self)
 
 @onready var bridge: AoeGameBridge = $AoeGameBridge
 @onready var camera: CameraController = $Camera2D
@@ -197,34 +199,6 @@ const ENC_KEY := "aoe-remake-local-v050-keystore"
 const CREDS_ENC_PATH := "user://credentials.enc"
 const SAVES_DIR := "user://saves"
 const APP_VERSION := "0.6.5"
-const TAUNT_TEXTS := {
-	1: "Ja.",
-	2: "Nein.",
-	3: "Nahrung, bitte.",
-	4: "Holz, bitte.",
-	5: "Gold, bitte.",
-	6: "Stein, bitte.",
-	7: "Aaaah!",
-	8: "Alle Heil dem König der Verlierer!",
-	9: "Oooooh!",
-	10: "Ich komme wieder!",
-	11: "Herb-Lachen (Hahaha!)",
-	12: "Hilfe! Ich werde angegriffen!",
-	13: "Schuld ist dein Internet!",
-	14: "Fang endlich an!",
-	15: "Nicht auf mich zeigen!",
-	16: "Feind in Sicht!",
-	17: "Es ist gut, König zu sein.",
-	18: "Ein Mönch! Ich brauche einen Mönch!",
-	19: "Lange nicht gesehen.",
-	20: "Meine Oma könnte das besser!",
-	21: "Schöne Stadt, ich nehm sie mir.",
-	22: "Hör auf zu stupsen!",
-	23: "Überfall!",
-	24: "Verdammt nochmal!",
-	25: "Nieder mit den Feinden!",
-}
-
 func _ready() -> void:
 	setup_dialog.start_skirmish_requested.connect(_on_skirmish_requested)
 	assets_importer.assets_imported.connect(_on_assets_imported)
@@ -330,8 +304,8 @@ func _ready() -> void:
 	pause_btn.custom_minimum_size = Vector2(36, 0)
 	hud._build_theme_quick_panel()
 	hud._build_selection_portrait_card()
-	hud._build_chat_feed_overlay()
-	hud._build_discreet_chat_bar()
+	chat_ui._build_chat_feed_overlay()
+	chat_ui._build_discreet_chat_bar()
 	hud._build_debug_insights_overlay()
 	hud._build_desktop_toast()
 	results._build_postgame_bar()
@@ -483,7 +457,7 @@ func _update_mouse_confinement() -> void:
 		and _app_screen == AppScreen.IN_GAME
 		and not _paused
 		and not _any_modal_open()
-		and not hud._is_chat_bar_open()
+		and not chat_ui._is_chat_bar_open()
 	)
 	var desired := Input.MOUSE_MODE_CONFINED if should_confine else Input.MOUSE_MODE_VISIBLE
 	if Input.mouse_mode != desired:
@@ -514,8 +488,8 @@ func _close_all_modals() -> void:
 	if cheat_dialog._cheat_panel != null: cheat_dialog._cheat_panel.visible = false
 	if settings._settings_panel != null: settings._settings_panel.visible = false
 	if results._summary_panel != null: results._summary_panel.visible = false
-	if hud._chat_bar_panel != null: hud._chat_bar_panel.visible = false
-	if hud._chat_cmds_panel != null: hud._chat_cmds_panel.visible = false
+	if chat_ui._chat_bar_panel != null: chat_ui._chat_bar_panel.visible = false
+	if chat_ui._chat_cmds_panel != null: chat_ui._chat_cmds_panel.visible = false
 	if hud._theme_quick_panel != null: hud._theme_quick_panel.visible = false
 	if saves._save_panel != null: saves._save_panel.visible = false
 	if history._history_panel != null: history._history_panel.visible = false
@@ -525,7 +499,7 @@ func _close_all_modals() -> void:
 	if password_dialog._pwd_panel != null and not password_dialog._pwd_forced: password_dialog._pwd_panel.visible = false
 	if mp_panel != null: mp_panel.visible = false
 	if mobile_hud._mobile_menu_panel != null: mobile_hud._mobile_menu_panel.visible = false
-	hud._sync_chat_feed_layout()
+	chat_ui._sync_chat_feed_layout()
 	_sync_modal_backdrop()
 
 
@@ -640,7 +614,7 @@ func _step_interval_secs() -> float:
 
 func _process(delta: float) -> void:
 	# Lock map camera zoom/pan/WASD whenever we are not actively playing or any modal/chat bar is open!
-	camera.input_locked = (_app_screen != AppScreen.IN_GAME) or _any_modal_open() or hud._is_chat_bar_open() or _paused or not _window_focused
+	camera.input_locked = (_app_screen != AppScreen.IN_GAME) or _any_modal_open() or chat_ui._is_chat_bar_open() or _paused or not _window_focused
 	_update_mouse_confinement()
 
 	if _app_screen == AppScreen.LOADING:
@@ -687,9 +661,9 @@ func _process(delta: float) -> void:
 			diplomacy._refresh_diplomacy_panel()
 
 	# Auto-hide chat overlay after 8 seconds of inactivity (when chat bar is closed)
-	if hud._chat_feed_panel != null and hud._chat_feed_panel.visible and not hud._is_chat_bar_open():
-		if hud._chat_last_msg_ms > 0 and Time.get_ticks_msec() - hud._chat_last_msg_ms > 8000:
-			hud._chat_feed_panel.visible = false
+	if chat_ui._chat_feed_panel != null and chat_ui._chat_feed_panel.visible and not chat_ui._is_chat_bar_open():
+		if chat_ui._chat_last_msg_ms > 0 and Time.get_ticks_msec() - chat_ui._chat_last_msg_ms > 8000:
+			chat_ui._chat_feed_panel.visible = false
 
 	if _app_screen == AppScreen.IN_GAME:
 		if _cli_run_cheats and not _cli_cheats_fired and bridge.has_active_world():

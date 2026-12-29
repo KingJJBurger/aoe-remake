@@ -172,14 +172,14 @@ func _input(event: InputEvent) -> void:
 				if not in_panel and not in_btn:
 					app.hud._theme_quick_panel.visible = false
 	# Auto-dismiss Chat Commands popup when clicking outside it and outside the Befehle button
-	if app.hud._chat_cmds_panel != null and app.hud._chat_cmds_panel.visible:
+	if app.chat_ui._chat_cmds_panel != null and app.chat_ui._chat_cmds_panel.visible:
 		var is_press_c := (event is InputEventMouseButton and (event as InputEventMouseButton).pressed) or (event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed)
 		if is_press_c:
 			var pos_c: Vector2 = (event as InputEventMouseButton).position if event is InputEventMouseButton else (event as InputEventScreenTouch).position
-			var in_cp = app.hud._chat_cmds_panel.get_global_rect().has_point(pos_c)
-			var in_cb = app.hud._chat_cmds_btn != null and app.hud._chat_cmds_btn.get_global_rect().has_point(pos_c)
+			var in_cp = app.chat_ui._chat_cmds_panel.get_global_rect().has_point(pos_c)
+			var in_cb = app.chat_ui._chat_cmds_btn != null and app.chat_ui._chat_cmds_btn.get_global_rect().has_point(pos_c)
 			if not in_cp and not in_cb:
-				app.hud._chat_cmds_panel.visible = false
+				app.chat_ui._chat_cmds_panel.visible = false
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -196,7 +196,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed:
 		var k := event as InputEventKey
 		if k.keycode == KEY_ESCAPE:
-			if app._any_modal_open() or app.hud._is_chat_bar_open() or (app.hud._theme_quick_panel != null and app.hud._theme_quick_panel.visible):
+			if app._any_modal_open() or app.chat_ui._is_chat_bar_open() or (app.hud._theme_quick_panel != null and app.hud._theme_quick_panel.visible):
 				app._close_all_modals()
 				return
 			if app.renderer.build_ghost_kind >= 0 or not _command_mode.is_empty():
@@ -225,17 +225,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			app.hud._on_pause_pressed()
 			return
 		if k.keycode == app.settings._get_keybind("menu_settings"):
-			if not app.hud._is_chat_bar_open():
+			if not app.chat_ui._is_chat_bar_open():
 				app.settings._on_settings_pressed()
 				return
 		if k.keycode == app.settings._get_keybind("debug_insights"):
-			if not app._any_modal_open() and not app.hud._is_chat_bar_open():
+			if not app._any_modal_open() and not app.chat_ui._is_chat_bar_open():
 				app.hud._set_debug_overlay(not app.hud._debug_overlay_visible)
 				return
-		if (k.keycode == app.settings._get_keybind("chat") or k.keycode == KEY_KP_ENTER) and not app._any_modal_open() and not app.hud._is_chat_bar_open():
-			app.hud._open_discreet_chat_bar()
+		if (k.keycode == app.settings._get_keybind("chat") or k.keycode == KEY_KP_ENTER) and not app._any_modal_open() and not app.chat_ui._is_chat_bar_open():
+			app.chat_ui._open_discreet_chat_bar()
 			return
-		if app._any_modal_open() or app.hud._is_chat_bar_open():
+		if app._any_modal_open() or app.chat_ui._is_chat_bar_open():
 			return
 
 		# Spacebar: Jump camera to last alert/attack/event (authentic AoE 1 shortcut!)
@@ -350,7 +350,7 @@ func _unhandled_input(event: InputEvent) -> void:
 						return
 		return
 
-	if app._any_modal_open() or app.hud._is_chat_bar_open():
+	if app._any_modal_open() or app.chat_ui._is_chat_bar_open():
 		return
 
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
@@ -1374,7 +1374,7 @@ func _update_dynamic_cursor() -> void:
 	if app._is_touch_ui or not app.theme_loader.is_original():
 		return
 	var want := "cursor_arrow"
-	if not app._any_modal_open() and not app.hud._is_chat_bar_open():
+	if not app._any_modal_open() and not app.chat_ui._is_chat_bar_open():
 		var mpos = app.get_viewport().get_mouse_position()
 		if not _is_screen_pos_over_hud(mpos):
 			var hkind := str(app.renderer.hovered_entity.get("kind", ""))

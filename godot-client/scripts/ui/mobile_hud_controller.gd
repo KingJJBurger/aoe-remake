@@ -54,7 +54,7 @@ func _handle_android_back_button() -> void:
 	if app._app_screen == app.AppScreen.LOADING and not app._cli_show_loading:
 		app.menu_screens._complete_loading_screen()
 		return
-	if app._any_modal_open() or app.hud._is_chat_bar_open() or (app.hud._theme_quick_panel != null and app.hud._theme_quick_panel.visible):
+	if app._any_modal_open() or app.chat_ui._is_chat_bar_open() or (app.hud._theme_quick_panel != null and app.hud._theme_quick_panel.visible):
 		app._close_all_modals()
 		return
 	if app._app_screen == app.AppScreen.IN_GAME:

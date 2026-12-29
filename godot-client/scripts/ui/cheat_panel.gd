@@ -182,7 +182,7 @@ func _submit_cheat_code(raw_code: String) -> void:
 			app.bridge.issue_send_taunt(tid)
 			app.audio_mgr.play_taunt(tid)
 			if _cheat_status_lbl != null:
-				_cheat_status_lbl.text = "Taunt #%d: %s" % [tid, str(app.TAUNT_TEXTS.get(tid, ""))]
+				_cheat_status_lbl.text = "Taunt #%d: %s" % [tid, str(app.chat_ui.TAUNT_TEXTS.get(tid, ""))]
 			return
 	var upper := trimmed.to_upper()
 	var is_cheat := KNOWN_CHEATS.has(upper) or upper.begins_with("KILL ")
@@ -193,7 +193,7 @@ func _submit_cheat_code(raw_code: String) -> void:
 			_cheat_status_lbl.text = "Befehl ausgeführt."
 	else:
 		app.bridge.issue_chat_message(trimmed)
-		app.hud._chat_last_msg_ms = Time.get_ticks_msec()
+		app.chat_ui._chat_last_msg_ms = Time.get_ticks_msec()
 		if _cheat_status_lbl != null:
 			_cheat_status_lbl.text = "Nachricht gesendet."
 
