@@ -726,7 +726,7 @@ func _try_mp_auto_login() -> void:
 
 
 func _on_create_lobby_pressed() -> void:
-	app._read_setup_from_ui()
+	app.setup_dialog._read_setup_from_ui()
 	var mp_cfg = app._current_setup.duplicate(true)
 	if _mp_create_players_opt != null:
 		mp_cfg["player_count"] = _mp_create_players_opt.get_selected_id()

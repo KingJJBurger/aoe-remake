@@ -86,7 +86,7 @@ func _build_postgame_bar() -> void:
 	b_new.text = "Neues Gefecht"
 	b_new.pressed.connect(func() -> void:
 		app._close_all_modals()
-		app._setup_panel.visible = true
+		app.setup_dialog._setup_panel.visible = true
 		app._sync_modal_backdrop()
 	)
 	h.add_child(b_new)
@@ -247,7 +247,7 @@ func _build_summary_panel() -> void:
 	_summary_rematch_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_summary_rematch_btn.pressed.connect(func() -> void:
 		_summary_panel.visible = false
-		app._setup_panel.visible = true
+		app.setup_dialog._setup_panel.visible = true
 		app._sync_modal_backdrop()
 	)
 	btn_row.add_child(_summary_rematch_btn)
