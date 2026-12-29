@@ -3,6 +3,7 @@ extends RefCounted
 
 const ProceduralIconsScript := preload("res://scripts/theme/procedural_icons.gd")
 const OriginalManifestScript := preload("res://scripts/theme/original_manifest.gd")
+const AtlasesScript := preload("res://scripts/theme/atlases.gd")
 const UiThemeProviderScript = preload("res://scripts/ui_theme_provider.gd")
 
 ## Interchangeable ThemeLoader supporting live runtime switching:
@@ -444,355 +445,58 @@ func get_tile_image(bridge: AoeGameBridge, tile_type_id: int) -> Image:
 	return img
 
 
-## Returns raw Image + grid metadata for an Original 1997 terrain atlas (`grass`, `sand`, `dirt`, `forest`, `water`, `shallows`).
 func get_terrain_atlas(atlas_name: String) -> Dictionary:
-	var key := "ter:%s" % atlas_name
-	if _atlas_cache.has(key):
-		return _atlas_cache[key]
-	if not is_original() or original_assets_root.is_empty():
-		return {}
-	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
-	var meta: Dictionary = manifest.get("terrain_atlases", {}).get(atlas_name, {})
-	if meta.is_empty():
-		_atlas_cache[key] = {}
-		return {}
-	var img := _load_png_image(original_assets_root + str(meta.get("file", "")))
-	if img == null:
-		_atlas_cache[key] = {}
-		return {}
-	if img.get_format() != Image.FORMAT_RGBA8:
-		img.convert(Image.FORMAT_RGBA8)
-	var entry := {
-		"image": img,
-		"cols": int(meta.get("cols", 5)),
-		"cell_w": int(meta.get("cell_w", 65)),
-		"cell_h": int(meta.get("cell_h", 49)),
-		"count": int(meta.get("count", 9)),
-	}
-	_atlas_cache[key] = entry
-	return entry
+	return AtlasesScript.get_terrain_atlas(self, atlas_name)
 
 
-## Returns raw Image + grid metadata for an Original 1997 BORDER.DRS atlas (`water_sand`, `grass_sand`, `grass_dirt`, `shallows_sand`).
 func get_border_atlas(atlas_name: String) -> Dictionary:
-	var key := "brd:%s" % atlas_name
-	if _atlas_cache.has(key):
-		return _atlas_cache[key]
-	if not is_original() or original_assets_root.is_empty():
-		return {}
-	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
-	var meta: Dictionary = manifest.get("border_atlases", {}).get(atlas_name, {})
-	if meta.is_empty():
-		_atlas_cache[key] = {}
-		return {}
-	var img := _load_png_image(original_assets_root + str(meta.get("file", "")))
-	if img == null:
-		_atlas_cache[key] = {}
-		return {}
-	if img.get_format() != Image.FORMAT_RGBA8:
-		img.convert(Image.FORMAT_RGBA8)
-	var entry := {
-		"image": img,
-		"cols": int(meta.get("cols", 6)),
-		"cell_w": int(meta.get("cell_w", 65)),
-		"cell_h": int(meta.get("cell_h", 49)),
-		"count": int(meta.get("count", 12)),
-	}
-	_atlas_cache[key] = entry
-	return entry
+	return AtlasesScript.get_border_atlas(self, atlas_name)
 
 
-## Returns raw Image + grid metadata for Original 1997 GPU water animation masks (`water`, `shallows`).
 func get_terrain_anim_atlas(atlas_name: String) -> Dictionary:
-	var key := "ter_anim:%s" % atlas_name
-	if _atlas_cache.has(key):
-		return _atlas_cache[key]
-	if not is_original() or original_assets_root.is_empty():
-		return {}
-	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
-	var meta: Dictionary = manifest.get("terrain_anim_atlases", {}).get(atlas_name, {})
-	if meta.is_empty():
-		_atlas_cache[key] = {}
-		return {}
-	var img := _load_png_image(original_assets_root + str(meta.get("file", "")))
-	if img == null:
-		_atlas_cache[key] = {}
-		return {}
-	if img.get_format() != Image.FORMAT_RGBA8:
-		img.convert(Image.FORMAT_RGBA8)
-	var entry := {
-		"image": img,
-		"cols": int(meta.get("cols", 5)),
-		"cell_w": int(meta.get("cell_w", 65)),
-		"cell_h": int(meta.get("cell_h", 49)),
-		"count": int(meta.get("count", 9)),
-	}
-	_atlas_cache[key] = entry
-	return entry
+	return AtlasesScript.get_terrain_anim_atlas(self, atlas_name)
 
 
-## Returns raw Image + grid metadata for Original 1997 BORDER.DRS water animation masks (`water_sand`, `shallows_sand`).
 func get_border_anim_atlas(atlas_name: String) -> Dictionary:
-	var key := "brd_anim:%s" % atlas_name
-	if _atlas_cache.has(key):
-		return _atlas_cache[key]
-	if not is_original() or original_assets_root.is_empty():
-		return {}
-	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
-	var meta: Dictionary = manifest.get("border_anim_atlases", {}).get(atlas_name, {})
-	if meta.is_empty():
-		_atlas_cache[key] = {}
-		return {}
-	var img := _load_png_image(original_assets_root + str(meta.get("file", "")))
-	if img == null:
-		_atlas_cache[key] = {}
-		return {}
-	if img.get_format() != Image.FORMAT_RGBA8:
-		img.convert(Image.FORMAT_RGBA8)
-	var entry := {
-		"image": img,
-		"cols": int(meta.get("cols", 6)),
-		"cell_w": int(meta.get("cell_w", 65)),
-		"cell_h": int(meta.get("cell_h", 49)),
-		"count": int(meta.get("count", 12)),
-	}
-	_atlas_cache[key] = entry
-	return entry
+	return AtlasesScript.get_border_anim_atlas(self, atlas_name)
 
 
-## Returns raw Image + per-frame hotspot metadata for Original 1997 Shallows / Wasserfurt overlay (GRAPHICS.DRS SLP 596).
 func get_shallows_overlay() -> Dictionary:
-	var key := "shallows_overlay"
-	if _atlas_cache.has(key):
-		return _atlas_cache[key]
-	if not is_original() or original_assets_root.is_empty():
-		return {}
-	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
-	var meta: Dictionary = manifest.get("shallows_overlay", {})
-	if meta.is_empty():
-		_atlas_cache[key] = {}
-		return {}
-	var img := _load_png_image(original_assets_root + str(meta.get("file", "")))
-	if img == null:
-		_atlas_cache[key] = {}
-		return {}
-	if img.get_format() != Image.FORMAT_RGBA8:
-		img.convert(Image.FORMAT_RGBA8)
-	var entry := {
-		"image": img,
-		"cell_w": int(meta.get("cell_w", 69)),
-		"cell_h": int(meta.get("cell_h", 44)),
-		"count": int(meta.get("count", 7)),
-		"frames": meta.get("frames", []),
-	}
-	_atlas_cache[key] = entry
-	return entry
+	return AtlasesScript.get_shallows_overlay(self)
 
 
-## Returns raw 47-frame Image strip for Original 1997 TILEEDGE.DAT (INTERFAC.DRS #50800) shroud/fog edges.
 func get_tileedge_atlas(kind: String) -> Dictionary:
-	var key := "tileedge_" + kind
-	if _atlas_cache.has(key):
-		return _atlas_cache[key]
-	if not is_original() or original_assets_root.is_empty():
-		return {}
-	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
-	var meta: Dictionary = manifest.get("tileedge", {})
-	if meta.is_empty() or not meta.has(kind):
-		_atlas_cache[key] = {}
-		return {}
-	var img := _load_png_image(original_assets_root + str(meta.get(kind, "")))
-	if img == null:
-		_atlas_cache[key] = {}
-		return {}
-	if img.get_format() != Image.FORMAT_RGBA8:
-		img.convert(Image.FORMAT_RGBA8)
-	var entry := {
-		"image": img,
-		"cell_w": int(meta.get("cell_w", 65)),
-		"cell_h": int(meta.get("cell_h", 33)),
-		"count": int(meta.get("count", 47)),
-	}
-	_atlas_cache[key] = entry
-	return entry
+	return AtlasesScript.get_tileedge_atlas(self, kind)
 
 
-## Returns an animated horizontal FX strip (`fire_small`, `fire_med`, `fire_large`, `smoke`, `rally_flag`, `move_click`, etc.).
 func get_fx_strip(fx_key: String) -> Dictionary:
-	if _fx_cache.has(fx_key):
-		return _fx_cache[fx_key]
-	if not is_original() or original_assets_root.is_empty():
-		return {}
-	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
-	var meta: Dictionary = manifest.get("fx", {}).get(fx_key, {})
-	if meta.is_empty():
-		_fx_cache[fx_key] = {}
-		return {}
-	var full_p := _resolve_orig_file(str(meta.get("file", "")))
-	var tex := _load_png_texture_raw(full_p)
-	if tex == null:
-		_fx_cache[fx_key] = {}
-		return {}
-	var count: int = maxi(int(meta.get("count", 1)), 1)
-	var fw: int = int(meta.get("frame_w", 32))
-	var fh: int = int(meta.get("frame_h", 32))
-	var is_hd_file := not original_hd_assets_root.is_empty() and full_p.begins_with(original_hd_assets_root)
-	var src_scale: float = (float(tex.get_width()) / maxf(float(fw * count), 1.0)) if is_hd_file else 1.0
-	var entry := {
-		"texture": tex,
-		"count": count,
-		"frame_w": fw,
-		"frame_h": fh,
-		"src_scale": src_scale,
-		"pivot": Vector2(float(fw) * float(meta.get("pivot_x", 0.5)), float(fh) * float(meta.get("pivot_y", 0.85))),
-	}
-	_fx_cache[fx_key] = entry
-	return entry
+	return AtlasesScript.get_fx_strip(self, fx_key)
 
 
-## Returns the authentic 1997 5-direction soaring Eagle sheet (SLP 404: 5 rows S/SW/W/NW/N x 12 frames).
 func get_eagle_5dir_sheet() -> Dictionary:
-	const KEY := "__eagle_5dir"
-	if _fx_cache.has(KEY):
-		return _fx_cache[KEY]
-	if not is_original() or original_assets_root.is_empty():
-		return {}
-	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
-	var meta: Dictionary = manifest.get("fx", {}).get("eagle_5dir", {})
-	if meta.is_empty():
-		_fx_cache[KEY] = {}
-		return {}
-	var full_p := _resolve_orig_file(str(meta.get("file", "")))
-	var tex := _load_png_texture_raw(full_p)
-	if tex == null:
-		_fx_cache[KEY] = {}
-		return {}
-	var frames: int = maxi(int(meta.get("frames", 12)), 1)
-	var is_hd_file := not original_hd_assets_root.is_empty() and full_p.begins_with(original_hd_assets_root)
-	var src_scale: float = original_hd_scale if is_hd_file else 1.0
-	var entry := {
-		"texture": tex,
-		"rects": meta.get("rects", []),
-		"frames": frames,
-		"angles": int(meta.get("angles", 5)),
-		"scale": 1.0,
-		"src_scale": src_scale,
-	}
-	_fx_cache[KEY] = entry
-	return entry
+	return AtlasesScript.get_eagle_5dir_sheet(self)
 
 
-## Returns the authentic 1997 4-stage construction site sprite (stage 0..3) for a building kind & footprint.
 func get_construction_stage(kind_str: String, footprint: int, stage: int) -> Dictionary:
-	if not is_original() or original_assets_root.is_empty():
-		return {}
-	var st := clampi(stage, 0, 3)
-	var prefix := "building_construct_2x2"
-	if kind_str == "House":
-		prefix = "building_construct_house"
-	elif kind_str == "Dock":
-		prefix = "building_construct_dock"
-	elif footprint <= 1:
-		prefix = "building_construct_1x1"
-	elif footprint >= 3:
-		prefix = "building_construct_3x3"
-	var got := get_named_original_sprite("%s_%d" % [prefix, st], 299)
-	if not got.is_empty():
-		return got
-	return get_named_original_sprite("building_foundation_%dx%d" % [clampi(footprint, 1, 3), clampi(footprint, 1, 3)], 299)
+	return AtlasesScript.get_construction_stage(self, kind_str, footprint, stage)
 
 
-## Returns the authentic 1997 5-direction `ds_*` carcass->skeleton (animals: 4 frames) or rotting->skeleton (units: 6/3 frames) sheet.
 func get_decay_sheet(sprite_id: int, tier: int = 0) -> Dictionary:
-	if not is_original() or original_assets_root.is_empty() or not SPRITE_STEMS.has(sprite_id):
-		return {}
-	var cache_key := "%s:%d:%d" % [active_theme, sprite_id, tier]
-	if _decay_cache.has(cache_key):
-		return _decay_cache[cache_key]
-	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
-	var decays: Dictionary = manifest.get("decay", {})
-	var base_stem: String = SPRITE_STEMS[sprite_id]
-	var chosen := ""
-	if tier > 0:
-		for lv in range(tier, 0, -1):
-			var cand := "%s_%d" % [base_stem, lv]
-			if decays.has(cand):
-				chosen = cand
-				break
-	if chosen.is_empty() and decays.has(base_stem):
-		chosen = base_stem
-	if chosen.is_empty():
-		_decay_cache[cache_key] = {}
-		return {}
-	var meta: Dictionary = decays[chosen]
-	var full_p := _resolve_orig_file(str(meta.get("file", "")))
-	var tex := _load_png_texture_raw(full_p)
-	if tex == null:
-		_decay_cache[cache_key] = {}
-		return {}
-	var frames: int = maxi(int(meta.get("frames", 4)), 1)
-	var is_hd_file := not original_hd_assets_root.is_empty() and full_p.begins_with(original_hd_assets_root)
-	var src_scale: float = original_hd_scale if is_hd_file else 1.0
-	var entry := {
-		"texture": tex,
-		"rects": meta.get("rects", []),
-		"frames": frames,
-		"angles": int(meta.get("angles", 5)),
-		"scale": _original_sheet_scale(sprite_id),
-		"src_scale": src_scale,
-	}
-	_decay_cache[cache_key] = entry
-	return entry
+	return AtlasesScript.get_decay_sheet(self, sprite_id, tier)
 
 
-## Returns an authentic 1997 mouse cursor `{texture, hotspot}` (`cursor_arrow`, `cursor_attack`, `cursor_hand`, `cursor_move`, `cursor_target`, `cursor_wait`, `cursor_help`).
 func get_cursor(cursor_key: String) -> Dictionary:
-	if _cursor_cache.has(cursor_key):
-		return _cursor_cache[cursor_key]
-	if not has_original_assets or original_assets_root.is_empty():
-		return {}
-	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
-	var meta: Dictionary = manifest.get("cursors", {}).get(cursor_key, {})
-	if meta.is_empty():
-		_cursor_cache[cursor_key] = {}
-		return {}
-	var tex := _load_png_texture_raw(original_assets_root + str(meta.get("file", "")))
-	if tex == null:
-		_cursor_cache[cursor_key] = {}
-		return {}
-	var entry := {
-		"texture": tex,
-		"hotspot": Vector2(float(meta.get("hot_x", 0)), float(meta.get("hot_y", 0))),
-	}
-	_cursor_cache[cursor_key] = entry
-	return entry
+	return AtlasesScript.get_cursor(self, cursor_key)
 
 
-## Returns the authentic 1997 PAL 50500 8-player x 10-shade RGB color ramps for GPU shader remapping.
 func get_player_palettes() -> Array:
-	var manifest: Dictionary = _manifests.get(THEME_ORIGINAL, {})
-	var pals = manifest.get("player_palettes", [])
-	if pals is Array and pals.size() >= 8:
-		return pals
-	return []
+	return AtlasesScript.get_player_palettes(self)
 
 
-## Loads a named static original sprite (`resource_tree_oak1`, `resource_tree_stump_2`, `building_foundation_3x3`, etc.).
 func get_named_original_sprite(stem: String, sprite_id: int) -> Dictionary:
-	if not is_original() or original_assets_root.is_empty():
-		return {}
-	var key := "%s:orig_named:%s" % [active_theme, stem]
-	if _sprite_cache.has(key):
-		return _sprite_cache[key]
-	var full_p := _resolve_orig_file("%s.png" % stem)
-	var tex := _load_png_texture_raw(full_p)
-	if tex == null:
-		_sprite_cache[key] = {}
-		return {}
-	var src_dir := original_hd_assets_root if (not original_hd_assets_root.is_empty() and full_p.begins_with(original_hd_assets_root)) else original_assets_root
-	var entry := _make_static_entry(tex, sprite_id, src_dir, stem, -1)
-	_sprite_cache[key] = entry
-	return entry
+	return AtlasesScript.get_named_original_sprite(self, stem, sprite_id)
+
+
 const BLDG_ICON_TO_SPRITE_ID := {
 	"bldg_town_center": 200,
 	"bldg_house": 201,
