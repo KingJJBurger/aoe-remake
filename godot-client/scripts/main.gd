@@ -11,10 +11,12 @@ extends Node2D
 const AssetsImporterPanelScript := preload("res://scripts/ui/assets_importer_panel.gd")
 const PasswordPanelScript := preload("res://scripts/ui/password_panel.gd")
 const SaveLoadPanelScript := preload("res://scripts/ui/save_load_panel.gd")
+const HistoryPanelScript := preload("res://scripts/ui/history_panel.gd")
 
 var assets_importer := AssetsImporterPanelScript.new(self)
 var password_dialog := PasswordPanelScript.new(self)
 var saves := SaveLoadPanelScript.new(self)
+var history := HistoryPanelScript.new(self)
 
 @onready var bridge: AoeGameBridge = $AoeGameBridge
 @onready var camera: CameraController = $Camera2D
@@ -291,12 +293,6 @@ var _ambient_sound_timer: float = 4.0
 var _playtime_accum: float = 0.0
 var _offline_playtime_accum: float = 0.0
 var _offline_profile: Dictionary = {}
-var _history_panel: PanelContainer
-var _history_list: ItemList
-var _history_detail_rtl: RichTextLabel
-var _history_chart: Control
-var _history_entries: Array = []
-var _history_offline_lbl: Label
 var _mp_remember_chk: Button
 var _mp_bot_bar: HBoxContainer
 var _mp_bot_diff_opt: OptionButton
@@ -771,7 +767,7 @@ func _ready() -> void:
 	_build_summary_panel()
 	_build_multiplayer_panel()
 	saves._build_save_load_panel()
-	_build_history_panel()
+	history._build_history_panel()
 	password_dialog._build_password_panel()
 	assets_importer._build_assets_import_panel()
 	_build_pause_overlay()
@@ -1100,7 +1096,7 @@ func _close_all_modals() -> void:
 	if _chat_cmds_panel != null: _chat_cmds_panel.visible = false
 	if _theme_quick_panel != null: _theme_quick_panel.visible = false
 	if saves._save_panel != null: saves._save_panel.visible = false
-	if _history_panel != null: _history_panel.visible = false
+	if history._history_panel != null: history._history_panel.visible = false
 	if assets_importer._assets_import_panel != null and not assets_importer._assets_import_active and not assets_importer._assets_import_downloading:
 		assets_importer._assets_import_panel.visible = false
 	if _resign_confirm_panel != null: _resign_confirm_panel.visible = false
@@ -1692,7 +1688,7 @@ func _any_modal_open() -> bool:
 	var settings_open := _settings_panel != null and _settings_panel.visible
 	var summary_open := _summary_panel != null and _summary_panel.visible
 	var save_open := saves._save_panel != null and saves._save_panel.visible
-	var hist_open := _history_panel != null and _history_panel.visible
+	var hist_open := history._history_panel != null and history._history_panel.visible
 	var pwd_open := password_dialog._pwd_panel != null and password_dialog._pwd_panel.visible
 	var imp_open := assets_importer._assets_import_panel != null and assets_importer._assets_import_panel.visible
 	var res_open := _resign_confirm_panel != null and _resign_confirm_panel.visible
@@ -5451,7 +5447,7 @@ func _build_multiplayer_panel() -> void:
 
 	var hist_btn := Button.new()
 	hist_btn.text = "📊 Verlauf"
-	hist_btn.pressed.connect(func() -> void: _open_history_panel())
+	hist_btn.pressed.connect(func() -> void: history._open_history_panel())
 	acct_row.add_child(hist_btn)
 
 	var pwd_btn := Button.new()
@@ -6287,7 +6283,7 @@ func _handle_net_event_json(raw: String) -> void:
 		_refresh_mp_view_visibility()
 		_show_toast("Offline-Statistiken wurden mit deinem Konto synchronisiert!")
 	elif parsed.has("MatchHistory"):
-		_populate_history_panel(parsed["MatchHistory"])
+		history._populate_history_panel(parsed["MatchHistory"])
 	elif parsed.has("Kicked"):
 		var k_reason := str(parsed["Kicked"].get("reason", "Vom Admin entfernt."))
 		_mp_in_lobby = false
@@ -6527,7 +6523,7 @@ func _build_mobile_ui() -> void:
 	)
 	add_menu_btn.call("Verlauf & Statistiken", func() -> void:
 		_mobile_menu_panel.visible = false
-		_open_history_panel()
+		history._open_history_panel()
 	)
 	add_menu_btn.call("1997-Assets importieren", func() -> void:
 		_mobile_menu_panel.visible = false
@@ -6886,7 +6882,7 @@ func _apply_responsive_layout() -> void:
 	# Responsive Modals sized inside Safe Area
 	var mod_hw := minf(safe_w * 0.45, 480.0)
 	var mod_hh := minf(safe_h * 0.44, 320.0)
-	for modal in [_setup_panel, _diplo_panel, _tech_panel, _cheat_panel, _settings_panel, _summary_panel, mp_panel, saves._save_panel, _history_panel, password_dialog._pwd_panel, assets_importer._assets_import_panel, _mobile_menu_panel]:
+	for modal in [_setup_panel, _diplo_panel, _tech_panel, _cheat_panel, _settings_panel, _summary_panel, mp_panel, saves._save_panel, history._history_panel, password_dialog._pwd_panel, assets_importer._assets_import_panel, _mobile_menu_panel]:
 		if modal != null:
 			modal.anchor_left = 0.5
 			modal.anchor_right = 0.5
@@ -7922,8 +7918,8 @@ func _apply_unified_ui_theme() -> void:
 		assets_importer._assets_import_prog_panel.add_theme_stylebox_override("panel", inner_sb)
 	if _summary_chart != null and _summary_chart.has_method("set_light_theme"):
 		_summary_chart.set_light_theme(orig)
-	if _history_chart != null and _history_chart.has_method("set_light_theme"):
-		_history_chart.set_light_theme(orig)
+	if history._history_chart != null and history._history_chart.has_method("set_light_theme"):
+		history._history_chart.set_light_theme(orig)
 
 	var click_cb := func() -> void: audio_mgr.play_sfx("UiClick")
 	for modal in _all_modals:
@@ -8796,7 +8792,7 @@ func _build_main_menu_screen() -> void:
 	hist_btn.tooltip_text = "Statistiken & Spielverlauf"
 	hist_btn.pressed.connect(func() -> void:
 		audio_mgr.play_sfx("UiClick")
-		_open_history_panel()
+		history._open_history_panel()
 	)
 	corner.add_child(hist_btn)
 
@@ -10758,109 +10754,6 @@ func _show_toast(msg: String) -> void:
 	_desktop_toast_until_ms = Time.get_ticks_msec() + 3600
 
 
-func _build_history_panel() -> void:
-	_history_panel = _make_modal_panel(460.0, 290.0)
-	var m := MarginContainer.new()
-	m.add_theme_constant_override("margin_left", 16)
-	m.add_theme_constant_override("margin_right", 16)
-	m.add_theme_constant_override("margin_top", 12)
-	m.add_theme_constant_override("margin_bottom", 12)
-	_history_panel.add_child(m)
-
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
-	m.add_child(v)
-
-	var t := Label.new()
-	t.text = "Statistiken & Spielverlauf"
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.set_meta("_modal_title", true)
-	t.add_theme_font_size_override("font_size", int(round(21.0 * _hud_zoom)))
-	ui_theme_provider.bind_label(t, UiThemeProviderScript.ROLE_TEXT_HEADING)
-	v.add_child(t)
-
-	_history_offline_lbl = Label.new()
-	_history_offline_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ui_theme_provider.bind_label(_history_offline_lbl, UiThemeProviderScript.ROLE_TEXT_SUCCESS)
-	v.add_child(_history_offline_lbl)
-
-	var split := HSplitContainer.new()
-	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(split)
-
-	_history_list = ItemList.new()
-	_history_list.custom_minimum_size = Vector2(260, 0)
-	_history_list.item_selected.connect(func(idx: int) -> void:
-		if idx >= 0 and idx < _history_entries.size():
-			var e: Dictionary = _history_entries[idx]
-			var s_obj = JSON.parse_string(str(e.get("summary_json", "{}")))
-			if s_obj is Dictionary:
-				_history_chart.set_data(s_obj.get("timeline", []), s_obj.get("players", []), "score")
-				var p_lines: Array[String] = ["[b]Match: %s[/b] (%s · %s · %ds)" % [str(e.get("match_id", "")), str(e.get("map_type", "")), str(e.get("map_size", "")), int(e.get("duration_secs", 0))]]
-				for p in s_obj.get("players", []):
-					p_lines.append("  • %s (%s): %d Pkt | K/D %d/%d | %s" % [str(p.get("username", "?")), str(p.get("civ", "?")), int(p.get("score", 0)), int(p.get("units_killed", 0)), int(p.get("units_lost", 0)), "SIEG" if bool(p.get("won", false)) else "-"])
-				_history_detail_rtl.text = "\n".join(p_lines)
-	)
-	split.add_child(_history_list)
-
-	var right_v := VBoxContainer.new()
-	right_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_v.add_theme_constant_override("separation", 6)
-	split.add_child(right_v)
-
-	_history_chart = StatsChartScript.new()
-	_history_chart.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_history_chart.custom_minimum_size = Vector2(0, 180)
-	right_v.add_child(_history_chart)
-
-	_history_detail_rtl = RichTextLabel.new()
-	_history_detail_rtl.bbcode_enabled = true
-	_history_detail_rtl.custom_minimum_size = Vector2(0, 110)
-	right_v.add_child(_history_detail_rtl)
-
-	var close_b := Button.new()
-	close_b.text = "Schließen"
-	close_b.pressed.connect(func() -> void:
-		_history_panel.visible = false
-		_sync_modal_backdrop()
-	)
-	v.add_child(close_b)
-
-
-func _open_history_panel() -> void:
-	if _history_panel == null:
-		return
-	_close_all_modals()
-	var pt := int(_offline_profile.get("playtime_secs", 0))
-	_history_offline_lbl.text = "Offline-Profil: %d Spiele (%d Siege) | Spielzeit: %d min" % [
-		int(_offline_profile.get("matches_played", 0)),
-		int(_offline_profile.get("wins", 0)),
-		pt / 60,
-	]
-	if _mp_connected and _mp_local_user_id >= 0:
-		bridge.request_match_history(25)
-		_history_detail_rtl.text = "Lade Spielverlauf vom Server..."
-	else:
-		_history_detail_rtl.text = "Melde dich im Multiplayer an, um den Server-Spielverlauf abzurufen."
-	_history_panel.visible = true
-	_sync_modal_backdrop()
-
-
-func _populate_history_panel(entries: Array) -> void:
-	_history_entries = entries
-	if _history_list == null:
-		return
-	_history_list.clear()
-	for e in entries:
-		if e is Dictionary:
-			_history_list.add_item("%s  ·  %s (%ds)" % [str(e.get("started_at", "")).substr(0, 16), str(e.get("map_type", "")), int(e.get("duration_secs", 0))])
-	if entries.is_empty():
-		_history_detail_rtl.text = "Noch keine abgeschlossenen Server-Matches gespeichert."
-	else:
-		_history_list.select(0)
-		_history_list.item_selected.emit(0)
-
-
 func _load_encrypted_settings() -> void:
 	if not FileAccess.file_exists(SETTINGS_ENC_PATH):
 		return
@@ -11112,8 +11005,8 @@ func _apply_modal_zoom(z: float) -> void:
 		_summary_sub_lbl.add_theme_font_size_override("font_size", int(round(16.0 * z)))
 	if _summary_chart != null and _summary_chart.has_method("set_ui_scale"):
 		_summary_chart.set_ui_scale(z)
-	if _history_chart != null and _history_chart.has_method("set_ui_scale"):
-		_history_chart.set_ui_scale(z)
+	if history._history_chart != null and history._history_chart.has_method("set_ui_scale"):
+		history._history_chart.set_ui_scale(z)
 	if _tech_panel != null and _tech_panel.visible:
 		_refresh_tech_tree_panel()
 	if _summary_panel != null and _summary_panel.visible:
