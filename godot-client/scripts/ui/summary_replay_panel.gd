@@ -236,7 +236,7 @@ func _build_summary_panel() -> void:
 		app.bridge.return_to_lobby()
 		app._set_app_screen(app.AppScreen.MAIN_MENU)
 		app.mp_panel.visible = true
-		app._refresh_mp_view_visibility()
+		app.lobby_ui._refresh_mp_view_visibility()
 		app._sync_modal_backdrop()
 	)
 	btn_row.add_child(_summary_return_lobby_btn)

@@ -97,7 +97,7 @@ func _open_history_panel() -> void:
 		int(app._offline_profile.get("wins", 0)),
 		pt / 60,
 	]
-	if app._mp_connected and app._mp_local_user_id >= 0:
+	if app.lobby_ui._mp_connected and app.lobby_ui._mp_local_user_id >= 0:
 		app.bridge.request_match_history(25)
 		_history_detail_rtl.text = "Lade Spielverlauf vom Server..."
 	else:
