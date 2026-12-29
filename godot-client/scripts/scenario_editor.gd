@@ -1434,7 +1434,7 @@ func paint(center: Vector2i, tool: int, r: int) -> void:
 	var kind: String = str(spec["kind"])
 	var terr: int = int(spec["terrain"])
 	var obj_id: int = int(spec["object"])
-	var elev_delta: int = int(spec["elev_delta"])
+	var elev_delta: int = int(spec.get("elev_delta", 0))
 
 	for y in range(maxi(0, center.y - r), mini(side, center.y + r + 1)):
 		for x in range(maxi(0, center.x - r), mini(side, center.x + r + 1)):
