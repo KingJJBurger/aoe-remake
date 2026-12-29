@@ -2,8 +2,11 @@ extends RefCounted
 
 const StatsChartScript := preload("res://scripts/stats_chart.gd")
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
+const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
 var app
+var ui_theme_provider: UiThemeProviderScript:
+	get: return app.ui_theme_provider
 
 
 func _init(main: Node2D) -> void:
@@ -362,7 +365,7 @@ func _ensure_replay_bar() -> void:
 	_replay_status_lbl.clip_text = true
 	_replay_status_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_replay_status_lbl.add_theme_font_size_override("font_size", 14)
-	_replay_status_lbl.add_theme_color_override("font_color", Color(0.98, 0.92, 0.72))
+	ui_theme_provider.bind_label(_replay_status_lbl, UiThemeProviderScript.ROLE_TEXT_PRIMARY)
 	hb.add_child(_replay_status_lbl)
 
 	_replay_back_btn = Button.new()
@@ -466,7 +469,7 @@ func _ensure_replay_bar() -> void:
 	_replay_time_lbl.text = "00:00 / 00:00"
 	_replay_time_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_replay_time_lbl.add_theme_font_size_override("font_size", 14)
-	_replay_time_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.56))
+	ui_theme_provider.bind_label(_replay_time_lbl, UiThemeProviderScript.ROLE_TEXT_ACCENT)
 	row2.add_child(_replay_time_lbl)
 
 	_apply_replay_bar_zoom(app._effective_hud_zoom(), app.top_bar_bg.offset_bottom if app.top_bar_bg != null else 44.0, app.get_viewport().get_visible_rect().size.x if app.get_viewport() != null else 1280.0)
@@ -667,9 +670,9 @@ func _refresh_summary_panel() -> void:
 	var orig_s = app.theme_loader.is_sandstone_hud()
 	if summary.is_empty():
 		_summary_header_lbl.text = "GEFECHTS-STATISTIK"
-		_summary_header_lbl.add_theme_color_override("font_color", Color(0.24, 0.11, 0.02) if orig_s else Color(0.98, 0.85, 0.44))
+		ui_theme_provider.bind_label(_summary_header_lbl, UiThemeProviderScript.ROLE_TEXT_HEADING)
 		_summary_sub_lbl.text = "Keine laufende Partie vorhanden."
-		_summary_sub_lbl.add_theme_color_override("font_color", Color(0.26, 0.17, 0.08) if orig_s else Color(0.86, 0.82, 0.72))
+		ui_theme_provider.bind_label(_summary_sub_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 		_summary_cheats_rtl.text = ""
 		_update_summary_chart()
 		return
@@ -690,18 +693,18 @@ func _refresh_summary_panel() -> void:
 
 	if bool(app._latest_snapshot.get("finished", false)):
 		_summary_header_lbl.text = "★  SIEG! DEIN IMPERIUM HERRSCHT!  ★" if local_won else "NIEDERLAGE — ZUSAMMENFASSUNG"
-		var c_win := UiThemeManagerScript.status_ok_color(orig_s, app.settings._colorblind_mode)
-		var c_lose := UiThemeManagerScript.status_danger_color(orig_s, app.settings._colorblind_mode)
-		_summary_header_lbl.add_theme_color_override("font_color", c_win if local_won else c_lose)
+
+
+		ui_theme_provider.bind_label(_summary_header_lbl, UiThemeProviderScript.ROLE_TEXT_SUCCESS if local_won else UiThemeProviderScript.ROLE_TEXT_DANGER)
 	elif local_defeated:
 		_summary_header_lbl.text = "AUFGEGEBEN — GEFECHTS-ZUSAMMENFASSUNG"
-		_summary_header_lbl.add_theme_color_override("font_color", UiThemeManagerScript.status_danger_color(orig_s, app.settings._colorblind_mode))
+		ui_theme_provider.bind_label(_summary_header_lbl, UiThemeProviderScript.ROLE_TEXT_DANGER)
 	else:
 		_summary_header_lbl.text = "ZWISCHENSTAND & GEFECHTS-STATISTIK"
-		_summary_header_lbl.add_theme_color_override("font_color", Color(0.28, 0.14, 0.02) if orig_s else Color(0.98, 0.85, 0.44))
+		ui_theme_provider.bind_label(_summary_header_lbl, UiThemeProviderScript.ROLE_TEXT_HEADING)
 
 	_summary_sub_lbl.text = "Spieldauer: %02d:%02d   |   Spieler: %d   |   Cheats: %d" % [mm, ss, players.size(), cheats.size()]
-	_summary_sub_lbl.add_theme_color_override("font_color", Color(0.24, 0.16, 0.07) if orig_s else Color(0.86, 0.82, 0.72))
+	ui_theme_provider.bind_label(_summary_sub_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 	_update_summary_chart()
 
 	# Build real structured 13-column Table!
