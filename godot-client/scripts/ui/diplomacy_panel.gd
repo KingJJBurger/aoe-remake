@@ -1,8 +1,11 @@
 extends RefCounted
 
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
+const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
 var app
+var ui_theme_provider: UiThemeProviderScript:
+	get: return app.ui_theme_provider
 
 
 func _init(main: Node2D) -> void:
@@ -27,6 +30,7 @@ func _build_diplomacy_panel() -> void:
 	margin.add_child(vbox)
 
 	var title := Label.new()
+	ui_theme_provider.bind_label(title, UiThemeProviderScript.ROLE_TEXT_HEADING)
 	title.text = "Diplomatie & Tribut (Münzwesen senkt Tribut-Gebühr auf 10%)"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)
