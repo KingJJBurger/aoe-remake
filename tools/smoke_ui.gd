@@ -1,0 +1,93 @@
+# Run with --skip-intro and either --desktop or --touch.
+extends SceneTree
+
+var failed := false
+
+
+func _initialize() -> void:
+	run.call_deferred()
+
+
+func check(ok: bool, message: String) -> void:
+	if not ok:
+		push_error(message)
+		failed = true
+
+
+# Detect direct dependencies and references retained after the scene is freed.
+func check_controllers(controllers: Array) -> Array[WeakRef]:
+	var result: Array[WeakRef] = []
+	for controller in controllers:
+		result.append(weakref(controller))
+		for property in controller.get_script().get_script_property_list():
+			var value = controller.get(property.name)
+			if value is Object:
+				check(value not in controllers, "Direct controller reference in %s" % property.name)
+	return result
+
+
+func run() -> void:
+	root.size = Vector2i(1366, 800)
+	var game = load("res://scenes/Main.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	game._current_setup.seed = 1997
+	game._current_setup.player_count = 2
+	game._start_skirmish_from_setup()
+	game._paused = true
+	game._fetch_snapshot()
+	var events = game.ui.events
+	for spec in events.get_script().get_script_signal_list():
+		var connections: Array = events.get_signal_connection_list(spec.name)
+		check(connections.size() == 1, "Expected one handler for %s" % spec.name)
+		for entry in connections:
+			var handler: Callable = entry.callable
+			check(handler.is_valid(), "Missing handler for %s" % spec.name)
+			check(handler.get_argument_count() == spec.args.size(), "Argument mismatch for %s" % spec.name)
+
+	events.pause_toggle_requested.emit()
+	check(not game._paused, "Resume match")
+	events.pause_toggle_requested.emit()
+	check(game._paused, "Pause match")
+	events.begin_build_ghost_requested.emit(1, 2)
+	check(game.renderer.build_ghost_kind == 1, "Start placement preview")
+	events.cancel_build_ghost_requested.emit()
+	check(game.renderer.build_ghost_kind == -1, "Cancel placement preview")
+	events.open_discreet_chat_bar_requested.emit()
+	check(game.ui.hud.is_chat_bar_open(), "Show chat")
+	game.navigation.close_requested.emit()
+	check(not game.ui.hud.is_chat_bar_open(), "Hide chat")
+
+	for request in [
+		events.open_assets_import_panel_requested.emit,
+		events.open_password_panel_requested.emit.bind(false),
+		events.open_save_load_panel_requested.emit.bind(true),
+		events.open_history_panel_requested.emit,
+		events.open_cheat_panel_requested.emit,
+		events.open_diplomacy_requested.emit,
+		events.open_tech_tree_requested.emit,
+		events.open_summary_panel_requested.emit,
+		events.multiplayer_toggle_requested.emit,
+		events.open_skirmish_setup_requested.emit,
+		events.open_settings_requested.emit,
+	]:
+		request.call()
+		events.apply_unified_ui_theme_requested.emit()
+		await process_frame
+		check(game.navigation.any_modal_open(), "Show dialog for %s" % request)
+		game.navigation.close_requested.emit()
+		check(not game.navigation.any_modal_open(), "Close dialog for %s" % request)
+
+	var controllers := check_controllers([
+		game.assets_importer, game.password_dialog, game.saves, game.history, game.cheat_dialog,
+		game.diplomacy, game.tech_tree, game.results, game.lobby_ui, game.setup_dialog,
+		game.settings, game.updater, game.menu_screens, game.hud, game.mobile_hud,
+		game.controls, game.action_panel, game.tooltips, game.theme_ui, game.profile_store, game.chat_ui,
+	])
+	game.queue_free()
+	await process_frame
+	await process_frame
+	for controller in controllers:
+		check(controller.get_ref() == null, "Controller retained after scene exit")
+	print("UI TEST FAILED" if failed else "UI TEST OK")
+	quit(1 if failed else 0)
