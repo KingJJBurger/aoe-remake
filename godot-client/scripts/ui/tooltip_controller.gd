@@ -1,11 +1,22 @@
 extends RefCounted
 
+const GameSession := preload("res://scripts/ui/game_session.gd")
+const SceneViews := preload("res://scripts/ui/scene_views.gd")
+const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
+const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
-var app
+
+var session: GameSession
+var views: SceneViews
+var navigation: UiNavigation
+var peers: UiPeers
 
 
-func _init(main: Node2D) -> void:
-	app = main
+func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	session = p_session
+	views = p_views
+	navigation = p_navigation
+	peers = p_peers
 
 
 var _hover_rtl: RichTextLabel
@@ -15,10 +26,10 @@ var _last_hover_shift: bool = false
 
 
 func _ensure_hover_rich_label() -> void:
-	if app.hover_panel == null or app.hover_label == null or _hover_rtl != null:
+	if views.hover_panel == null or views.hover_label == null or _hover_rtl != null:
 		return
-	var parent = app.hover_label.get_parent()
-	app.hover_label.visible = false
+	var parent = views.hover_label.get_parent()
+	views.hover_label.visible = false
 	_hover_rtl = RichTextLabel.new()
 	_hover_rtl.bbcode_enabled = true
 	_hover_rtl.fit_content = true
@@ -32,7 +43,7 @@ func _ensure_hover_rich_label() -> void:
 func _format_hover_bbcode(raw_tip: String) -> String:
 	if raw_tip.is_empty():
 		return ""
-	var light: bool = app.hud.light_hud_surface
+	var light: bool = peers.hud.light_hud_surface
 	var hdr_col := "#6b2b04" if light else "#f6d776"
 	var sep_col := "#8a6d43" if light else "#6b5a3a"
 	var cost_col := "#8a4200" if light else "#ffcb6b"
@@ -97,7 +108,7 @@ func _populate_hover_rich_text(raw_tip: String, z: float) -> void:
 	_hover_rtl.clear()
 	if raw_tip.is_empty():
 		return
-	var light: bool = app.hud.light_hud_surface
+	var light: bool = peers.hud.light_hud_surface
 	var hdr_col := "#6b2b04" if light else "#f6d776"
 	var sep_col := "#8a6d43" if light else "#6b5a3a"
 	var cost_col := "#8a4200" if light else "#ffcb6b"
@@ -124,7 +135,7 @@ func _populate_hover_rich_text(raw_tip: String, z: float) -> void:
 				var ikey := sp[0]
 				var slbl := sp[1].replace("[", "[lb]").replace("]", "[rb]")
 				var sval := sp[2].replace("[", "[lb]").replace("]", "[rb]")
-				var tex = app.action_panel._resolve_hud_icon(ikey) if not ikey.is_empty() else null
+				var tex = peers.action_panel._resolve_hud_icon(ikey) if not ikey.is_empty() else null
 				if tex != null:
 					_hover_rtl.add_image(tex, ico_w, ico_h, Color.WHITE, INLINE_ALIGNMENT_CENTER)
 					_hover_rtl.append_text(" ")
@@ -161,13 +172,13 @@ func _populate_hover_rich_text(raw_tip: String, z: float) -> void:
 
 
 func _update_hover_tooltip() -> void:
-	if app._is_touch_ui or app._latest_snapshot.is_empty() or app.renderer.build_ghost_kind >= 0 or app._any_modal_open():
-		app.renderer.hovered_entity = {}
-		app.hover_panel.visible = false
+	if session.is_touch_ui or session.latest_snapshot.is_empty() or views.renderer.build_ghost_kind >= 0 or navigation.any_modal_open():
+		views.renderer.hovered_entity = {}
+		views.hover_panel.visible = false
 		return
-	var mouse_vp = app.get_viewport().get_mouse_position()
-	var hovered = app.get_viewport().gui_get_hovered_control()
-	var over_action_btn = (hovered is Button and app.action_grid.is_ancestor_of(hovered))
+	var mouse_vp = views.canvas_layer.get_viewport().get_mouse_position()
+	var hovered = views.canvas_layer.get_viewport().gui_get_hovered_control()
+	var over_action_btn = (hovered is Button and views.action_grid.is_ancestor_of(hovered))
 	var shift_held := Input.is_key_pressed(KEY_SHIFT)
 	var now_ms := Time.get_ticks_msec()
 	# Only throttle map-entity queries when mouse is stationary & Shift state unchanged; HUD action buttons stay instant!
@@ -176,15 +187,15 @@ func _update_hover_tooltip() -> void:
 	_last_hover_mouse = mouse_vp
 	_last_hover_ms = now_ms
 	_last_hover_shift = shift_held
-	app.renderer.hovered_entity = {}
-	var z = app.theme_ui._effective_hud_zoom()
-	var vp_h = app.get_viewport_rect().size.y
-	var top_h = app.top_bar_bg.offset_bottom if app.top_bar_bg != null else roundf(44.0 * app.theme_ui._hud_bar_zoom())
-	var bot_h = -app.bottom_bar.offset_top if app.bottom_bar != null else roundf(188.0 * app.theme_ui._hud_bar_zoom())
+	views.renderer.hovered_entity = {}
+	var z = peers.theme_ui._effective_hud_zoom()
+	var vp_h = views.renderer.get_viewport_rect().size.y
+	var top_h = views.top_bar_bg.offset_bottom if views.top_bar_bg != null else roundf(44.0 * peers.theme_ui._hud_bar_zoom())
+	var bot_h = -views.bottom_bar.offset_top if views.bottom_bar != null else roundf(188.0 * peers.theme_ui._hud_bar_zoom())
 	var tip := ""
 	if over_action_btn:
 		if hovered.has_meta("production"):
-			tip = app.action_panel._production_tip(hovered.get_meta("production"))
+			tip = peers.action_panel._production_tip(hovered.get_meta("production"))
 			if hovered.get_meta("cancel", false):
 				tip += "\nKlicken zum Abbrechen · volle Erstattung"
 		else:
@@ -192,33 +203,33 @@ func _update_hover_tooltip() -> void:
 	elif mouse_vp.y >= top_h and mouse_vp.y <= vp_h - bot_h:
 		# Always update hovered_entity (highlight ring & dynamic cursor),
 		# but only show floating map-entity help box while holding Shift!
-		var map_tip := _describe_entity_at(app.get_global_mouse_position())
+		var map_tip := _describe_entity_at(views.renderer.get_global_mouse_position())
 		if shift_held:
 			tip = map_tip
 	if tip.is_empty():
-		app.hover_panel.visible = false
+		views.hover_panel.visible = false
 	else:
-		app.hover_label.text = _strip_stat_tags(tip)
+		views.hover_label.text = _strip_stat_tags(tip)
 		_ensure_hover_rich_label()
 		if _hover_rtl != null:
 			var fs := int(round(13.0 * z))
 			_hover_rtl.add_theme_font_size_override("normal_font_size", fs)
 			_hover_rtl.add_theme_font_size_override("bold_font_size", fs + 2)
-			var max_hw := maxf(240.0, app.get_viewport_rect().size.x * 0.65)
+			var max_hw := maxf(240.0, views.renderer.get_viewport_rect().size.x * 0.65)
 			_hover_rtl.custom_minimum_size = Vector2(clampf(roundf(235.0 * z), 210.0, minf(720.0, max_hw)), 0.0)
 			_populate_hover_rich_text(tip, z)
-		app.hover_panel.visible = true
-		app.hover_panel.move_to_front()
-		app.hover_panel.reset_size()
-		var vp_sz = app.get_viewport_rect().size
-		var ps = app.hover_panel.size
+		views.hover_panel.visible = true
+		views.hover_panel.move_to_front()
+		views.hover_panel.reset_size()
+		var vp_sz = views.renderer.get_viewport_rect().size
+		var ps = views.hover_panel.size
 		var hx := clampf(mouse_vp.x + 18.0 * z, 8.0, maxf(8.0, vp_sz.x - ps.x - 10.0))
 		var hy := clampf(mouse_vp.y + 16.0 * z, top_h + 4.0, maxf(top_h + 4.0, vp_sz.y - bot_h - ps.y - 6.0))
-		app.hover_panel.position = Vector2(hx, hy)
+		views.hover_panel.position = Vector2(hx, hy)
 
 
 func _format_resource_hover_desc(r_id: int, sp: String, r_kind: String, fallback_rem: int, r_alive: bool, r_hp: int, r_mhp: int) -> String:
-	var live_rem = app.bridge.get_resource_remaining(r_id)
+	var live_rem = session.bridge.get_resource_remaining(r_id)
 	var rem = live_rem if live_rem >= 0 else fallback_rem
 	match sp:
 		"ResourceBerryBush": return "Beerenstrauch (%d Nahrung)" % rem
@@ -267,24 +278,24 @@ static func _format_unit_stat_lines(hp_val: String, atk: int, armor: int, r_armo
 
 
 func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String:
-	var tile = app.renderer.iso_to_tile_elevated(world_pos)
+	var tile = views.renderer.iso_to_tile_elevated(world_pos)
 	# Never leak terrain, hills, units, resources, artifacts, or buildings inside unexplored black shroud!
-	if not app.controls._is_tile_explored(tile):
-		var visible: Dictionary = app.renderer.find_nearest_static_resource(world_pos, 0.0, tile)
+	if not peers.controls._is_tile_explored(tile):
+		var visible: Dictionary = views.renderer.find_nearest_static_resource(world_pos, 0.0, tile)
 		return _static_resource_tip(visible, touch_mode) if not visible.is_empty() else ""
-	var local_team = app._local_player_team()
-	var unit_r = app.controls._touch_unit_hit_radius() if touch_mode else 26.0
-	var res_r = app.controls._touch_resource_hit_radius() if touch_mode else 32.0
-	for u in app._latest_snapshot.get("units", []):
+	var local_team = session.local_player_team()
+	var unit_r = peers.controls._touch_unit_hit_radius() if touch_mode else 26.0
+	var res_r = peers.controls._touch_resource_hit_radius() if touch_mode else 32.0
+	for u in session.latest_snapshot.get("units", []):
 		var u_tx := int(floor(float(u["pos_x_milli"]) / 1000.0))
 		var u_ty := int(floor(float(u["pos_y_milli"]) / 1000.0))
-		var enemy = app._player_team(int(u["owner"])) != local_team
-		if enemy and not app.controls._is_tile_visible(Vector2i(u_tx, u_ty)):
+		var enemy = session.player_team(int(u["owner"])) != local_team
+		if enemy and not peers.controls._is_tile_visible(Vector2i(u_tx, u_ty)):
 			continue
-		var upos = app.renderer.tile_to_iso_elevated(float(u["pos_x_milli"]) / 1000.0, float(u["pos_y_milli"]) / 1000.0)
+		var upos = views.renderer.tile_to_iso_elevated(float(u["pos_x_milli"]) / 1000.0, float(u["pos_y_milli"]) / 1000.0)
 		if upos.distance_to(world_pos) <= unit_r:
 			if not touch_mode:
-				app.renderer.hovered_entity = {
+				views.renderer.hovered_entity = {
 					"kind": "unit",
 					"id": int(u["id"]),
 					"color": Color(1.0, 0.28, 0.22, 0.95) if enemy else Color(0.95, 0.95, 0.45, 0.85),
@@ -312,22 +323,22 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 			return _strip_stat_tags(res_txt) if touch_mode else res_txt
 
 	# 1. Dynamic resources (wildlife, fish, whales, farms — tiny list!)
-	for r in app._latest_snapshot.get("resources", []):
+	for r in session.latest_snapshot.get("resources", []):
 		var rt: Dictionary = r["tile"]
 		var r_tile := Vector2i(int(rt["x"]), int(rt["y"]))
 		var sp := str(r.get("sprite", ""))
 		var r_is_hunt := bool(r.get("is_huntable", false))
-		if (r_is_hunt and not app.controls._is_tile_visible(r_tile)) or (not r_is_hunt and not app.controls._is_tile_explored(r_tile)):
+		if (r_is_hunt and not peers.controls._is_tile_visible(r_tile)) or (not r_is_hunt and not peers.controls._is_tile_explored(r_tile)):
 			continue
 		var rx := float(r.get("pos_x_milli", int(rt["x"]) * 1000 + 500)) / 1000.0
 		var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
-		var rpos = app.renderer.tile_to_iso_elevated(rx, ry)
+		var rpos = views.renderer.tile_to_iso_elevated(rx, ry)
 		var is_farm_hit := sp == "ResourceFarmPlot" and absi(tile.x - int(rt["x"])) <= 1 and absi(tile.y - int(rt["y"])) <= 1
 		if is_farm_hit or rpos.distance_to(world_pos) <= res_r or (int(rt["x"]) == tile.x and int(rt["y"]) == tile.y):
 			var r_alive := bool(r.get("alive", false))
 			if not touch_mode and sp != "ResourceTreeStump":
 				var is_predator := r_alive and sp in ["ResourceLion", "ResourceCrocodile", "ResourceElephant"]
-				app.renderer.hovered_entity = {
+				views.renderer.hovered_entity = {
 					"kind": "resource",
 					"id": int(r["id"]),
 					"color": Color(1.0, 0.34, 0.22, 0.95) if is_predator else Color(1.0, 0.86, 0.28, 0.92),
@@ -335,58 +346,58 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 			return _format_resource_hover_desc(int(r["id"]), sp, str(r.get("kind", "")), int(r.get("remaining", 0)), r_alive, int(r.get("hp", 0)), int(r.get("max_hp", 0)))
 
 	# 2. Static resources via O(1) spatial chunk lookup (eliminates 5,000+ per-frame tree scan on huge maps!)
-	var sr = app.renderer.find_nearest_static_resource(world_pos, res_r, tile)
+	var sr = views.renderer.find_nearest_static_resource(world_pos, res_r, tile)
 	if not sr.is_empty():
 		return _static_resource_tip(sr, touch_mode)
 
-	for a in app._latest_snapshot.get("artifacts", []):
+	for a in session.latest_snapshot.get("artifacts", []):
 		var ax := float(a.get("pos_x_milli", int(a["tile"]["x"]) * 1000 + 500)) / 1000.0
 		var ay := float(a.get("pos_y_milli", int(a["tile"]["y"]) * 1000 + 500)) / 1000.0
-		if not app.controls._is_tile_explored(Vector2i(int(floor(ax)), int(floor(ay)))):
+		if not peers.controls._is_tile_explored(Vector2i(int(floor(ax)), int(floor(ay)))):
 			continue
-		var apos = app.renderer.tile_to_iso_elevated(ax, ay)
+		var apos = views.renderer.tile_to_iso_elevated(ax, ay)
 		if apos.distance_to(world_pos) <= res_r:
 			if not touch_mode:
-				app.renderer.hovered_entity = {"kind": "artifact", "id": int(a["id"]), "color": Color(1.0, 0.88, 0.25, 0.95)}
+				views.renderer.hovered_entity = {"kind": "artifact", "id": int(a["id"]), "color": Color(1.0, 0.88, 0.25, 0.95)}
 			var a_owner = a.get("owner", null)
 			if a_owner == null:
 				return "Antikes Artefakt (Neutral) — Schicke eine Einheit hin, um es zu übernehmen!"
 			var owner_pid := int(a_owner)
 			var owner_name := "Spieler %d" % (owner_pid + 1)
-			for p in app._latest_snapshot.get("players", []):
+			for p in session.latest_snapshot.get("players", []):
 				if int(p["player_id"]) == owner_pid:
 					owner_name = str(p.get("username", owner_name))
 					break
-			if owner_pid == app.bridge.get_local_player_id():
+			if owner_pid == session.bridge.get_local_player_id():
 				return "Antikes Artefakt (%s) — Linksklick: Auswählen | Rechtsklick: Rollen / Auf Transportschiff verladen" % owner_name
 			return "Antikes Artefakt (Besitzer: %s) — Schicke eine Einheit hin zum Erobern!" % owner_name
 
-	for rn in app._latest_snapshot.get("ruins", []):
+	for rn in session.latest_snapshot.get("ruins", []):
 		var rnt: Dictionary = rn["tile"]
-		var rnpos = app.renderer.tile_to_iso_elevated(float(rnt["x"]) + 0.5, float(rnt["y"]) + 0.5)
+		var rnpos = views.renderer.tile_to_iso_elevated(float(rnt["x"]) + 0.5, float(rnt["y"]) + 0.5)
 		if rnpos.distance_to(world_pos) <= res_r:
 			if not touch_mode:
-				app.renderer.hovered_entity = {"kind": "ruin", "id": int(rn["id"]), "color": Color(1.0, 0.88, 0.25, 0.95)}
+				views.renderer.hovered_entity = {"kind": "ruin", "id": int(rn["id"]), "color": Color(1.0, 0.88, 0.25, 0.95)}
 			var rn_owner = rn.get("owner", null)
 			if rn_owner == null:
 				return "Antike Ruine (Neutral) — Schicke eine Einheit hin zum Erobern!"
 			var r_pid := int(rn_owner)
 			var r_name := "Spieler %d" % (r_pid + 1)
-			for p in app._latest_snapshot.get("players", []):
+			for p in session.latest_snapshot.get("players", []):
 				if int(p["player_id"]) == r_pid:
 					r_name = str(p.get("username", r_name))
 					break
 			return "Antike Ruine (Besitzer: %s) — Alle Ruinen halten startet den Sieg-Countdown!" % r_name
 
-	for b in app._latest_snapshot.get("buildings", []):
+	for b in session.latest_snapshot.get("buildings", []):
 		var bt: Dictionary = b["tile"]
 		var fp := float(b.get("footprint", 2))
 		var b_off := (fp - 1.0) * 0.5
-		var bpos = app.renderer.tile_to_iso_elevated(float(bt["x"]) + b_off, float(bt["y"]) + b_off)
+		var bpos = views.renderer.tile_to_iso_elevated(float(bt["x"]) + b_off, float(bt["y"]) + b_off)
 		if bpos.distance_to(world_pos) <= maxf(fp * 24.0, unit_r):
-			var enemy = app._player_team(int(b["owner"])) != local_team
+			var enemy = session.player_team(int(b["owner"])) != local_team
 			if not touch_mode:
-				app.renderer.hovered_entity = {
+				views.renderer.hovered_entity = {
 					"kind": "building",
 					"id": int(b["id"]),
 					"color": Color(1.0, 0.28, 0.22, 0.95) if enemy else Color(0.95, 0.90, 0.35, 0.85),
@@ -398,11 +409,11 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 				hint = " | Feind"
 			return "%s (HP %d/%d)%s" % [str(b["kind"]), int(b["hp"]), int(b["max_hp"]), hint]
 
-	var ttype = app.renderer.tile_type_at(tile.x, tile.y)
+	var ttype = views.renderer.tile_type_at(tile.x, tile.y)
 	if ttype == 5:
 		return "Wasserfurt (Flachwasser) — Begehbar für Landtruppen & befahrbar für Schiffe"
 
-	var elev = app.renderer.elevation_at(tile.x, tile.y)
+	var elev = views.renderer.elevation_at(tile.x, tile.y)
 	if elev > 0:
 		return "Hügel (Höhe +%d) — +50%% Bergab-Kampfbonus, langsamer bergauf" % elev
 
@@ -413,7 +424,7 @@ func _static_resource_tip(sr: Dictionary, touch_mode: bool) -> String:
 	var sr_sp := str(sr.get("sprite", ""))
 	var sr_id := int(sr.get("id", -1))
 	if not touch_mode and sr_sp != "ResourceTreeStump" and sr_id >= 0:
-		app.renderer.hovered_entity = {
+		views.renderer.hovered_entity = {
 			"kind": "resource",
 			"id": sr_id,
 			"color": Color(1.0, 0.86, 0.28, 0.92),
