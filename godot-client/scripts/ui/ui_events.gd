@@ -1,0 +1,86 @@
+extends RefCounted
+
+## Synchronous UI requests. Main connects each request to its handler once.
+
+signal open_assets_import_panel_requested
+
+signal open_password_panel_requested(forced: bool)
+
+signal open_save_load_panel_requested(save_mode: bool)
+
+signal open_history_panel_requested
+signal populate_history_panel_requested(entries: Array)
+
+signal open_cheat_panel_requested
+signal submit_cheat_code_requested(raw_code: String)
+
+signal open_diplomacy_requested
+
+signal open_tech_tree_requested
+signal refresh_tech_tree_panel_requested
+
+signal apply_replay_bar_zoom_requested(z: float, top_h: float, vp_w: float)
+signal open_summary_panel_requested
+signal refresh_summary_panel_requested
+signal start_latest_replay_requested
+signal sync_postgame_ui_requested
+signal update_replay_bar_requested
+
+signal multiplayer_toggle_requested
+signal populate_civ_option_requested(opt: OptionButton, include_ror: bool, include_random: bool)
+signal refresh_mp_view_visibility_requested
+
+signal open_skirmish_setup_requested
+signal read_setup_from_ui_requested
+
+signal autofarm_toggle_requested
+signal open_settings_requested
+signal open_resign_confirm_panel_requested(is_mp: bool)
+signal refresh_keybind_buttons_requested
+signal save_encrypted_settings_requested
+
+signal check_for_github_updates_requested(silent: bool)
+signal render_update_notes_markdown_requested
+signal setup_github_updater_nodes_requested
+signal start_github_update_download_requested
+
+signal apply_startscreen_zoom_requested(z: float)
+signal complete_loading_screen_requested
+signal finish_intro_video_requested
+signal refresh_menu_backdrops_requested
+
+signal apply_hud_theme_styling_requested
+signal apply_hud_zoom_requested
+signal pause_toggle_requested
+signal theme_toggle_requested
+signal refresh_selection_portrait_requested
+signal set_debug_overlay_requested(enabled: bool)
+signal toast_requested(msg: String)
+signal update_hud_requested(snap: Dictionary)
+signal update_speed_button_label_requested
+
+signal apply_responsive_layout_requested
+signal touch_toast_requested(msg: String)
+
+signal apply_custom_cursors_requested
+signal begin_build_ghost_requested(kind_idx: int, footprint: int)
+signal cancel_build_ghost_requested
+signal confirm_build_placement_requested(keep_walls: bool)
+signal select_next_idle_villager_requested
+signal trigger_delete_selected_with_confirm_requested
+
+signal fit_touch_action_requested(btn: Button)
+signal rebuild_action_panel_requested(force: bool)
+signal sync_action_grid_columns_requested
+
+signal apply_modal_zoom_requested(z: float)
+signal apply_unified_ui_theme_requested
+signal music_toggle_requested
+signal refresh_track_labels_requested
+signal sync_theme_everywhere_requested
+
+signal migrate_offline_stats_if_needed_requested(username: String)
+
+signal open_discreet_chat_bar_requested
+signal scroll_chat_to_bottom_requested
+signal sync_chat_feed_layout_requested
