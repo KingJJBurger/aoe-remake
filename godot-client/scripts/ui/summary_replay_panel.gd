@@ -542,7 +542,7 @@ func _start_latest_replay() -> void:
 		_postgame_bar.visible = false
 	if app.hud._pause_overlay_panel != null:
 		app.hud._pause_overlay_panel.visible = false
-	app.renderer.selected_unit_ids = []
+	app.renderer.selected_unit_ids.clear()
 	app.renderer.selected_building_id = -1
 	app.controls._cancel_build_ghost()
 	app.controls._command_mode = ""
