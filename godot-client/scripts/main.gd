@@ -8,6 +8,7 @@ extends Node2D
 ## - 17 Buildings (incl. Dock), 22 Units (Land + Naval), 27 Technologies, Tech Tree & Diplomacy/Tribute UI
 ## - Control Groups (Ctrl+1..9), Attack-Move (A), Patrol (P), Unit Stances, Delete (Del), Pause (ESC)
 
+const GameSession := preload("res://scripts/ui/game_session.gd")
 const AssetsImporterPanelScript := preload("res://scripts/ui/assets_importer_panel.gd")
 const PasswordPanelScript := preload("res://scripts/ui/password_panel.gd")
 const SaveLoadPanelScript := preload("res://scripts/ui/save_load_panel.gd")
@@ -30,6 +31,7 @@ const ThemeControllerScript := preload("res://scripts/ui/theme_controller.gd")
 const OfflineProfileScript := preload("res://scripts/ui/offline_profile.gd")
 const ChatControllerScript := preload("res://scripts/ui/chat_controller.gd")
 
+var session := GameSession.new()
 var assets_importer := AssetsImporterPanelScript.new(self)
 var password_dialog := PasswordPanelScript.new(self)
 var saves := SaveLoadPanelScript.new(self)
@@ -90,36 +92,59 @@ var chat_ui := ChatControllerScript.new(self)
 @onready var mp_panel: PanelContainer = $CanvasLayer/MpPanel
 @onready var banner_label: Label = $CanvasLayer/BannerLabel
 
-enum AppScreen { INTRO_VIDEO, LOADING, MAIN_MENU, IN_GAME }
+const AppScreen = GameSession.AppScreen
 
 var theme_loader := ThemeLoader.new()
 var ui_theme_provider = UiThemeProviderScript.new()
-var _app_screen: int = AppScreen.MAIN_MENU
-var _loading_target_screen: int = AppScreen.MAIN_MENU
+var _app_screen: int:
+	get: return session.app_screen
+	set(value): session.app_screen = value
+var _loading_target_screen: int:
+	get: return session.loading_target_screen
+	set(value): session.loading_target_screen = value
 var _last_seen_taunt_turn: int = -1
 
 var _sandbox_accum: float = 0.0
-var _latest_snapshot: Dictionary = {}
-var _cached_static_res_sig: int = -1
-var _cached_static_resources: Array = []
-var _cached_cliffs: Array = []
+var _latest_snapshot: Dictionary:
+	get: return session.latest_snapshot
+	set(value): session.latest_snapshot = value
 var _cli_cam_zoom: float = -1.0
 var _cli_hud_zoom: float = -1.0
-var _last_fetched_tick: int = -1
-var _force_snapshot_refresh: bool = true
-var _perf_parse_ms: float = 0.0
+var _last_fetched_tick: int:
+	get: return session.last_fetched_tick
+	set(value): session.last_fetched_tick = value
+var _force_snapshot_refresh: bool:
+	get: return session.force_snapshot_refresh
+	set(value): session.force_snapshot_refresh = value
+var _perf_parse_ms: float:
+	get: return session.perf_parse_ms
+	set(value): session.perf_parse_ms = value
 var _cli_show_mp: bool = false
-var _last_seen_turn: int = -1
-var _paused: bool = false
-var _speed_idx: int = 1  # 0=Slow(1.0x), 1=Normal(1.5x), 2=Fast(2.0x)
-var _last_alert_tile: Vector2i = Vector2i(-1, -1)
-var _civ_catalog: Array = []
-var _screenshot_path: String = ""
+var _last_seen_turn: int:
+	get: return session.last_seen_turn
+	set(value): session.last_seen_turn = value
+var _paused: bool:
+	get: return session.paused
+	set(value): session.paused = value
+var _speed_idx: int:
+	get: return session.speed_idx
+	set(value): session.speed_idx = value
+var _last_alert_tile: Vector2i:
+	get: return session.last_alert_tile
+	set(value): session.last_alert_tile = value
+var _civ_catalog: Array:
+	get: return session.civ_catalog
+	set(value): session.civ_catalog = value
+var _screenshot_path: String:
+	get: return session.screenshot_path
+	set(value): session.screenshot_path = value
 var _screenshot_frames: int = 0
 var _screenshot_open_setup: bool = false
 var _cli_skip_intro: bool = false
 var _cli_show_menu: bool = false
-var _cli_show_loading: bool = false
+var _cli_show_loading: bool:
+	get: return session.cli_show_loading
+	set(value): session.cli_show_loading = value
 var _cli_show_summary: bool = false
 var _cli_run_cheats: bool = false
 var _cli_cheats_fired: bool = false
@@ -130,7 +155,9 @@ var _cli_show_quick_hud: bool = false
 var _cli_show_pause: bool = false
 
 # Touch / Mobile UI & Gesture State
-var _is_touch_ui: bool = false
+var _is_touch_ui: bool:
+	get: return session.is_touch_ui
+	set(value): session.is_touch_ui = value
 var _touch_toast_lbl: Label:
 	get: return mobile_hud._touch_toast_lbl
 # Full Game Screens (Intro Video, Loading, Main Menu) & Modern QoL Modals
@@ -150,31 +177,13 @@ var _scenario_editor: Control:
 	get: return setup_dialog._scenario_editor
 var _tech_tabs: TabContainer:
 	get: return tech_tree._tech_tabs
-var _hud_zoom: float = 1.00
-var _current_setup: Dictionary = {
-	"map_size": 1,
-	"map_type": 1,
-	"player_count": 4,
-	"player_civ": 0,
-	"player_color": 0,
-	"ai_difficulty": 2,
-	"starting_age": 0,
-	"starting_resources": 0,
-	"victory": 0,
-	"reveal_map": 0,
-	"game_speed": 1,
-	"pop_limit": 75,
-	"teams_mode": 0,
-	"seed": 1997,
-	"full_tech_tree": false,
-	"cheats_enabled": true,
-	"auto_reseed_allowed": true,
-	"map_generator": 0,  # 0 = Original1997, 1 = ModernNoise
-	"fixed_positions": false,
-	"extended_techs": true,
-	"ror_techs": true,
-	"custom_techs": true,
-}
+var _hud_zoom: float:
+	get: return session.hud_zoom
+	set(value): session.hud_zoom = value
+var _current_setup: Dictionary:
+	get: return session.current_setup
+	set(value): session.current_setup = value
+
 
 const StatsChartScript := preload("res://scripts/stats_chart.gd")
 const StartScreenParallaxScript := preload("res://scripts/startscreen_parallax.gd")
@@ -182,24 +191,14 @@ const ClassicSliderScript := preload("res://scripts/classic_slider.gd")
 const MarkdownBBCodeScript := preload("res://scripts/markdown_bbcode.gd")
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
-const MUSIC_MODES := [
-	{"key": "original_1997", "label": "Original 1997 (CD)"},
-	{"key": "0ad_ancient", "label": "Standard (Antike)"},
-	{"key": "pixel_ambient", "label": "Retro-Ambient"},
-	{"key": "1997_plus_pixel", "label": "1997 + Retro"},
-	{"key": "all_mix", "label": "Alle gemischt"},
-	{"key": "playlist", "label": "Eigene Playlist"},
-]
-const SFX_MODES := [
-	{"key": "original_1997", "label": "Original 1997"},
-	{"key": "0ad_ancient", "label": "Standard (Antike)"},
-	{"key": "pixel_synth", "label": "Retro-Synth"},
-]
-const ENC_KEY := "aoe-remake-local-v050-keystore"
-const CREDS_ENC_PATH := "user://credentials.enc"
-const SAVES_DIR := "user://saves"
-const APP_VERSION := "0.6.5"
+const MUSIC_MODES = GameSession.MUSIC_MODES
+const SFX_MODES = GameSession.SFX_MODES
+const ENC_KEY = GameSession.ENC_KEY
+const CREDS_ENC_PATH = GameSession.CREDS_ENC_PATH
+const SAVES_DIR = GameSession.SAVES_DIR
+const APP_VERSION = GameSession.APP_VERSION
 func _ready() -> void:
+	session.bridge = bridge
 	setup_dialog.start_skirmish_requested.connect(_on_skirmish_requested)
 	assets_importer.assets_imported.connect(_on_assets_imported)
 	# Wine and some Windows installations lack the UI symbol glyphs.
@@ -572,9 +571,7 @@ func _sync_map_from_bridge() -> void:
 	renderer.set_map_data(w, h, tiles, elev)
 	minimap.set_map(w, h, tiles, elev)
 	minimap.is_original_theme = theme_loader.is_sandstone_hud()
-	_cached_static_res_sig = -1
-	_cached_static_resources = []
-	_cached_cliffs = []
+	session.reset_static_cache()
 	if _cli_cam_zoom > 0.0 and camera != null:
 		camera.set_zoom_immediate(_cli_cam_zoom)
 	_last_fetched_tick = -1
@@ -779,29 +776,7 @@ func _process(delta: float) -> void:
 
 
 func _fetch_snapshot() -> Dictionary:
-	var t0 := Time.get_ticks_usec()
-	var raw := bridge.get_dynamic_snapshot_json()
-	if raw.is_empty():
-		_perf_parse_ms = 0.0
-		return {}
-	var parsed = JSON.parse_string(raw)
-	if parsed is Dictionary:
-		var ssig: int = bridge.get_static_world_signature()
-		if ssig != _cached_static_res_sig:
-			_cached_static_res_sig = ssig
-			var sraw := bridge.get_static_world_json()
-			var sparsed = JSON.parse_string(sraw) if not sraw.is_empty() else {}
-			if sparsed is Dictionary:
-				_cached_static_resources = sparsed.get("resources", [])
-				_cached_cliffs = sparsed.get("cliffs", [])
-		parsed["static_resources"] = _cached_static_resources
-		parsed["static_res_sig"] = _cached_static_res_sig
-		parsed["cliffs"] = _cached_cliffs
-		_perf_parse_ms = float(Time.get_ticks_usec() - t0) / 1000.0
-		_latest_snapshot = parsed
-		return parsed
-	_perf_parse_ms = float(Time.get_ticks_usec() - t0) / 1000.0
-	return {}
+	return session.fetch_snapshot()
 
 
 const GLOBAL_SFX_KEYS := {
@@ -920,22 +895,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	controls._unhandled_input(event)
 
 func _local_player_dict() -> Dictionary:
-	var pid := bridge.get_local_player_id()
-	for p in _latest_snapshot.get("players", []):
-		if int(p["player_id"]) == pid:
-			return p
-	return {}
+	return session.local_player_dict()
 
 
 func _local_player_team() -> int:
-	return _player_team(bridge.get_local_player_id())
+	return session.local_player_team()
 
 
 func _player_team(pid: int) -> int:
-	for p in _latest_snapshot.get("players", []):
-		if int(p["player_id"]) == pid:
-			return int(p["team"])
-	return -1
+	return session.player_team(pid)
 
 
 func _rebuild_action_panel(force: bool) -> void:
@@ -993,12 +961,7 @@ func _read_setup_from_ui() -> void:
 	setup_dialog._read_setup_from_ui()
 
 func _is_match_ended() -> bool:
-	if _latest_snapshot.is_empty():
-		return false
-	if bool(_latest_snapshot.get("finished", false)):
-		return true
-	var lp := _local_player_dict()
-	return not lp.is_empty() and bool(lp.get("defeated", false))
+	return session.is_match_ended()
 
 
 # Main.tscn connects its buttons to the scene root, even after reparenting.
@@ -1067,11 +1030,7 @@ func _on_start_match_pressed() -> void:
 
 
 func _app_version() -> String:
-	if bridge != null and bridge.has_method("get_app_version"):
-		var v := str(bridge.get_app_version()).strip_edges()
-		if not v.is_empty():
-			return v
-	return APP_VERSION
+	return session.app_version()
 
 
 func _on_assets_imported() -> void:
