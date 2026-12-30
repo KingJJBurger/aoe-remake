@@ -4,7 +4,6 @@ const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
-const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 signal start_skirmish_requested
@@ -13,17 +12,15 @@ var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
-var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation) -> void:
 	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
-	peers = p_peers
 
 
 # Dynamic Setup / Diplomacy / TechTree / Cheat / Settings / Summary Panels
@@ -96,13 +93,13 @@ func _open_editor() -> void:
 			return
 		template.source = info.id
 		template.title = info.title
-		editor.open(template, views.theme_loader.original_assets_root, peers.theme_ui._effective_hud_zoom(), views.theme_loader.is_sandstone_hud())
+		editor.open(template, views.theme_loader.original_assets_root, ui.layout.effective_hud_zoom(), views.theme_loader.is_sandstone_hud())
 	else:
 		# Open brand-new blank custom map matching current setup size & player count!
 		var size_map := [72, 96, 120, 144, 200, 200, 200]
 		var sz_idx := clampi((_setup_opts.map_size as OptionButton).selected, 0, size_map.size() - 1)
 		var pcount := clampi((_setup_opts.player_count as OptionButton).selected + 2, 2, 8)
-		editor.open_new(size_map[sz_idx], pcount, views.theme_loader.original_assets_root, peers.theme_ui._effective_hud_zoom(), views.theme_loader.is_sandstone_hud())
+		editor.open_new(size_map[sz_idx], pcount, views.theme_loader.original_assets_root, ui.layout.effective_hud_zoom(), views.theme_loader.is_sandstone_hud())
 	editor.saved.connect(func(path: String) -> void:
 		var ai: int = _setup_opts.classic_ai.selected
 		var personality: int = _setup_opts.classic_profile.selected
@@ -241,7 +238,7 @@ func _build_setup_panel() -> void:
 	var civ_lbl := Label.new()
 	civ_lbl.text = "Zivilisation:"
 	grid.add_child(civ_lbl)
-	peers.lobby_ui._populate_civ_option(civ_opt, bool(session.current_setup.get("ror_techs", true)), false)
+	ui.events.populate_civ_option_requested.emit(civ_opt, bool(session.current_setup.get("ror_techs", true)), false)
 	civ_opt.tooltip_text = civ_opt.text
 	civ_opt.item_selected.connect(func(_idx: int) -> void: civ_opt.tooltip_text = civ_opt.text)
 	grid.add_child(civ_opt)
@@ -267,7 +264,7 @@ func _build_setup_panel() -> void:
 	_setup_ror_techs_chk.toggled.connect(func(enabled: bool) -> void:
 		if _setup_opts.has("player_civ"):
 			var co: OptionButton = _setup_opts["player_civ"]
-			peers.lobby_ui._populate_civ_option(co, enabled, false)
+			ui.events.populate_civ_option_requested.emit(co, enabled, false)
 			co.tooltip_text = co.text
 			_refresh_civ_bonus_label(co.selected)
 	)
