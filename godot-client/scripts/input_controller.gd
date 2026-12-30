@@ -22,9 +22,6 @@ func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navig
 var _drag_start_world: Vector2 = Vector2.ZERO
 var _dragging_select: bool = false
 var _idle_cycle_idx: int = 0
-var _command_mode: String:
-	get: return ui.hud.command_mode
-	set(value): ui.hud.command_mode = value
 var _control_groups: Dictionary = {}  # key 1..9 -> {"units": Array[int], "building": int}
 var _last_group_key: int = -1
 var _last_group_tap_ms: int = 0
@@ -36,31 +33,17 @@ var _touch_start_ms: int = 0
 var _touch_dragged: bool = false
 var _touch_long_pressed: bool = false
 var _touch_was_pinching: bool = false
-var _touch_box_mode: bool:
-	get: return ui.hud.touch_box_mode
-	set(value): ui.hud.touch_box_mode = value
 var _pinch_prev_dist: float = 0.0
 var _pinch_prev_center: Vector2 = Vector2.ZERO
 var _last_tap_ms: int = 0
 var _last_tap_screen: Vector2 = Vector2.ZERO
 var _last_tap_unit_kind: String = ""
-var _delete_confirm_until_ms: int:
-	get: return ui.hud.delete_confirm_until_ms
-	set(value): ui.hud.delete_confirm_until_ms = value
 var _wall_dragging: bool = false
 var _wall_drag_start: Vector2i = Vector2i(-1, -1)
 var _wall_chain_segments: int = 0
 var _scaled_cursors: Dictionary = {}
 var _scaled_cursors_zoom: float = -1.0
 var _custom_cursor_mode: String = ""
-
-
-func _is_tile_explored(tile: Vector2i) -> bool:
-	return views.renderer.fog_grid.is_empty() or views.renderer.fog_at(tile.x, tile.y) > 0
-
-
-func _is_tile_visible(tile: Vector2i) -> bool:
-	return views.renderer.fog_grid.is_empty() or views.renderer.fog_at(tile.x, tile.y) == 2
 
 
 func _compute_wall_line(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
@@ -95,7 +78,7 @@ func _update_wall_line_preview(cur_tile: Vector2i) -> void:
 
 
 func _commit_wall_line_placement(end_chain: bool = false) -> void:
-	var builders := _selected_villager_ids()
+	var builders := ui.selection.selected_villager_ids()
 	if builders.is_empty():
 		_cancel_build_ghost()
 		return
@@ -216,14 +199,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			if navigation.any_modal_open() or ui.hud.is_chat_bar_open() or (ui.hud.theme_quick_panel != null and ui.hud.theme_quick_panel.visible):
 				navigation.close_requested.emit()
 				return
-			if views.renderer.build_ghost_kind >= 0 or not _command_mode.is_empty():
+			if views.renderer.build_ghost_kind >= 0 or not ui.hud.command_mode.is_empty():
 				_cancel_build_ghost()
-				_command_mode = ""
+				ui.hud.command_mode = ""
 				return
 			if not views.renderer.selected_unit_ids.is_empty() or views.renderer.selected_building_id >= 0:
 				views.renderer.selected_unit_ids.clear()
 				views.renderer.selected_building_id = -1
-				_delete_confirm_until_ms = 0
+				ui.hud.delete_confirm_until_ms = 0
 				ui.events.rebuild_action_panel_requested.emit(true)
 				return
 			# Replay mode: ESC pauses/resumes replay cleanly (never triggers game pause or summary!)
@@ -266,7 +249,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 		# Alt+F: Signal Flare placement mode (left-click map or Alt+Click minimap!)
 		if k.keycode == KEY_F and k.alt_pressed:
-			_command_mode = "flare"
+			ui.hud.command_mode = "flare"
 			ui.events.toast_requested.emit("Signal-Flare: Linksklick auf Karte oder Alt+Klick auf Minimap!")
 			views.audio_mgr.play_sfx("UiClick")
 			return
@@ -328,14 +311,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			navigation.center_requested.emit()
 		elif k.keycode == ui.preferences.get_keybind("idle_villager"):
 			_select_next_idle_villager()
-		elif k.keycode == ui.preferences.get_keybind("tech_tree") and _selected_villager_ids().is_empty():
+		elif k.keycode == ui.preferences.get_keybind("tech_tree") and ui.selection.selected_villager_ids().is_empty():
 			ui.events.open_tech_tree_requested.emit()
 		elif k.keycode == ui.preferences.get_keybind("diplomacy"):
 			ui.events.open_diplomacy_requested.emit()
 		elif k.keycode == ui.preferences.get_keybind("attack_move") and not views.renderer.selected_unit_ids.is_empty():
-			_command_mode = "attack_move"
+			ui.hud.command_mode = "attack_move"
 		elif k.keycode == ui.preferences.get_keybind("patrol") and not views.renderer.selected_unit_ids.is_empty():
-			_command_mode = "patrol"
+			ui.hud.command_mode = "patrol"
 		elif k.keycode == ui.preferences.get_keybind("stop") and not views.renderer.selected_unit_ids.is_empty():
 			session.bridge.issue_stop_units(PackedInt32Array(views.renderer.selected_unit_ids))
 		elif k.keycode == ui.preferences.get_keybind("delete"):
@@ -360,7 +343,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			session.speed_idx = maxi(session.speed_idx - 1, 0)
 			ui.events.update_speed_button_label_requested.emit()
 		else:
-			if not _selected_villager_ids().is_empty():
+			if not ui.selection.selected_villager_ids().is_empty():
 				for binfo in ui.hud.BUILD_ECON + ui.hud.BUILD_MIL:
 					if int(binfo["key"]) != 0 and k.keycode == int(binfo["key"]):
 						_begin_build_ghost(int(binfo["idx"]), int(binfo["fp"]))
@@ -381,11 +364,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		var world_pos := _screen_to_world(mb.position)
 
 		# Attack-Move / Patrol / Transport Unload / Rally target click
-		if not _command_mode.is_empty():
+		if not ui.hud.command_mode.is_empty():
 			if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
 				_execute_command_mode_at(world_pos)
 			elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-				_command_mode = ""
+				ui.hud.command_mode = ""
 			return
 
 		if views.renderer.build_ghost_kind >= 0:
@@ -475,29 +458,29 @@ func _execute_command_mode_at(world_pos: Vector2) -> void:
 	var tile := _clamp_map_tile(raw_tile)
 	var marker_pos = world_pos if tile == raw_tile else views.renderer.tile_to_iso_elevated(float(tile.x) + 0.5, float(tile.y) + 0.5)
 	var packed := PackedInt32Array(views.renderer.selected_unit_ids)
-	if _command_mode == "flare":
+	if ui.hud.command_mode == "flare":
 		session.bridge.issue_send_flare(tile.x, tile.y)
 		views.minimap.add_ping(tile, Color(1.0, 0.88, 0.22), 5.0)
 		views.audio_mgr.play_sfx("Flare")
-		_command_mode = ""
+		ui.hud.command_mode = ""
 		return
-	if _command_mode == "rally" and views.renderer.selected_building_id >= 0:
+	if ui.hud.command_mode == "rally" and views.renderer.selected_building_id >= 0:
 		session.bridge.issue_set_rally_point(views.renderer.selected_building_id, tile.x, tile.y)
 		views.renderer.add_command_marker(marker_pos, Color(0.25, 0.90, 1.0))
 		views.audio_mgr.play_sfx("UiClick2")
-		_command_mode = ""
+		ui.hud.command_mode = ""
 		return
-	if _command_mode == "attack_move" and not packed.is_empty():
+	if ui.hud.command_mode == "attack_move" and not packed.is_empty():
 		session.bridge.issue_attack_move(packed, tile.x, tile.y)
 		views.renderer.add_command_marker(marker_pos, Color(1.0, 0.30, 0.25))
-	elif _command_mode == "patrol" and not packed.is_empty():
+	elif ui.hud.command_mode == "patrol" and not packed.is_empty():
 		session.bridge.issue_patrol(packed, tile.x, tile.y)
 		views.renderer.add_command_marker(marker_pos, Color(0.35, 0.85, 1.0))
-	elif _command_mode == "unload" and not packed.is_empty():
+	elif ui.hud.command_mode == "unload" and not packed.is_empty():
 		session.bridge.issue_unload_transport(packed[0], tile.x, tile.y)
 		views.renderer.add_command_marker(marker_pos, Color(0.25, 0.95, 0.85))
 	_play_selected_unit_move()
-	_command_mode = ""
+	ui.hud.command_mode = ""
 
 
 func _confirm_build_placement(keep_walls: bool = false) -> bool:
@@ -514,7 +497,7 @@ func _confirm_build_placement(keep_walls: bool = false) -> bool:
 		else:
 			ui.events.toast_requested.emit("Hier kann nicht gebaut werden (Voraussetzung / Platz / Ressourcen prüfen).")
 		return false
-	var builders := _selected_villager_ids()
+	var builders := ui.selection.selected_villager_ids()
 	if builders.is_empty():
 		_cancel_build_ghost()
 		return false
@@ -546,7 +529,7 @@ func _handle_touch_event(event: InputEvent) -> void:
 				_touch_dragged = false
 				_touch_long_pressed = false
 				_touch_was_pinching = false
-				if _touch_box_mode and views.renderer.build_ghost_kind < 0 and _command_mode.is_empty():
+				if ui.hud.touch_box_mode and views.renderer.build_ghost_kind < 0 and ui.hud.command_mode.is_empty():
 					views.renderer.drag_box_active = true
 					views.renderer.drag_box_rect = Rect2(_touch_start_world, Vector2.ZERO)
 			elif _touches.size() == 2:
@@ -568,11 +551,11 @@ func _handle_touch_event(event: InputEvent) -> void:
 				_pinch_prev_dist = 0.0
 			if was_single:
 				var end_world := _screen_to_world(st.position)
-				if _touch_box_mode and views.renderer.drag_box_active:
+				if ui.hud.touch_box_mode and views.renderer.drag_box_active:
 					views.renderer.drag_box_active = false
 					var sel_rect := Rect2(_touch_start_world, end_world - _touch_start_world).abs()
 					_select_in_rect(sel_rect, true)
-					_touch_box_mode = false
+					ui.hud.touch_box_mode = false
 					ui.events.rebuild_action_panel_requested.emit(true)
 				elif not _touch_dragged and not _touch_long_pressed:
 					_handle_touch_tap(end_world, st.position)
@@ -618,7 +601,7 @@ func _handle_touch_event(event: InputEvent) -> void:
 				views.renderer.build_ghost_valid = session.bridge.can_place_building(views.renderer.build_ghost_kind, tile.x, tile.y)
 			return
 
-		if _touch_box_mode and views.renderer.drag_box_active:
+		if ui.hud.touch_box_mode and views.renderer.drag_box_active:
 			if move_dist > 8.0:
 				_touch_dragged = true
 			var cur_world := _screen_to_world(sd.position)
@@ -636,7 +619,7 @@ func _process_touch_timers() -> void:
 		ui.hud.touch_toast_panel.visible = false
 
 	if _touches.size() == 1 and _touch_primary_id >= 0 and not _touch_dragged and not _touch_long_pressed and not _touch_was_pinching:
-		if views.renderer.build_ghost_kind < 0 and _command_mode.is_empty() and not _touch_box_mode and not navigation.any_modal_open():
+		if views.renderer.build_ghost_kind < 0 and ui.hud.command_mode.is_empty() and not ui.hud.touch_box_mode and not navigation.any_modal_open():
 			if now - _touch_start_ms >= 420:
 				_touch_long_pressed = true
 				var world_pos := _screen_to_world(_touch_start_screen)
@@ -653,7 +636,7 @@ func _process_touch_timers() -> void:
 # An opaque part of a visible resource can extend over unexplored ground.
 # The renderer suppresses proximity hits and hidden objects there.
 func _gather_visible_overhang(point: Vector2, tile: Vector2i) -> bool:
-	var workers := _selected_villager_ids()
+	var workers := ui.selection.selected_villager_ids()
 	if workers.is_empty():
 		return false
 	var resource: Dictionary = views.renderer.find_nearest_static_resource(point, 0.0, tile)
@@ -669,7 +652,7 @@ func _gather_visible_overhang(point: Vector2, tile: Vector2i) -> bool:
 
 func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 	# 1. Active targeted command mode (Attack-Move, Patrol, Unload, Rally)
-	if not _command_mode.is_empty():
+	if not ui.hud.command_mode.is_empty():
 		_execute_command_mode_at(world_pos)
 		return
 
@@ -686,14 +669,14 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 
 	var local_pid = session.bridge.get_local_player_id()
 	var local_team = session.local_player_team()
-	var unit_r := _touch_unit_hit_radius()
-	var res_r := _touch_resource_hit_radius()
+	var unit_r := ui.selection.touch_unit_hit_radius()
+	var res_r := ui.selection.touch_resource_hit_radius()
 	var now := Time.get_ticks_msec()
 	var raw_tap_tile = views.renderer.iso_to_tile_elevated(world_pos)
 	var tap_tile := _clamp_map_tile(raw_tap_tile)
 
 	# Never reveal or interact with hidden resources, artifacts, units, or buildings under unexplored black shroud!
-	if not _is_tile_explored(tap_tile):
+	if not ui.selection.is_tile_explored(tap_tile):
 		if _gather_visible_overhang(world_pos, tap_tile):
 			return
 		if not views.renderer.selected_unit_ids.is_empty():
@@ -732,10 +715,10 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 	# 3. Smart Context Tap when OWN UNITS are currently selected
 	if not views.renderer.selected_unit_ids.is_empty():
 		var packed := PackedInt32Array(views.renderer.selected_unit_ids)
-		var priests := _selected_unit_ids_of("Priest")
-		var vils := _selected_villager_ids()
-		var fishers := _selected_unit_ids_of("FishingBoat")
-		var traders := _selected_unit_ids_of("TradeBoat")
+		var priests := ui.selection.selected_unit_ids_of("Priest")
+		var vils := ui.selection.selected_villager_ids()
+		var fishers := ui.selection.selected_unit_ids_of("FishingBoat")
+		var traders := ui.selection.selected_unit_ids_of("TradeBoat")
 
 		if not hit_unit.is_empty():
 			var u_owner := int(hit_unit["owner"])
@@ -805,7 +788,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 					return
 				views.renderer.selected_unit_ids.clear()
 				views.renderer.selected_building_id = b_id
-				_delete_confirm_until_ms = 0
+				ui.hud.delete_confirm_until_ms = 0
 				views.audio_mgr.play_building_select(b_kind)
 				ui.events.rebuild_action_panel_requested.emit(true)
 				return
@@ -826,7 +809,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 			var r_tile := Vector2i(int(rt["x"]), int(rt["y"]))
 			var r_sp := str(r.get("sprite", ""))
 			var r_is_hunt := bool(r.get("is_huntable", false))
-			if (r_is_hunt and not _is_tile_visible(r_tile)) or (not r_is_hunt and not _is_tile_explored(r_tile)):
+			if (r_is_hunt and not ui.selection.is_tile_visible(r_tile)) or (not r_is_hunt and not ui.selection.is_tile_explored(r_tile)):
 				continue
 			var rx := float(r.get("pos_x_milli", int(rt["x"]) * 1000 + 500)) / 1000.0
 			var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
@@ -889,7 +872,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 			if apos.distance_to(world_pos) <= unit_r:
 				views.renderer.selected_unit_ids.assign([int(a["id"])])
 				views.renderer.selected_building_id = -1
-				_delete_confirm_until_ms = 0
+				ui.hud.delete_confirm_until_ms = 0
 				views.audio_mgr.play_unit_select("Artifact")
 				ui.events.rebuild_action_panel_requested.emit(true)
 				return
@@ -897,28 +880,20 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 	if not hit_building.is_empty() and int(hit_building["owner"]) == local_pid:
 		views.renderer.selected_unit_ids.clear()
 		views.renderer.selected_building_id = int(hit_building["id"])
-		_delete_confirm_until_ms = 0
+		ui.hud.delete_confirm_until_ms = 0
 		views.audio_mgr.play_building_select(str(hit_building["kind"]))
 		ui.events.rebuild_action_panel_requested.emit(true)
 		return
 
 	if views.renderer.selected_building_id >= 0:
 		views.renderer.selected_building_id = -1
-		_delete_confirm_until_ms = 0
+		ui.hud.delete_confirm_until_ms = 0
 		ui.events.rebuild_action_panel_requested.emit(true)
 		return
 
 	var info = ui.entities.describe_entity_at(world_pos, true)
 	if not info.is_empty():
 		ui.events.touch_toast_requested.emit(info)
-
-
-func _touch_unit_hit_radius() -> float:
-	return clampf(38.0 / maxf(views.camera.zoom.x, 0.45), 28.0, 62.0)
-
-
-func _touch_resource_hit_radius() -> float:
-	return clampf(50.0 / maxf(views.camera.zoom.x, 0.45), 40.0, 74.0)
 
 
 func _is_double_tap_same_unit(now_ms: int, screen_pos: Vector2, kind_name: String) -> bool:
@@ -928,7 +903,7 @@ func _is_double_tap_same_unit(now_ms: int, screen_pos: Vector2, kind_name: Strin
 func _select_single_own_unit(u_id: int, kind_name: String, now_ms: int, screen_pos: Vector2) -> void:
 	views.renderer.selected_unit_ids.assign([u_id])
 	views.renderer.selected_building_id = -1
-	_delete_confirm_until_ms = 0
+	ui.hud.delete_confirm_until_ms = 0
 	_last_tap_ms = now_ms
 	_last_tap_screen = screen_pos
 	_last_tap_unit_kind = kind_name
@@ -949,7 +924,7 @@ func _select_all_visible_units_of_kind(kind_name: String) -> void:
 	if not picked.is_empty():
 		views.renderer.selected_unit_ids = picked
 		views.renderer.selected_building_id = -1
-		_delete_confirm_until_ms = 0
+		ui.hud.delete_confirm_until_ms = 0
 		_last_tap_ms = 0
 		views.audio_mgr.play_unit_select(kind_name)
 		ui.events.rebuild_action_panel_requested.emit(true)
@@ -978,7 +953,7 @@ func _select_in_rect(rect: Rect2, touch_mode: bool = false) -> void:
 	var local_pid = session.bridge.get_local_player_id()
 	var picked: Array[int] = []
 	var click_mode := rect.size.length() < (18.0 if touch_mode else 10.0)
-	var unit_r := _touch_unit_hit_radius() if touch_mode else 28.0
+	var unit_r := ui.selection.touch_unit_hit_radius() if touch_mode else 28.0
 
 	for u in session.latest_snapshot.get("units", []):
 		if int(u["owner"]) != local_pid:
@@ -1009,7 +984,7 @@ func _select_in_rect(rect: Rect2, touch_mode: bool = false) -> void:
 	if not picked.is_empty():
 		views.renderer.selected_unit_ids = picked
 		views.renderer.selected_building_id = -1
-		_delete_confirm_until_ms = 0
+		ui.hud.delete_confirm_until_ms = 0
 		_play_selected_unit_select()
 		return
 
@@ -1024,21 +999,21 @@ func _select_in_rect(rect: Rect2, touch_mode: bool = false) -> void:
 			if center.distance_to(rect.position) <= maxf(fp * 24.0, unit_r):
 				views.renderer.selected_unit_ids.clear()
 				views.renderer.selected_building_id = int(b["id"])
-				_delete_confirm_until_ms = 0
+				ui.hud.delete_confirm_until_ms = 0
 				views.audio_mgr.play_building_select(str(b["kind"]))
 				return
 
 	views.renderer.selected_unit_ids.clear()
 	views.renderer.selected_building_id = -1
-	_delete_confirm_until_ms = 0
+	ui.hud.delete_confirm_until_ms = 0
 
 
 func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) -> void:
 	var raw_tile = views.renderer.iso_to_tile_elevated(world_pos)
 	var tile := _clamp_map_tile(raw_tile)
 	var marker_pos = world_pos if tile == raw_tile else views.renderer.tile_to_iso_elevated(float(tile.x) + 0.5, float(tile.y) + 0.5)
-	var unit_r := _touch_unit_hit_radius() if touch_mode else 28.0
-	var res_r := _touch_resource_hit_radius() if touch_mode else 44.0
+	var unit_r := ui.selection.touch_unit_hit_radius() if touch_mode else 28.0
+	var res_r := ui.selection.touch_resource_hit_radius() if touch_mode else 44.0
 
 	if views.renderer.selected_unit_ids.is_empty() and views.renderer.selected_building_id >= 0:
 		session.bridge.issue_set_rally_point(views.renderer.selected_building_id, tile.x, tile.y)
@@ -1055,7 +1030,7 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 
 	# Never leak hidden trees, mines, artifacts, ruins, or enemies inside unexplored black shroud:
 	# simply issue a plain move order to the clicked tile (walks to closest reachable point!).
-	if not _is_tile_explored(tile):
+	if not ui.selection.is_tile_explored(tile):
 		if _gather_visible_overhang(world_pos, tile):
 			return
 		session.bridge.issue_move_units(packed, tile.x, tile.y)
@@ -1063,10 +1038,10 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 		_play_selected_unit_move()
 		return
 
-	var priests := _selected_unit_ids_of("Priest")
-	var vils := _selected_unit_ids_of("Villager")
-	var fishers := _selected_unit_ids_of("FishingBoat")
-	var traders := _selected_unit_ids_of("TradeBoat")
+	var priests := ui.selection.selected_unit_ids_of("Priest")
+	var vils := ui.selection.selected_unit_ids_of("Villager")
+	var fishers := ui.selection.selected_unit_ids_of("FishingBoat")
+	var traders := ui.selection.selected_unit_ids_of("TradeBoat")
 
 	# 1. Right-click a unit (Friendly TransportShip -> Board! Priest -> Heal/Convert! Enemy -> Attack!)
 	for u in session.latest_snapshot.get("units", []):
@@ -1145,7 +1120,7 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 		var r_tile := Vector2i(int(rt["x"]), int(rt["y"]))
 		var r_sp := str(r.get("sprite", ""))
 		var r_is_hunt := bool(r.get("is_huntable", false))
-		if (r_is_hunt and not _is_tile_visible(r_tile)) or (not r_is_hunt and not _is_tile_explored(r_tile)):
+		if (r_is_hunt and not ui.selection.is_tile_visible(r_tile)) or (not r_is_hunt and not ui.selection.is_tile_explored(r_tile)):
 			continue
 		var rx := float(r.get("pos_x_milli", int(rt["x"]) * 1000 + 500)) / 1000.0
 		var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
@@ -1187,7 +1162,7 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 		var ay := float(a.get("pos_y_milli", int(a["tile"]["y"]) * 1000 + 500)) / 1000.0
 		var a_tile := Vector2i(int(floor(ax)), int(floor(ay)))
 		var a_own_team = a.get("owner") != null and session.player_team(int(a["owner"])) == local_team
-		if not a_own_team and not _is_tile_visible(a_tile):
+		if not a_own_team and not ui.selection.is_tile_visible(a_tile):
 			continue
 		var apos = views.renderer.tile_to_iso_elevated(ax, ay)
 		if apos.distance_to(world_pos) <= res_r and not views.renderer.selected_unit_ids.has(int(a["id"])):
@@ -1199,7 +1174,7 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 			return
 	for rn in session.latest_snapshot.get("ruins", []):
 		var rnt: Dictionary = rn["tile"]
-		if not _is_tile_explored(Vector2i(int(rnt["x"]), int(rnt["y"]))):
+		if not ui.selection.is_tile_explored(Vector2i(int(rnt["x"]), int(rnt["y"]))):
 			continue
 		var rnpos = views.renderer.tile_to_iso_elevated(float(rnt["x"]) + 0.5, float(rnt["y"]) + 0.5)
 		if rnpos.distance_to(world_pos) <= res_r:
@@ -1236,25 +1211,13 @@ func _play_selected_unit_move() -> void:
 	views.audio_mgr.play_unit_move(_primary_selected_unit_kind())
 
 
-func _selected_unit_ids_of(kind_name: String) -> Array[int]:
-	var out: Array[int] = []
-	for u in session.latest_snapshot.get("units", []):
-		if views.renderer.selected_unit_ids.has(int(u["id"])) and str(u["kind"]) == kind_name:
-			out.append(int(u["id"]))
-	return out
-
-
-func _selected_villager_ids() -> Array[int]:
-	return _selected_unit_ids_of("Villager")
-
-
 func _begin_build_ghost(kind_idx: int, footprint: int) -> void:
 	views.renderer.build_ghost_kind = kind_idx
 	views.renderer.build_ghost_footprint = footprint
-	_command_mode = ""
+	ui.hud.command_mode = ""
 	if session.is_touch_ui:
 		var base_tile = views.renderer.iso_to_tile_elevated(views.camera.position)
-		var vils := _selected_villager_ids()
+		var vils := ui.selection.selected_villager_ids()
 		if not vils.is_empty():
 			for u in session.latest_snapshot.get("units", []):
 				if int(u["id"]) == vils[0]:
@@ -1291,12 +1254,12 @@ func _cancel_build_ghost() -> void:
 
 func _trigger_delete_selected_with_confirm() -> void:
 	var now := Time.get_ticks_msec()
-	if session.is_touch_ui and now > _delete_confirm_until_ms:
-		_delete_confirm_until_ms = now + 3500
+	if session.is_touch_ui and now > ui.hud.delete_confirm_until_ms:
+		ui.hud.delete_confirm_until_ms = now + 3500
 		ui.events.touch_toast_requested.emit("Nochmals 'Löschen' tippen zum Bestätigen")
 		ui.events.rebuild_action_panel_requested.emit(true)
 		return
-	_delete_confirm_until_ms = 0
+	ui.hud.delete_confirm_until_ms = 0
 	var del_ids: Array[int] = []
 	if not views.renderer.selected_unit_ids.is_empty():
 		del_ids = views.renderer.selected_unit_ids.duplicate()
@@ -1334,14 +1297,6 @@ func _advance_age_at_tc() -> void:
 					return
 				message = ui.production.production_tip(row)
 	ui.events.toast_requested.emit(message)
-
-
-func _selected_artifact_ids() -> Array[int]:
-	var out: Array[int] = []
-	for a in session.latest_snapshot.get("artifacts", []):
-		if views.renderer.selected_unit_ids.has(int(a["id"])):
-			out.append(int(a["id"]))
-	return out
 
 
 func _get_scaled_cursor(cursor_key: String) -> Dictionary:
@@ -1416,7 +1371,7 @@ func _update_dynamic_cursor() -> void:
 		var mpos = views.canvas_layer.get_viewport().get_mouse_position()
 		if not _is_screen_pos_over_hud(mpos):
 			var hkind := str(views.renderer.hovered_entity.get("kind", ""))
-			if views.renderer.build_ghost_kind >= 0 or not _command_mode.is_empty():
+			if views.renderer.build_ghost_kind >= 0 or not ui.hud.command_mode.is_empty():
 				want = "cursor_target"
 			elif hkind == "artifact":
 				# Authentic 1997 Artifact hover cursor: white circle with inward cross arrows (SLP 51000 frame 5)!
