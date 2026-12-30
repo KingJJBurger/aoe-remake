@@ -55,7 +55,7 @@ var setup_dialog := SkirmishSetupPanelScript.new(ui, session, views, navigation,
 var settings := SettingsPanelScript.new(ui, session, views, navigation, peers)
 var updater := GithubUpdaterScript.new(ui, session, views, peers)
 var menu_screens := MainMenuScreensScript.new(ui, session, views, navigation, peers)
-var hud := HudControllerScript.new(session, views, navigation, peers)
+var hud := HudControllerScript.new(ui, session, views, navigation, peers)
 var mobile_hud := MobileHudControllerScript.new(session, views, navigation, peers)
 var controls := InputControllerScript.new(session, views, navigation, peers)
 var action_panel := ActionPanelScript.new(session, views, peers)
@@ -450,8 +450,8 @@ func _ready() -> void:
 			settings._on_settings_pressed()
 		elif _cli_show_tech:
 			tech_tree._on_tech_tree_pressed()
-		elif _cli_show_quick_hud and hud._theme_quick_panel != null:
-			hud._theme_quick_panel.visible = true
+		elif _cli_show_quick_hud and ui.hud.theme_quick_panel != null:
+			ui.hud.theme_quick_panel.visible = true
 			theme_ui._refresh_track_labels()
 			hud._apply_hud_zoom()
 		elif _cli_show_pause:
@@ -557,7 +557,7 @@ func _close_all_modals() -> void:
 	if ui.dialogs.summary_panel != null: ui.dialogs.summary_panel.visible = false
 	if chat_ui._chat_bar_panel != null: chat_ui._chat_bar_panel.visible = false
 	if chat_ui._chat_cmds_panel != null: chat_ui._chat_cmds_panel.visible = false
-	if hud._theme_quick_panel != null: hud._theme_quick_panel.visible = false
+	if ui.hud.theme_quick_panel != null: ui.hud.theme_quick_panel.visible = false
 	if ui.dialogs.save_panel != null: ui.dialogs.save_panel.visible = false
 	if ui.dialogs.history_panel != null: ui.dialogs.history_panel.visible = false
 	if ui.dialogs.assets_import_panel != null and not assets_importer._assets_import_active and not assets_importer._assets_import_downloading:
@@ -580,8 +580,8 @@ func _sync_modal_backdrop() -> void:
 		menu_screens._menu_hero_box.visible = (_app_screen == AppScreen.MAIN_MENU and not open)
 	if ui.dialogs.menu_corner_top_right != null:
 		ui.dialogs.menu_corner_top_right.visible = (_app_screen == AppScreen.MAIN_MENU and not open)
-	if hud._pause_overlay_panel != null:
-		hud._pause_overlay_panel.visible = (_app_screen == AppScreen.IN_GAME and _paused and not session.is_match_ended() and not open)
+	if ui.hud.pause_overlay_panel != null:
+		ui.hud.pause_overlay_panel.visible = (_app_screen == AppScreen.IN_GAME and _paused and not session.is_match_ended() and not open)
 	if mobile_hud._touch_rail != null:
 		mobile_hud._touch_rail.visible = (_app_screen == AppScreen.IN_GAME and _is_touch_ui and not open)
 	if mobile_hud._touch_confirm_bar != null and open:
@@ -808,7 +808,7 @@ func _process(delta: float) -> void:
 			if _is_touch_ui:
 				controls._process_touch_timers()
 				mobile_hud._update_touch_controls_ui()
-			if hud._debug_overlay_visible:
+			if ui.hud.debug_overlay_visible:
 				hud._update_debug_insights(delta)
 
 	if updater._update_downloading and updater._update_dl_http != null and ui.preferences.update_progress != null:

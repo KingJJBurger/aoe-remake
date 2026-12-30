@@ -1,5 +1,6 @@
 extends RefCounted
 
+const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
@@ -9,6 +10,7 @@ const ScenarioEditor := preload("res://scripts/scenario_editor.gd")
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
+var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
@@ -17,44 +19,77 @@ var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
 	peers = p_peers
 
 
-var _debug_overlay_visible: bool = false
+var _debug_overlay_visible: bool:
+	get: return ui.hud.debug_overlay_visible
+	set(value): ui.hud.debug_overlay_visible = value
 var _last_sel_pills_sig: String = ""
 var _top_bar_tex: Panel
-var _pause_overlay_panel: PanelContainer
+var _pause_overlay_panel: PanelContainer:
+	get: return ui.hud.pause_overlay_panel
+	set(value): ui.hud.pause_overlay_panel = value
 var _pause_overlay_lbl: Label
 # TopBar Modern QoL controls, Resource Icon Bar, Discreet Chat Bar & Debug Insights Overlay
-var _autofarm_btn: Button
-var _settings_btn: Button
+var _autofarm_btn: Button:
+	get: return ui.hud.autofarm_btn
+	set(value): ui.hud.autofarm_btn = value
+var _settings_btn: Button:
+	get: return ui.hud.settings_btn
+	set(value): ui.hud.settings_btn = value
 var _res_bar: HBoxContainer
 var _top_zone_res: PanelContainer
 var _top_zone_age: PanelContainer
 var _top_zone_clock: PanelContainer
 var _top_btns_sep: ColorRect
-var _top_btn_bar: HBoxContainer
+var _top_btn_bar: HBoxContainer:
+	get: return ui.hud.top_btn_bar
+	set(value): ui.hud.top_btn_bar = value
 var _top_two_row_mode: bool = false
-var _res_val_labels: Dictionary = {}  # "wood","food","gold","stone","pop","age","clock" -> Label
-var _res_icon_rects: Dictionary = {}  # key -> TextureRect
+var _res_val_labels: Dictionary:
+	get: return ui.hud.res_val_labels
+	set(value): ui.hud.res_val_labels = value
+var _res_icon_rects: Dictionary:
+	get: return ui.hud.res_icon_rects
+	set(value): ui.hud.res_icon_rects = value
 var _sel_portrait_row: HBoxContainer
-var _sel_portrait: TextureRect
+var _sel_portrait: TextureRect:
+	get: return ui.hud.sel_portrait
+	set(value): ui.hud.sel_portrait = value
 var _sel_hp_bar: ProgressBar
 var _sel_stats_lbl: Label
 var _debug_panel: PanelContainer
 var _debug_lbl: Label
-var _theme_drop_btn: Button
-var _theme_quick_panel: PanelContainer
-var _theme_quick_sfx_opt: OptionButton
-var _theme_quick_music_opt: OptionButton
-var _theme_quick_hud_opt: OptionButton
-var _theme_quick_gfx_opt: OptionButton
-var _theme_quick_track_lbl: Label
-var _theme_quick_play_btn: Button
+var _theme_drop_btn: Button:
+	get: return ui.hud.theme_drop_btn
+	set(value): ui.hud.theme_drop_btn = value
+var _theme_quick_panel: PanelContainer:
+	get: return ui.hud.theme_quick_panel
+	set(value): ui.hud.theme_quick_panel = value
+var _theme_quick_sfx_opt: OptionButton:
+	get: return ui.hud.theme_quick_sfx_opt
+	set(value): ui.hud.theme_quick_sfx_opt = value
+var _theme_quick_music_opt: OptionButton:
+	get: return ui.hud.theme_quick_music_opt
+	set(value): ui.hud.theme_quick_music_opt = value
+var _theme_quick_hud_opt: OptionButton:
+	get: return ui.hud.theme_quick_hud_opt
+	set(value): ui.hud.theme_quick_hud_opt = value
+var _theme_quick_gfx_opt: OptionButton:
+	get: return ui.hud.theme_quick_gfx_opt
+	set(value): ui.hud.theme_quick_gfx_opt = value
+var _theme_quick_track_lbl: Label:
+	get: return ui.hud.theme_quick_track_lbl
+	set(value): ui.hud.theme_quick_track_lbl = value
+var _theme_quick_play_btn: Button:
+	get: return ui.hud.theme_quick_play_btn
+	set(value): ui.hud.theme_quick_play_btn = value
 var _desktop_toast_panel: PanelContainer
 var _desktop_toast_lbl: Label
 var _desktop_toast_until_ms: int = 0
@@ -66,21 +101,35 @@ var _score_pinned: bool = false
 var _score_hovering: bool = false
 var _score_hover_until_ms: int = 0
 var _sel_card_panel: PanelContainer
-var _sel_hp_lbl: Label
+var _sel_hp_lbl: Label:
+	get: return ui.hud.sel_hp_lbl
+	set(value): ui.hud.sel_hp_lbl = value
 var _sel_icons_row: HFlowContainer
-var _sel_title_lbl: Label
-var _bot_left_orig_wrap: PanelContainer
-var _bot_mid_orig_bg: Control
+var _sel_title_lbl: Label:
+	get: return ui.hud.sel_title_lbl
+	set(value): ui.hud.sel_title_lbl = value
+var _bot_left_orig_wrap: PanelContainer:
+	get: return ui.hud.bot_left_orig_wrap
+	set(value): ui.hud.bot_left_orig_wrap = value
+var _bot_mid_orig_bg: Control:
+	get: return ui.hud.bot_mid_orig_bg
+	set(value): ui.hud.bot_mid_orig_bg = value
 var _bot_mid_margin: MarginContainer
-var _minimap_orig_frame: Control
+var _minimap_orig_frame: Control:
+	get: return ui.hud.minimap_orig_frame
+	set(value): ui.hud.minimap_orig_frame = value
 var _minimap_orig_bg: TextureRect
 var _orig_top_clean_tex: ImageTexture
 var _orig_bot_left_tex: ImageTexture
 var _orig_bot_mid_tex: ImageTexture
-var _orig_bot_right_tex: ImageTexture
+var _orig_bot_right_tex: ImageTexture:
+	get: return ui.hud.orig_bot_right_tex
+	set(value): ui.hud.orig_bot_right_tex = value
 var _orig_hud_slices_built: bool = false
 var _orig_hud_slices_style: int = -1
-var light_hud_surface := false
+var light_hud_surface: bool:
+	get: return ui.hud.light_hud_surface
+	set(value): ui.hud.light_hud_surface = value
 var _orig_hud_slices_hd: bool = false
 
 
