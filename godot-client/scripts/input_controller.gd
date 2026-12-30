@@ -1,18 +1,21 @@
 extends RefCounted
 
+const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
 const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
 
+var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
 var peers: UiPeers
 
 
-func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
@@ -22,7 +25,9 @@ func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigati
 var _drag_start_world: Vector2 = Vector2.ZERO
 var _dragging_select: bool = false
 var _idle_cycle_idx: int = 0
-var _command_mode: String = ""  # "", "attack_move", "patrol", "unload", "rally", "flare"
+var _command_mode: String:
+	get: return ui.hud.command_mode
+	set(value): ui.hud.command_mode = value
 var _control_groups: Dictionary = {}  # key 1..9 -> {"units": Array[int], "building": int}
 var _last_group_key: int = -1
 var _last_group_tap_ms: int = 0
@@ -34,13 +39,17 @@ var _touch_start_ms: int = 0
 var _touch_dragged: bool = false
 var _touch_long_pressed: bool = false
 var _touch_was_pinching: bool = false
-var _touch_box_mode: bool = false
+var _touch_box_mode: bool:
+	get: return ui.hud.touch_box_mode
+	set(value): ui.hud.touch_box_mode = value
 var _pinch_prev_dist: float = 0.0
 var _pinch_prev_center: Vector2 = Vector2.ZERO
 var _last_tap_ms: int = 0
 var _last_tap_screen: Vector2 = Vector2.ZERO
 var _last_tap_unit_kind: String = ""
-var _delete_confirm_until_ms: int = 0
+var _delete_confirm_until_ms: int:
+	get: return ui.hud.delete_confirm_until_ms
+	set(value): ui.hud.delete_confirm_until_ms = value
 var _wall_dragging: bool = false
 var _wall_drag_start: Vector2i = Vector2i(-1, -1)
 var _wall_chain_segments: int = 0

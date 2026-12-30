@@ -57,7 +57,7 @@ var updater := GithubUpdaterScript.new(ui, session, views, peers)
 var menu_screens := MainMenuScreensScript.new(ui, session, views, navigation, peers)
 var hud := HudControllerScript.new(ui, session, views, navigation, peers)
 var mobile_hud := MobileHudControllerScript.new(ui, session, views, navigation, peers)
-var controls := InputControllerScript.new(session, views, navigation, peers)
+var controls := InputControllerScript.new(ui, session, views, navigation, peers)
 var action_panel := ActionPanelScript.new(session, views, peers)
 var tooltips := TooltipControllerScript.new(session, views, navigation, peers)
 var theme_ui := ThemeControllerScript.new(session, views, navigation, peers)
@@ -599,9 +599,9 @@ func _start_skirmish_from_setup() -> void:
 	session.last_fetched_tick = -1
 	session.force_snapshot_refresh = true
 	hud._sync_pause_ui()
-	controls._command_mode = ""
-	controls._touch_box_mode = false
-	controls._delete_confirm_until_ms = 0
+	ui.hud.command_mode = ""
+	ui.hud.touch_box_mode = false
+	ui.hud.delete_confirm_until_ms = 0
 	views.banner_label.visible = false
 	_close_all_modals()
 	renderer.selected_unit_ids = []
