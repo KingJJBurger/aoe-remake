@@ -1,5 +1,6 @@
 extends RefCounted
 
+const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
@@ -8,6 +9,7 @@ const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 signal start_skirmish_requested
 
+var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
@@ -16,7 +18,8 @@ var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
@@ -24,7 +27,9 @@ func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigati
 
 
 # Dynamic Setup / Diplomacy / TechTree / Cheat / Settings / Summary Panels
-var _setup_panel: PanelContainer
+var _setup_panel: PanelContainer:
+	get: return ui.dialogs.setup_panel
+	set(value): ui.dialogs.setup_panel = value
 var _setup_opts: Dictionary = {}
 var _classic_maps: Array = []
 var _classic_profiles: Dictionary = {}
@@ -34,7 +39,9 @@ const PROFILE_LABELS := {
 	"PASSIVE": "Passiv", "PASSIV_1": "Passiv (Variante)", "SUPERA_1": "Schnelle Angriffswellen"
 }
 const ScenarioEditor := preload("res://scripts/scenario_editor.gd")
-var _scenario_editor: Control
+var _scenario_editor: Control:
+	get: return ui.dialogs.scenario_editor
+	set(value): ui.dialogs.scenario_editor = value
 var _editor_button: Button
 var _setup_civ_bonus_lbl: Label
 var _setup_seed_input: LineEdit

@@ -51,7 +51,7 @@ var diplomacy := DiplomacyPanelScript.new(ui, session, views, navigation, peers)
 var tech_tree := TechTreePanelScript.new(ui, session, views, navigation, peers)
 var results := SummaryReplayPanelScript.new(ui, session, views, navigation, peers)
 var lobby_ui := MultiplayerLobbyPanelScript.new(ui, session, views, navigation, peers)
-var setup_dialog := SkirmishSetupPanelScript.new(session, views, navigation, peers)
+var setup_dialog := SkirmishSetupPanelScript.new(ui, session, views, navigation, peers)
 var settings := SettingsPanelScript.new(session, views, navigation, peers)
 var updater := GithubUpdaterScript.new(session, views, peers)
 var menu_screens := MainMenuScreensScript.new(session, views, navigation, peers)
@@ -143,13 +143,13 @@ var _modal_scrim: ColorRect
 var _ambient_sound_timer: float = 4.0
 var _playtime_accum: float = 0.0
 var _setup_panel: PanelContainer:
-	get: return setup_dialog._setup_panel
+	get: return ui.dialogs.setup_panel
 var _setup_opts: Dictionary:
 	get: return setup_dialog._setup_opts
 var _classic_maps: Array:
 	get: return setup_dialog._classic_maps
 var _scenario_editor: Control:
-	get: return setup_dialog._scenario_editor
+	get: return ui.dialogs.scenario_editor
 var _tech_tabs: TabContainer:
 	get: return tech_tree._tech_tabs
 var _current_setup: Dictionary:
@@ -438,7 +438,7 @@ func _ready() -> void:
 	elif _cli_show_menu or _screenshot_open_setup or _cli_show_mp:
 		_set_app_screen(AppScreen.MAIN_MENU)
 		if _screenshot_open_setup:
-			setup_dialog._setup_panel.visible = true
+			ui.dialogs.setup_panel.visible = true
 			_sync_modal_backdrop()
 		elif _cli_show_mp:
 			views.mp_panel.visible = true
@@ -549,7 +549,7 @@ func _set_app_screen(screen: int) -> void:
 
 
 func _close_all_modals() -> void:
-	if setup_dialog._setup_panel != null: setup_dialog._setup_panel.visible = false
+	if ui.dialogs.setup_panel != null: ui.dialogs.setup_panel.visible = false
 	if ui.dialogs.diplo_panel != null: ui.dialogs.diplo_panel.visible = false
 	if ui.dialogs.tech_panel != null: ui.dialogs.tech_panel.visible = false
 	if ui.dialogs.cheat_panel != null: ui.dialogs.cheat_panel.visible = false
@@ -830,7 +830,7 @@ func _process(delta: float) -> void:
 			action_panel._rebuild_action_panel(true)
 			if _screenshot_open_setup:
 				_close_all_modals()
-				setup_dialog._setup_panel.visible = true
+				ui.dialogs.setup_panel.visible = true
 			if _cli_show_summary:
 				bridge.issue_resign()
 				bridge.step_local_sandbox()
