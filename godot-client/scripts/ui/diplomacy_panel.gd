@@ -25,19 +25,16 @@ func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navig
 
 
 var _diplo_refresh_accum: float = 0.0
-var _diplo_panel: PanelContainer:
-	get: return ui.dialogs.diplo_panel
-	set(value): ui.dialogs.diplo_panel = value
 var _diplo_list_vbox: VBoxContainer
 func _build_diplomacy_panel() -> void:
-	_diplo_panel = navigation.make_modal_panel(350.0, 220.0)
+	ui.dialogs.diplo_panel = navigation.make_modal_panel(350.0, 220.0)
 
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 16)
 	margin.add_theme_constant_override("margin_right", 16)
 	margin.add_theme_constant_override("margin_top", 12)
 	margin.add_theme_constant_override("margin_bottom", 12)
-	_diplo_panel.add_child(margin)
+	ui.dialogs.diplo_panel.add_child(margin)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 8)
@@ -65,7 +62,7 @@ func _build_diplomacy_panel() -> void:
 	if session.is_touch_ui:
 		close.custom_minimum_size = Vector2(0, 48)
 	close.pressed.connect(func() -> void:
-		_diplo_panel.visible = false
+		ui.dialogs.diplo_panel.visible = false
 		navigation.backdrop_requested.emit()
 	)
 	vbox.add_child(close)
@@ -142,14 +139,10 @@ func _refresh_diplomacy_panel() -> void:
 				row.add_child(tbtn)
 
 
-# ---------------------------------------------------------------------------
-# Modern Visual Tech Tree & Building Progression Dialog ([T]) — Theme-Aware!
-# ---------------------------------------------------------------------------
-
 func _on_diplomacy_pressed() -> void:
-	var opening := not _diplo_panel.visible
+	var opening := not ui.dialogs.diplo_panel.visible
 	navigation.close_requested.emit()
-	_diplo_panel.visible = opening
+	ui.dialogs.diplo_panel.visible = opening
 	if opening:
 		_diplo_refresh_accum = 0.0
 		_refresh_diplomacy_panel()
