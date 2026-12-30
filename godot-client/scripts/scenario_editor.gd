@@ -1,5 +1,6 @@
 extends "res://scripts/editor/editor_view.gd"
 
+const PlayerSettings := preload("res://scripts/editor/player_settings.gd")
 const BrushCatalog := preload("res://scripts/editor/brush_catalog.gd")
 const EditHistory := preload("res://scripts/editor/edit_history.gd")
 const ObjectPlacement := preload("res://scripts/editor/object_placement.gd")
@@ -40,6 +41,7 @@ const MARKER_NAMES := {
 const PLAYER_COLORS := EditorCanvasScript.PLAYER_COLORS
 
 var document := ScenarioDocument.new()
+var player_settings := PlayerSettings.new(self, document)
 var data: Dictionary:
 	get: return document.data
 	set(value): document.data = value
@@ -76,8 +78,7 @@ var rmb_panning := false
 
 
 static func rule_label(rule: Dictionary) -> String:
-	var reward := "Teamsieg" if rule.effect == "Victory" else "+%d %s" % [rule.amount, EFFECTS[rule.effect]]
-	return "%s ≥ %d → %s" % [CONDITIONS[rule.condition], rule.threshold, reward]
+	return PlayerSettings.rule_label(rule)
 
 
 ## Public Interface: Create a clean, Rust-valid blank scenario dictionary (48..200, 2..8 players).
@@ -227,85 +228,15 @@ func _refresh_all_ui_from_state() -> void:
 		_header_lbl.text = "KARTENEDITOR · %d × %d (%d Sp.)" % [side, side, data.players.size()]
 	if title_input != null:
 		title_input.text = str(data.get("title", "Eigene Karte")).left(48)
-	_rebuild_formation_list()
-	_rebuild_player_selectors()
+	player_settings.rebuild_formation_list()
+	player_settings.rebuild_player_selectors()
 	if objective != null:
 		objective.selected = maxi(0, GOALS.keys().find(data.get("goal", "Standard")))
-	_refresh_rules()
-	_refresh_stockpile_inputs()
+	player_settings.refresh_rules()
+	player_settings.refresh_stockpile_inputs()
 	_update_history_buttons()
 	_update_brush_swatch()
 	_update_hover_hud()
-
-
-func _rebuild_formation_list() -> void:
-	if formation == null:
-		return
-	var prev := formation.selected
-	formation.clear()
-	formation.add_item("Gelände und Rohstoffe")
-	formation.set_item_metadata(0, Vector2i(-1, -1))
-	var labels := {
-		109: "Dorfzentrum", 83: "Arbeiter", 70: "Haus", 162: "Haus",
-		299: "Späher", 17: "Transporter", 12: "Kaserne", 79: "Turm", 45: "Hafen",
-	}
-	for owner in data.players.size():
-		var counts := {}
-		for j in data.players[owner].size():
-			var kind := int(data.players[owner][j][0])
-			var lname: String = labels.get(kind, "Obj #%d" % kind)
-			counts[lname] = counts.get(lname, 0) + 1
-			formation.add_item("Spieler %d · %s %d" % [owner + 1, lname, counts[lname]])
-			formation.set_item_metadata(formation.item_count - 1, Vector2i(owner, j))
-	formation.selected = clampi(prev, 0, formation.item_count - 1)
-	if brush != null:
-		brush.disabled = (formation.selected != 0) or place_mode
-	if radius != null:
-		radius.disabled = (formation.selected != 0) or place_mode
-
-
-func _rebuild_player_selectors() -> void:
-	var pcount: int = data.players.size()
-	if _place_owner_opt != null:
-		var prev := _place_owner_opt.selected
-		_place_owner_opt.clear()
-		for i in range(pcount):
-			_place_owner_opt.add_item("Spieler %d" % (i + 1))
-		_place_owner_opt.selected = clampi(prev, 0, maxi(pcount - 1, 0))
-	if _stock_owner_opt != null:
-		var prev2 := _stock_owner_opt.selected
-		_stock_owner_opt.clear()
-		for i in range(pcount):
-			_stock_owner_opt.add_item("Spieler %d" % (i + 1))
-		_stock_owner_opt.selected = clampi(prev2, 0, maxi(pcount - 1, 0))
-	if rule_slot != null:
-		var prev3 := rule_slot.selected
-		rule_slot.clear()
-		rule_slot.add_item("Alle Spieler einzeln")
-		for i in range(pcount):
-			rule_slot.add_item("Spieler %d" % (i + 1))
-		rule_slot.selected = clampi(prev3, 0, pcount)
-
-
-func _refresh_stockpile_inputs() -> void:
-	if _stock_owner_opt == null or _stock_spins.size() < 4:
-		return
-	var pi := clampi(_stock_owner_opt.selected, 0, maxi(data.players.size() - 1, 0))
-	var sp: Array = data.get("stockpiles", [])
-	var row: Array = sp[pi] if pi < sp.size() else [200, 200, 0, 0]
-	for i in range(4):
-		_stock_spins[i].set_value_no_signal(float(row[i]))
-
-
-func _on_stockpile_changed(res_idx: int, value: int) -> void:
-	if _stock_owner_opt == null:
-		return
-	var pi := clampi(_stock_owner_opt.selected, 0, maxi(data.players.size() - 1, 0))
-	var sp: Array = data.get("stockpiles", [])
-	while sp.size() <= pi:
-		sp.append([200, 200, 0, 0])
-	sp[pi][res_idx] = maxi(0, value)
-	data["stockpiles"] = sp
 
 
 func _on_create_new_map() -> void:
@@ -357,46 +288,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _add_rule() -> void:
-	if rules.size() >= 24:
-		status.text = "Maximal 24 Regeln pro Karte."
-		return
-	rules.append({
-		"slot": rule_slot.selected,
-		"condition": CONDITIONS.keys()[rule_condition.selected],
-		"threshold": int(rule_threshold.value),
-		"effect": EFFECTS.keys()[rule_effect.selected],
-		"amount": int(rule_amount.value) if rule_effect.selected else 0,
-	})
-	_refresh_rules()
-	_apply_editor_layout()
-
-
-func _refresh_rules() -> void:
-	if rule_toggle == null or rule_list == null:
-		return
-	rule_toggle.text = "Eigene Regeln (%d)  ▾" % rules.size()
-	for child in rule_list.get_children():
-		child.queue_free()
-	for i in rules.size():
-		var row := HBoxContainer.new()
-		rule_list.add_child(row)
-		var slot_i := clampi(int(rules[i].slot), 0, maxi(rule_slot.item_count - 1, 0))
-		var who := rule_slot.get_item_text(slot_i) if rule_slot.item_count > 0 else "Alle"
-		var lbl := _label(row, who + "\n" + rule_label(rules[i]))
-		lbl.size_flags_horizontal = SIZE_EXPAND_FILL
-		var remove := Button.new()
-		remove.text = "×"
-		remove.tooltip_text = "Regel entfernen"
-		remove.set_meta("_square_btn", true)
-		remove.custom_minimum_size = Vector2(34, 34)
-		remove.pressed.connect(_remove_rule.bind(i))
-		row.add_child(remove)
+	player_settings.add_rule()
 
 
 func _remove_rule(index: int) -> void:
-	rules.remove_at(index)
-	_refresh_rules()
-	_apply_editor_layout()
+	player_settings.remove_rule(index)
 
 
 func _select_object(index: int) -> void:
@@ -413,7 +309,7 @@ func _select_object(index: int) -> void:
 func _place_player_object(owner_idx: int, kind: int, tile: Vector2i) -> bool:
 	if not placement.place(owner_idx, kind, tile):
 		return false
-	_rebuild_formation_list()
+	player_settings.rebuild_formation_list()
 	surface.queue_redraw()
 	return true
 
@@ -427,7 +323,7 @@ func _delete_selected_player_object() -> void:
 		status.text = "Spieler %d benötigt mindestens ein Dorfzentrum oder einen Arbeiter." % (which.x + 1)
 		return
 	formation.selected = 0
-	_rebuild_formation_list()
+	player_settings.rebuild_formation_list()
 	surface.queue_redraw()
 	status.text = "Objekt von Spieler %d entfernt." % (which.x + 1)
 
@@ -449,14 +345,11 @@ func _init() -> void:
 	undo_requested.connect(undo)
 	redo_requested.connect(redo)
 	delete_requested.connect(_delete_selected_player_object)
-	stock_owner_changed.connect(_refresh_stockpile_inputs)
-	stock_changed.connect(_on_stockpile_changed)
 	validation_requested.connect(_on_validate_clicked)
 	export_requested.connect(export_scn)
 	save_requested.connect(save_copy)
 	close_requested.connect(_close_editor)
 	import_requested.connect(import_json_file)
-	rule_requested.connect(_add_rule)
 	edits.changed.connect(_update_history_buttons)
 	edits.tiles_changed.connect(_redraw)
 	edits.objects_changed.connect(_on_objects_changed)
@@ -464,7 +357,7 @@ func _init() -> void:
 
 func _on_objects_changed(rebuild_list: bool) -> void:
 	if rebuild_list:
-		_rebuild_formation_list()
+		player_settings.rebuild_formation_list()
 	surface.queue_redraw()
 
 
