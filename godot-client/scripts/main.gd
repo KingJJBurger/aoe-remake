@@ -50,7 +50,7 @@ var cheat_dialog := CheatPanelScript.new(ui, session, views, navigation, peers)
 var diplomacy := DiplomacyPanelScript.new(ui, session, views, navigation, peers)
 var tech_tree := TechTreePanelScript.new(ui, session, views, navigation, peers)
 var results := SummaryReplayPanelScript.new(ui, session, views, navigation, peers)
-var lobby_ui := MultiplayerLobbyPanelScript.new(session, views, navigation, peers)
+var lobby_ui := MultiplayerLobbyPanelScript.new(ui, session, views, navigation, peers)
 var setup_dialog := SkirmishSetupPanelScript.new(session, views, navigation, peers)
 var settings := SettingsPanelScript.new(session, views, navigation, peers)
 var updater := GithubUpdaterScript.new(session, views, peers)
@@ -704,7 +704,7 @@ func _process(delta: float) -> void:
 
 	# Track playtime: online reports every 60s, offline accumulates in encrypted profile
 	if _app_screen == AppScreen.IN_GAME and not _paused:
-		if lobby_ui._mp_connected and lobby_ui._mp_local_user_id >= 0 and bridge.is_multiplayer_active():
+		if ui.dialogs.mp_connected and ui.dialogs.mp_local_user_id >= 0 and bridge.is_multiplayer_active():
 			_playtime_accum += delta
 			if _playtime_accum >= 60.0:
 				var secs := int(floor(_playtime_accum))

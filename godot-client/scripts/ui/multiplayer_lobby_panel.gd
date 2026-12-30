@@ -1,5 +1,6 @@
 extends RefCounted
 
+const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
@@ -8,6 +9,7 @@ const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
+var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
@@ -16,7 +18,8 @@ var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
@@ -25,14 +28,20 @@ func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigati
 
 var _mp_room_ror_enabled: bool = true
 var _known_lobbies: Array = []
-var _mp_local_user_id: int = -1
+var _mp_local_user_id: int:
+	get: return ui.dialogs.mp_local_user_id
+	set(value): ui.dialogs.mp_local_user_id = value
 var _mp_local_username: String = ""
 var _mp_local_stats: String = ""
-var _mp_connected: bool = false
+var _mp_connected: bool:
+	get: return ui.dialogs.mp_connected
+	set(value): ui.dialogs.mp_connected = value
 var _mp_connected_url: String = ""
 var _mp_pending_auth: String = ""  # "", "login", "register"
 var _mp_lobby_host_id: int = -1
-var _mp_in_lobby: bool = false
+var _mp_in_lobby: bool:
+	get: return ui.dialogs.mp_in_lobby
+	set(value): ui.dialogs.mp_in_lobby = value
 var _mp_local_ready: bool = false
 var _mp_current_lobby: Dictionary = {}
 var _mp_pill_lbl: Label
@@ -51,8 +60,12 @@ var _mp_create_ai_diff_opt: OptionButton
 var _mp_create_fill_ai_chk: Button
 var _mp_create_autofarm_chk: Button
 var _mp_create_cheats_chk: Button
-var _mp_title_lbl: Label
-var _mp_room_title_lbl: Label
+var _mp_title_lbl: Label:
+	get: return ui.dialogs.mp_title_lbl
+	set(value): ui.dialogs.mp_title_lbl = value
+var _mp_room_title_lbl: Label:
+	get: return ui.dialogs.mp_room_title_lbl
+	set(value): ui.dialogs.mp_room_title_lbl = value
 var _mp_room_info_lbl: Label
 var _mp_room_slots_box: VBoxContainer
 var _mp_room_civ_opt: OptionButton
@@ -68,7 +81,9 @@ var _mp_bot_diff_opt: OptionButton
 var _mp_bot_civ_opt: OptionButton
 var _mp_bot_team_opt: OptionButton
 var _mp_must_change_pwd: bool = false
-var _mp_slots_frame: PanelContainer
+var _mp_slots_frame: PanelContainer:
+	get: return ui.dialogs.mp_slots_frame
+	set(value): ui.dialogs.mp_slots_frame = value
 var _mp_create_age_opt: OptionButton
 var _mp_create_res_opt: OptionButton
 var _mp_create_victory_opt: OptionButton
