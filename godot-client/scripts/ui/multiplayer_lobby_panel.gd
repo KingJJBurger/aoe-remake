@@ -1,10 +1,10 @@
 extends RefCounted
 
 const UiContext := preload("res://scripts/ui/ui_context.gd")
+const UiFormat := preload("res://scripts/ui/ui_format.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
-const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
@@ -13,17 +13,15 @@ var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
-var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation) -> void:
 	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
-	peers = p_peers
 
 
 var _mp_room_ror_enabled: bool = true
@@ -143,7 +141,7 @@ func _build_multiplayer_panel() -> void:
 	views.mp_panel.offset_top = -275.0
 	views.mp_panel.offset_right = 335.0
 	views.mp_panel.offset_bottom = 275.0
-	views.mp_panel.add_theme_stylebox_override("panel", peers.hud._make_card_style(Color(0.09, 0.08, 0.07, 0.97), Color(0.86, 0.70, 0.34, 1.0), 2, 10))
+	views.mp_panel.add_theme_stylebox_override("panel", UiFormat.make_card_style(Color(0.09, 0.08, 0.07, 0.97), Color(0.86, 0.70, 0.34, 1.0), 2, 10))
 
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 18)
@@ -286,12 +284,12 @@ func _build_multiplayer_panel() -> void:
 
 	var hist_btn := Button.new()
 	hist_btn.text = "📊 Verlauf"
-	hist_btn.pressed.connect(func() -> void: peers.history._open_history_panel())
+	hist_btn.pressed.connect(func() -> void: ui.events.open_history_panel_requested.emit())
 	acct_row.add_child(hist_btn)
 
 	var pwd_btn := Button.new()
 	pwd_btn.text = "Passwort"
-	pwd_btn.pressed.connect(func() -> void: peers.password_dialog._open_password_panel(false))
+	pwd_btn.pressed.connect(func() -> void: ui.events.open_password_panel_requested.emit(false))
 	acct_row.add_child(pwd_btn)
 
 	var logout_btn := Button.new()
@@ -752,7 +750,7 @@ func _try_mp_auto_login() -> void:
 
 
 func _on_create_lobby_pressed() -> void:
-	peers.setup_dialog._read_setup_from_ui()
+	ui.events.read_setup_from_ui_requested.emit()
 	var mp_cfg = session.current_setup.duplicate(true)
 	if _mp_create_players_opt != null:
 		mp_cfg["player_count"] = _mp_create_players_opt.get_selected_id()
@@ -1102,40 +1100,40 @@ func _handle_net_event_json(raw: String) -> void:
 		_mp_local_stats = "(S:%d / N:%d)" % [int(prof.get("wins", 0)), int(prof.get("losses", 0))]
 		_mp_in_lobby = false
 		views.status_label.text = "Erfolgreich angemeldet als %s!" % _mp_local_username
-		peers.profile_store._migrate_offline_stats_if_needed(_mp_local_username)
+		ui.events.migrate_offline_stats_if_needed_requested.emit(_mp_local_username)
 		_refresh_mp_view_visibility()
 		session.bridge.request_lobbies()
 		if _mp_must_change_pwd:
-			peers.password_dialog._open_password_panel(true)
+			ui.events.open_password_panel_requested.emit(true)
 	elif parsed.has("PasswordChanged"):
 		_mp_must_change_pwd = false
-		peers.password_dialog._pwd_forced = false
-		if peers.password_dialog._pwd_status_lbl != null:
-			peers.password_dialog._pwd_status_lbl.text = "✓ Passwort erfolgreich geändert!"
-		if peers.password_dialog._pwd_panel != null:
-			peers.password_dialog._pwd_panel.visible = false
+		ui.dialogs.pwd_forced = false
+		if ui.dialogs.pwd_status_lbl != null:
+			ui.dialogs.pwd_status_lbl.text = "✓ Passwort erfolgreich geändert!"
+		if ui.dialogs.pwd_panel != null:
+			ui.dialogs.pwd_panel.visible = false
 		navigation.backdrop_requested.emit()
-		peers.hud._show_toast("Passwort wurde erfolgreich geändert!")
+		ui.events.toast_requested.emit("Passwort wurde erfolgreich geändert!")
 	elif parsed.has("OfflineStatsSynced"):
 		var synced: Dictionary = parsed["OfflineStatsSynced"]
 		_mp_local_stats = "(S:%d / N:%d)" % [int(synced.get("wins", 0)), int(synced.get("losses", 0))]
 		_refresh_mp_view_visibility()
-		peers.hud._show_toast("Offline-Statistiken wurden mit deinem Konto synchronisiert!")
+		ui.events.toast_requested.emit("Offline-Statistiken wurden mit deinem Konto synchronisiert!")
 	elif parsed.has("MatchHistory"):
-		peers.history._populate_history_panel(parsed["MatchHistory"])
+		ui.events.populate_history_panel_requested.emit(parsed["MatchHistory"])
 	elif parsed.has("Kicked"):
 		var k_reason := str(parsed["Kicked"].get("reason", "Vom Admin entfernt."))
 		_mp_in_lobby = false
 		_mp_current_lobby = {}
 		views.status_label.text = "Entfernt: %s" % k_reason
-		peers.hud._show_toast("Vom Server getrennt: %s" % k_reason)
+		ui.events.toast_requested.emit("Vom Server getrennt: %s" % k_reason)
 		if session.app_screen == GameSession.AppScreen.IN_GAME:
 			navigation.close_requested.emit()
 			navigation.screen_requested.emit(GameSession.AppScreen.MAIN_MENU)
 	elif parsed.has("ServerNotice"):
 		var n_msg := str(parsed["ServerNotice"].get("message", ""))
 		if not n_msg.is_empty():
-			peers.hud._show_toast("Server-Hinweis: %s" % n_msg)
+			ui.events.toast_requested.emit("Server-Hinweis: %s" % n_msg)
 			views.status_label.text = "Server: %s" % n_msg
 	elif parsed.has("LobbyList"):
 		_known_lobbies = parsed["LobbyList"]
@@ -1168,26 +1166,26 @@ func _handle_net_event_json(raw: String) -> void:
 		_mp_in_lobby = false
 		navigation.close_requested.emit()
 		views.banner_label.visible = false
-		peers.results._summary_shown_for_match = false
+		ui.dialogs.summary_shown_for_match = false
 		navigation.screen_requested.emit(GameSession.AppScreen.IN_GAME)
 		navigation.map_sync_requested.emit()
 		navigation.center_requested.emit()
 		views.status_label.text = "Multiplayer-Match aktiv!"
 	elif parsed.has("MatchEnded"):
 		session.fetch_snapshot()
-		if not peers.results._summary_shown_for_match:
-			peers.results._summary_shown_for_match = true
-			peers.results._open_summary_panel()
+		if not ui.dialogs.summary_shown_for_match:
+			ui.dialogs.summary_shown_for_match = true
+			ui.events.open_summary_panel_requested.emit()
 	elif parsed.has("Error"):
 		var err_code := str(parsed["Error"].get("code", ""))
 		var err_msg := str(parsed["Error"].get("message", "Unbekannter Fehler"))
 		if err_code == "BANNED":
 			views.status_label.text = "Konto gesperrt: %s" % err_msg
-			peers.hud._show_toast("Konto gesperrt: %s" % err_msg)
+			ui.events.toast_requested.emit("Konto gesperrt: %s" % err_msg)
 		else:
 			views.status_label.text = "Fehler: %s" % err_msg
-			if peers.password_dialog._pwd_panel != null and peers.password_dialog._pwd_panel.visible and peers.password_dialog._pwd_status_lbl != null:
-				peers.password_dialog._pwd_status_lbl.text = "Fehler: %s" % err_msg
+			if ui.dialogs.pwd_panel != null and ui.dialogs.pwd_panel.visible and ui.dialogs.pwd_status_lbl != null:
+				ui.dialogs.pwd_status_lbl.text = "Fehler: %s" % err_msg
 
 
 # ---------------------------------------------------------------------------
