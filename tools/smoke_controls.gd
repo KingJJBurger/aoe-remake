@@ -16,12 +16,7 @@ func check(ok: bool, message: String) -> void:
 
 
 func click(pos: Vector2, button: MouseButton = MOUSE_BUTTON_LEFT) -> void:
-	# The controller reads the global pointer position, not just the button event.
-	var motion := InputEventMouseMotion.new()
-	motion.position = pos
-	motion.global_position = pos
-	Input.parse_input_event(motion)
-	Input.flush_buffered_events()
+	# Deliberately omit mouse motion: use the coordinates carried by the click.
 	for down in [true, false]:
 		var event := InputEventMouseButton.new()
 		event.button_index = button
@@ -131,6 +126,34 @@ func run() -> void:
 	var end := Vector2(moved.pos_x_milli, moved.pos_y_milli) / 1000.0
 	check(moved.id == worker.id and end.distance_to(start + Vector2(3, 0)) < 0.6,
 		"Worker reaches ordered tile (%s -> %s)" % [start, end])
+
+	# Seed 1997 has a berry bush and a palm on the edge of the explored area.
+	# Prove the assigned task is performed, not just that a marker was drawn.
+	for target in [Vector2(8.5, 46.5), Vector2(6.5, 40.5)]:
+		var base: Vector2 = r.tile_to_iso_elevated(target.x, target.y)
+		var resource: Dictionary = r.find_nearest_static_resource(base, 1.0)
+		if resource.is_empty():
+			check(false, "Missing visible resource at %s" % target)
+			continue
+		var point := base
+		if target.x == 6.5 and game.theme_loader.is_original() and not game.theme_loader.is_original_hd():
+			point.y -= 55.0
+			var fog: PackedByteArray = r.fog_grid
+			r.fog_grid = fog.duplicate()
+			r.fog_grid.fill(0)
+			check(r.find_nearest_static_resource(point, 44.0).is_empty(), "Hidden canopy stays hidden")
+			r.fog_grid = fog
+			check(not game.tooltips._describe_entity_at(point).is_empty(), "Visible canopy has a tooltip")
+		var before: int = game.bridge.get_resource_remaining(resource.id)
+		if game._is_touch_ui:
+			tap(view * point)
+		else:
+			click(view * point, MOUSE_BUTTON_RIGHT)
+		for i in 200:
+			game.bridge.step_local_sandbox()
+		game._fetch_snapshot()
+		check(game.bridge.get_resource_remaining(resource.id) < before,
+			"Worker gathers %s at %s" % [resource.kind, target])
 
 	game.queue_free()
 	await process_frame
