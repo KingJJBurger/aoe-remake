@@ -46,7 +46,7 @@ var assets_importer := AssetsImporterPanelScript.new(ui, session, views, navigat
 var password_dialog := PasswordPanelScript.new(ui, session, views, navigation)
 var saves := SaveLoadPanelScript.new(ui, session, views, navigation, peers)
 var history := HistoryPanelScript.new(ui, session, views, navigation, peers)
-var cheat_dialog := CheatPanelScript.new(session, views, navigation, peers)
+var cheat_dialog := CheatPanelScript.new(ui, session, views, navigation, peers)
 var diplomacy := DiplomacyPanelScript.new(session, views, navigation, peers)
 var tech_tree := TechTreePanelScript.new(session, views, navigation, peers)
 var results := SummaryReplayPanelScript.new(session, views, navigation, peers)
@@ -552,7 +552,7 @@ func _close_all_modals() -> void:
 	if setup_dialog._setup_panel != null: setup_dialog._setup_panel.visible = false
 	if diplomacy._diplo_panel != null: diplomacy._diplo_panel.visible = false
 	if tech_tree._tech_panel != null: tech_tree._tech_panel.visible = false
-	if cheat_dialog._cheat_panel != null: cheat_dialog._cheat_panel.visible = false
+	if ui.dialogs.cheat_panel != null: ui.dialogs.cheat_panel.visible = false
 	if settings._settings_panel != null: settings._settings_panel.visible = false
 	if results._summary_panel != null: results._summary_panel.visible = false
 	if chat_ui._chat_bar_panel != null: chat_ui._chat_bar_panel.visible = false
