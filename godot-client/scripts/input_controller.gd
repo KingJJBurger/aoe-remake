@@ -4,22 +4,19 @@ const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
-const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
 
 var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
-var peers: UiPeers
 
 
-func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation) -> void:
 	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
-	peers = p_peers
 
 
 var _drag_start_world: Vector2 = Vector2.ZERO
@@ -144,23 +141,23 @@ func _update_build_ghost_hover() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if is_instance_valid(peers.setup_dialog._scenario_editor):
+	if is_instance_valid(ui.dialogs.scenario_editor):
 		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-			peers.setup_dialog._scenario_editor.queue_free()
+			ui.dialogs.scenario_editor.queue_free()
 			views.canvas_layer.get_viewport().set_input_as_handled()
 		return
 	# Keybinding capture inside Settings -> Tastenbelegung
-	if not peers.settings._rebinding_action.is_empty() and event is InputEventKey:
+	if not ui.preferences.rebinding_action.is_empty() and event is InputEventKey:
 		var rk := event as InputEventKey
 		if rk.pressed and not rk.echo:
 			if rk.keycode == KEY_ESCAPE:
-				peers.settings._rebinding_action = ""
-				peers.settings._refresh_keybind_buttons()
+				ui.preferences.rebinding_action = ""
+				ui.events.refresh_keybind_buttons_requested.emit()
 			elif rk.keycode != KEY_SHIFT and rk.keycode != KEY_CTRL and rk.keycode != KEY_ALT and rk.keycode != KEY_META:
-				peers.settings._keybindings[peers.settings._rebinding_action] = int(rk.keycode)
-				peers.settings._rebinding_action = ""
-				peers.settings._refresh_keybind_buttons()
-				peers.settings._save_encrypted_settings()
+				ui.preferences.keybindings[ui.preferences.rebinding_action] = int(rk.keycode)
+				ui.preferences.rebinding_action = ""
+				ui.events.refresh_keybind_buttons_requested.emit()
+				ui.events.save_encrypted_settings_requested.emit()
 				views.audio_mgr.play_sfx("UiClick")
 			views.canvas_layer.get_viewport().set_input_as_handled()
 		return
@@ -168,42 +165,42 @@ func _input(event: InputEvent) -> void:
 	# Allow skipping Intro Video or Loading Screen with ANY key, click, or touch immediately!
 	if session.app_screen == GameSession.AppScreen.INTRO_VIDEO:
 		if (event is InputEventKey and event.pressed and not event.echo) or (event is InputEventMouseButton and event.pressed) or (event is InputEventScreenTouch and event.pressed):
-			peers.menu_screens._finish_intro_video()
+			ui.events.finish_intro_video_requested.emit()
 			views.canvas_layer.get_viewport().set_input_as_handled()
 		return
 	if session.app_screen == GameSession.AppScreen.LOADING and not session.cli_show_loading:
 		if (event is InputEventKey and event.pressed and not event.echo) or (event is InputEventMouseButton and event.pressed) or (event is InputEventScreenTouch and event.pressed):
-			peers.menu_screens._complete_loading_screen()
+			ui.events.complete_loading_screen_requested.emit()
 			views.canvas_layer.get_viewport().set_input_as_handled()
 		return
 	# Auto-dismiss Quick Design/Theme/Audio dropdown whenever clicking back into the game
-	if peers.hud._theme_quick_panel != null and peers.hud._theme_quick_panel.visible:
+	if ui.hud.theme_quick_panel != null and ui.hud.theme_quick_panel.visible:
 		var is_press := (event is InputEventMouseButton and (event as InputEventMouseButton).pressed) or (event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed)
 		if is_press:
 			var opt_popup_open := false
-			for opt in [peers.hud._theme_quick_gfx_opt, peers.hud._theme_quick_sfx_opt, peers.hud._theme_quick_music_opt, peers.hud._theme_quick_hud_opt]:
+			for opt in [ui.hud.theme_quick_gfx_opt, ui.hud.theme_quick_sfx_opt, ui.hud.theme_quick_music_opt, ui.hud.theme_quick_hud_opt]:
 				if opt != null and opt.get_popup().visible:
 					opt_popup_open = true
 					break
 			if not opt_popup_open:
 				var pos: Vector2 = (event as InputEventMouseButton).position if event is InputEventMouseButton else (event as InputEventScreenTouch).position
-				var in_panel = peers.hud._theme_quick_panel.get_global_rect().has_point(pos)
+				var in_panel = ui.hud.theme_quick_panel.get_global_rect().has_point(pos)
 				var in_btn = views.music_btn != null and views.music_btn.get_global_rect().has_point(pos)
 				if not in_panel and not in_btn:
-					peers.hud._theme_quick_panel.visible = false
+					ui.hud.theme_quick_panel.visible = false
 	# Auto-dismiss Chat Commands popup when clicking outside it and outside the Befehle button
-	if peers.chat_ui._chat_cmds_panel != null and peers.chat_ui._chat_cmds_panel.visible:
+	if ui.hud.chat_cmds_panel != null and ui.hud.chat_cmds_panel.visible:
 		var is_press_c := (event is InputEventMouseButton and (event as InputEventMouseButton).pressed) or (event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed)
 		if is_press_c:
 			var pos_c: Vector2 = (event as InputEventMouseButton).position if event is InputEventMouseButton else (event as InputEventScreenTouch).position
-			var in_cp = peers.chat_ui._chat_cmds_panel.get_global_rect().has_point(pos_c)
-			var in_cb = peers.chat_ui._chat_cmds_btn != null and peers.chat_ui._chat_cmds_btn.get_global_rect().has_point(pos_c)
+			var in_cp = ui.hud.chat_cmds_panel.get_global_rect().has_point(pos_c)
+			var in_cb = ui.hud.chat_cmds_btn != null and ui.hud.chat_cmds_btn.get_global_rect().has_point(pos_c)
 			if not in_cp and not in_cb:
-				peers.chat_ui._chat_cmds_panel.visible = false
+				ui.hud.chat_cmds_panel.visible = false
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if is_instance_valid(peers.setup_dialog._scenario_editor):
+	if is_instance_valid(ui.dialogs.scenario_editor):
 		return
 	if session.app_screen == GameSession.AppScreen.MAIN_MENU:
 		if event is InputEventKey and event.pressed and (event as InputEventKey).keycode == KEY_ESCAPE:
@@ -216,7 +213,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed:
 		var k := event as InputEventKey
 		if k.keycode == KEY_ESCAPE:
-			if navigation.any_modal_open() or peers.chat_ui._is_chat_bar_open() or (peers.hud._theme_quick_panel != null and peers.hud._theme_quick_panel.visible):
+			if navigation.any_modal_open() or ui.hud.is_chat_bar_open() or (ui.hud.theme_quick_panel != null and ui.hud.theme_quick_panel.visible):
 				navigation.close_requested.emit()
 				return
 			if views.renderer.build_ghost_kind >= 0 or not _command_mode.is_empty():
@@ -227,35 +224,35 @@ func _unhandled_input(event: InputEvent) -> void:
 				views.renderer.selected_unit_ids.clear()
 				views.renderer.selected_building_id = -1
 				_delete_confirm_until_ms = 0
-				peers.action_panel._rebuild_action_panel(true)
+				ui.events.rebuild_action_panel_requested.emit(true)
 				return
 			# Replay mode: ESC pauses/resumes replay cleanly (never triggers game pause or summary!)
 			if session.bridge.is_replay_active():
-				peers.results._replay_paused = not peers.results._replay_paused
-				peers.results._update_replay_bar()
+				ui.dialogs.replay_paused = not ui.dialogs.replay_paused
+				ui.events.update_replay_bar_requested.emit()
 				return
 			# Post-game map view: ESC re-opens match summary instead of toggling Pause!
 			if session.is_match_ended():
-				peers.results._open_summary_panel()
+				ui.events.open_summary_panel_requested.emit()
 				return
 			# No selected unit/building and no open HUD modal -> automatically trigger Pause!
-			peers.hud._on_pause_pressed()
+			ui.events.pause_toggle_requested.emit()
 			return
-		if k.keycode == peers.settings._get_keybind("pause"):
-			peers.hud._on_pause_pressed()
+		if k.keycode == ui.preferences.get_keybind("pause"):
+			ui.events.pause_toggle_requested.emit()
 			return
-		if k.keycode == peers.settings._get_keybind("menu_settings"):
-			if not peers.chat_ui._is_chat_bar_open():
-				peers.settings._on_settings_pressed()
+		if k.keycode == ui.preferences.get_keybind("menu_settings"):
+			if not ui.hud.is_chat_bar_open():
+				ui.events.open_settings_requested.emit()
 				return
-		if k.keycode == peers.settings._get_keybind("debug_insights"):
-			if not navigation.any_modal_open() and not peers.chat_ui._is_chat_bar_open():
-				peers.hud._set_debug_overlay(not peers.hud._debug_overlay_visible)
+		if k.keycode == ui.preferences.get_keybind("debug_insights"):
+			if not navigation.any_modal_open() and not ui.hud.is_chat_bar_open():
+				ui.events.set_debug_overlay_requested.emit(not ui.hud.debug_overlay_visible)
 				return
-		if (k.keycode == peers.settings._get_keybind("chat") or k.keycode == KEY_KP_ENTER) and not navigation.any_modal_open() and not peers.chat_ui._is_chat_bar_open():
-			peers.chat_ui._open_discreet_chat_bar()
+		if (k.keycode == ui.preferences.get_keybind("chat") or k.keycode == KEY_KP_ENTER) and not navigation.any_modal_open() and not ui.hud.is_chat_bar_open():
+			ui.events.open_discreet_chat_bar_requested.emit()
 			return
-		if navigation.any_modal_open() or peers.chat_ui._is_chat_bar_open():
+		if navigation.any_modal_open() or ui.hud.is_chat_bar_open():
 			return
 
 		# Spacebar: Jump camera to last alert/attack/event (authentic AoE 1 shortcut!)
@@ -270,7 +267,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		# Alt+F: Signal Flare placement mode (left-click map or Alt+Click minimap!)
 		if k.keycode == KEY_F and k.alt_pressed:
 			_command_mode = "flare"
-			peers.hud._show_toast("Signal-Flare: Linksklick auf Karte oder Alt+Klick auf Minimap!")
+			ui.events.toast_requested.emit("Signal-Flare: Linksklick auf Karte oder Alt+Klick auf Minimap!")
 			views.audio_mgr.play_sfx("UiClick")
 			return
 
@@ -282,7 +279,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					"units": views.renderer.selected_unit_ids.duplicate(),
 					"building": views.renderer.selected_building_id,
 				}
-				peers.hud._show_toast("Gruppe %d gespeichert" % grp)
+				ui.events.toast_requested.emit("Gruppe %d gespeichert" % grp)
 				views.audio_mgr.play_sfx("UiClick2")
 			elif _control_groups.has(grp):
 				var entry = _control_groups[grp]
@@ -301,7 +298,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				if not live_ids.is_empty():
 					views.renderer.selected_unit_ids = live_ids
 					views.renderer.selected_building_id = -1
-					peers.action_panel._rebuild_action_panel(true)
+					ui.events.rebuild_action_panel_requested.emit(true)
 					var now_ms := Time.get_ticks_msec()
 					if _last_group_key == grp and (now_ms - _last_group_tap_ms) <= 450 and live_count > 0:
 						views.camera.position = sum_pos / float(live_count)
@@ -313,7 +310,7 @@ func _unhandled_input(event: InputEvent) -> void:
 						if int(b["id"]) == saved_bldg:
 							views.renderer.selected_unit_ids.clear()
 							views.renderer.selected_building_id = saved_bldg
-							peers.action_panel._rebuild_action_panel(true)
+							ui.events.rebuild_action_panel_requested.emit(true)
 							var now_ms := Time.get_ticks_msec()
 							if _last_group_key == grp and (now_ms - _last_group_tap_ms) <= 450:
 								var bt: Dictionary = b["tile"]
@@ -326,22 +323,22 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 
 		if k.keycode == KEY_TAB:
-			peers.lobby_ui._on_toggle_mp_pressed()
-		elif k.keycode == peers.settings._get_keybind("center_base"):
+			ui.events.multiplayer_toggle_requested.emit()
+		elif k.keycode == ui.preferences.get_keybind("center_base"):
 			navigation.center_requested.emit()
-		elif k.keycode == peers.settings._get_keybind("idle_villager"):
+		elif k.keycode == ui.preferences.get_keybind("idle_villager"):
 			_select_next_idle_villager()
-		elif k.keycode == peers.settings._get_keybind("tech_tree") and _selected_villager_ids().is_empty():
-			peers.tech_tree._on_tech_tree_pressed()
-		elif k.keycode == peers.settings._get_keybind("diplomacy"):
-			peers.diplomacy._on_diplomacy_pressed()
-		elif k.keycode == peers.settings._get_keybind("attack_move") and not views.renderer.selected_unit_ids.is_empty():
+		elif k.keycode == ui.preferences.get_keybind("tech_tree") and _selected_villager_ids().is_empty():
+			ui.events.open_tech_tree_requested.emit()
+		elif k.keycode == ui.preferences.get_keybind("diplomacy"):
+			ui.events.open_diplomacy_requested.emit()
+		elif k.keycode == ui.preferences.get_keybind("attack_move") and not views.renderer.selected_unit_ids.is_empty():
 			_command_mode = "attack_move"
-		elif k.keycode == peers.settings._get_keybind("patrol") and not views.renderer.selected_unit_ids.is_empty():
+		elif k.keycode == ui.preferences.get_keybind("patrol") and not views.renderer.selected_unit_ids.is_empty():
 			_command_mode = "patrol"
-		elif k.keycode == peers.settings._get_keybind("stop") and not views.renderer.selected_unit_ids.is_empty():
+		elif k.keycode == ui.preferences.get_keybind("stop") and not views.renderer.selected_unit_ids.is_empty():
 			session.bridge.issue_stop_units(PackedInt32Array(views.renderer.selected_unit_ids))
-		elif k.keycode == peers.settings._get_keybind("delete"):
+		elif k.keycode == ui.preferences.get_keybind("delete"):
 			var del_ids: Array[int] = []
 			if not views.renderer.selected_unit_ids.is_empty():
 				del_ids = views.renderer.selected_unit_ids.duplicate()
@@ -351,26 +348,26 @@ func _unhandled_input(event: InputEvent) -> void:
 				views.renderer.selected_building_id = -1
 			if not del_ids.is_empty():
 				session.bridge.issue_delete_entities(PackedInt32Array(del_ids))
-				peers.action_panel._rebuild_action_panel(true)
-		elif k.keycode == peers.settings._get_keybind("train_villager"):
+				ui.events.rebuild_action_panel_requested.emit(true)
+		elif k.keycode == ui.preferences.get_keybind("train_villager"):
 			_train_at_selected_or_tc(0)
-		elif k.keycode == peers.settings._get_keybind("advance_age"):
+		elif k.keycode == ui.preferences.get_keybind("advance_age"):
 			_advance_age_at_tc()
-		elif k.keycode == peers.settings._get_keybind("speed_up") or k.keycode == KEY_KP_ADD:
+		elif k.keycode == ui.preferences.get_keybind("speed_up") or k.keycode == KEY_KP_ADD:
 			session.speed_idx = mini(session.speed_idx + 1, 2)
-			peers.hud._update_speed_button_label()
-		elif k.keycode == peers.settings._get_keybind("speed_down") or k.keycode == KEY_KP_SUBTRACT:
+			ui.events.update_speed_button_label_requested.emit()
+		elif k.keycode == ui.preferences.get_keybind("speed_down") or k.keycode == KEY_KP_SUBTRACT:
 			session.speed_idx = maxi(session.speed_idx - 1, 0)
-			peers.hud._update_speed_button_label()
+			ui.events.update_speed_button_label_requested.emit()
 		else:
 			if not _selected_villager_ids().is_empty():
-				for binfo in peers.action_panel.BUILD_ECON + peers.action_panel.BUILD_MIL:
+				for binfo in ui.hud.BUILD_ECON + ui.hud.BUILD_MIL:
 					if int(binfo["key"]) != 0 and k.keycode == int(binfo["key"]):
 						_begin_build_ghost(int(binfo["idx"]), int(binfo["fp"]))
 						return
 		return
 
-	if navigation.any_modal_open() or peers.chat_ui._is_chat_bar_open():
+	if navigation.any_modal_open() or ui.hud.is_chat_bar_open():
 		return
 
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
@@ -439,7 +436,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_dragging_select = false
 				views.renderer.drag_box_active = false
 				_select_in_rect(Rect2(_drag_start_world, world_pos - _drag_start_world).abs())
-				peers.action_panel._rebuild_action_panel(true)
+				ui.events.rebuild_action_panel_requested.emit(true)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 			if not session.bridge.is_replay_active():
 				_issue_right_click_command(world_pos)
@@ -460,9 +457,9 @@ func _is_screen_pos_over_hud(screen_pos: Vector2) -> bool:
 		return true
 	if views.bottom_bar != null and views.bottom_bar.visible and views.bottom_bar.get_global_rect().has_point(screen_pos):
 		return true
-	if peers.mobile_hud._touch_rail != null and peers.mobile_hud._touch_rail.visible and peers.mobile_hud._touch_rail.get_global_rect().has_point(screen_pos):
+	if ui.hud.touch_rail != null and ui.hud.touch_rail.visible and ui.hud.touch_rail.get_global_rect().has_point(screen_pos):
 		return true
-	if peers.mobile_hud._touch_confirm_bar != null and peers.mobile_hud._touch_confirm_bar.visible and peers.mobile_hud._touch_confirm_bar.get_global_rect().has_point(screen_pos):
+	if ui.hud.touch_confirm_bar != null and ui.hud.touch_confirm_bar.visible and ui.hud.touch_confirm_bar.get_global_rect().has_point(screen_pos):
 		return true
 	return false
 
@@ -511,11 +508,11 @@ func _confirm_build_placement(keep_walls: bool = false) -> bool:
 		views.renderer.build_ghost_valid = false
 		views.audio_mgr.play_sfx("UiError")
 		if views.renderer.build_ghost_kind == 16:
-			peers.hud._show_toast("Hafen muss an der Küste (flaches Wasser / Strand) platziert werden.")
+			ui.events.toast_requested.emit("Hafen muss an der Küste (flaches Wasser / Strand) platziert werden.")
 		elif session.is_touch_ui:
-			peers.mobile_hud._show_touch_toast("Hier kann nicht gebaut werden (blockiert / zu wenig Platz)")
+			ui.events.touch_toast_requested.emit("Hier kann nicht gebaut werden (blockiert / zu wenig Platz)")
 		else:
-			peers.hud._show_toast("Hier kann nicht gebaut werden (Voraussetzung / Platz / Ressourcen prüfen).")
+			ui.events.toast_requested.emit("Hier kann nicht gebaut werden (Voraussetzung / Platz / Ressourcen prüfen).")
 		return false
 	var builders := _selected_villager_ids()
 	if builders.is_empty():
@@ -576,7 +573,7 @@ func _handle_touch_event(event: InputEvent) -> void:
 					var sel_rect := Rect2(_touch_start_world, end_world - _touch_start_world).abs()
 					_select_in_rect(sel_rect, true)
 					_touch_box_mode = false
-					peers.action_panel._rebuild_action_panel(true)
+					ui.events.rebuild_action_panel_requested.emit(true)
 				elif not _touch_dragged and not _touch_long_pressed:
 					_handle_touch_tap(end_world, st.position)
 				_touch_primary_id = -1
@@ -635,8 +632,8 @@ func _handle_touch_event(event: InputEvent) -> void:
 
 func _process_touch_timers() -> void:
 	var now := Time.get_ticks_msec()
-	if peers.mobile_hud._touch_toast_panel != null and peers.mobile_hud._touch_toast_panel.visible and now >= peers.mobile_hud._toast_hide_at_ms:
-		peers.mobile_hud._touch_toast_panel.visible = false
+	if ui.hud.touch_toast_panel != null and ui.hud.touch_toast_panel.visible and now >= ui.hud.toast_hide_at_ms:
+		ui.hud.touch_toast_panel.visible = false
 
 	if _touches.size() == 1 and _touch_primary_id >= 0 and not _touch_dragged and not _touch_long_pressed and not _touch_was_pinching:
 		if views.renderer.build_ghost_kind < 0 and _command_mode.is_empty() and not _touch_box_mode and not navigation.any_modal_open():
@@ -646,11 +643,11 @@ func _process_touch_timers() -> void:
 				if not views.renderer.selected_unit_ids.is_empty() or views.renderer.selected_building_id >= 0:
 					_issue_right_click_command(world_pos, true)
 					if views.renderer.selected_unit_ids.is_empty() and views.renderer.selected_building_id >= 0:
-						peers.mobile_hud._show_touch_toast("Sammelpunkt gesetzt!")
+						ui.events.touch_toast_requested.emit("Sammelpunkt gesetzt!")
 				else:
-					var tip = peers.tooltips._describe_entity_at(world_pos, true)
+					var tip = ui.entities.describe_entity_at(world_pos, true)
 					if not tip.is_empty():
-						peers.mobile_hud._show_touch_toast(tip)
+						ui.events.touch_toast_requested.emit(tip)
 
 
 # An opaque part of a visible resource can extend over unexplored ground.
@@ -810,7 +807,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 				views.renderer.selected_building_id = b_id
 				_delete_confirm_until_ms = 0
 				views.audio_mgr.play_building_select(b_kind)
-				peers.action_panel._rebuild_action_panel(true)
+				ui.events.rebuild_action_panel_requested.emit(true)
 				return
 
 		# Tap a resource / wild animal (Villagers & FishingBoats gather; Military attacks living wild animals!)
@@ -894,7 +891,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 				views.renderer.selected_building_id = -1
 				_delete_confirm_until_ms = 0
 				views.audio_mgr.play_unit_select("Artifact")
-				peers.action_panel._rebuild_action_panel(true)
+				ui.events.rebuild_action_panel_requested.emit(true)
 				return
 
 	if not hit_building.is_empty() and int(hit_building["owner"]) == local_pid:
@@ -902,18 +899,18 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 		views.renderer.selected_building_id = int(hit_building["id"])
 		_delete_confirm_until_ms = 0
 		views.audio_mgr.play_building_select(str(hit_building["kind"]))
-		peers.action_panel._rebuild_action_panel(true)
+		ui.events.rebuild_action_panel_requested.emit(true)
 		return
 
 	if views.renderer.selected_building_id >= 0:
 		views.renderer.selected_building_id = -1
 		_delete_confirm_until_ms = 0
-		peers.action_panel._rebuild_action_panel(true)
+		ui.events.rebuild_action_panel_requested.emit(true)
 		return
 
-	var info = peers.tooltips._describe_entity_at(world_pos, true)
+	var info = ui.entities.describe_entity_at(world_pos, true)
 	if not info.is_empty():
-		peers.mobile_hud._show_touch_toast(info)
+		ui.events.touch_toast_requested.emit(info)
 
 
 func _touch_unit_hit_radius() -> float:
@@ -936,7 +933,7 @@ func _select_single_own_unit(u_id: int, kind_name: String, now_ms: int, screen_p
 	_last_tap_screen = screen_pos
 	_last_tap_unit_kind = kind_name
 	views.audio_mgr.play_unit_select(kind_name)
-	peers.action_panel._rebuild_action_panel(true)
+	ui.events.rebuild_action_panel_requested.emit(true)
 
 
 func _select_all_visible_units_of_kind(kind_name: String) -> void:
@@ -955,8 +952,8 @@ func _select_all_visible_units_of_kind(kind_name: String) -> void:
 		_delete_confirm_until_ms = 0
 		_last_tap_ms = 0
 		views.audio_mgr.play_unit_select(kind_name)
-		peers.action_panel._rebuild_action_panel(true)
-		peers.mobile_hud._show_touch_toast("%d× %s ausgewählt" % [picked.size(), kind_name])
+		ui.events.rebuild_action_panel_requested.emit(true)
+		ui.events.touch_toast_requested.emit("%d× %s ausgewählt" % [picked.size(), kind_name])
 
 
 func _select_next_idle_villager() -> void:
@@ -974,7 +971,7 @@ func _select_next_idle_villager() -> void:
 	views.renderer.selected_building_id = -1
 	views.camera.position = views.renderer.tile_to_iso_elevated(float(pick["pos_x_milli"]) / 1000.0, float(pick["pos_y_milli"]) / 1000.0)
 	views.audio_mgr.play_unit_select("Villager")
-	peers.action_panel._rebuild_action_panel(true)
+	ui.events.rebuild_action_panel_requested.emit(true)
 
 
 func _select_in_rect(rect: Rect2, touch_mode: bool = false) -> void:
@@ -1289,15 +1286,15 @@ func _cancel_build_ghost() -> void:
 	views.renderer.wall_preview_tiles.clear()
 	views.renderer.wall_preview_valid = PackedByteArray()
 	if was_active:
-		peers.action_panel._rebuild_action_panel(true)
+		ui.events.rebuild_action_panel_requested.emit(true)
 
 
 func _trigger_delete_selected_with_confirm() -> void:
 	var now := Time.get_ticks_msec()
 	if session.is_touch_ui and now > _delete_confirm_until_ms:
 		_delete_confirm_until_ms = now + 3500
-		peers.mobile_hud._show_touch_toast("Nochmals 'Löschen' tippen zum Bestätigen")
-		peers.action_panel._rebuild_action_panel(true)
+		ui.events.touch_toast_requested.emit("Nochmals 'Löschen' tippen zum Bestätigen")
+		ui.events.rebuild_action_panel_requested.emit(true)
 		return
 	_delete_confirm_until_ms = 0
 	var del_ids: Array[int] = []
@@ -1309,7 +1306,7 @@ func _trigger_delete_selected_with_confirm() -> void:
 		views.renderer.selected_building_id = -1
 	if not del_ids.is_empty():
 		session.bridge.issue_delete_entities(PackedInt32Array(del_ids))
-		peers.action_panel._rebuild_action_panel(true)
+		ui.events.rebuild_action_panel_requested.emit(true)
 
 
 func _train_at_selected_or_tc(unit_kind_idx: int) -> void:
@@ -1330,13 +1327,13 @@ func _advance_age_at_tc() -> void:
 	for b in session.latest_snapshot.get("buildings", []):
 		if int(b.owner) != session.bridge.get_local_player_id() or str(b.kind) != "TownCenter":
 			continue
-		for row in peers.action_panel._production_rows(int(b.id)):
+		for row in ui.production.production_rows(int(b.id)):
 			if int(row.index) == -1:
 				if row.status == "Ready":
 					session.bridge.issue_advance_age(int(b.id))
 					return
-				message = peers.action_panel._production_tip(row)
-	peers.hud._show_toast(message)
+				message = ui.production.production_tip(row)
+	ui.events.toast_requested.emit(message)
 
 
 func _selected_artifact_ids() -> Array[int]:
@@ -1348,8 +1345,8 @@ func _selected_artifact_ids() -> Array[int]:
 
 
 func _get_scaled_cursor(cursor_key: String) -> Dictionary:
-	var ds = peers.theme_ui._display_scale_factor()
-	var scale_f := clampf(peers.theme_ui._effective_hud_zoom(), peers.settings.HUD_ZOOM_MIN, peers.settings.HUD_ZOOM_MAX * ds)
+	var ds = ui.layout.display_scale_factor()
+	var scale_f := clampf(ui.layout.effective_hud_zoom(), ui.preferences.HUD_ZOOM_MIN, ui.preferences.HUD_ZOOM_MAX * ds)
 	if absf(scale_f - _scaled_cursors_zoom) > 0.02:
 		_scaled_cursors.clear()
 		_scaled_cursors_zoom = scale_f
@@ -1415,7 +1412,7 @@ func _update_dynamic_cursor() -> void:
 	if session.is_touch_ui or not views.theme_loader.is_original():
 		return
 	var want := "cursor_arrow"
-	if not navigation.any_modal_open() and not peers.chat_ui._is_chat_bar_open():
+	if not navigation.any_modal_open() and not ui.hud.is_chat_bar_open():
 		var mpos = views.canvas_layer.get_viewport().get_mouse_position()
 		if not _is_screen_pos_over_hud(mpos):
 			var hkind := str(views.renderer.hovered_entity.get("kind", ""))
