@@ -1,12 +1,20 @@
 extends RefCounted
 
+const GameSession := preload("res://scripts/ui/game_session.gd")
+const SceneViews := preload("res://scripts/ui/scene_views.gd")
+const UiPeers := preload("res://scripts/ui/ui_peers.gd")
+
 const MarkdownBBCodeScript := preload("res://scripts/markdown_bbcode.gd")
 
-var app
+var session: GameSession
+var views: SceneViews
+var peers: UiPeers
 
 
-func _init(main: Node2D) -> void:
-	app = main
+func _init(p_session: GameSession, p_views: SceneViews, p_peers: UiPeers) -> void:
+	session = p_session
+	views = p_views
+	peers = p_peers
 
 
 var _last_release_markdown: String = ""
@@ -31,11 +39,11 @@ func _setup_github_updater_nodes() -> void:
 	if _update_http == null:
 		_update_http = HTTPRequest.new()
 		_update_http.request_completed.connect(_on_github_release_checked)
-		app.add_child(_update_http)
+		views.canvas_layer.add_child(_update_http)
 	if _update_dl_http == null:
 		_update_dl_http = HTTPRequest.new()
 		_update_dl_http.request_completed.connect(_on_github_update_downloaded)
-		app.add_child(_update_dl_http)
+		views.canvas_layer.add_child(_update_dl_http)
 
 
 func _check_for_github_updates(silent: bool) -> void:
@@ -47,7 +55,7 @@ func _check_for_github_updates(silent: bool) -> void:
 		_update_check_btn.disabled = true
 	var hdrs := PackedStringArray([
 		"Accept: application/vnd.github+json",
-		"User-Agent: AoE-Remake-Updater/" + app._app_version(),
+		"User-Agent: AoE-Remake-Updater/" + session.app_version(),
 	])
 	var err := _update_http.request(GITHUB_RELEASES_API, hdrs)
 	if err != OK:
@@ -107,7 +115,7 @@ func _render_update_notes_markdown() -> void:
 	if _update_notes_rtl == null:
 		return
 	var md := _last_release_markdown if not _last_release_markdown.is_empty() else "Klicke auf **Nach Updates suchen**, um die neueste Version von GitHub abzurufen."
-	_update_notes_rtl.text = MarkdownBBCodeScript.to_bbcode(md, app.theme_loader.is_sandstone_hud())
+	_update_notes_rtl.text = MarkdownBBCodeScript.to_bbcode(md, views.theme_loader.is_sandstone_hud())
 
 
 func _on_github_release_checked(result: int, code: int, _hdrs: PackedStringArray, body: PackedByteArray) -> void:
@@ -130,7 +138,7 @@ func _on_github_release_checked(result: int, code: int, _hdrs: PackedStringArray
 	_latest_asset_url = str(chosen.get("browser_download_url", ""))
 	_latest_asset_name = str(chosen.get("name", ""))
 
-	var local_ver = app._app_version()
+	var local_ver = session.app_version()
 	var newer := _is_newer_version(_latest_release_tag, local_ver)
 	_last_release_markdown = "## GitHub-Release %s\n**Paket:** `%s`\n\n---\n\n%s" % [
 		_latest_release_tag if not _latest_release_tag.is_empty() else "unbekannt",
@@ -147,9 +155,9 @@ func _on_github_release_checked(result: int, code: int, _hdrs: PackedStringArray
 				_update_dl_btn.text = "⬇ APK im Browser laden (%s)" % _latest_release_tag
 			else:
 				_update_dl_btn.text = "⬇ Update %s herunterladen" % _latest_release_tag
-		if app.menu_screens._menu_update_btn != null:
-			app.menu_screens._menu_update_btn.text = "⬇ Update %s verfügbar" % _latest_release_tag
-			app.menu_screens._menu_update_btn.visible = true
+		if peers.menu_screens._menu_update_btn != null:
+			peers.menu_screens._menu_update_btn.text = "⬇ Update %s verfügbar" % _latest_release_tag
+			peers.menu_screens._menu_update_btn.visible = true
 	else:
 		if _update_status_lbl != null:
 			_update_status_lbl.text = "✓ Du spielst bereits die neueste Version (v%s, GitHub: %s)." % [local_ver, _latest_release_tag]
@@ -194,7 +202,7 @@ func _start_github_update_download() -> void:
 		_update_dl_btn.disabled = true
 	if _update_status_lbl != null:
 		_update_status_lbl.text = "Lade %s von GitHub herunter..." % fname
-	var hdrs := PackedStringArray(["User-Agent: AoE-Remake-Updater/" + app._app_version()])
+	var hdrs := PackedStringArray(["User-Agent: AoE-Remake-Updater/" + session.app_version()])
 	var err := _update_dl_http.request(_latest_asset_url, hdrs)
 	if err != OK:
 		_update_downloading = false
@@ -239,7 +247,7 @@ func _on_github_update_downloaded(result: int, code: int, _hdrs: PackedStringArr
 					OS.create_process("/bin/bash", PackedStringArray([helper_sh]))
 					if _update_status_lbl != null:
 						_update_status_lbl.text = "✓ Update entpackt — Spiel startet neu..."
-					app.get_tree().quit()
+					views.canvas_layer.get_tree().quit()
 					return
 			if _update_status_lbl != null:
 				_update_status_lbl.text = "✓ Update heruntergeladen & entpackt nach:\n%s" % stage_dir
