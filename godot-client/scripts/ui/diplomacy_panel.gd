@@ -1,10 +1,10 @@
 extends RefCounted
 
 const UiContext := preload("res://scripts/ui/ui_context.gd")
+const UiFormat := preload("res://scripts/ui/ui_format.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
-const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
@@ -13,17 +13,15 @@ var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
-var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation) -> void:
 	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
-	peers = p_peers
 
 
 var _diplo_refresh_accum: float = 0.0
@@ -89,15 +87,15 @@ func _refresh_diplomacy_panel() -> void:
 		var lbl := Label.new()
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var status_txt := "BESIEGT" if bool(p["defeated"]) else ("Team %d | Pkt %d" % [int(p["team"]), int(p["score"])])
-		lbl.text = "%s (%s) — %s" % [str(p["username"]), peers.hud._age_label(str(p["age"])), status_txt]
+		lbl.text = "%s (%s) — %s" % [str(p["username"]), UiFormat.age_label(str(p["age"])), status_txt]
 		row.add_child(lbl)
 
 		if pid != local_pid and not bool(p["defeated"]):
 			var cur_st := str(my_diplo.get(str(pid), "Enemy"))
-			var ally_bg := Color(0.10, 0.34, 0.62, 0.98) if peers.settings._colorblind_mode else Color(0.14, 0.44, 0.20, 0.98)
-			var ally_bd := Color(0.38, 0.80, 1.0, 1.0) if peers.settings._colorblind_mode else Color(0.45, 0.96, 0.52, 1.0)
-			var enemy_bg := Color(0.64, 0.30, 0.04, 0.98) if peers.settings._colorblind_mode else Color(0.50, 0.14, 0.14, 0.98)
-			var enemy_bd := Color(1.0, 0.68, 0.20, 1.0) if peers.settings._colorblind_mode else Color(1.0, 0.42, 0.38, 1.0)
+			var ally_bg := Color(0.10, 0.34, 0.62, 0.98) if ui.preferences.colorblind_mode else Color(0.14, 0.44, 0.20, 0.98)
+			var ally_bd := Color(0.38, 0.80, 1.0, 1.0) if ui.preferences.colorblind_mode else Color(0.45, 0.96, 0.52, 1.0)
+			var enemy_bg := Color(0.64, 0.30, 0.04, 0.98) if ui.preferences.colorblind_mode else Color(0.50, 0.14, 0.14, 0.98)
+			var enemy_bd := Color(1.0, 0.68, 0.20, 1.0) if ui.preferences.colorblind_mode else Color(1.0, 0.42, 0.38, 1.0)
 			var st_defs := [
 				[0, "Verbündet", ally_bg, ally_bd],
 				[1, "Neutral", Color(0.46, 0.34, 0.10, 0.98), Color(0.98, 0.80, 0.34, 1.0)],
