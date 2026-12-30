@@ -1,10 +1,10 @@
 extends RefCounted
 
 const UiContext := preload("res://scripts/ui/ui_context.gd")
+const UiFormat := preload("res://scripts/ui/ui_format.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
-const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 signal assets_imported
@@ -13,17 +13,15 @@ var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
-var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation) -> void:
 	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
-	peers = p_peers
 
 
 var _assets_import_panel: PanelContainer:
@@ -98,7 +96,7 @@ func _build_assets_import_panel() -> void:
 	t.text = "Original 1997 Assets importieren"
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t.set_meta("_modal_title", true)
-	t.add_theme_font_size_override("font_size", int(round(20.0 * peers.theme_ui._effective_hud_zoom())))
+	t.add_theme_font_size_override("font_size", int(round(20.0 * ui.layout.effective_hud_zoom())))
 	v.add_child(t)
 
 	var info := Label.new()
@@ -201,7 +199,7 @@ func _build_assets_import_panel() -> void:
 	# Dedicated animated loading & progress card (visible during download, Android SAF copy, extract & reload!)
 	_assets_import_prog_panel = PanelContainer.new()
 	_assets_import_prog_panel.visible = false
-	_assets_import_prog_panel.add_theme_stylebox_override("panel", peers.hud._make_card_style(Color(0.09, 0.08, 0.05, 0.96), Color(0.92, 0.76, 0.34, 0.95), 2, 8))
+	_assets_import_prog_panel.add_theme_stylebox_override("panel", UiFormat.make_card_style(Color(0.09, 0.08, 0.05, 0.96), Color(0.92, 0.76, 0.34, 0.95), 2, 8))
 	v.add_child(_assets_import_prog_panel)
 
 	var pm := MarginContainer.new()
@@ -561,7 +559,7 @@ func _poll_assets_import(delta: float) -> void:
 		_assets_import_spin_idx = (_assets_import_spin_idx + 1) % SPIN_FRAMES.size()
 	var sp := SPIN_FRAMES[_assets_import_spin_idx]
 	var elapsed_s := int((Time.get_ticks_msec() - _assets_import_started_ms) / 1000)
-	var time_s = peers.results._format_replay_time(elapsed_s)
+	var time_s = UiFormat.format_replay_time(elapsed_s)
 
 	# 1. Live LAN-URL HTTP Download progress
 	if _assets_import_downloading and _assets_import_http != null:
@@ -680,7 +678,7 @@ func _finalize_assets_import(extracted: int) -> void:
 		assets_imported.emit()
 		_show_assets_import_progress(true, "✓ Import abgeschlossen!  100%", 100.0, "%d Dateien geladen — Original-1997-Theme aktiv." % extracted)
 		_assets_import_status_lbl.text = "✓ %d Dateien importiert! Original-1997-Theme aktiv." % extracted
-		peers.hud._show_toast("1997-Assets erfolgreich importiert (%d Dateien)!" % extracted)
+		ui.events.toast_requested.emit("1997-Assets erfolgreich importiert (%d Dateien)!" % extracted)
 	else:
 		_show_assets_import_progress(false)
 		_assets_import_status_lbl.text = "Entpackt (%d Dateien), aber manifest.json fehlt im Archiv!" % extracted
