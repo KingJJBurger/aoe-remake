@@ -1,5 +1,6 @@
 extends RefCounted
 
+const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
@@ -9,6 +10,7 @@ const StatsChartScript := preload("res://scripts/stats_chart.gd")
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
+var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
@@ -17,15 +19,20 @@ var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
 	peers = p_peers
 
 
-var _summary_shown_for_match: bool = false
-var _replay_bar_panel: PanelContainer
+var _summary_shown_for_match: bool:
+	get: return ui.dialogs.summary_shown_for_match
+	set(value): ui.dialogs.summary_shown_for_match = value
+var _replay_bar_panel: PanelContainer:
+	get: return ui.dialogs.replay_bar_panel
+	set(value): ui.dialogs.replay_bar_panel = value
 var _replay_status_lbl: Label
 var _replay_time_lbl: Label
 var _replay_slider: HSlider
@@ -35,7 +42,9 @@ var _replay_fwd_btn: Button
 var _replay_speed_btn: Button
 var _replay_stop_btn: Button
 var _replay_speed_mult: float = 1.0  # 0.5, 1.0, 2.0, 4.0, 8.0
-var _replay_paused: bool = false
+var _replay_paused: bool:
+	get: return ui.dialogs.replay_paused
+	set(value): ui.dialogs.replay_paused = value
 var _replay_scrubbing: bool = false
 var _replay_accum: float = 0.0
 var _replay_total_turns: int = 0
@@ -44,14 +53,26 @@ var _replay_ticks_per_turn: int = 4
 var _replay_ticks_per_sec: int = 20
 var _summary_replay_btn: Button
 var _summary_save_replay_btn: Button
-var _postgame_bar: PanelContainer
+var _postgame_bar: PanelContainer:
+	get: return ui.dialogs.postgame_bar
+	set(value): ui.dialogs.postgame_bar = value
 var _postgame_lbl: Label
-var _summary_panel: PanelContainer
-var _summary_bg: TextureRect
-var _summary_header_lbl: Label
-var _summary_sub_lbl: Label
+var _summary_panel: PanelContainer:
+	get: return ui.dialogs.summary_panel
+	set(value): ui.dialogs.summary_panel = value
+var _summary_bg: TextureRect:
+	get: return ui.dialogs.summary_bg
+	set(value): ui.dialogs.summary_bg = value
+var _summary_header_lbl: Label:
+	get: return ui.dialogs.summary_header_lbl
+	set(value): ui.dialogs.summary_header_lbl = value
+var _summary_sub_lbl: Label:
+	get: return ui.dialogs.summary_sub_lbl
+	set(value): ui.dialogs.summary_sub_lbl = value
 var _summary_tabs: TabContainer
-var _summary_chart: Control
+var _summary_chart: Control:
+	get: return ui.dialogs.summary_chart
+	set(value): ui.dialogs.summary_chart = value
 var _summary_metric_opt: OptionButton
 var _summary_table_grid: GridContainer
 var _summary_table_scroll: ScrollContainer

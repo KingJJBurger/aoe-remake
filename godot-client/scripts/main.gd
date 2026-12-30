@@ -49,7 +49,7 @@ var history := HistoryPanelScript.new(ui, session, views, navigation, peers)
 var cheat_dialog := CheatPanelScript.new(ui, session, views, navigation, peers)
 var diplomacy := DiplomacyPanelScript.new(ui, session, views, navigation, peers)
 var tech_tree := TechTreePanelScript.new(ui, session, views, navigation, peers)
-var results := SummaryReplayPanelScript.new(session, views, navigation, peers)
+var results := SummaryReplayPanelScript.new(ui, session, views, navigation, peers)
 var lobby_ui := MultiplayerLobbyPanelScript.new(session, views, navigation, peers)
 var setup_dialog := SkirmishSetupPanelScript.new(session, views, navigation, peers)
 var settings := SettingsPanelScript.new(session, views, navigation, peers)
@@ -554,7 +554,7 @@ func _close_all_modals() -> void:
 	if ui.dialogs.tech_panel != null: ui.dialogs.tech_panel.visible = false
 	if ui.dialogs.cheat_panel != null: ui.dialogs.cheat_panel.visible = false
 	if settings._settings_panel != null: settings._settings_panel.visible = false
-	if results._summary_panel != null: results._summary_panel.visible = false
+	if ui.dialogs.summary_panel != null: ui.dialogs.summary_panel.visible = false
 	if chat_ui._chat_bar_panel != null: chat_ui._chat_bar_panel.visible = false
 	if chat_ui._chat_cmds_panel != null: chat_ui._chat_cmds_panel.visible = false
 	if hud._theme_quick_panel != null: hud._theme_quick_panel.visible = false
@@ -592,7 +592,7 @@ func _sync_modal_backdrop() -> void:
 
 func _start_skirmish_from_setup() -> void:
 	_paused = false
-	results._summary_shown_for_match = false
+	ui.dialogs.summary_shown_for_match = false
 	_cli_cheats_fired = false
 	session.last_seen_turn = -1
 	feedback.reset_taunts()
@@ -739,14 +739,14 @@ func _process(delta: float) -> void:
 			session.force_snapshot_refresh = true
 
 		if bridge.is_replay_active():
-			if not results._replay_paused and not results._replay_scrubbing:
+			if not ui.dialogs.replay_paused and not results._replay_scrubbing:
 				results._replay_accum += delta
 				var r_dt := _step_interval_secs() * (2.0 if results._replay_speed_mult < 1.0 else 1.0)
 				if results._replay_accum >= r_dt:
 					results._replay_accum = 0.0
 					var step_n := maxi(1, int(round(results._replay_speed_mult)))
 					if not bridge.step_replay_turn(step_n):
-						results._replay_paused = true
+						ui.dialogs.replay_paused = true
 						hud._show_toast("Replay beendet.")
 			results._update_replay_bar()
 		elif not _paused:
@@ -786,8 +786,8 @@ func _process(delta: float) -> void:
 							tech_tree._refresh_tech_tree_panel()
 					action_panel._rebuild_action_panel(false)
 					var match_over := session.is_match_ended()
-					if match_over and not results._summary_shown_for_match and not bridge.is_replay_active():
-						results._summary_shown_for_match = true
+					if match_over and not ui.dialogs.summary_shown_for_match and not bridge.is_replay_active():
+						ui.dialogs.summary_shown_for_match = true
 						_paused = false
 						hud._sync_pause_ui()
 						if not bridge.is_multiplayer_active():
