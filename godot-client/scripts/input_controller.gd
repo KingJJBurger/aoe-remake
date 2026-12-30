@@ -361,7 +361,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var mb := event as InputEventMouseButton
 		if mb.device == InputEvent.DEVICE_ID_EMULATION:
 			return
-		var world_pos = app.get_global_mouse_position()
+		var world_pos := _screen_to_world(mb.position)
 
 		# Attack-Move / Patrol / Transport Unload / Rally target click
 		if not _command_mode.is_empty():
@@ -427,7 +427,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var mm := event as InputEventMouseMotion
 		if mm.device == InputEvent.DEVICE_ID_EMULATION:
 			return
-		var cur = app.get_global_mouse_position()
+		var cur := _screen_to_world(mm.position)
 		app.renderer.drag_box_rect = Rect2(_drag_start_world, cur - _drag_start_world).abs()
 
 
@@ -633,6 +633,23 @@ func _process_touch_timers() -> void:
 						app.mobile_hud._show_touch_toast(tip)
 
 
+# An opaque part of a visible resource can extend over unexplored ground.
+# The renderer suppresses proximity hits and hidden objects there.
+func _gather_visible_overhang(point: Vector2, tile: Vector2i) -> bool:
+	var workers := _selected_villager_ids()
+	if workers.is_empty():
+		return false
+	var resource: Dictionary = app.renderer.find_nearest_static_resource(point, 0.0, tile)
+	if resource.is_empty():
+		return false
+	var color := Color(1.0, 0.84, 0.25)
+	app.bridge.issue_gather_resource(PackedInt32Array(workers), int(resource.id))
+	app.renderer.add_command_marker(resource.world_p, color)
+	app.renderer.add_target_flash("resource", int(resource.id), color)
+	_play_selected_unit_move()
+	return true
+
+
 func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 	# 1. Active targeted command mode (Attack-Move, Patrol, Unload, Rally)
 	if not _command_mode.is_empty():
@@ -660,6 +677,8 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 
 	# Never reveal or interact with hidden resources, artifacts, units, or buildings under unexplored black shroud!
 	if not _is_tile_explored(tap_tile):
+		if _gather_visible_overhang(world_pos, tap_tile):
+			return
 		if not app.renderer.selected_unit_ids.is_empty():
 			var packed_fog := PackedInt32Array(app.renderer.selected_unit_ids)
 			var marker_fog = world_pos if tap_tile == raw_tap_tile else app.renderer.tile_to_iso_elevated(float(tap_tile.x) + 0.5, float(tap_tile.y) + 0.5)
@@ -1020,6 +1039,8 @@ func _issue_right_click_command(world_pos: Vector2, touch_mode: bool = false) ->
 	# Never leak hidden trees, mines, artifacts, ruins, or enemies inside unexplored black shroud:
 	# simply issue a plain move order to the clicked tile (walks to closest reachable point!).
 	if not _is_tile_explored(tile):
+		if _gather_visible_overhang(world_pos, tile):
+			return
 		app.bridge.issue_move_units(packed, tile.x, tile.y)
 		app.renderer.add_command_marker(marker_pos, Color(0.30, 1.0, 0.45))
 		_play_selected_unit_move()
