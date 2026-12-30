@@ -1,14 +1,25 @@
 extends RefCounted
 
+const GameSession := preload("res://scripts/ui/game_session.gd")
+const SceneViews := preload("res://scripts/ui/scene_views.gd")
+const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
+const UiPeers := preload("res://scripts/ui/ui_peers.gd")
+
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
-var app
+var session: GameSession
+var views: SceneViews
+var navigation: UiNavigation
+var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
-	get: return app.ui_theme_provider
+	get: return views.ui_theme_provider
 
 
-func _init(main: Node2D) -> void:
-	app = main
+func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	session = p_session
+	views = p_views
+	navigation = p_navigation
+	peers = p_peers
 
 
 var _chat_bar_panel: PanelContainer
@@ -68,8 +79,8 @@ func _build_discreet_chat_bar() -> void:
 	_chat_bar_panel.offset_right = 560.0
 	_chat_bar_panel.offset_top = -268.0
 	_chat_bar_panel.offset_bottom = -188.0
-	_chat_bar_panel.add_theme_stylebox_override("panel", app.hud._make_card_style(Color(0.08, 0.07, 0.05, 0.94), Color(0.78, 0.62, 0.32, 0.95), 2, 5))
-	app.canvas_layer.add_child(_chat_bar_panel)
+	_chat_bar_panel.add_theme_stylebox_override("panel", peers.hud._make_card_style(Color(0.08, 0.07, 0.05, 0.94), Color(0.78, 0.62, 0.32, 0.95), 2, 5))
+	views.canvas_layer.add_child(_chat_bar_panel)
 
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 4)
@@ -87,7 +98,7 @@ func _build_discreet_chat_bar() -> void:
 
 	_chat_bar_input = LineEdit.new()
 	_chat_bar_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_chat_bar_input.placeholder_text = "Nachricht oder Taunt (1–25) eingeben…" if app._is_touch_ui else "Nachricht oder Taunt (1–25) eingeben… [Enter]"
+	_chat_bar_input.placeholder_text = "Nachricht oder Taunt (1–25) eingeben…" if session.is_touch_ui else "Nachricht oder Taunt (1–25) eingeben… [Enter]"
 	_chat_bar_input.text_changed.connect(func(txt: String) -> void:
 		var t := txt.strip_edges()
 		if t.is_valid_int():
@@ -100,7 +111,7 @@ func _build_discreet_chat_bar() -> void:
 		ui_theme_provider.bind_label(_chat_preview_lbl, UiThemeProviderScript.ROLE_OVERLAY_MUTED)
 	)
 	_chat_bar_input.text_submitted.connect(func(txt: String) -> void:
-		app.cheat_dialog._submit_cheat_code(txt)
+		peers.cheat_dialog._submit_cheat_code(txt)
 		_chat_bar_input.text = ""
 		_reset_chat_preview_label()
 		_chat_bar_panel.visible = false
@@ -115,7 +126,7 @@ func _build_discreet_chat_bar() -> void:
 	_chat_send_btn = Button.new()
 	_chat_send_btn.text = "Senden"
 	_chat_send_btn.pressed.connect(func() -> void:
-		app.cheat_dialog._submit_cheat_code(_chat_bar_input.text)
+		peers.cheat_dialog._submit_cheat_code(_chat_bar_input.text)
 		_chat_bar_input.text = ""
 		_reset_chat_preview_label()
 		_chat_bar_panel.visible = false
@@ -169,8 +180,8 @@ func _build_chat_commands_popup() -> void:
 	_chat_cmds_panel.anchor_right = 0.0
 	_chat_cmds_panel.anchor_top = 1.0
 	_chat_cmds_panel.anchor_bottom = 1.0
-	_chat_cmds_panel.add_theme_stylebox_override("panel", app.hud._make_card_style(Color(0.09, 0.08, 0.06, 0.97), Color(0.84, 0.68, 0.34, 0.98), 2, 6))
-	app.canvas_layer.add_child(_chat_cmds_panel)
+	_chat_cmds_panel.add_theme_stylebox_override("panel", peers.hud._make_card_style(Color(0.09, 0.08, 0.06, 0.97), Color(0.84, 0.68, 0.34, 0.98), 2, 6))
+	views.canvas_layer.add_child(_chat_cmds_panel)
 
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 10)
@@ -224,7 +235,7 @@ func _build_chat_commands_popup() -> void:
 		tbtn.tooltip_text = "Klicken zum Senden von Taunt #%d" % int(tid)
 		var captured_id := int(tid)
 		tbtn.pressed.connect(func() -> void:
-			app.cheat_dialog._submit_cheat_code(str(captured_id))
+			peers.cheat_dialog._submit_cheat_code(str(captured_id))
 			_chat_cmds_panel.visible = false
 			if _chat_bar_input != null:
 				_chat_bar_input.text = ""
@@ -239,7 +250,7 @@ func _build_chat_commands_popup() -> void:
 func _open_discreet_chat_bar() -> void:
 	if _chat_bar_panel == null or _chat_bar_input == null:
 		return
-	app._close_all_modals()
+	navigation.close_requested.emit()
 	_chat_bar_panel.visible = true
 	_chat_bar_input.text = ""
 	_reset_chat_preview_label()
@@ -276,8 +287,8 @@ func _build_chat_feed_overlay() -> void:
 	_chat_feed_panel.offset_top = 48.0
 	_chat_feed_panel.offset_right = 560.0
 	_chat_feed_panel.offset_bottom = 178.0
-	_chat_feed_panel.add_theme_stylebox_override("panel", app.hud._make_card_style(Color(0.06, 0.05, 0.04, 0.78), Color(0.66, 0.52, 0.28, 0.60), 1, 6))
-	app.canvas_layer.add_child(_chat_feed_panel)
+	_chat_feed_panel.add_theme_stylebox_override("panel", peers.hud._make_card_style(Color(0.06, 0.05, 0.04, 0.78), Color(0.66, 0.52, 0.28, 0.60), 1, 6))
+	views.canvas_layer.add_child(_chat_feed_panel)
 
 	_chat_feed_margin = MarginContainer.new()
 	_chat_feed_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -301,10 +312,10 @@ func _build_chat_feed_overlay() -> void:
 		if ev is InputEventMouseButton:
 			var mb := ev as InputEventMouseButton
 			if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
-				_chat_feed_scroll.scroll_vertical = maxi(0, _chat_feed_scroll.scroll_vertical - int(round(36.0 * app.theme_ui._effective_hud_zoom())))
+				_chat_feed_scroll.scroll_vertical = maxi(0, _chat_feed_scroll.scroll_vertical - int(round(36.0 * peers.theme_ui._effective_hud_zoom())))
 				_chat_feed_scroll.accept_event()
 			elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-				_chat_feed_scroll.scroll_vertical = mini(int(ceil(vbar.max_value)), _chat_feed_scroll.scroll_vertical + int(round(36.0 * app.theme_ui._effective_hud_zoom())))
+				_chat_feed_scroll.scroll_vertical = mini(int(ceil(vbar.max_value)), _chat_feed_scroll.scroll_vertical + int(round(36.0 * peers.theme_ui._effective_hud_zoom())))
 				_chat_feed_scroll.accept_event()
 		elif ev is InputEventScreenDrag:
 			var sd := ev as InputEventScreenDrag
@@ -326,10 +337,10 @@ func _build_chat_feed_overlay() -> void:
 func _sync_chat_feed_layout() -> void:
 	if _chat_feed_panel == null or _chat_feed_scroll == null or _chat_feed_lbl == null:
 		return
-	var z = app.theme_ui._effective_hud_zoom()
-	var top_h = app.top_bar_bg.offset_bottom if app.top_bar_bg != null else roundf(44.0 * app.theme_ui._hud_bar_zoom())
-	var bot_h = -app.bottom_bar.offset_top if app.bottom_bar != null else roundf(188.0 * app.theme_ui._hud_bar_zoom())
-	var vp_sz = app.get_viewport_rect().size
+	var z = peers.theme_ui._effective_hud_zoom()
+	var top_h = views.top_bar_bg.offset_bottom if views.top_bar_bg != null else roundf(44.0 * peers.theme_ui._hud_bar_zoom())
+	var bot_h = -views.bottom_bar.offset_top if views.bottom_bar != null else roundf(188.0 * peers.theme_ui._hud_bar_zoom())
+	var vp_sz = views.renderer.get_viewport_rect().size
 	var chat_w := clampf(roundf(440.0 * z), 320.0, maxf(320.0, vp_sz.x - 24.0))
 	var bar_h := roundf(74.0 * z)
 	_chat_feed_panel.offset_left = 12.0
