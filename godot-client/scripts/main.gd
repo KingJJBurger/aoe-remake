@@ -10,6 +10,7 @@ extends Node2D
 
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
+const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
 const AssetsImporterPanelScript := preload("res://scripts/ui/assets_importer_panel.gd")
 const PasswordPanelScript := preload("res://scripts/ui/password_panel.gd")
 const SaveLoadPanelScript := preload("res://scripts/ui/save_load_panel.gd")
@@ -34,6 +35,7 @@ const ChatControllerScript := preload("res://scripts/ui/chat_controller.gd")
 
 var session := GameSession.new()
 var views := SceneViews.new()
+var navigation := UiNavigation.new()
 var assets_importer := AssetsImporterPanelScript.new(self)
 var password_dialog := PasswordPanelScript.new(self)
 var saves := SaveLoadPanelScript.new(self)
@@ -163,7 +165,8 @@ var _is_touch_ui: bool:
 var _touch_toast_lbl: Label:
 	get: return mobile_hud._touch_toast_lbl
 # Full Game Screens (Intro Video, Loading, Main Menu) & Modern QoL Modals
-var _all_modals: Array[Control] = []
+var _all_modals: Array[Control]:
+	get: return navigation.modals
 var _window_focused: bool = true
 
 var _modal_scrim: ColorRect
@@ -200,6 +203,15 @@ const CREDS_ENC_PATH = GameSession.CREDS_ENC_PATH
 const SAVES_DIR = GameSession.SAVES_DIR
 const APP_VERSION = GameSession.APP_VERSION
 func _ready() -> void:
+	navigation.layer = canvas_layer
+	theme_ui._modal_base_sizes = navigation.base_sizes
+	navigation.screen_requested.connect(_set_app_screen)
+	navigation.backdrop_requested.connect(_sync_modal_backdrop)
+	navigation.close_requested.connect(_close_all_modals)
+	navigation.map_sync_requested.connect(_sync_map_from_bridge)
+	navigation.center_requested.connect(_center_camera_on_player_base)
+	navigation.skirmish_requested.connect(_start_skirmish_from_setup)
+	navigation.confinement_requested.connect(_update_mouse_confinement)
 	views.bind(canvas_layer, camera, renderer, audio_mgr, theme_loader, ui_theme_provider)
 	session.bridge = bridge
 	setup_dialog.start_skirmish_requested.connect(_on_skirmish_requested)
@@ -874,16 +886,7 @@ func _play_sim_events(snap: Dictionary) -> void:
 
 
 func _any_modal_open() -> bool:
-	var mobile_menu_open := mobile_hud._mobile_menu_panel != null and mobile_hud._mobile_menu_panel.visible
-	var cheat_open := cheat_dialog._cheat_panel != null and cheat_dialog._cheat_panel.visible
-	var settings_open := settings._settings_panel != null and settings._settings_panel.visible
-	var summary_open := results._summary_panel != null and results._summary_panel.visible
-	var save_open := saves._save_panel != null and saves._save_panel.visible
-	var hist_open := history._history_panel != null and history._history_panel.visible
-	var pwd_open := password_dialog._pwd_panel != null and password_dialog._pwd_panel.visible
-	var imp_open := assets_importer._assets_import_panel != null and assets_importer._assets_import_panel.visible
-	var res_open := settings._resign_confirm_panel != null and settings._resign_confirm_panel.visible
-	return mp_panel.visible or setup_dialog._setup_panel.visible or diplomacy._diplo_panel.visible or tech_tree._tech_panel.visible or cheat_open or settings_open or summary_open or mobile_menu_open or save_open or hist_open or pwd_open or imp_open or res_open
+	return navigation.any_modal_open()
 
 
 func _update_hover_tooltip() -> void:
@@ -921,27 +924,7 @@ func _production_tip(row: Dictionary) -> String:
 	return action_panel._production_tip(row)
 
 func _make_modal_panel(half_w: float, half_h: float) -> PanelContainer:
-	var p := PanelContainer.new()
-	p.visible = false
-	p.anchor_left = 0.5
-	p.anchor_right = 0.5
-	p.anchor_top = 0.5
-	p.anchor_bottom = 0.5
-	p.offset_left = -half_w
-	p.offset_right = half_w
-	p.offset_top = -half_h
-	p.offset_bottom = half_h
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.10, 0.09, 0.08, 0.96)
-	sb.border_color = Color(0.76, 0.62, 0.34, 1.0)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(6)
-	p.add_theme_stylebox_override("panel", sb)
-	p.visibility_changed.connect(_sync_modal_backdrop)
-	_all_modals.append(p)
-	theme_ui._modal_base_sizes[p] = Vector2(half_w, half_h)
-	canvas_layer.add_child(p)
-	return p
+	return navigation.make_modal_panel(half_w, half_h)
 
 
 func _local_config() -> Dictionary:
