@@ -1,10 +1,10 @@
 extends RefCounted
 
 const UiContext := preload("res://scripts/ui/ui_context.gd")
+const UiFormat := preload("res://scripts/ui/ui_format.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
-const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
@@ -12,17 +12,15 @@ var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
-var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation) -> void:
 	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
-	peers = p_peers
 
 
 var _toast_hide_at_ms: int:
@@ -77,36 +75,36 @@ func _detect_touch_environment() -> bool:
 
 
 func _handle_android_back_button() -> void:
-	if is_instance_valid(peers.setup_dialog._scenario_editor):
-		peers.setup_dialog._scenario_editor.queue_free()
+	if is_instance_valid(ui.dialogs.scenario_editor):
+		ui.dialogs.scenario_editor.queue_free()
 		return
 	if session.app_screen == GameSession.AppScreen.INTRO_VIDEO:
-		peers.menu_screens._finish_intro_video()
+		ui.events.finish_intro_video_requested.emit()
 		return
 	if session.app_screen == GameSession.AppScreen.LOADING and not session.cli_show_loading:
-		peers.menu_screens._complete_loading_screen()
+		ui.events.complete_loading_screen_requested.emit()
 		return
-	if navigation.any_modal_open() or peers.chat_ui._is_chat_bar_open() or (peers.hud._theme_quick_panel != null and peers.hud._theme_quick_panel.visible):
+	if navigation.any_modal_open() or ui.hud.is_chat_bar_open() or (ui.hud.theme_quick_panel != null and ui.hud.theme_quick_panel.visible):
 		navigation.close_requested.emit()
 		return
 	if session.app_screen == GameSession.AppScreen.IN_GAME:
-		if views.renderer.build_ghost_kind >= 0 or not peers.controls._command_mode.is_empty():
-			peers.controls._cancel_build_ghost()
-			peers.controls._command_mode = ""
+		if views.renderer.build_ghost_kind >= 0 or not ui.hud.command_mode.is_empty():
+			ui.events.cancel_build_ghost_requested.emit()
+			ui.hud.command_mode = ""
 			_update_touch_controls_ui()
 			return
 		if not views.renderer.selected_unit_ids.is_empty() or views.renderer.selected_building_id >= 0:
 			views.renderer.selected_unit_ids.clear()
 			views.renderer.selected_building_id = -1
-			peers.action_panel._rebuild_action_panel(true)
+			ui.events.rebuild_action_panel_requested.emit(true)
 			_update_touch_controls_ui()
 			return
 		if session.bridge.is_replay_active():
-			peers.results._replay_paused = not peers.results._replay_paused
-			peers.results._update_replay_bar()
+			ui.dialogs.replay_paused = not ui.dialogs.replay_paused
+			ui.events.update_replay_bar_requested.emit()
 			return
 		if session.is_match_ended():
-			peers.results._open_summary_panel()
+			ui.events.open_summary_panel_requested.emit()
 			return
 		_on_toggle_mobile_menu()
 		return
@@ -116,7 +114,7 @@ func _handle_android_back_button() -> void:
 		views.canvas_layer.get_tree().quit()
 	else:
 		_android_back_quit_until_ms = now_ms + 2200
-		peers.hud._show_toast("Erneut Zurück tippen zum Beenden")
+		ui.events.toast_requested.emit("Erneut Zurück tippen zum Beenden")
 
 
 func _show_touch_toast(msg: String) -> void:
@@ -131,13 +129,13 @@ func _create_mobile_theme() -> Theme:
 	var th := Theme.new()
 	th.default_font_size = 21
 
-	_mobile_btn_style_normal = peers.theme_ui._make_button_style(Color(0.16, 0.13, 0.10, 0.94), Color(0.68, 0.55, 0.30, 0.90), 2, 12, 8)
-	var sb_hover = peers.theme_ui._make_button_style(Color(0.22, 0.18, 0.13, 0.96), Color(0.85, 0.70, 0.38, 1.0), 2, 12, 8)
-	var sb_pressed = peers.theme_ui._make_button_style(Color(0.32, 0.25, 0.14, 0.98), Color(1.0, 0.84, 0.42, 1.0), 2, 12, 8)
-	var sb_disabled = peers.theme_ui._make_button_style(Color(0.11, 0.10, 0.09, 0.72), Color(0.35, 0.30, 0.24, 0.65), 1, 12, 8)
-	_mobile_btn_style_active = peers.theme_ui._make_button_style(Color(0.45, 0.33, 0.11, 0.98), Color(1.0, 0.86, 0.35, 1.0), 3, 12, 8)
-	_mobile_btn_style_ok = peers.theme_ui._make_button_style(Color(0.14, 0.42, 0.18, 0.96), Color(0.42, 0.95, 0.48, 1.0), 2, 16, 10)
-	_mobile_btn_style_danger = peers.theme_ui._make_button_style(Color(0.42, 0.13, 0.12, 0.96), Color(0.95, 0.40, 0.36, 1.0), 2, 16, 10)
+	_mobile_btn_style_normal = UiFormat.make_button_style(Color(0.16, 0.13, 0.10, 0.94), Color(0.68, 0.55, 0.30, 0.90), 2, 12, 8)
+	var sb_hover = UiFormat.make_button_style(Color(0.22, 0.18, 0.13, 0.96), Color(0.85, 0.70, 0.38, 1.0), 2, 12, 8)
+	var sb_pressed = UiFormat.make_button_style(Color(0.32, 0.25, 0.14, 0.98), Color(1.0, 0.84, 0.42, 1.0), 2, 12, 8)
+	var sb_disabled = UiFormat.make_button_style(Color(0.11, 0.10, 0.09, 0.72), Color(0.35, 0.30, 0.24, 0.65), 1, 12, 8)
+	_mobile_btn_style_active = UiFormat.make_button_style(Color(0.45, 0.33, 0.11, 0.98), Color(1.0, 0.86, 0.35, 1.0), 3, 12, 8)
+	_mobile_btn_style_ok = UiFormat.make_button_style(Color(0.14, 0.42, 0.18, 0.96), Color(0.42, 0.95, 0.48, 1.0), 2, 16, 10)
+	_mobile_btn_style_danger = UiFormat.make_button_style(Color(0.42, 0.13, 0.12, 0.96), Color(0.95, 0.40, 0.36, 1.0), 2, 16, 10)
 
 	for cls in ["Button", "OptionButton"]:
 		th.set_stylebox("normal", cls, _mobile_btn_style_normal)
@@ -151,7 +149,7 @@ func _create_mobile_theme() -> Theme:
 		th.set_color("font_pressed_color", cls, Color(1.0, 0.95, 0.75))
 		th.set_color("font_disabled_color", cls, Color(0.55, 0.52, 0.46))
 
-	var panel_sb = peers.theme_ui._make_button_style(Color(0.10, 0.09, 0.07, 0.95), Color(0.72, 0.58, 0.32, 0.95), 2, 8, 8)
+	var panel_sb = UiFormat.make_button_style(Color(0.10, 0.09, 0.07, 0.95), Color(0.72, 0.58, 0.32, 0.95), 2, 8, 8)
 	th.set_stylebox("panel", "PanelContainer", panel_sb)
 	th.set_font_size("font_size", "Label", 20)
 	th.set_font_size("normal_font_size", "RichTextLabel", 20)
@@ -172,9 +170,9 @@ func _build_mobile_ui() -> void:
 	views.music_btn.visible = false
 	views.new_game_btn.visible = false
 	views.mp_toggle_btn.visible = false
-	if peers.hud._theme_drop_btn != null: peers.hud._theme_drop_btn.visible = false
-	if peers.hud._autofarm_btn != null: peers.hud._autofarm_btn.visible = false
-	if peers.hud._settings_btn != null: peers.hud._settings_btn.visible = false
+	if ui.hud.theme_drop_btn != null: ui.hud.theme_drop_btn.visible = false
+	if ui.hud.autofarm_btn != null: ui.hud.autofarm_btn.visible = false
+	if ui.hud.settings_btn != null: ui.hud.settings_btn.visible = false
 
 	_mobile_base_btn = Button.new()
 	_mobile_base_btn.text = "Basis"
@@ -197,8 +195,8 @@ func _build_mobile_ui() -> void:
 		b.add_theme_font_size_override("font_size", 18)
 	views.idle_btn.custom_minimum_size = Vector2(108, 50)
 	_mobile_menu_btn.custom_minimum_size = Vector2(96, 50)
-	for k in peers.hud._res_val_labels:
-		var rlbl := peers.hud._res_val_labels[k] as Label
+	for k in ui.hud.res_val_labels:
+		var rlbl := ui.hud.res_val_labels[k] as Label
 		if rlbl != null:
 			rlbl.add_theme_font_size_override("font_size", 17)
 	views.top_bar.add_theme_constant_override("separation", 8)
@@ -252,57 +250,57 @@ func _build_mobile_ui() -> void:
 
 	add_menu_btn.call("Gefecht Setup / Neu", func() -> void:
 		_mobile_menu_panel.visible = false
-		peers.setup_dialog._on_new_skirmish_pressed()
+		ui.events.open_skirmish_setup_requested.emit()
 	)
 	add_menu_btn.call("Technologiebaum", func() -> void:
 		_mobile_menu_panel.visible = false
-		peers.tech_tree._on_tech_tree_pressed()
+		ui.events.open_tech_tree_requested.emit()
 	)
 	add_menu_btn.call("Diplomatie & Tribut", func() -> void:
 		_mobile_menu_panel.visible = false
-		peers.diplomacy._on_diplomacy_pressed()
+		ui.events.open_diplomacy_requested.emit()
 	)
 	add_menu_btn.call("Multiplayer (LAN)", func() -> void:
 		_mobile_menu_panel.visible = false
-		peers.lobby_ui._on_toggle_mp_pressed()
+		ui.events.multiplayer_toggle_requested.emit()
 	)
 	_mobile_theme_btn = add_menu_btn.call(views.theme_loader.theme_display_label(), func() -> void:
-		peers.hud._on_theme_pressed()
+		ui.events.theme_toggle_requested.emit()
 	)
 	_mobile_music_btn = add_menu_btn.call("Musik: AN ||" if views.audio_mgr.music_enabled else "Musik: AUS ▶", func() -> void:
-		peers.theme_ui._on_music_pressed()
+		ui.events.music_toggle_requested.emit()
 	)
 	add_menu_btn.call("Nächster Musiktitel", func() -> void:
 		views.audio_mgr.next_music_track()
-		peers.theme_ui._refresh_track_labels()
+		ui.events.refresh_track_labels_requested.emit()
 		_show_touch_toast("Titel: " + views.audio_mgr.current_track_label())
 	)
 	add_menu_btn.call("Spiel speichern", func() -> void:
 		_mobile_menu_panel.visible = false
-		peers.saves._open_save_load_panel(true)
+		ui.events.open_save_load_panel_requested.emit(true)
 	)
 	add_menu_btn.call("Verlauf & Statistiken", func() -> void:
 		_mobile_menu_panel.visible = false
-		peers.history._open_history_panel()
+		ui.events.open_history_panel_requested.emit()
 	)
 	add_menu_btn.call("1997-Assets importieren", func() -> void:
 		_mobile_menu_panel.visible = false
-		peers.assets_importer._open_assets_import_panel()
+		ui.events.open_assets_import_panel_requested.emit()
 	)
 	add_menu_btn.call("Cheats & Taunts", func() -> void:
 		_mobile_menu_panel.visible = false
-		peers.cheat_dialog._on_cheat_panel_pressed()
+		ui.events.open_cheat_panel_requested.emit()
 	)
 	_mobile_autofarm_btn = add_menu_btn.call("Auto-Feld: AN", func() -> void:
-		peers.settings._on_autofarm_toggled()
+		ui.events.autofarm_toggle_requested.emit()
 	)
 	add_menu_btn.call("Einstellungen", func() -> void:
 		_mobile_menu_panel.visible = false
-		peers.settings._on_settings_pressed()
+		ui.events.open_settings_requested.emit()
 	)
 	add_menu_btn.call("Aufgeben", func() -> void:
 		_mobile_menu_panel.visible = false
-		peers.settings._open_resign_confirm_panel(session.bridge.is_multiplayer_active())
+		ui.events.open_resign_confirm_panel_requested.emit(session.bridge.is_multiplayer_active())
 	)
 
 	var help_lbl := Label.new()
@@ -329,9 +327,9 @@ func _build_mobile_ui() -> void:
 	_box_select_btn.custom_minimum_size = Vector2(148, 56)
 	_box_select_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_box_select_btn.pressed.connect(func() -> void:
-		peers.controls._touch_box_mode = not peers.controls._touch_box_mode
+		ui.hud.touch_box_mode = not ui.hud.touch_box_mode
 		views.audio_mgr.play_sfx("UiClick")
-		if peers.controls._touch_box_mode:
+		if ui.hud.touch_box_mode:
 			_show_touch_toast("Rahmen-Auswahl aktiv: Ziehe über Einheiten")
 		_update_touch_controls_ui()
 	)
@@ -362,14 +360,14 @@ func _build_mobile_ui() -> void:
 	_deselect_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_deselect_btn.visible = false
 	_deselect_btn.pressed.connect(func() -> void:
-		peers.controls._cancel_build_ghost()
-		peers.controls._command_mode = ""
-		peers.controls._touch_box_mode = false
-		peers.controls._delete_confirm_until_ms = 0
+		ui.events.cancel_build_ghost_requested.emit()
+		ui.hud.command_mode = ""
+		ui.hud.touch_box_mode = false
+		ui.hud.delete_confirm_until_ms = 0
 		views.renderer.selected_unit_ids.clear()
 		views.renderer.selected_building_id = -1
 		views.audio_mgr.play_sfx("UiClick")
-		peers.action_panel._rebuild_action_panel(true)
+		ui.events.rebuild_action_panel_requested.emit(true)
 		_update_touch_controls_ui()
 	)
 	_touch_rail.add_child(_deselect_btn)
@@ -393,7 +391,7 @@ func _build_mobile_ui() -> void:
 	_touch_confirm_ok_btn.custom_minimum_size = Vector2(130, 52)
 	_touch_confirm_ok_btn.add_theme_stylebox_override("normal", _mobile_btn_style_ok)
 	_touch_confirm_ok_btn.pressed.connect(func() -> void:
-		peers.controls._confirm_build_placement(true)
+		ui.events.confirm_build_placement_requested.emit(true)
 		_update_touch_controls_ui()
 	)
 	c_hbox.add_child(_touch_confirm_ok_btn)
@@ -403,8 +401,8 @@ func _build_mobile_ui() -> void:
 	c_cancel_btn.custom_minimum_size = Vector2(130, 52)
 	c_cancel_btn.add_theme_stylebox_override("normal", _mobile_btn_style_danger)
 	c_cancel_btn.pressed.connect(func() -> void:
-		peers.controls._cancel_build_ghost()
-		peers.controls._command_mode = ""
+		ui.events.cancel_build_ghost_requested.emit()
+		ui.hud.command_mode = ""
 		views.audio_mgr.play_sfx("UiClick")
 		_update_touch_controls_ui()
 	)
@@ -428,14 +426,14 @@ func _build_mobile_ui() -> void:
 		views.objective_label,
 		views.banner_label,
 		views.mp_panel,
-		peers.setup_dialog._setup_panel,
-		peers.diplomacy._diplo_panel,
-		peers.tech_tree._tech_panel,
-		peers.cheat_dialog._cheat_panel,
-		peers.settings._settings_panel,
-		peers.results._summary_panel,
-		peers.menu_screens._menu_layer,
-		peers.menu_screens._loading_layer,
+		ui.dialogs.setup_panel,
+		ui.dialogs.diplo_panel,
+		ui.dialogs.tech_panel,
+		ui.dialogs.cheat_panel,
+		ui.preferences.settings_panel,
+		ui.dialogs.summary_panel,
+		ui.dialogs.menu_layer,
+		ui.dialogs.loading_layer,
 		_mobile_menu_panel,
 		_touch_rail,
 		_touch_confirm_bar,
@@ -486,7 +484,7 @@ func _get_safe_insets_viewport() -> Dictionary:
 func _apply_responsive_layout() -> void:
 	if not session.is_touch_ui:
 		return
-	var z = peers.theme_ui._effective_hud_zoom()
+	var z = ui.layout.effective_hud_zoom()
 	var vp = views.renderer.get_viewport_rect().size
 	var ins := _get_safe_insets_viewport()
 	var ins_l: float = ins["left"]
@@ -533,12 +531,12 @@ func _apply_responsive_layout() -> void:
 			b.add_theme_font_size_override("font_size", m_btn_fs)
 	var m_res_fs := int(round(14.0 * top_fit))
 	var m_ico_sz := roundf(22.0 * top_fit)
-	for k in peers.hud._res_val_labels:
-		var rlbl := peers.hud._res_val_labels[k] as Label
+	for k in ui.hud.res_val_labels:
+		var rlbl := ui.hud.res_val_labels[k] as Label
 		if rlbl != null:
 			rlbl.add_theme_font_size_override("font_size", m_res_fs)
-	for k in peers.hud._res_icon_rects:
-		var tr := peers.hud._res_icon_rects[k] as TextureRect
+	for k in ui.hud.res_icon_rects:
+		var tr := ui.hud.res_icon_rects[k] as TextureRect
 		if tr != null:
 			tr.custom_minimum_size = Vector2(m_ico_sz, m_ico_sz)
 
@@ -554,46 +552,46 @@ func _apply_responsive_layout() -> void:
 	views.bottom_bar.offset_bottom = -ins_b
 
 	var left_w := clampf(roundf(204.0 * z), 156.0, safe_w * 0.27)
-	if peers.hud._bot_left_orig_wrap != null:
-		peers.hud._bot_left_orig_wrap.custom_minimum_size = Vector2(left_w, 0.0)
+	if ui.hud.bot_left_orig_wrap != null:
+		ui.hud.bot_left_orig_wrap.custom_minimum_size = Vector2(left_w, 0.0)
 		views.left_info.custom_minimum_size = Vector2.ZERO
 	else:
 		views.left_info.custom_minimum_size = Vector2(left_w, 0.0)
 	var orig_hud = views.theme_loader.is_sandstone_hud()
-	if peers.hud._minimap_orig_frame != null:
-		if orig_hud and peers.hud._orig_bot_right_tex != null:
+	if ui.hud.minimap_orig_frame != null:
+		if orig_hud and ui.hud.orig_bot_right_tex != null:
 			var mm_w := clampf(roundf(240.0 * bottom_h / 126.0), 150.0, safe_w * 0.30)
-			peers.hud._minimap_orig_frame.custom_minimum_size = Vector2(mm_w, bottom_h)
+			ui.hud.minimap_orig_frame.custom_minimum_size = Vector2(mm_w, bottom_h)
 		else:
 			var map_h := clampf(bottom_h - 14.0, 84.0, 176.0)
-			peers.hud._minimap_orig_frame.custom_minimum_size = Vector2(clampf(map_h * 1.65, 145.0, safe_w * 0.28), map_h)
+			ui.hud.minimap_orig_frame.custom_minimum_size = Vector2(clampf(map_h * 1.65, 145.0, safe_w * 0.28), map_h)
 		views.minimap.custom_minimum_size = Vector2.ZERO
 	else:
 		var map_h2 := clampf(bottom_h - 14.0, 84.0, 176.0)
 		views.minimap.custom_minimum_size = Vector2(clampf(map_h2 * 1.65, 145.0, safe_w * 0.28), map_h2)
 	views.action_grid.columns = 3 if safe_w < 880.0 else 4
 	if views.action_grid != null:
-		var tsz = peers.action_panel._action_tile_size()
+		var tsz = ui.layout.action_tile_size()
 		for ch in views.action_grid.get_children():
 			if ch is Button:
 				(ch as Button).custom_minimum_size = tsz
 				if ch.has_meta("production"):
-					peers.action_panel._fit_touch_action(ch)
+					ui.events.fit_touch_action_requested.emit(ch)
 				else:
 					(ch as Button).add_theme_font_size_override("font_size", int(round(13.5 * z)))
-	if peers.hud._sel_portrait != null and peers.hud._sel_portrait.get_parent() is Control:
+	if ui.hud.sel_portrait != null and ui.hud.sel_portrait.get_parent() is Control:
 		var ps := roundf(46.0 * z)
-		(peers.hud._sel_portrait.get_parent() as Control).custom_minimum_size = Vector2(ps, ps)
-	if peers.hud._sel_title_lbl != null:
-		peers.hud._sel_title_lbl.add_theme_font_size_override("font_size", int(round(15.0 * z)))
-	if peers.hud._sel_hp_lbl != null:
-		peers.hud._sel_hp_lbl.add_theme_font_size_override("font_size", int(round(12.0 * z)))
+		(ui.hud.sel_portrait.get_parent() as Control).custom_minimum_size = Vector2(ps, ps)
+	if ui.hud.sel_title_lbl != null:
+		ui.hud.sel_title_lbl.add_theme_font_size_override("font_size", int(round(15.0 * z)))
+	if ui.hud.sel_hp_lbl != null:
+		ui.hud.sel_hp_lbl.add_theme_font_size_override("font_size", int(round(12.0 * z)))
 	if views.selection_label != null:
 		views.selection_label.add_theme_font_size_override("font_size", int(round(15.0 * z)))
 	if views.hint_label != null:
 		views.hint_label.add_theme_font_size_override("font_size", int(round(13.5 * z)))
-	if peers.hud._bot_mid_orig_bg != null:
-		peers.hud._bot_mid_orig_bg.queue_redraw()
+	if ui.hud.bot_mid_orig_bg != null:
+		ui.hud.bot_mid_orig_bg.queue_redraw()
 
 	# Right-side Touch Rail (above BottomBar, growing inward to the left, clear of rounded corners)
 	var rail_w := roundf(114.0 * top_fit)
@@ -642,7 +640,7 @@ func _apply_responsive_layout() -> void:
 	# Responsive Modals sized inside Safe Area
 	var mod_hw := minf(safe_w * 0.45, 480.0)
 	var mod_hh := minf(safe_h * 0.44, 320.0)
-	for modal in [peers.setup_dialog._setup_panel, peers.diplomacy._diplo_panel, peers.tech_tree._tech_panel, peers.cheat_dialog._cheat_panel, peers.settings._settings_panel, peers.results._summary_panel, views.mp_panel, peers.saves._save_panel, peers.history._history_panel, peers.password_dialog._pwd_panel, peers.assets_importer._assets_import_panel, _mobile_menu_panel]:
+	for modal in [ui.dialogs.setup_panel, ui.dialogs.diplo_panel, ui.dialogs.tech_panel, ui.dialogs.cheat_panel, ui.preferences.settings_panel, ui.dialogs.summary_panel, views.mp_panel, ui.dialogs.save_panel, ui.dialogs.history_panel, ui.dialogs.pwd_panel, ui.dialogs.assets_import_panel, _mobile_menu_panel]:
 		if modal != null:
 			modal.anchor_left = 0.5
 			modal.anchor_right = 0.5
@@ -668,13 +666,13 @@ func _update_touch_controls_ui() -> void:
 	if not session.is_touch_ui:
 		return
 	if _box_select_btn != null:
-		_box_select_btn.text = "Rahmen: AN" if peers.controls._touch_box_mode else "Rahmen"
-		var box_style := _mobile_btn_style_active if peers.controls._touch_box_mode else _mobile_btn_style_normal
+		_box_select_btn.text = "Rahmen: AN" if ui.hud.touch_box_mode else "Rahmen"
+		var box_style := _mobile_btn_style_active if ui.hud.touch_box_mode else _mobile_btn_style_normal
 		if _box_select_btn.get_theme_stylebox("normal") != box_style:
 			_box_select_btn.add_theme_stylebox_override("normal", box_style)
 			_box_select_btn.add_theme_color_override("font_color", Color(1.0, 0.95, 0.81))
 
-	var has_active = (not views.renderer.selected_unit_ids.is_empty()) or (views.renderer.selected_building_id >= 0) or (views.renderer.build_ghost_kind >= 0) or (not peers.controls._command_mode.is_empty()) or peers.controls._touch_box_mode
+	var has_active = (not views.renderer.selected_unit_ids.is_empty()) or (views.renderer.selected_building_id >= 0) or (views.renderer.build_ghost_kind >= 0) or (not ui.hud.command_mode.is_empty()) or ui.hud.touch_box_mode
 	if _deselect_btn != null:
 		_deselect_btn.visible = has_active
 
@@ -684,11 +682,11 @@ func _update_touch_controls_ui() -> void:
 			_touch_confirm_ok_btn.visible = true
 			_touch_confirm_ok_btn.disabled = not views.renderer.build_ghost_valid
 			_touch_confirm_lbl.text = "Bauplatz OK — Tippe Bauen" if views.renderer.build_ghost_valid else "Ungültig — Anderen Platz tippen"
-		elif not peers.controls._command_mode.is_empty():
+		elif not ui.hud.command_mode.is_empty():
 			_touch_confirm_bar.visible = true
 			_touch_confirm_ok_btn.visible = false
-			var mode_txt = peers.controls._command_mode.to_upper()
-			match peers.controls._command_mode:
+			var mode_txt = ui.hud.command_mode.to_upper()
+			match ui.hud.command_mode:
 				"attack_move": mode_txt = "ANGRIFF-MARSCH"
 				"patrol": mode_txt = "PATROUILLE"
 				"unload": mode_txt = "AUSLADEN"
