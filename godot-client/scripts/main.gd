@@ -847,11 +847,11 @@ func _rebuild_action_panel(force: bool) -> void:
 
 
 func _production_rows(bid: int) -> Array:
-	return action_panel._production_rows(bid)
+	return ui.production.production_rows(bid)
 
 
 func _production_tip(row: Dictionary) -> String:
-	return action_panel._production_tip(row)
+	return ui.production.production_tip(row)
 
 
 func _local_config() -> Dictionary:
