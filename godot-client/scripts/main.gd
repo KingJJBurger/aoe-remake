@@ -334,7 +334,7 @@ func _ready() -> void:
 			"pixel": theme_loader.set_theme(ThemeLoader.THEME_PIXEL_CLASSIC)
 	profile_store._load_offline_profile()
 	ui_theme_provider.sync_from(theme_loader, ui.preferences.colorblind_mode)
-	views.theme_btn.text = hud._compact_theme_btn_label()
+	views.theme_btn.text = ui.layout.compact_theme_btn_label()
 	audio_mgr.set_original_assets_root(theme_loader.original_assets_root)
 	audio_mgr.set_audio_theme(theme_loader.active_theme)
 

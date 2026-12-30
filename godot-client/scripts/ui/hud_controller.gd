@@ -25,69 +25,21 @@ func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navig
 	navigation = p_navigation
 
 
-var _debug_overlay_visible: bool:
-	get: return ui.hud.debug_overlay_visible
-	set(value): ui.hud.debug_overlay_visible = value
 var _last_sel_pills_sig: String = ""
 var _top_bar_tex: Panel
-var _pause_overlay_panel: PanelContainer:
-	get: return ui.hud.pause_overlay_panel
-	set(value): ui.hud.pause_overlay_panel = value
 var _pause_overlay_lbl: Label
 # TopBar Modern QoL controls, Resource Icon Bar, Discreet Chat Bar & Debug Insights Overlay
-var _autofarm_btn: Button:
-	get: return ui.hud.autofarm_btn
-	set(value): ui.hud.autofarm_btn = value
-var _settings_btn: Button:
-	get: return ui.hud.settings_btn
-	set(value): ui.hud.settings_btn = value
 var _res_bar: HBoxContainer
 var _top_zone_res: PanelContainer
 var _top_zone_age: PanelContainer
 var _top_zone_clock: PanelContainer
 var _top_btns_sep: ColorRect
-var _top_btn_bar: HBoxContainer:
-	get: return ui.hud.top_btn_bar
-	set(value): ui.hud.top_btn_bar = value
 var _top_two_row_mode: bool = false
-var _res_val_labels: Dictionary:
-	get: return ui.hud.res_val_labels
-	set(value): ui.hud.res_val_labels = value
-var _res_icon_rects: Dictionary:
-	get: return ui.hud.res_icon_rects
-	set(value): ui.hud.res_icon_rects = value
 var _sel_portrait_row: HBoxContainer
-var _sel_portrait: TextureRect:
-	get: return ui.hud.sel_portrait
-	set(value): ui.hud.sel_portrait = value
 var _sel_hp_bar: ProgressBar
 var _sel_stats_lbl: Label
 var _debug_panel: PanelContainer
 var _debug_lbl: Label
-var _theme_drop_btn: Button:
-	get: return ui.hud.theme_drop_btn
-	set(value): ui.hud.theme_drop_btn = value
-var _theme_quick_panel: PanelContainer:
-	get: return ui.hud.theme_quick_panel
-	set(value): ui.hud.theme_quick_panel = value
-var _theme_quick_sfx_opt: OptionButton:
-	get: return ui.hud.theme_quick_sfx_opt
-	set(value): ui.hud.theme_quick_sfx_opt = value
-var _theme_quick_music_opt: OptionButton:
-	get: return ui.hud.theme_quick_music_opt
-	set(value): ui.hud.theme_quick_music_opt = value
-var _theme_quick_hud_opt: OptionButton:
-	get: return ui.hud.theme_quick_hud_opt
-	set(value): ui.hud.theme_quick_hud_opt = value
-var _theme_quick_gfx_opt: OptionButton:
-	get: return ui.hud.theme_quick_gfx_opt
-	set(value): ui.hud.theme_quick_gfx_opt = value
-var _theme_quick_track_lbl: Label:
-	get: return ui.hud.theme_quick_track_lbl
-	set(value): ui.hud.theme_quick_track_lbl = value
-var _theme_quick_play_btn: Button:
-	get: return ui.hud.theme_quick_play_btn
-	set(value): ui.hud.theme_quick_play_btn = value
 var _desktop_toast_panel: PanelContainer
 var _desktop_toast_lbl: Label
 var _desktop_toast_until_ms: int = 0
@@ -99,57 +51,36 @@ var _score_pinned: bool = false
 var _score_hovering: bool = false
 var _score_hover_until_ms: int = 0
 var _sel_card_panel: PanelContainer
-var _sel_hp_lbl: Label:
-	get: return ui.hud.sel_hp_lbl
-	set(value): ui.hud.sel_hp_lbl = value
 var _sel_icons_row: HFlowContainer
-var _sel_title_lbl: Label:
-	get: return ui.hud.sel_title_lbl
-	set(value): ui.hud.sel_title_lbl = value
-var _bot_left_orig_wrap: PanelContainer:
-	get: return ui.hud.bot_left_orig_wrap
-	set(value): ui.hud.bot_left_orig_wrap = value
-var _bot_mid_orig_bg: Control:
-	get: return ui.hud.bot_mid_orig_bg
-	set(value): ui.hud.bot_mid_orig_bg = value
 var _bot_mid_margin: MarginContainer
-var _minimap_orig_frame: Control:
-	get: return ui.hud.minimap_orig_frame
-	set(value): ui.hud.minimap_orig_frame = value
 var _minimap_orig_bg: TextureRect
 var _orig_top_clean_tex: ImageTexture
 var _orig_bot_left_tex: ImageTexture
 var _orig_bot_mid_tex: ImageTexture
-var _orig_bot_right_tex: ImageTexture:
-	get: return ui.hud.orig_bot_right_tex
-	set(value): ui.hud.orig_bot_right_tex = value
 var _orig_hud_slices_built: bool = false
 var _orig_hud_slices_style: int = -1
-var light_hud_surface: bool:
-	get: return ui.hud.light_hud_surface
-	set(value): ui.hud.light_hud_surface = value
 var _orig_hud_slices_hd: bool = false
 
 
 func _set_ingame_hud_visible(vis: bool) -> void:
 	views.top_bar_bg.visible = vis
 	views.top_bar.visible = vis
-	if _top_btn_bar != null:
-		_top_btn_bar.visible = vis and _top_two_row_mode
+	if ui.hud.top_btn_bar != null:
+		ui.hud.top_btn_bar.visible = vis and _top_two_row_mode
 	views.bottom_bar.visible = vis
 	var is_mp = session.bridge.is_multiplayer_active()
 	if views.new_game_btn != null:
 		views.new_game_btn.visible = false
 	if views.mp_toggle_btn != null:
 		views.mp_toggle_btn.visible = false
-	if _theme_drop_btn != null:
-		_theme_drop_btn.visible = false
+	if ui.hud.theme_drop_btn != null:
+		ui.hud.theme_drop_btn.visible = false
 	if not vis:
 		views.objective_label.visible = false
 		views.hover_panel.visible = false
 		views.banner_label.visible = false
-		if _theme_quick_panel != null:
-			_theme_quick_panel.visible = false
+		if ui.hud.theme_quick_panel != null:
+			ui.hud.theme_quick_panel.visible = false
 	if ui.hud.chat_feed_panel != null and not vis:
 		ui.hud.chat_feed_panel.visible = false
 	if ui.hud.chat_bar_panel != null and not vis:
@@ -157,7 +88,7 @@ func _set_ingame_hud_visible(vis: bool) -> void:
 	if ui.hud.chat_cmds_panel != null and not vis:
 		ui.hud.chat_cmds_panel.visible = false
 	if _debug_panel != null:
-		_debug_panel.visible = vis and _debug_overlay_visible
+		_debug_panel.visible = vis and ui.hud.debug_overlay_visible
 	if ui.hud.touch_rail != null:
 		ui.hud.touch_rail.visible = vis and session.is_touch_ui
 	if ui.hud.touch_confirm_bar != null and not vis:
@@ -169,8 +100,8 @@ func _set_ingame_hud_visible(vis: bool) -> void:
 			ui.dialogs.postgame_bar.visible = false
 		if _score_panel != null:
 			_score_panel.visible = false
-		if _pause_overlay_panel != null:
-			_pause_overlay_panel.visible = false
+		if ui.hud.pause_overlay_panel != null:
+			ui.hud.pause_overlay_panel.visible = false
 		if ui.hud.touch_toast_panel != null:
 			ui.hud.touch_toast_panel.visible = false
 		if _desktop_toast_panel != null:
@@ -204,8 +135,8 @@ func _update_hud(snap: Dictionary) -> void:
 		views.pause_btn.visible = (session.app_screen == GameSession.AppScreen.IN_GAME) and not is_replay_now
 	if views.diplo_btn != null:
 		views.diplo_btn.visible = (session.app_screen == GameSession.AppScreen.IN_GAME) and not is_replay_now and not session.is_touch_ui
-	if _autofarm_btn != null:
-		_autofarm_btn.visible = (session.app_screen == GameSession.AppScreen.IN_GAME) and not is_replay_now and not session.is_touch_ui
+	if ui.hud.autofarm_btn != null:
+		ui.hud.autofarm_btn.visible = (session.app_screen == GameSession.AppScreen.IN_GAME) and not is_replay_now and not session.is_touch_ui
 	if views.new_game_btn != null:
 		views.new_game_btn.visible = false
 	if views.mp_toggle_btn != null:
@@ -304,9 +235,9 @@ func _update_hud(snap: Dictionary) -> void:
 			var god := bool(p.get("god_mode", false))
 			var ster := bool(p.get("steroids_mode", false))
 
-			if _autofarm_btn != null:
-				_autofarm_btn.visible = af_allowed and not session.is_touch_ui
-				_autofarm_btn.text = "Feld:AN" if af else "Feld:AUS"
+			if ui.hud.autofarm_btn != null:
+				ui.hud.autofarm_btn.visible = af_allowed and not session.is_touch_ui
+				ui.hud.autofarm_btn.text = "Feld:AN" if af else "Feld:AUS"
 			if ui.hud.mobile_autofarm_btn != null:
 				ui.hud.mobile_autofarm_btn.disabled = not af_allowed
 				ui.hud.mobile_autofarm_btn.text = ("Auto-Feld: AN" if af else "Auto-Feld: AUS") if af_allowed else "Auto-Feld: Gesperrt"
@@ -323,27 +254,27 @@ func _update_hud(snap: Dictionary) -> void:
 			if ch_cnt > 0:
 				badges += " [CH:%d]" % ch_cnt
 
-			if not _res_val_labels.is_empty():
+			if not ui.hud.res_val_labels.is_empty():
 				var has_ico = views.theme_loader.has_original_assets
-				(_res_val_labels["wood"] as Label).text = ("" if has_ico else "H:") + ("%d" % int(p["wood"]) if ww == 0 else "%d (%d)" % [int(p["wood"]), ww])
-				(_res_val_labels["food"] as Label).text = ("" if has_ico else "N:") + ("%d" % int(p["food"]) if wf == 0 else "%d (%d)" % [int(p["food"]), wf])
-				(_res_val_labels["gold"] as Label).text = ("" if has_ico else "G:") + ("%d" % int(p["gold"]) if wg == 0 else "%d (%d)" % [int(p["gold"]), wg])
-				(_res_val_labels["stone"] as Label).text = ("" if has_ico else "S:") + ("%d" % int(p["stone"]) if ws == 0 else "%d (%d)" % [int(p["stone"]), ws])
-				(_res_val_labels["pop"] as Label).text = ("" if has_ico else "Bev:") + "%d/%d" % [int(p["pop_current"]), int(p["pop_capacity"])]
-				var age_text := _age_label(str(p.age))
+				(ui.hud.res_val_labels["wood"] as Label).text = ("" if has_ico else "H:") + ("%d" % int(p["wood"]) if ww == 0 else "%d (%d)" % [int(p["wood"]), ww])
+				(ui.hud.res_val_labels["food"] as Label).text = ("" if has_ico else "N:") + ("%d" % int(p["food"]) if wf == 0 else "%d (%d)" % [int(p["food"]), wf])
+				(ui.hud.res_val_labels["gold"] as Label).text = ("" if has_ico else "G:") + ("%d" % int(p["gold"]) if wg == 0 else "%d (%d)" % [int(p["gold"]), wg])
+				(ui.hud.res_val_labels["stone"] as Label).text = ("" if has_ico else "S:") + ("%d" % int(p["stone"]) if ws == 0 else "%d (%d)" % [int(p["stone"]), ws])
+				(ui.hud.res_val_labels["pop"] as Label).text = ("" if has_ico else "Bev:") + "%d/%d" % [int(p["pop_current"]), int(p["pop_capacity"])]
+				var age_text := UiFormat.age_label(str(p.age))
 				for town in snap.get("buildings", []):
 					if int(town.owner) == int(p.player_id) and town.kind == "TownCenter" and town.get("research") is Dictionary:
 						var rt = town.research.get("target")
 						if rt is Dictionary and rt.has("Advance"):
-							age_text = "→ %s %s" % [_age_short_label(str(rt.Advance)), UiFormat.progress_text(town.research).split(" · ")[0]]
+							age_text = "→ %s %s" % [UiFormat.age_short_label(str(rt.Advance)), UiFormat.progress_text(town.research).split(" · ")[0]]
 							break
-				(_res_val_labels["age"] as Label).text = age_text + badges
-				(_res_val_labels["clock"] as Label).text = "%02d:%02d | %d Pkt" % [mm, ss, int(p.get("score", 0))]
+				(ui.hud.res_val_labels["age"] as Label).text = age_text + badges
+				(ui.hud.res_val_labels["clock"] as Label).text = "%02d:%02d | %d Pkt" % [mm, ss, int(p.get("score", 0))]
 			else:
 				views.hud_label.text = "H:%d N:%d G:%d S:%d | %d/%d | %s | %02d:%02d" % [
 					int(p["wood"]), int(p["food"]), int(p["gold"]), int(p["stone"]),
 					int(p["pop_current"]), int(p["pop_capacity"]),
-					_age_short_label(str(p["age"])), mm, ss,
+					UiFormat.age_short_label(str(p["age"])), mm, ss,
 				]
 			_refresh_selection_portrait()
 			if views.theme_loader.is_sandstone_hud():
@@ -354,32 +285,6 @@ func _update_hud(snap: Dictionary) -> void:
 				views.banner_label.visible = false
 				ui.events.sync_postgame_ui_requested.emit()
 			return
-
-
-func _age_label(age_str: String) -> String:
-	match age_str:
-		"Stone": return "Altsteinzeit"
-		"Tool": return "Jungsteinzeit"
-		"Bronze": return "Bronzezeit"
-		"Iron": return "Eisenzeit"
-		_: return age_str
-
-
-func _age_short_label(age_str: String) -> String:
-	match age_str:
-		"Stone": return "Stein"
-		"Tool": return "Werkz."
-		"Bronze": return "Bronze"
-		"Iron": return "Eisen"
-		_: return age_str
-
-
-func _compact_theme_btn_label() -> String:
-	match views.theme_loader.active_theme:
-		ThemeLoader.THEME_ORIGINAL: return "1997"
-		ThemeLoader.THEME_ORIGINAL_HD: return "1997 HD"
-		ThemeLoader.THEME_HQ: return "HQ"
-		_: return "Pixel"
 
 
 func _on_idle_pressed() -> void:
@@ -421,31 +326,31 @@ func _sync_pause_ui() -> void:
 			_apply_hud_theme_styling()
 	if views.speed_btn != null:
 		views.speed_btn.visible = (session.app_screen == GameSession.AppScreen.IN_GAME and not ended)
-	if _pause_overlay_panel != null:
-		_pause_overlay_panel.visible = (session.app_screen == GameSession.AppScreen.IN_GAME and session.paused and not ended and not navigation.any_modal_open())
+	if ui.hud.pause_overlay_panel != null:
+		ui.hud.pause_overlay_panel.visible = (session.app_screen == GameSession.AppScreen.IN_GAME and session.paused and not ended and not navigation.any_modal_open())
 	if _pause_overlay_lbl != null:
 		_pause_overlay_lbl.text = "SPIEL PAUSIERT"
 
 
 func _build_pause_overlay() -> void:
-	_pause_overlay_panel = PanelContainer.new()
-	_pause_overlay_panel.visible = false
-	_pause_overlay_panel.anchor_left = 0.5
-	_pause_overlay_panel.anchor_right = 0.5
-	_pause_overlay_panel.anchor_top = 0.5
-	_pause_overlay_panel.anchor_bottom = 0.5
-	_pause_overlay_panel.offset_left = -220.0
-	_pause_overlay_panel.offset_right = 220.0
-	_pause_overlay_panel.offset_top = -82.0
-	_pause_overlay_panel.offset_bottom = 82.0
-	views.canvas_layer.add_child(_pause_overlay_panel)
+	ui.hud.pause_overlay_panel = PanelContainer.new()
+	ui.hud.pause_overlay_panel.visible = false
+	ui.hud.pause_overlay_panel.anchor_left = 0.5
+	ui.hud.pause_overlay_panel.anchor_right = 0.5
+	ui.hud.pause_overlay_panel.anchor_top = 0.5
+	ui.hud.pause_overlay_panel.anchor_bottom = 0.5
+	ui.hud.pause_overlay_panel.offset_left = -220.0
+	ui.hud.pause_overlay_panel.offset_right = 220.0
+	ui.hud.pause_overlay_panel.offset_top = -82.0
+	ui.hud.pause_overlay_panel.offset_bottom = 82.0
+	views.canvas_layer.add_child(ui.hud.pause_overlay_panel)
 
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 22)
 	m.add_theme_constant_override("margin_right", 22)
 	m.add_theme_constant_override("margin_top", 16)
 	m.add_theme_constant_override("margin_bottom", 16)
-	_pause_overlay_panel.add_child(m)
+	ui.hud.pause_overlay_panel.add_child(m)
 
 	var v := VBoxContainer.new()
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -475,15 +380,6 @@ func _on_theme_pressed() -> void:
 	ui.events.sync_theme_everywhere_requested.emit()
 	ui.events.save_encrypted_settings_requested.emit()
 	views.audio_mgr.play_sfx("UiClick")
-
-
-func _make_card_style(bg: Color, border: Color, border_w: int = 2, radius: int = 8) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(border_w)
-	sb.set_corner_radius_all(radius)
-	return sb
 
 
 func _build_modern_topbar_controls() -> void:
@@ -527,13 +423,13 @@ func _build_modern_topbar_controls() -> void:
 		tr.texture = views.theme_loader.get_icon(ikey)
 		tr.visible = (tr.texture != null)
 		slot.add_child(tr)
-		_res_icon_rects[rkey] = tr
+		ui.hud.res_icon_rects[rkey] = tr
 		var vl := Label.new()
 		vl.text = "0"
 		vl.add_theme_font_size_override("font_size", 14)
 		vl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		slot.add_child(vl)
-		_res_val_labels[rkey] = vl
+		ui.hud.res_val_labels[rkey] = vl
 		res_hbox.add_child(slot)
 
 	# Zone 2: Age (centered banner pill)
@@ -548,7 +444,7 @@ func _build_modern_topbar_controls() -> void:
 	age_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	age_lbl.add_theme_font_size_override("font_size", 15)
 	_top_zone_age.add_child(age_lbl)
-	_res_val_labels["age"] = age_lbl
+	ui.hud.res_val_labels["age"] = age_lbl
 
 	# Zone 3: Clock & Score
 	_top_zone_clock = PanelContainer.new()
@@ -560,7 +456,7 @@ func _build_modern_topbar_controls() -> void:
 	clk_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	clk_lbl.add_theme_font_size_override("font_size", 13)
 	_top_zone_clock.add_child(clk_lbl)
-	_res_val_labels["clock"] = clk_lbl
+	ui.hud.res_val_labels["clock"] = clk_lbl
 
 	# Visual vertical divider between Info Zones and Zone 4 (Buttons)
 	_top_btns_sep = ColorRect.new()
@@ -578,9 +474,9 @@ func _build_modern_topbar_controls() -> void:
 			var mb := ev as InputEventMouseButton
 			if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 				views.music_btn.accept_event()
-				if _theme_quick_panel != null:
-					_theme_quick_panel.visible = not _theme_quick_panel.visible
-					if _theme_quick_panel.visible:
+				if ui.hud.theme_quick_panel != null:
+					ui.hud.theme_quick_panel.visible = not ui.hud.theme_quick_panel.visible
+					if ui.hud.theme_quick_panel.visible:
 						ui.events.refresh_track_labels_requested.emit()
 						_apply_hud_zoom()
 	)
@@ -590,20 +486,20 @@ func _build_modern_topbar_controls() -> void:
 		views.mp_toggle_btn.visible = false
 	_update_speed_button_label()
 
-	_autofarm_btn = Button.new()
-	_autofarm_btn.text = "Feld:AN"
-	_autofarm_btn.tooltip_text = "Weizenfelder automatisch neu aussäen (Modern QoL — in Setup/MP sperrbar)"
-	_autofarm_btn.pressed.connect(ui.events.autofarm_toggle_requested.emit)
-	views.top_bar.add_child(_autofarm_btn)
-	views.top_bar.move_child(_autofarm_btn, views.tech_btn.get_index())
+	ui.hud.autofarm_btn = Button.new()
+	ui.hud.autofarm_btn.text = "Feld:AN"
+	ui.hud.autofarm_btn.tooltip_text = "Weizenfelder automatisch neu aussäen (Modern QoL — in Setup/MP sperrbar)"
+	ui.hud.autofarm_btn.pressed.connect(ui.events.autofarm_toggle_requested.emit)
+	views.top_bar.add_child(ui.hud.autofarm_btn)
+	views.top_bar.move_child(ui.hud.autofarm_btn, views.tech_btn.get_index())
 
-	_settings_btn = Button.new()
-	_settings_btn.text = "Menü ⚙"
-	_settings_btn.tooltip_text = "Einstellungen & Spielmenü"
-	_settings_btn.pressed.connect(ui.events.open_settings_requested.emit)
-	views.top_bar.add_child(_settings_btn)
+	ui.hud.settings_btn = Button.new()
+	ui.hud.settings_btn.text = "Menü ⚙"
+	ui.hud.settings_btn.tooltip_text = "Einstellungen & Spielmenü"
+	ui.hud.settings_btn.pressed.connect(ui.events.open_settings_requested.emit)
+	views.top_bar.add_child(ui.hud.settings_btn)
 
-	for b in [views.idle_btn, views.speed_btn, views.pause_btn, _autofarm_btn, views.tech_btn, views.diplo_btn, views.theme_btn, views.music_btn, _settings_btn]:
+	for b in [views.idle_btn, views.speed_btn, views.pause_btn, ui.hud.autofarm_btn, views.tech_btn, views.diplo_btn, views.theme_btn, views.music_btn, ui.hud.settings_btn]:
 		if b != null:
 			b.add_theme_font_size_override("font_size", 13)
 
@@ -613,7 +509,7 @@ func _build_selection_portrait_card() -> void:
 	_sel_card_panel = PanelContainer.new()
 	_sel_card_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_sel_card_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_sel_card_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.08, 0.065, 0.05, 0.95), Color(0.62, 0.46, 0.24, 1.0), 2, 5))
+	_sel_card_panel.add_theme_stylebox_override("panel", UiFormat.make_card_style(Color(0.08, 0.065, 0.05, 0.95), Color(0.62, 0.46, 0.24, 1.0), 2, 5))
 	views.left_info.add_child(_sel_card_panel)
 	views.left_info.move_child(_sel_card_panel, 0)
 
@@ -630,12 +526,12 @@ func _build_selection_portrait_card() -> void:
 	cv.add_theme_constant_override("separation", 6)
 	cm.add_child(cv)
 
-	_sel_title_lbl = Label.new()
-	_sel_title_lbl.text = "Bereit"
-	_sel_title_lbl.add_theme_font_size_override("font_size", 17)
-	ui_theme_provider.bind_label(_sel_title_lbl, UiThemeProviderScript.ROLE_OVERLAY_SUBHEADING)
-	_sel_title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	cv.add_child(_sel_title_lbl)
+	ui.hud.sel_title_lbl = Label.new()
+	ui.hud.sel_title_lbl.text = "Bereit"
+	ui.hud.sel_title_lbl.add_theme_font_size_override("font_size", 17)
+	ui_theme_provider.bind_label(ui.hud.sel_title_lbl, UiThemeProviderScript.ROLE_OVERLAY_SUBHEADING)
+	ui.hud.sel_title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	cv.add_child(ui.hud.sel_title_lbl)
 
 	_sel_portrait_row = HBoxContainer.new()
 	_sel_portrait_row.add_theme_constant_override("separation", 10)
@@ -645,13 +541,13 @@ func _build_selection_portrait_card() -> void:
 	var frame := PanelContainer.new()
 	frame.custom_minimum_size = Vector2(68, 68)
 	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	frame.add_theme_stylebox_override("panel", _make_card_style(Color(0.04, 0.035, 0.03, 0.98), Color(0.76, 0.58, 0.28, 1.0), 2, 4))
+	frame.add_theme_stylebox_override("panel", UiFormat.make_card_style(Color(0.04, 0.035, 0.03, 0.98), Color(0.76, 0.58, 0.28, 1.0), 2, 4))
 	_sel_portrait_row.add_child(frame)
 
-	_sel_portrait = TextureRect.new()
-	_sel_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_sel_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	frame.add_child(_sel_portrait)
+	ui.hud.sel_portrait = TextureRect.new()
+	ui.hud.sel_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ui.hud.sel_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	frame.add_child(ui.hud.sel_portrait)
 
 	var stat_col := VBoxContainer.new()
 	stat_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -671,19 +567,19 @@ func _build_selection_portrait_card() -> void:
 	_sel_hp_bar.max_value = 100.0
 	_sel_hp_bar.value = 100.0
 	_sel_hp_bar.show_percentage = false
-	_sel_hp_bar.add_theme_stylebox_override("background", _make_card_style(Color(0.28, 0.05, 0.05, 1.0), Color(0.45, 0.34, 0.18, 1.0), 1, 3))
-	_sel_hp_bar.add_theme_stylebox_override("fill", _make_card_style(Color(0.16, 0.78, 0.22, 1.0), Color(0.32, 0.94, 0.38, 1.0), 0, 3))
+	_sel_hp_bar.add_theme_stylebox_override("background", UiFormat.make_card_style(Color(0.28, 0.05, 0.05, 1.0), Color(0.45, 0.34, 0.18, 1.0), 1, 3))
+	_sel_hp_bar.add_theme_stylebox_override("fill", UiFormat.make_card_style(Color(0.16, 0.78, 0.22, 1.0), Color(0.32, 0.94, 0.38, 1.0), 0, 3))
 	hp_wrap.add_child(_sel_hp_bar)
 
-	_sel_hp_lbl = Label.new()
-	_sel_hp_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_sel_hp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_sel_hp_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_sel_hp_lbl.add_theme_font_size_override("font_size", 13)
-	ui_theme_provider.bind_label(_sel_hp_lbl, UiThemeProviderScript.ROLE_HEALTH_VALUE)
-	_sel_hp_lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.95))
-	_sel_hp_lbl.add_theme_constant_override("outline_size", 3)
-	hp_wrap.add_child(_sel_hp_lbl)
+	ui.hud.sel_hp_lbl = Label.new()
+	ui.hud.sel_hp_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui.hud.sel_hp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ui.hud.sel_hp_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	ui.hud.sel_hp_lbl.add_theme_font_size_override("font_size", 13)
+	ui_theme_provider.bind_label(ui.hud.sel_hp_lbl, UiThemeProviderScript.ROLE_HEALTH_VALUE)
+	ui.hud.sel_hp_lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.95))
+	ui.hud.sel_hp_lbl.add_theme_constant_override("outline_size", 3)
+	hp_wrap.add_child(ui.hud.sel_hp_lbl)
 
 	# Modern wrapping icon-stat pill grid (Attack, Armor, Shield, Attack Speed, Range, Move Speed, Carry, Passengers)
 	_sel_icons_row = HFlowContainer.new()
@@ -799,7 +695,7 @@ func _unit_german_name(ukind: String) -> String:
 
 
 func _refresh_selection_portrait() -> void:
-	if _sel_portrait == null or _sel_portrait_row == null:
+	if ui.hud.sel_portrait == null or _sel_portrait_row == null:
 		return
 	var sel_cnt = views.renderer.selected_unit_ids.size()
 	if sel_cnt > 0:
@@ -812,18 +708,18 @@ func _refresh_selection_portrait() -> void:
 				if views.hint_label != null:
 					views.hint_label.visible = false
 				var ukind := str(u["kind"])
-				var ikey := _unit_kind_to_icon(ukind)
-				_sel_portrait.texture = views.theme_loader.get_icon(ikey)
-				if _sel_portrait.get_parent() is Control:
-					(_sel_portrait.get_parent() as Control).visible = (_sel_portrait.texture != null)
+				var ikey := UiFormat.unit_kind_to_icon(ukind)
+				ui.hud.sel_portrait.texture = views.theme_loader.get_icon(ikey)
+				if ui.hud.sel_portrait.get_parent() is Control:
+					(ui.hud.sel_portrait.get_parent() as Control).visible = (ui.hud.sel_portrait.texture != null)
 				var hp := int(u["hp"])
 				var mhp := maxi(int(u["max_hp"]), 1)
 				_sel_hp_bar.max_value = float(mhp)
 				_sel_hp_bar.value = float(hp)
 				var hpc := UiThemeManagerScript.hp_bar_color(float(hp) / float(mhp), ui.preferences.colorblind_mode)
-				_sel_hp_bar.add_theme_stylebox_override("fill", _make_card_style(hpc, hpc.lightened(0.18), 0, 3))
-				if _sel_hp_lbl != null:
-					_sel_hp_lbl.text = "%d / %d" % [hp, mhp]
+				_sel_hp_bar.add_theme_stylebox_override("fill", UiFormat.make_card_style(hpc, hpc.lightened(0.18), 0, 3))
+				if ui.hud.sel_hp_lbl != null:
+					ui.hud.sel_hp_lbl.text = "%d / %d" % [hp, mhp]
 				var title_txt := str(u.get("display_name", ""))
 				if title_txt.is_empty():
 					title_txt = _unit_german_name(ukind)
@@ -833,8 +729,8 @@ func _refresh_selection_portrait() -> void:
 						title_txt = rlbl
 				if sel_cnt > 1:
 					title_txt += "  (×%d)" % sel_cnt
-				if _sel_title_lbl != null:
-					_sel_title_lbl.text = title_txt
+				if ui.hud.sel_title_lbl != null:
+					ui.hud.sel_title_lbl.text = title_txt
 				var pills: Array = []
 				if u.get("carrying") != null and int(u.get("carry_amount", 0)) > 0:
 					var ck := str(u["carrying"])
@@ -885,15 +781,15 @@ func _refresh_selection_portrait() -> void:
 					views.selection_label.visible = false
 				if views.hint_label != null:
 					views.hint_label.visible = false
-				_sel_portrait.texture = views.theme_loader.get_icon("res_artifact")
-				if _sel_portrait.get_parent() is Control:
-					(_sel_portrait.get_parent() as Control).visible = (_sel_portrait.texture != null)
+				ui.hud.sel_portrait.texture = views.theme_loader.get_icon("res_artifact")
+				if ui.hud.sel_portrait.get_parent() is Control:
+					(ui.hud.sel_portrait.get_parent() as Control).visible = (ui.hud.sel_portrait.texture != null)
 				_sel_hp_bar.max_value = 100.0
 				_sel_hp_bar.value = 100.0
-				if _sel_hp_lbl != null:
-					_sel_hp_lbl.text = "∞"
-				if _sel_title_lbl != null:
-					_sel_title_lbl.text = "Antikes Artefakt"
+				if ui.hud.sel_hp_lbl != null:
+					ui.hud.sel_hp_lbl.text = "∞"
+				if ui.hud.sel_title_lbl != null:
+					ui.hud.sel_title_lbl.text = "Antikes Artefakt"
 				_set_sel_stat_pills([["res_artifact", "Steuerbar", "Auf Rädern — Rechtsklick zum Bewegen oder Verschiffen"]])
 				return
 	elif views.renderer.selected_building_id >= 0:
@@ -904,19 +800,19 @@ func _refresh_selection_portrait() -> void:
 					views.selection_label.visible = false
 				if views.hint_label != null:
 					views.hint_label.visible = false
-				_sel_portrait.texture = ui.production.resolve_hud_icon(_building_kind_to_icon(str(b["kind"])), int(b.get("owner", -1)))
-				if _sel_portrait.get_parent() is Control:
-					(_sel_portrait.get_parent() as Control).visible = (_sel_portrait.texture != null)
+				ui.hud.sel_portrait.texture = ui.production.resolve_hud_icon(_building_kind_to_icon(str(b["kind"])), int(b.get("owner", -1)))
+				if ui.hud.sel_portrait.get_parent() is Control:
+					(ui.hud.sel_portrait.get_parent() as Control).visible = (ui.hud.sel_portrait.texture != null)
 				var hp := int(b["hp"])
 				var mhp := maxi(int(b["max_hp"]), 1)
 				_sel_hp_bar.max_value = float(mhp)
 				_sel_hp_bar.value = float(hp)
 				var hpc := UiThemeManagerScript.hp_bar_color(float(hp) / float(mhp), ui.preferences.colorblind_mode)
-				_sel_hp_bar.add_theme_stylebox_override("fill", _make_card_style(hpc, hpc.lightened(0.18), 0, 3))
-				if _sel_hp_lbl != null:
-					_sel_hp_lbl.text = "%d / %d" % [hp, mhp]
-				if _sel_title_lbl != null:
-					_sel_title_lbl.text = UiFormat.building_german_name(str(b["kind"]))
+				_sel_hp_bar.add_theme_stylebox_override("fill", UiFormat.make_card_style(hpc, hpc.lightened(0.18), 0, 3))
+				if ui.hud.sel_hp_lbl != null:
+					ui.hud.sel_hp_lbl.text = "%d / %d" % [hp, mhp]
+				if ui.hud.sel_title_lbl != null:
+					ui.hud.sel_title_lbl.text = UiFormat.building_german_name(str(b["kind"]))
 				var bpills: Array = []
 				if b.get("research") is Dictionary and int(b.owner) == session.bridge.get_local_player_id():
 					var order: Dictionary = b.research
@@ -924,7 +820,7 @@ func _refresh_selection_portrait() -> void:
 					for tile in views.action_grid.get_children():
 						if tile.get_meta("cancel", false) and not tile.is_queued_for_deletion():
 							var row: Dictionary = tile.get_meta("production")
-							_sel_title_lbl.text = str(row.name)
+							ui.hud.sel_title_lbl.text = str(row.name)
 							break
 				var bpct := int(b.get("build_percent", 100))
 				if bpct < 100:
@@ -937,8 +833,8 @@ func _refresh_selection_portrait() -> void:
 				return
 	_set_sel_stat_pills([])
 	_sel_portrait_row.visible = false
-	if _sel_title_lbl != null:
-		_sel_title_lbl.text = "Bereit"
+	if ui.hud.sel_title_lbl != null:
+		ui.hud.sel_title_lbl.text = "Bereit"
 	if views.selection_label != null:
 		views.selection_label.visible = false
 	if views.hint_label != null:
@@ -956,45 +852,6 @@ func _villager_role_label(role_name: String) -> String:
 		"Butcher": return "Schlachter"
 		"Farmer": return "Bauer"
 		_: return "Bewohner"
-
-
-func _unit_kind_to_icon(ukind: String) -> String:
-	match ukind:
-		"Villager": return "unit_villager"
-		"Clubman": return "unit_clubman"
-		"Axeman": return "unit_axeman"
-		"Bowman": return "unit_bowman"
-		"Scout": return "unit_scout"
-		"Swordsman": return "unit_swordsman"
-		"Cavalry": return "unit_cavalry"
-		"Slinger": return "unit_slinger"
-		"Hoplite": return "unit_hoplite"
-		"Priest": return "unit_priest"
-		"Catapult": return "unit_catapult"
-		"Ballista": return "unit_ballista"
-		"CompositeBowman": return "unit_composite_bowman"
-		"Chariot": return "unit_chariot"
-		"ChariotArcher": return "unit_chariot_archer"
-		"HorseArcher": return "unit_horse_archer"
-		"WarElephant": return "unit_war_elephant"
-		"FishingBoat": return "unit_fishing_boat"
-		"TradeBoat": return "unit_trade_boat"
-		"WarGalley": return "unit_war_galley"
-		"Trireme": return "unit_trireme"
-		"TransportShip": return "unit_transport_ship"
-		"CamelRider": return "unit_cavalry"
-		"ElephantArcher": return "unit_war_elephant"
-		"CatapultTrireme": return "unit_trireme"
-		"BigDaddy": return "unit_bigdaddy"
-		"PhotonMan": return "unit_photon_man"
-		"NukeTrooper": return "unit_nuke_trooper"
-		"BigMomma": return "unit_big_momma"
-		"Stormbilly": return "unit_stormbilly"
-		"Pow": return "unit_pow"
-		"SaintFrancis": return "unit_saint_francis"
-		"DragonBird": return "unit_dragon_bird"
-		"LaserBear": return "unit_laser_bear"
-		_: return "unit_villager"
 
 
 func _building_kind_to_icon(bkind: String) -> String:
@@ -1033,7 +890,7 @@ func _ensure_orig_hud_slices(style_idx: int = -1) -> void:
 	_orig_top_clean_tex = null
 	_orig_bot_left_tex = null
 	_orig_bot_mid_tex = null
-	_orig_bot_right_tex = null
+	ui.hud.orig_bot_right_tex = null
 	if want_hd:
 		var hd_top = views.theme_loader.get_hud_hd_slice("top", si)
 		var hd_left = views.theme_loader.get_hud_hd_slice("left", si)
@@ -1042,7 +899,7 @@ func _ensure_orig_hud_slices(style_idx: int = -1) -> void:
 		if hd_top is ImageTexture: _orig_top_clean_tex = hd_top
 		if hd_left is ImageTexture: _orig_bot_left_tex = hd_left
 		if hd_mid is ImageTexture: _orig_bot_mid_tex = hd_mid
-		if hd_right is ImageTexture: _orig_bot_right_tex = hd_right
+		if hd_right is ImageTexture: ui.hud.orig_bot_right_tex = hd_right
 	var top_tex = views.theme_loader.get_hud_style_texture("top", si)
 	var bot_tex = views.theme_loader.get_hud_style_texture("bottom", si)
 	if top_tex == null and bot_tex == null and _orig_bot_mid_tex == null:
@@ -1058,7 +915,7 @@ func _ensure_orig_hud_slices(style_idx: int = -1) -> void:
 			var sw = timg.get_width() - sx
 			var clean_top = timg.get_region(Rect2i(sx, 0, sw, timg.get_height()))
 			_orig_top_clean_tex = ImageTexture.create_from_image(clean_top)
-	if bot_tex != null and (_orig_bot_left_tex == null or _orig_bot_mid_tex == null or _orig_bot_right_tex == null):
+	if bot_tex != null and (_orig_bot_left_tex == null or _orig_bot_mid_tex == null or ui.hud.orig_bot_right_tex == null):
 		var bimg = bot_tex.get_image()
 		if bimg != null and bimg.get_width() >= 1024 and bimg.get_height() >= 126:
 			var bh = bimg.get_height()
@@ -1068,7 +925,7 @@ func _ensure_orig_hud_slices(style_idx: int = -1) -> void:
 			if _orig_bot_mid_tex == null:
 				var mid_img = bimg.get_region(Rect2i(136, 0, 648, bh))
 				_orig_bot_mid_tex = ImageTexture.create_from_image(mid_img)
-			if _orig_bot_right_tex == null:
+			if ui.hud.orig_bot_right_tex == null:
 				var right_img = bimg.get_region(Rect2i(784, 0, 240, bh))
 				if right_img.get_format() != Image.FORMAT_RGBA8:
 					right_img.convert(Image.FORMAT_RGBA8)
@@ -1078,7 +935,7 @@ func _ensure_orig_hud_slices(style_idx: int = -1) -> void:
 						var c = right_img.get_pixel(px, py)
 						if c.r > 0.55 and c.b > 0.55 and c.g < 0.35:
 							right_img.set_pixel(px, py, dark_backing)
-				_orig_bot_right_tex = ImageTexture.create_from_image(right_img)
+				ui.hud.orig_bot_right_tex = ImageTexture.create_from_image(right_img)
 
 
 func _ensure_bottom_hud_segments() -> void:
@@ -1087,33 +944,33 @@ func _ensure_bottom_hud_segments() -> void:
 	var hbox := views.bottom_bar.get_node_or_null("HBox") as HBoxContainer
 	if hbox == null:
 		return
-	if _bot_mid_orig_bg == null:
+	if ui.hud.bot_mid_orig_bg == null:
 		# Uniform aspect-preserving 1997 Pharaoh relief background (tiles horizontally using the EXACT same
 		# uniform scale factor s = height / 126.0 as the Minimap so Pharaohs never stretch/squash!)
-		_bot_mid_orig_bg = Control.new()
-		_bot_mid_orig_bg.name = "BotMidOrigBg"
-		_bot_mid_orig_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-		_bot_mid_orig_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_bot_mid_orig_bg.clip_contents = true
-		_bot_mid_orig_bg.visible = false
-		_bot_mid_orig_bg.draw.connect(_draw_bot_mid_orig_bg)
-		views.bottom_bar.add_child(_bot_mid_orig_bg)
-		views.bottom_bar.move_child(_bot_mid_orig_bg, 0)
+		ui.hud.bot_mid_orig_bg = Control.new()
+		ui.hud.bot_mid_orig_bg.name = "BotMidOrigBg"
+		ui.hud.bot_mid_orig_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+		ui.hud.bot_mid_orig_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ui.hud.bot_mid_orig_bg.clip_contents = true
+		ui.hud.bot_mid_orig_bg.visible = false
+		ui.hud.bot_mid_orig_bg.draw.connect(_draw_bot_mid_orig_bg)
+		views.bottom_bar.add_child(ui.hud.bot_mid_orig_bg)
+		views.bottom_bar.move_child(ui.hud.bot_mid_orig_bg, 0)
 		views.bottom_bar.resized.connect(func() -> void:
-			if _bot_mid_orig_bg != null:
-				_bot_mid_orig_bg.queue_redraw()
+			if ui.hud.bot_mid_orig_bg != null:
+				ui.hud.bot_mid_orig_bg.queue_redraw()
 		)
-	if _bot_left_orig_wrap == null:
-		_bot_left_orig_wrap = PanelContainer.new()
-		_bot_left_orig_wrap.name = "LeftOrigWrap"
-		_bot_left_orig_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	if ui.hud.bot_left_orig_wrap == null:
+		ui.hud.bot_left_orig_wrap = PanelContainer.new()
+		ui.hud.bot_left_orig_wrap.name = "LeftOrigWrap"
+		ui.hud.bot_left_orig_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		var l_idx = views.left_info.get_index()
 		hbox.remove_child(views.left_info)
 		views.left_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		views.left_info.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		_bot_left_orig_wrap.add_child(views.left_info)
-		hbox.add_child(_bot_left_orig_wrap)
-		hbox.move_child(_bot_left_orig_wrap, l_idx)
+		ui.hud.bot_left_orig_wrap.add_child(views.left_info)
+		hbox.add_child(ui.hud.bot_left_orig_wrap)
+		hbox.move_child(ui.hud.bot_left_orig_wrap, l_idx)
 	if _bot_mid_margin == null:
 		_bot_mid_margin = MarginContainer.new()
 		_bot_mid_margin.name = "MidActionMargin"
@@ -1129,11 +986,11 @@ func _ensure_bottom_hud_segments() -> void:
 		_bot_mid_margin.add_child(views.action_scroll)
 		hbox.add_child(_bot_mid_margin)
 		hbox.move_child(_bot_mid_margin, a_idx)
-	if _minimap_orig_frame == null:
-		_minimap_orig_frame = Control.new()
-		_minimap_orig_frame.name = "MinimapOrigFrame"
-		_minimap_orig_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		_minimap_orig_frame.clip_contents = true
+	if ui.hud.minimap_orig_frame == null:
+		ui.hud.minimap_orig_frame = Control.new()
+		ui.hud.minimap_orig_frame.name = "MinimapOrigFrame"
+		ui.hud.minimap_orig_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		ui.hud.minimap_orig_frame.clip_contents = true
 		var m_idx = views.minimap.get_index()
 		hbox.remove_child(views.minimap)
 		_minimap_orig_bg = TextureRect.new()
@@ -1143,8 +1000,8 @@ func _ensure_bottom_hud_segments() -> void:
 		_minimap_orig_bg.stretch_mode = TextureRect.STRETCH_SCALE
 		_minimap_orig_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_minimap_orig_bg.visible = false
-		_minimap_orig_frame.add_child(_minimap_orig_bg)
-		_minimap_orig_frame.add_child(views.minimap)
+		ui.hud.minimap_orig_frame.add_child(_minimap_orig_bg)
+		ui.hud.minimap_orig_frame.add_child(views.minimap)
 		# Scoreboard Toggle Button tucked right at bottom-left of the Minimap frame (click = pin, hover = 4s afterglow!)
 		_score_toggle_btn = Button.new()
 		_score_toggle_btn.name = "ScoreToggleBtn"
@@ -1172,15 +1029,15 @@ func _ensure_bottom_hud_segments() -> void:
 			_score_hovering = false
 			_score_hover_until_ms = Time.get_ticks_msec() + 4000
 		)
-		_minimap_orig_frame.add_child(_score_toggle_btn)
-		hbox.add_child(_minimap_orig_frame)
-		hbox.move_child(_minimap_orig_frame, m_idx)
+		ui.hud.minimap_orig_frame.add_child(_score_toggle_btn)
+		hbox.add_child(ui.hud.minimap_orig_frame)
+		hbox.move_child(ui.hud.minimap_orig_frame, m_idx)
 
 
 func _draw_bot_mid_orig_bg() -> void:
-	if _bot_mid_orig_bg == null or _orig_bot_mid_tex == null:
+	if ui.hud.bot_mid_orig_bg == null or _orig_bot_mid_tex == null:
 		return
-	var sz := _bot_mid_orig_bg.size
+	var sz := ui.hud.bot_mid_orig_bg.size
 	if sz.x <= 1.0 or sz.y <= 1.0:
 		return
 	# Exact uniform aspect-preserving scale factor shared identically with Minimap (s = bot_h / 126.0)!
@@ -1189,14 +1046,14 @@ func _draw_bot_mid_orig_bg() -> void:
 	var s := sz.y / src_h
 	var tile_w := src_w * s
 	var tile_h := sz.y
-	var start_x := _bot_left_orig_wrap.size.x if (_bot_left_orig_wrap != null and _bot_left_orig_wrap.size.x > 1.0) else 0.0
+	var start_x := ui.hud.bot_left_orig_wrap.size.x if (ui.hud.bot_left_orig_wrap != null and ui.hud.bot_left_orig_wrap.size.x > 1.0) else 0.0
 	var mod := Color(1.10, 1.07, 1.02, 1.0)
 	# Cover any narrow gap on the far left just in case
 	var x := start_x
 	while x > 0.0:
 		x -= tile_w
 	while x < sz.x:
-		_bot_mid_orig_bg.draw_texture_rect(_orig_bot_mid_tex, Rect2(x, 0.0, tile_w, tile_h), false, mod)
+		ui.hud.bot_mid_orig_bg.draw_texture_rect(_orig_bot_mid_tex, Rect2(x, 0.0, tile_w, tile_h), false, mod)
 		x += tile_w
 
 
@@ -1212,10 +1069,10 @@ func _apply_hud_theme_styling() -> void:
 		views.top_bar_bg.add_child(_top_bar_tex)
 	var hbox := views.bottom_bar.get_node_or_null("HBox") as HBoxContainer if views.bottom_bar != null else null
 	var hud_si := _current_orig_hud_style_index() if orig else -1
-	light_hud_surface = hud_si in [0, 1]  # Sandstone and marble, unlike dark stone and wood.
-	var ink_role := UiThemeProviderScript.ROLE_HUD_ON_LIGHT if light_hud_surface else UiThemeProviderScript.ROLE_HUD_ON_DARK
+	ui.hud.light_hud_surface = hud_si in [0, 1]  # Sandstone and marble, unlike dark stone and wood.
+	var ink_role := UiThemeProviderScript.ROLE_HUD_ON_LIGHT if ui.hud.light_hud_surface else UiThemeProviderScript.ROLE_HUD_ON_DARK
 	if orig:
-		var is_dark_orig := not light_hud_surface
+		var is_dark_orig := not ui.hud.light_hud_surface
 		_ensure_orig_hud_slices(hud_si)
 		var top_tex: Texture2D = _orig_top_clean_tex if _orig_top_clean_tex != null else views.theme_loader.get_hud_style_texture("top", hud_si)
 		var btn_tex = views.theme_loader.get_hud_style_texture("btn", hud_si)
@@ -1237,11 +1094,11 @@ func _apply_hud_theme_styling() -> void:
 		views.top_bar_bg.color = Color(0.22, 0.21, 0.20, 0.99) if hud_si == 2 else (Color(0.42, 0.30, 0.16, 0.99) if hud_si == 3 else (Color(0.80, 0.81, 0.82, 0.99) if hud_si == 1 else Color(0.88, 0.79, 0.62, 0.99)))
 		if hbox != null:
 			hbox.add_theme_constant_override("separation", 0)
-		if _orig_bot_mid_tex != null and _bot_mid_orig_bg != null:
+		if _orig_bot_mid_tex != null and ui.hud.bot_mid_orig_bg != null:
 			var empty_bot := StyleBoxEmpty.new()
 			views.bottom_bar.add_theme_stylebox_override("panel", empty_bot)
-			_bot_mid_orig_bg.visible = true
-			_bot_mid_orig_bg.queue_redraw()
+			ui.hud.bot_mid_orig_bg.visible = true
+			ui.hud.bot_mid_orig_bg.queue_redraw()
 		elif _orig_bot_mid_tex != null:
 			var bot_sb := StyleBoxTexture.new()
 			bot_sb.texture = _orig_bot_mid_tex
@@ -1250,9 +1107,9 @@ func _apply_hud_theme_styling() -> void:
 			bot_sb.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
 			views.bottom_bar.add_theme_stylebox_override("panel", bot_sb)
 		else:
-			if _bot_mid_orig_bg != null:
-				_bot_mid_orig_bg.visible = false
-			views.bottom_bar.add_theme_stylebox_override("panel", _make_card_style(Color(0.88, 0.79, 0.62, 0.99), Color(0.42, 0.30, 0.14, 1.0), 3, 2))
+			if ui.hud.bot_mid_orig_bg != null:
+				ui.hud.bot_mid_orig_bg.visible = false
+			views.bottom_bar.add_theme_stylebox_override("panel", UiFormat.make_card_style(Color(0.88, 0.79, 0.62, 0.99), Color(0.42, 0.30, 0.14, 1.0), 3, 2))
 		# TopBar 4-zone visual separation matching active 1997 culture/age palette!
 		var z_bg_col := Color(0.14, 0.14, 0.15, 0.72) if hud_si == 2 else (Color(0.24, 0.16, 0.09, 0.68) if hud_si == 3 else (Color(0.76, 0.77, 0.79, 0.62) if hud_si == 1 else Color(0.84, 0.74, 0.54, 0.62)))
 		var z_bd_col := Color(0.54, 0.46, 0.34, 0.90) if is_dark_orig else (Color(0.32, 0.34, 0.38, 0.90) if hud_si == 1 else Color(0.42, 0.29, 0.13, 0.90))
@@ -1263,7 +1120,7 @@ func _apply_hud_theme_styling() -> void:
 		if _top_btns_sep != null:
 			_top_btns_sep.color = z_bd_col
 		# Segment 1: Authentic 1997 carved left selection frame wrapping _sel_card_panel pixel-exact inside the recess!
-		if _bot_left_orig_wrap != null:
+		if ui.hud.bot_left_orig_wrap != null:
 			if _orig_bot_left_tex != null:
 				var lsb := StyleBoxTexture.new()
 				lsb.texture = _orig_bot_left_tex
@@ -1277,9 +1134,9 @@ func _apply_hud_theme_styling() -> void:
 				lsb.content_margin_right = 6.0
 				lsb.content_margin_top = 8.0
 				lsb.content_margin_bottom = 7.0
-				_bot_left_orig_wrap.add_theme_stylebox_override("panel", lsb)
+				ui.hud.bot_left_orig_wrap.add_theme_stylebox_override("panel", lsb)
 			else:
-				_bot_left_orig_wrap.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+				ui.hud.bot_left_orig_wrap.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 		if _sel_card_panel != null:
 			# Recessed dark obsidian card sitting flush inside the carved 1997 stone bevels (zero double border!)
 			var inset_sb := StyleBoxFlat.new()
@@ -1289,11 +1146,11 @@ func _apply_hud_theme_styling() -> void:
 			_sel_card_panel.add_theme_stylebox_override("panel", inset_sb)
 		# Segment 3: Authentic 1997 right minimap housing (240x126 aspect locked, cutout anchored at exact 12..231, 7..116!)
 		if _minimap_orig_bg != null:
-			_minimap_orig_bg.texture = _orig_bot_right_tex
+			_minimap_orig_bg.texture = ui.hud.orig_bot_right_tex
 			_minimap_orig_bg.modulate = tex_mod
-			_minimap_orig_bg.visible = (_orig_bot_right_tex != null)
+			_minimap_orig_bg.visible = (ui.hud.orig_bot_right_tex != null)
 		if views.minimap != null:
-			if _orig_bot_right_tex != null:
+			if ui.hud.orig_bot_right_tex != null:
 				views.minimap.anchor_left = 12.0 / 240.0
 				views.minimap.anchor_right = 231.0 / 240.0
 				views.minimap.anchor_top = 7.0 / 126.0
@@ -1308,8 +1165,8 @@ func _apply_hud_theme_styling() -> void:
 		var button_ink := ui_theme_provider.color(ink_role if btn_tex != null else UiThemeProviderScript.ROLE_HUD_ON_LIGHT)
 		var orig_shd_col := Color(0.0, 0.0, 0.0, 0.92) if is_dark_orig else Color(1.0, 0.97, 0.86, 0.90)
 		var orig_out_col := Color(0.04, 0.03, 0.02, 0.90) if is_dark_orig else Color(0.97, 0.92, 0.79, 0.88)
-		for k in _res_val_labels:
-			var rlbl := _res_val_labels[k] as Label
+		for k in ui.hud.res_val_labels:
+			var rlbl := ui.hud.res_val_labels[k] as Label
 			ui_theme_provider.bind_label(rlbl, ink_role)
 			rlbl.add_theme_color_override("font_shadow_color", orig_shd_col)
 			rlbl.add_theme_color_override("font_outline_color", orig_out_col)
@@ -1320,10 +1177,10 @@ func _apply_hud_theme_styling() -> void:
 		views.hint_label.add_theme_constant_override("outline_size", 0)
 		if _sel_stats_lbl != null:
 			_sel_stats_lbl.add_theme_constant_override("outline_size", 0)
-		for b in [views.idle_btn, views.speed_btn, views.pause_btn, _autofarm_btn, views.tech_btn, views.diplo_btn, views.theme_btn, _theme_drop_btn, views.music_btn, views.new_game_btn, views.mp_toggle_btn, _settings_btn]:
+		for b in [views.idle_btn, views.speed_btn, views.pause_btn, ui.hud.autofarm_btn, views.tech_btn, views.diplo_btn, views.theme_btn, ui.hud.theme_drop_btn, views.music_btn, views.new_game_btn, views.mp_toggle_btn, ui.hud.settings_btn]:
 			if b != null and not session.is_touch_ui:
 				UiThemeManagerScript.clear_stale_control_overrides(b)
-				var hpad := 7 if b == _theme_drop_btn else 11
+				var hpad := 7 if b == ui.hud.theme_drop_btn else 11
 				if btn_tex != null:
 					# Authentic 1997 design: hover keeps identical brightness & expands uniformly by +3px on ALL 4 sides!
 					var bm := 16 if btn_tex.get_height() >= 60 else 4
@@ -1356,8 +1213,8 @@ func _apply_hud_theme_styling() -> void:
 		# Sleek dark ancient bronze-gold palette for 0 A.D. / Enhanced HQ / Classic Pixel (strictly zero 1997 leftovers!)
 		if _top_bar_tex != null:
 			_top_bar_tex.visible = false
-		if _bot_mid_orig_bg != null:
-			_bot_mid_orig_bg.visible = false
+		if ui.hud.bot_mid_orig_bg != null:
+			ui.hud.bot_mid_orig_bg.visible = false
 		views.top_bar_bg.color = Color(0.09, 0.075, 0.06, 0.96)
 		var z_sb_dk := UiThemeManagerScript.make_flat(Color(0.14, 0.115, 0.085, 0.92), Color(0.58, 0.46, 0.24, 0.85), 1, 9, 2, 4)
 		for zp in [_top_zone_res, _top_zone_age, _top_zone_clock]:
@@ -1368,17 +1225,17 @@ func _apply_hud_theme_styling() -> void:
 		if hbox != null:
 			hbox.add_theme_constant_override("separation", 10)
 		views.bottom_bar.add_theme_stylebox_override("panel", UiFormat.make_button_style(Color(0.09, 0.075, 0.06, 0.96), Color(0.76, 0.60, 0.30, 1.0), 2, 10, 8))
-		if _bot_left_orig_wrap != null:
-			_bot_left_orig_wrap.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		if ui.hud.bot_left_orig_wrap != null:
+			ui.hud.bot_left_orig_wrap.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 		if _sel_card_panel != null:
-			_sel_card_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.08, 0.065, 0.05, 0.95), Color(0.62, 0.46, 0.24, 1.0), 2, 5))
+			_sel_card_panel.add_theme_stylebox_override("panel", UiFormat.make_card_style(Color(0.08, 0.065, 0.05, 0.95), Color(0.62, 0.46, 0.24, 1.0), 2, 5))
 		if _minimap_orig_bg != null:
 			_minimap_orig_bg.visible = false
 		if views.minimap != null:
 			views.minimap.set_anchors_preset(Control.PRESET_FULL_RECT)
 			views.minimap.queue_redraw()
-		for k in _res_val_labels:
-			var rlbl := _res_val_labels[k] as Label
+		for k in ui.hud.res_val_labels:
+			var rlbl := ui.hud.res_val_labels[k] as Label
 			ui_theme_provider.bind_label(rlbl, ink_role)
 			rlbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.80))
 			rlbl.add_theme_constant_override("outline_size", 0)
@@ -1387,10 +1244,10 @@ func _apply_hud_theme_styling() -> void:
 		views.hint_label.add_theme_constant_override("outline_size", 0)
 		if _sel_stats_lbl != null:
 			_sel_stats_lbl.add_theme_constant_override("outline_size", 0)
-		for b in [views.idle_btn, views.speed_btn, views.pause_btn, _autofarm_btn, views.tech_btn, views.diplo_btn, views.theme_btn, _theme_drop_btn, views.music_btn, views.new_game_btn, views.mp_toggle_btn, _settings_btn]:
+		for b in [views.idle_btn, views.speed_btn, views.pause_btn, ui.hud.autofarm_btn, views.tech_btn, views.diplo_btn, views.theme_btn, ui.hud.theme_drop_btn, views.music_btn, views.new_game_btn, views.mp_toggle_btn, ui.hud.settings_btn]:
 			if b != null and not session.is_touch_ui:
 				UiThemeManagerScript.clear_stale_control_overrides(b)
-				var hpad := 7 if b == _theme_drop_btn else 11
+				var hpad := 7 if b == ui.hud.theme_drop_btn else 11
 				b.remove_theme_constant_override("outline_size")
 				b.remove_theme_color_override("font_outline_color")
 				var dk_n := UiThemeManagerScript.make_flat(Color(0.17, 0.14, 0.10, 0.96), Color(0.70, 0.56, 0.30, 0.95), 2, hpad, 3, 4)
@@ -1444,7 +1301,7 @@ func _build_debug_insights_overlay() -> void:
 	_debug_panel.offset_right = -10.0
 	_debug_panel.offset_top = 48.0
 	_debug_panel.offset_bottom = 228.0
-	_debug_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.03, 0.05, 0.07, 0.84), Color(0.32, 0.78, 0.92, 0.80), 1, 5))
+	_debug_panel.add_theme_stylebox_override("panel", UiFormat.make_card_style(Color(0.03, 0.05, 0.07, 0.84), Color(0.32, 0.78, 0.92, 0.80), 1, 5))
 	views.canvas_layer.add_child(_debug_panel)
 
 	var m := MarginContainer.new()
@@ -1463,7 +1320,7 @@ func _build_debug_insights_overlay() -> void:
 
 
 func _set_debug_overlay(enabled: bool) -> void:
-	_debug_overlay_visible = enabled
+	ui.hud.debug_overlay_visible = enabled
 	if _debug_panel != null:
 		_debug_panel.visible = enabled and (session.app_screen == GameSession.AppScreen.IN_GAME)
 	if ui.preferences.settings_debug_btn != null:
@@ -1501,7 +1358,7 @@ func _build_score_overlay() -> void:
 	_score_panel.anchor_right = 1.0
 	_score_panel.anchor_top = 1.0
 	_score_panel.anchor_bottom = 1.0
-	_score_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.05, 0.04, 0.03, 0.84), Color(0.84, 0.68, 0.34, 0.85), 1, 6))
+	_score_panel.add_theme_stylebox_override("panel", UiFormat.make_card_style(Color(0.05, 0.04, 0.03, 0.84), Color(0.84, 0.68, 0.34, 0.85), 1, 6))
 	views.canvas_layer.add_child(_score_panel)
 
 	var m := MarginContainer.new()
@@ -1572,21 +1429,21 @@ func _update_score_overlay() -> void:
 
 
 func _build_theme_quick_panel() -> void:
-	_theme_quick_panel = PanelContainer.new()
-	_theme_quick_panel.visible = false
-	_theme_quick_panel.anchor_left = 1.0
-	_theme_quick_panel.anchor_right = 1.0
-	_theme_quick_panel.anchor_top = 0.0
-	_theme_quick_panel.anchor_bottom = 0.0
-	_theme_quick_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_theme_quick_panel.grow_vertical = Control.GROW_DIRECTION_END
-	_theme_quick_panel.clip_contents = true
-	_theme_quick_panel.offset_left = -352.0
-	_theme_quick_panel.offset_right = -12.0
-	_theme_quick_panel.offset_top = 46.0
-	_theme_quick_panel.offset_bottom = 46.0
-	_theme_quick_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.08, 0.07, 0.055, 0.96), Color(0.84, 0.68, 0.34, 0.98), 2, 8))
-	views.canvas_layer.add_child(_theme_quick_panel)
+	ui.hud.theme_quick_panel = PanelContainer.new()
+	ui.hud.theme_quick_panel.visible = false
+	ui.hud.theme_quick_panel.anchor_left = 1.0
+	ui.hud.theme_quick_panel.anchor_right = 1.0
+	ui.hud.theme_quick_panel.anchor_top = 0.0
+	ui.hud.theme_quick_panel.anchor_bottom = 0.0
+	ui.hud.theme_quick_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	ui.hud.theme_quick_panel.grow_vertical = Control.GROW_DIRECTION_END
+	ui.hud.theme_quick_panel.clip_contents = true
+	ui.hud.theme_quick_panel.offset_left = -352.0
+	ui.hud.theme_quick_panel.offset_right = -12.0
+	ui.hud.theme_quick_panel.offset_top = 46.0
+	ui.hud.theme_quick_panel.offset_bottom = 46.0
+	ui.hud.theme_quick_panel.add_theme_stylebox_override("panel", UiFormat.make_card_style(Color(0.08, 0.07, 0.055, 0.96), Color(0.84, 0.68, 0.34, 0.98), 2, 8))
+	views.canvas_layer.add_child(ui.hud.theme_quick_panel)
 
 	var m := MarginContainer.new()
 	m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1594,7 +1451,7 @@ func _build_theme_quick_panel() -> void:
 	m.add_theme_constant_override("margin_right", 12)
 	m.add_theme_constant_override("margin_top", 10)
 	m.add_theme_constant_override("margin_bottom", 10)
-	_theme_quick_panel.add_child(m)
+	ui.hud.theme_quick_panel.add_child(m)
 
 	var v := VBoxContainer.new()
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1616,69 +1473,69 @@ func _build_theme_quick_panel() -> void:
 		opt.custom_minimum_size = Vector2(0, 28)
 
 	var lg := Label.new(); lg.text = "Grafik:"; g.add_child(lg)
-	_theme_quick_gfx_opt = OptionButton.new()
-	_prep_opt.call(_theme_quick_gfx_opt)
+	ui.hud.theme_quick_gfx_opt = OptionButton.new()
+	_prep_opt.call(ui.hud.theme_quick_gfx_opt)
 	for tkey in views.theme_loader.available_themes():
 		match tkey:
-			ThemeLoader.THEME_ORIGINAL: _theme_quick_gfx_opt.add_item("Original 1997")
-			ThemeLoader.THEME_ORIGINAL_HD: _theme_quick_gfx_opt.add_item("Original 1997 HD (4×)")
-			ThemeLoader.THEME_HQ: _theme_quick_gfx_opt.add_item("Enhanced HQ")
-			_: _theme_quick_gfx_opt.add_item("Classic Pixel")
-	_theme_quick_gfx_opt.item_selected.connect(func(idx: int) -> void:
+			ThemeLoader.THEME_ORIGINAL: ui.hud.theme_quick_gfx_opt.add_item("Original 1997")
+			ThemeLoader.THEME_ORIGINAL_HD: ui.hud.theme_quick_gfx_opt.add_item("Original 1997 HD (4×)")
+			ThemeLoader.THEME_HQ: ui.hud.theme_quick_gfx_opt.add_item("Enhanced HQ")
+			_: ui.hud.theme_quick_gfx_opt.add_item("Classic Pixel")
+	ui.hud.theme_quick_gfx_opt.item_selected.connect(func(idx: int) -> void:
 		var list = views.theme_loader.available_themes()
 		if idx >= 0 and idx < list.size():
 			views.theme_loader.set_theme(list[idx])
 			ui.events.sync_theme_everywhere_requested.emit()
 			ui.events.save_encrypted_settings_requested.emit()
 	)
-	g.add_child(_theme_quick_gfx_opt)
+	g.add_child(ui.hud.theme_quick_gfx_opt)
 
 	var ls := Label.new(); ls.text = "SFX:"; g.add_child(ls)
-	_theme_quick_sfx_opt = OptionButton.new()
-	_prep_opt.call(_theme_quick_sfx_opt)
+	ui.hud.theme_quick_sfx_opt = OptionButton.new()
+	_prep_opt.call(ui.hud.theme_quick_sfx_opt)
 	for sm in GameSession.SFX_MODES:
-		_theme_quick_sfx_opt.add_item(str(sm["label"]))
-	_theme_quick_sfx_opt.item_selected.connect(func(idx: int) -> void:
+		ui.hud.theme_quick_sfx_opt.add_item(str(sm["label"]))
+	ui.hud.theme_quick_sfx_opt.item_selected.connect(func(idx: int) -> void:
 		if idx >= 0 and idx < GameSession.SFX_MODES.size():
 			views.audio_mgr.set_sfx_theme(str(GameSession.SFX_MODES[idx]["key"]))
 			ui.events.sync_theme_everywhere_requested.emit()
 			ui.events.save_encrypted_settings_requested.emit()
 	)
-	g.add_child(_theme_quick_sfx_opt)
+	g.add_child(ui.hud.theme_quick_sfx_opt)
 
 	var lm := Label.new(); lm.text = "Musik:"; g.add_child(lm)
-	_theme_quick_music_opt = OptionButton.new()
-	_prep_opt.call(_theme_quick_music_opt)
+	ui.hud.theme_quick_music_opt = OptionButton.new()
+	_prep_opt.call(ui.hud.theme_quick_music_opt)
 	for mm in GameSession.MUSIC_MODES:
-		_theme_quick_music_opt.add_item(str(mm["label"]))
-	_theme_quick_music_opt.item_selected.connect(func(idx: int) -> void:
+		ui.hud.theme_quick_music_opt.add_item(str(mm["label"]))
+	ui.hud.theme_quick_music_opt.item_selected.connect(func(idx: int) -> void:
 		if idx >= 0 and idx < GameSession.MUSIC_MODES.size():
 			views.audio_mgr.set_music_theme(str(GameSession.MUSIC_MODES[idx]["key"]))
 			ui.events.sync_theme_everywhere_requested.emit()
 			ui.events.save_encrypted_settings_requested.emit()
 	)
-	g.add_child(_theme_quick_music_opt)
+	g.add_child(ui.hud.theme_quick_music_opt)
 
 	var lh := Label.new(); lh.text = "HUD:"; g.add_child(lh)
-	_theme_quick_hud_opt = OptionButton.new()
-	_prep_opt.call(_theme_quick_hud_opt)
-	_theme_quick_hud_opt.add_item("Auto (1997)")
-	_theme_quick_hud_opt.add_item("Original 1997")
-	_theme_quick_hud_opt.add_item("Modern Dunkel")
-	_theme_quick_hud_opt.item_selected.connect(func(idx: int) -> void:
+	ui.hud.theme_quick_hud_opt = OptionButton.new()
+	_prep_opt.call(ui.hud.theme_quick_hud_opt)
+	ui.hud.theme_quick_hud_opt.add_item("Auto (1997)")
+	ui.hud.theme_quick_hud_opt.add_item("Original 1997")
+	ui.hud.theme_quick_hud_opt.add_item("Modern Dunkel")
+	ui.hud.theme_quick_hud_opt.item_selected.connect(func(idx: int) -> void:
 		views.theme_loader.hud_style = "auto" if idx == 0 else ("original_1997" if idx == 1 else "modern_dark")
 		ui.events.sync_theme_everywhere_requested.emit()
 		ui.events.save_encrypted_settings_requested.emit()
 	)
-	g.add_child(_theme_quick_hud_opt)
+	g.add_child(ui.hud.theme_quick_hud_opt)
 
-	_theme_quick_track_lbl = Label.new()
-	_theme_quick_track_lbl.text = "♪ -"
-	_theme_quick_track_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_theme_quick_track_lbl.clip_text = true
-	_theme_quick_track_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	ui_theme_provider.bind_label(_theme_quick_track_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
-	v.add_child(_theme_quick_track_lbl)
+	ui.hud.theme_quick_track_lbl = Label.new()
+	ui.hud.theme_quick_track_lbl.text = "♪ -"
+	ui.hud.theme_quick_track_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui.hud.theme_quick_track_lbl.clip_text = true
+	ui.hud.theme_quick_track_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	ui_theme_provider.bind_label(ui.hud.theme_quick_track_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
+	v.add_child(ui.hud.theme_quick_track_lbl)
 
 	var tr := HBoxContainer.new()
 	tr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1689,7 +1546,7 @@ func _build_theme_quick_panel() -> void:
 	tr.add_child(b_prev)
 	var b_play := Button.new(); b_play.text = "||" if views.audio_mgr.music_enabled else "▶"; b_play.tooltip_text = "Musik pausieren / fortsetzen"; b_play.clip_text = true; b_play.custom_minimum_size = Vector2(0, 28); b_play.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b_play.pressed.connect(ui.events.music_toggle_requested.emit)
-	_theme_quick_play_btn = b_play
+	ui.hud.theme_quick_play_btn = b_play
 	tr.add_child(b_play)
 	var b_next := Button.new(); b_next.text = "⏭ Titel"; b_next.tooltip_text = "Nächster Titel"; b_next.clip_text = true; b_next.custom_minimum_size = Vector2(0, 28); b_next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b_next.pressed.connect(func() -> void: views.audio_mgr.next_music_track(); ui.events.refresh_track_labels_requested.emit())
@@ -1708,7 +1565,7 @@ func _build_desktop_toast() -> void:
 	_desktop_toast_panel.offset_right = 280.0
 	_desktop_toast_panel.offset_top = 56.0
 	_desktop_toast_panel.offset_bottom = 94.0
-	_desktop_toast_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.08, 0.07, 0.05, 0.92), Color(0.95, 0.78, 0.34, 0.95), 2, 8))
+	_desktop_toast_panel.add_theme_stylebox_override("panel", UiFormat.make_card_style(Color(0.08, 0.07, 0.05, 0.92), Color(0.95, 0.78, 0.34, 0.95), 2, 8))
 	views.canvas_layer.add_child(_desktop_toast_panel)
 	_desktop_toast_lbl = Label.new()
 	_desktop_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1729,7 +1586,7 @@ func _sync_desktop_toast_layout() -> void:
 	var tw := clampf(roundf(560.0 * z), 320.0, maxf(300.0, vp_w - 24.0))
 	var pad_x := maxi(10, int(round(14.0 * z)))
 	var pad_y := maxi(6, int(round(8.0 * z)))
-	_desktop_toast_panel.add_theme_stylebox_override("panel", _make_card_style(Color(0.08, 0.07, 0.05, 0.94), Color(0.95, 0.78, 0.34, 0.96), maxi(2, int(round(2.0 * z))), pad_x))
+	_desktop_toast_panel.add_theme_stylebox_override("panel", UiFormat.make_card_style(Color(0.08, 0.07, 0.05, 0.94), Color(0.95, 0.78, 0.34, 0.96), maxi(2, int(round(2.0 * z))), pad_x))
 	var sb := _desktop_toast_panel.get_theme_stylebox("panel") as StyleBoxFlat
 	if sb != null:
 		sb.content_margin_left = float(pad_x)
@@ -1763,7 +1620,7 @@ func _show_toast(msg: String) -> void:
 
 func _top_bar_action_buttons() -> Array[Button]:
 	var out: Array[Button] = []
-	for b in [views.idle_btn, views.speed_btn, views.pause_btn, _autofarm_btn, views.tech_btn, views.diplo_btn, views.theme_btn, views.music_btn, _settings_btn]:
+	for b in [views.idle_btn, views.speed_btn, views.pause_btn, ui.hud.autofarm_btn, views.tech_btn, views.diplo_btn, views.theme_btn, views.music_btn, ui.hud.settings_btn]:
 		if b != null:
 			out.append(b)
 	return out
@@ -1772,33 +1629,33 @@ func _top_bar_action_buttons() -> Array[Button]:
 func _sync_top_bar_rows(two_row: bool) -> void:
 	if session.is_touch_ui or views.top_bar == null:
 		return
-	if two_row and _top_btn_bar == null:
-		_top_btn_bar = HBoxContainer.new()
-		_top_btn_bar.name = "TopBtnBar"
-		_top_btn_bar.anchor_left = 0.0
-		_top_btn_bar.anchor_right = 1.0
-		_top_btn_bar.anchor_top = 0.0
-		_top_btn_bar.anchor_bottom = 0.0
-		_top_btn_bar.offset_left = 8.0
-		_top_btn_bar.offset_right = -8.0
-		_top_btn_bar.alignment = BoxContainer.ALIGNMENT_END
-		_top_btn_bar.add_theme_constant_override("separation", 6)
-		_top_btn_bar.theme = views.top_bar.theme
-		views.canvas_layer.add_child(_top_btn_bar)
-		views.canvas_layer.move_child(_top_btn_bar, views.top_bar.get_index() + 1)
+	if two_row and ui.hud.top_btn_bar == null:
+		ui.hud.top_btn_bar = HBoxContainer.new()
+		ui.hud.top_btn_bar.name = "TopBtnBar"
+		ui.hud.top_btn_bar.anchor_left = 0.0
+		ui.hud.top_btn_bar.anchor_right = 1.0
+		ui.hud.top_btn_bar.anchor_top = 0.0
+		ui.hud.top_btn_bar.anchor_bottom = 0.0
+		ui.hud.top_btn_bar.offset_left = 8.0
+		ui.hud.top_btn_bar.offset_right = -8.0
+		ui.hud.top_btn_bar.alignment = BoxContainer.ALIGNMENT_END
+		ui.hud.top_btn_bar.add_theme_constant_override("separation", 6)
+		ui.hud.top_btn_bar.theme = views.top_bar.theme
+		views.canvas_layer.add_child(ui.hud.top_btn_bar)
+		views.canvas_layer.move_child(ui.hud.top_btn_bar, views.top_bar.get_index() + 1)
 	if _top_two_row_mode == two_row:
-		if _top_btn_bar != null:
-			_top_btn_bar.visible = views.top_bar.visible and two_row
+		if ui.hud.top_btn_bar != null:
+			ui.hud.top_btn_bar.visible = views.top_bar.visible and two_row
 		return
 	_top_two_row_mode = two_row
-	var target_parent: Node = _top_btn_bar if two_row else views.top_bar
+	var target_parent: Node = ui.hud.top_btn_bar if two_row else views.top_bar
 	for b in _top_bar_action_buttons():
 		if b.get_parent() != target_parent:
 			b.reparent(target_parent, false)
 	if _top_btns_sep != null:
 		_top_btns_sep.visible = not two_row
-	if _top_btn_bar != null:
-		_top_btn_bar.visible = views.top_bar.visible and two_row
+	if ui.hud.top_btn_bar != null:
+		ui.hud.top_btn_bar.visible = views.top_bar.visible and two_row
 
 
 func _apply_hud_zoom() -> void:
@@ -1844,23 +1701,23 @@ func _apply_hud_zoom() -> void:
 		views.top_bar.offset_top = roundf(3.0 * minf(bar_z, res_fit))
 		views.top_bar.offset_bottom = row1_h - roundf(2.0 * minf(bar_z, res_fit))
 		views.top_bar.add_theme_constant_override("separation", maxi(4, int(round(5.0 * res_fit))))
-	if _top_btn_bar != null and two_row:
-		_top_btn_bar.offset_top = row1_h + 2.0
-		_top_btn_bar.offset_bottom = top_h - 3.0
-		_top_btn_bar.add_theme_constant_override("separation", maxi(3, int(round(4.0 * btn_fit))))
-		_top_btn_bar.visible = views.top_bar.visible
+	if ui.hud.top_btn_bar != null and two_row:
+		ui.hud.top_btn_bar.offset_top = row1_h + 2.0
+		ui.hud.top_btn_bar.offset_bottom = top_h - 3.0
+		ui.hud.top_btn_bar.add_theme_constant_override("separation", maxi(3, int(round(4.0 * btn_fit))))
+		ui.hud.top_btn_bar.visible = views.top_bar.visible
 	if ui.dialogs.postgame_bar != null:
 		ui.dialogs.postgame_bar.offset_top = top_h + 8.0
 		ui.dialogs.postgame_bar.offset_bottom = top_h + 8.0 + roundf(44.0 * z)
 	ui.events.apply_replay_bar_zoom_requested.emit(z, top_h, vp_w_now)
-	if _theme_quick_panel != null:
+	if ui.hud.theme_quick_panel != null:
 		var qw := clampf(roundf(340.0 * z), 300.0, maxf(260.0, vp_w_now - 24.0))
-		_theme_quick_panel.custom_minimum_size = Vector2(qw, 0.0)
-		_theme_quick_panel.offset_right = -12.0
-		_theme_quick_panel.offset_left = -(qw + 12.0)
-		_theme_quick_panel.offset_top = top_h + 4.0
-		_theme_quick_panel.offset_bottom = top_h + 4.0
-		_theme_quick_panel.reset_size()
+		ui.hud.theme_quick_panel.custom_minimum_size = Vector2(qw, 0.0)
+		ui.hud.theme_quick_panel.offset_right = -12.0
+		ui.hud.theme_quick_panel.offset_left = -(qw + 12.0)
+		ui.hud.theme_quick_panel.offset_top = top_h + 4.0
+		ui.hud.theme_quick_panel.offset_bottom = top_h + 4.0
+		ui.hud.theme_quick_panel.reset_size()
 	_ensure_bottom_hud_segments()
 	var orig_hud = views.theme_loader.is_sandstone_hud()
 	if views.bottom_bar != null:
@@ -1868,10 +1725,10 @@ func _apply_hud_zoom() -> void:
 	var eff_bot_z := bot_h / 188.0
 	var max_left_w := roundf(vp_w_now * 0.25)
 	var max_mm_w := roundf(vp_w_now * 0.30)
-	if _bot_left_orig_wrap != null:
+	if ui.hud.bot_left_orig_wrap != null:
 		# Keep original 1997 left box generous & readable while guaranteeing >=45% width for ActionGrid!
 		var left_w := minf(roundf(256.0 * eff_bot_z) if orig_hud else roundf(265.0 * eff_bot_z), max_left_w)
-		_bot_left_orig_wrap.custom_minimum_size = Vector2(left_w, 0.0)
+		ui.hud.bot_left_orig_wrap.custom_minimum_size = Vector2(left_w, 0.0)
 		if views.left_info != null:
 			views.left_info.custom_minimum_size = Vector2.ZERO
 	elif views.left_info != null:
@@ -1882,25 +1739,25 @@ func _apply_hud_zoom() -> void:
 		_bot_mid_margin.add_theme_constant_override("margin_right", m_pad)
 		_bot_mid_margin.add_theme_constant_override("margin_top", m_pad)
 		_bot_mid_margin.add_theme_constant_override("margin_bottom", m_pad)
-	if _minimap_orig_frame != null:
-		if orig_hud and _orig_bot_right_tex != null:
+	if ui.hud.minimap_orig_frame != null:
+		if orig_hud and ui.hud.orig_bot_right_tex != null:
 			# Exact 240:126 aspect ratio lock so the 2:1 diamond minimap fits the original 1997 cutout pixel-accurately at ANY zoom!
 			var mm_w := minf(roundf(240.0 * bot_h / 126.0), max_mm_w)
 			var mm_h := minf(bot_h, roundf(mm_w * 126.0 / 240.0))
-			_minimap_orig_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER if mm_h < bot_h - 1.0 else Control.SIZE_EXPAND_FILL
-			_minimap_orig_frame.custom_minimum_size = Vector2(mm_w, mm_h)
+			ui.hud.minimap_orig_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER if mm_h < bot_h - 1.0 else Control.SIZE_EXPAND_FILL
+			ui.hud.minimap_orig_frame.custom_minimum_size = Vector2(mm_w, mm_h)
 		else:
 			var dk_mm_w := minf(roundf(320.0 * eff_bot_z), max_mm_w)
 			var dk_mm_h := minf(roundf(168.0 * eff_bot_z), roundf(dk_mm_w * 168.0 / 320.0))
-			_minimap_orig_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER if dk_mm_h < bot_h - 1.0 else Control.SIZE_EXPAND_FILL
-			_minimap_orig_frame.custom_minimum_size = Vector2(dk_mm_w, dk_mm_h)
+			ui.hud.minimap_orig_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER if dk_mm_h < bot_h - 1.0 else Control.SIZE_EXPAND_FILL
+			ui.hud.minimap_orig_frame.custom_minimum_size = Vector2(dk_mm_w, dk_mm_h)
 		if views.minimap != null:
 			views.minimap.custom_minimum_size = Vector2.ZERO
 	elif views.minimap != null:
 		var fb_mm_w := minf(roundf(320.0 * eff_bot_z), max_mm_w)
 		views.minimap.custom_minimum_size = Vector2(fb_mm_w, roundf(fb_mm_w * 168.0 / 320.0))
-	if _bot_mid_orig_bg != null:
-		_bot_mid_orig_bg.queue_redraw()
+	if ui.hud.bot_mid_orig_bg != null:
+		ui.hud.bot_mid_orig_bg.queue_redraw()
 	if views.objective_label != null:
 		views.objective_label.offset_top = top_h + 6.0
 		views.objective_label.offset_bottom = top_h + 34.0 * z
@@ -1909,14 +1766,14 @@ func _apply_hud_zoom() -> void:
 	# Resource icons & text scale smoothly all the way to 200% (3.00x)!
 	var res_fs := int(round(15.0 * res_fit))
 	var ico_sz := roundf(27.0 * res_fit)
-	for k in _res_val_labels:
-		var lbl: Label = _res_val_labels[k]
+	for k in ui.hud.res_val_labels:
+		var lbl: Label = ui.hud.res_val_labels[k]
 		if lbl != null:
 			lbl.add_theme_font_size_override("font_size", res_fs + (1 if k == "age" else (-1 if k == "clock" else 0)))
 	if _top_zone_clock != null:
 		_top_zone_clock.custom_minimum_size = Vector2(roundf(104.0 * res_fit), 0.0)
-	for k in _res_icon_rects:
-		var tr: TextureRect = _res_icon_rects[k]
+	for k in ui.hud.res_icon_rects:
+		var tr: TextureRect = ui.hud.res_icon_rects[k]
 		if tr != null:
 			tr.custom_minimum_size = Vector2(ico_sz, ico_sz)
 	# TopBar action buttons scale smoothly with btn_fit
@@ -1924,27 +1781,27 @@ func _apply_hud_zoom() -> void:
 		views.idle_btn: roundf(94.0 * btn_fit),
 		views.speed_btn: roundf(52.0 * btn_fit),
 		views.pause_btn: roundf(38.0 * btn_fit),
-		_autofarm_btn: roundf(80.0 * btn_fit),
+		ui.hud.autofarm_btn: roundf(80.0 * btn_fit),
 		views.tech_btn: roundf(54.0 * btn_fit),
 		views.diplo_btn: roundf(58.0 * btn_fit),
 		views.theme_btn: roundf(62.0 * btn_fit),
 		views.music_btn: roundf(68.0 * btn_fit),
-		_settings_btn: roundf(78.0 * btn_fit),
+		ui.hud.settings_btn: roundf(78.0 * btn_fit),
 	}
 	for b in _top_bar_action_buttons():
 		b.add_theme_font_size_override("font_size", int(round(13.5 * btn_fit)))
 		b.custom_minimum_size = Vector2(float(fixed_btn_widths.get(b, 52.0 * btn_fit)), 0.0)
 
 	# Scale framed Left Selection Card portrait, HP bar & typography
-	if _sel_portrait != null and _sel_portrait.get_parent() is Control:
+	if ui.hud.sel_portrait != null and ui.hud.sel_portrait.get_parent() is Control:
 		var ps := roundf(66.0 * eff_bot_z)
-		(_sel_portrait.get_parent() as Control).custom_minimum_size = Vector2(ps, ps)
-	if _sel_title_lbl != null:
-		_sel_title_lbl.add_theme_font_size_override("font_size", int(round(17.0 * z)))
+		(ui.hud.sel_portrait.get_parent() as Control).custom_minimum_size = Vector2(ps, ps)
+	if ui.hud.sel_title_lbl != null:
+		ui.hud.sel_title_lbl.add_theme_font_size_override("font_size", int(round(17.0 * z)))
 	if _sel_hp_bar != null and _sel_hp_bar.get_parent() is Control:
 		(_sel_hp_bar.get_parent() as Control).custom_minimum_size = Vector2(0.0, roundf(20.0 * eff_bot_z))
-	if _sel_hp_lbl != null:
-		_sel_hp_lbl.add_theme_font_size_override("font_size", int(round(13.0 * z)))
+	if ui.hud.sel_hp_lbl != null:
+		ui.hud.sel_hp_lbl.add_theme_font_size_override("font_size", int(round(13.0 * z)))
 	if views.selection_label != null:
 		views.selection_label.add_theme_font_size_override("font_size", int(round(15.0 * z)))
 	if views.hint_label != null:
@@ -1992,13 +1849,13 @@ func _apply_hud_zoom() -> void:
 		_debug_lbl.add_theme_font_size_override("font_size", int(round(11.0 * z)))
 
 	# Scale Pause overlay with HUD zoom
-	if _pause_overlay_panel != null:
+	if ui.hud.pause_overlay_panel != null:
 		var pw_p := roundf(210.0 * z)
 		var ph_p := roundf(74.0 * z)
-		_pause_overlay_panel.offset_left = -pw_p
-		_pause_overlay_panel.offset_right = pw_p
-		_pause_overlay_panel.offset_top = -ph_p
-		_pause_overlay_panel.offset_bottom = ph_p
+		ui.hud.pause_overlay_panel.offset_left = -pw_p
+		ui.hud.pause_overlay_panel.offset_right = pw_p
+		ui.hud.pause_overlay_panel.offset_top = -ph_p
+		ui.hud.pause_overlay_panel.offset_bottom = ph_p
 		if _pause_overlay_lbl != null:
 			_pause_overlay_lbl.add_theme_font_size_override("font_size", int(round(22.0 * z)))
 
@@ -2018,3 +1875,10 @@ func _apply_hud_zoom() -> void:
 
 	# Scale Mouse Cursors cleanly with HUD zoom!
 	ui.events.apply_custom_cursors_requested.emit()
+
+
+# Read-only access for the scene smoke tests.
+var _res_val_labels: Dictionary:
+	get: return ui.hud.res_val_labels
+var light_hud_surface: bool:
+	get: return ui.hud.light_hud_surface
