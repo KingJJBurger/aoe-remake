@@ -1,16 +1,27 @@
 extends RefCounted
 
+const GameSession := preload("res://scripts/ui/game_session.gd")
+const SceneViews := preload("res://scripts/ui/scene_views.gd")
+const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
+const UiPeers := preload("res://scripts/ui/ui_peers.gd")
+
 const StatsChartScript := preload("res://scripts/stats_chart.gd")
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
-var app
+var session: GameSession
+var views: SceneViews
+var navigation: UiNavigation
+var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
-	get: return app.ui_theme_provider
+	get: return views.ui_theme_provider
 
 
-func _init(main: Node2D) -> void:
-	app = main
+func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	session = p_session
+	views = p_views
+	navigation = p_navigation
+	peers = p_peers
 
 
 var _summary_shown_for_match: bool = false
@@ -61,7 +72,7 @@ func _build_postgame_bar() -> void:
 	_postgame_bar.offset_right = 350.0
 	_postgame_bar.offset_top = 58.0
 	_postgame_bar.offset_bottom = 104.0
-	app.canvas_layer.add_child(_postgame_bar)
+	views.canvas_layer.add_child(_postgame_bar)
 
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 14)
@@ -88,39 +99,39 @@ func _build_postgame_bar() -> void:
 	var b_new := Button.new()
 	b_new.text = "Neues Gefecht"
 	b_new.pressed.connect(func() -> void:
-		app._close_all_modals()
-		app.setup_dialog._setup_panel.visible = true
-		app._sync_modal_backdrop()
+		navigation.close_requested.emit()
+		peers.setup_dialog._setup_panel.visible = true
+		navigation.backdrop_requested.emit()
 	)
 	h.add_child(b_new)
 
 	var b_menu := Button.new()
 	b_menu.text = "Hauptmenü"
 	b_menu.pressed.connect(func() -> void:
-		app._close_all_modals()
-		if app.bridge.is_multiplayer_active():
-			app.bridge.return_to_lobby()
-		app._set_app_screen(app.AppScreen.MAIN_MENU)
+		navigation.close_requested.emit()
+		if session.bridge.is_multiplayer_active():
+			session.bridge.return_to_lobby()
+		navigation.screen_requested.emit(GameSession.AppScreen.MAIN_MENU)
 	)
 	h.add_child(b_menu)
 
 
 func _sync_postgame_ui() -> void:
-	var ended = (app._app_screen == app.AppScreen.IN_GAME and app._is_match_ended())
+	var ended = (session.app_screen == GameSession.AppScreen.IN_GAME and session.is_match_ended())
 	if _postgame_bar != null:
-		_postgame_bar.visible = ended and not app._any_modal_open()
+		_postgame_bar.visible = ended and not navigation.any_modal_open()
 		if ended and _postgame_lbl != null:
-			var lp = app._local_player_dict()
-			var won = bool(app._latest_snapshot.get("finished", false)) and not lp.is_empty() and (int(app._latest_snapshot.get("winner_team", -1)) == int(lp.get("team", -2))) and not bool(lp.get("defeated", false))
+			var lp = session.local_player_dict()
+			var won = bool(session.latest_snapshot.get("finished", false)) and not lp.is_empty() and (int(session.latest_snapshot.get("winner_team", -1)) == int(lp.get("team", -2))) and not bool(lp.get("defeated", false))
 			_postgame_lbl.text = "★ SIEG — Kartenansicht" if won else "NIEDERLAGE — Kartenansicht"
-	if app.pause_btn != null and app._app_screen == app.AppScreen.IN_GAME:
-		app.pause_btn.visible = not ended
-	if app.speed_btn != null and app._app_screen == app.AppScreen.IN_GAME:
-		app.speed_btn.visible = not ended
+	if views.pause_btn != null and session.app_screen == GameSession.AppScreen.IN_GAME:
+		views.pause_btn.visible = not ended
+	if views.speed_btn != null and session.app_screen == GameSession.AppScreen.IN_GAME:
+		views.speed_btn.visible = not ended
 
 
 func _build_summary_panel() -> void:
-	_summary_panel = app._make_modal_panel(590.0, 335.0)
+	_summary_panel = navigation.make_modal_panel(590.0, 335.0)
 
 	_summary_bg = TextureRect.new()
 	_summary_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -144,12 +155,12 @@ func _build_summary_panel() -> void:
 	_summary_header_lbl = Label.new()
 	_summary_header_lbl.text = "GEFECHTS-ZUSAMMENFASSUNG"
 	_summary_header_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_summary_header_lbl.add_theme_font_size_override("font_size", int(round(24.0 * app._hud_zoom)))
+	_summary_header_lbl.add_theme_font_size_override("font_size", int(round(24.0 * session.hud_zoom)))
 	vbox.add_child(_summary_header_lbl)
 
 	_summary_sub_lbl = Label.new()
 	_summary_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_summary_sub_lbl.add_theme_font_size_override("font_size", int(round(16.0 * app._hud_zoom)))
+	_summary_sub_lbl.add_theme_font_size_override("font_size", int(round(16.0 * session.hud_zoom)))
 	vbox.add_child(_summary_sub_lbl)
 
 	_summary_tabs = TabContainer.new()
@@ -235,12 +246,12 @@ func _build_summary_panel() -> void:
 	_summary_return_lobby_btn.custom_minimum_size = Vector2(0, 40)
 	_summary_return_lobby_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_summary_return_lobby_btn.pressed.connect(func() -> void:
-		app._close_all_modals()
-		app.bridge.return_to_lobby()
-		app._set_app_screen(app.AppScreen.MAIN_MENU)
-		app.mp_panel.visible = true
-		app.lobby_ui._refresh_mp_view_visibility()
-		app._sync_modal_backdrop()
+		navigation.close_requested.emit()
+		session.bridge.return_to_lobby()
+		navigation.screen_requested.emit(GameSession.AppScreen.MAIN_MENU)
+		views.mp_panel.visible = true
+		peers.lobby_ui._refresh_mp_view_visibility()
+		navigation.backdrop_requested.emit()
 	)
 	btn_row.add_child(_summary_return_lobby_btn)
 
@@ -250,8 +261,8 @@ func _build_summary_panel() -> void:
 	_summary_rematch_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_summary_rematch_btn.pressed.connect(func() -> void:
 		_summary_panel.visible = false
-		app.setup_dialog._setup_panel.visible = true
-		app._sync_modal_backdrop()
+		peers.setup_dialog._setup_panel.visible = true
+		navigation.backdrop_requested.emit()
 	)
 	btn_row.add_child(_summary_rematch_btn)
 
@@ -260,10 +271,10 @@ func _build_summary_panel() -> void:
 	_summary_main_menu_btn.custom_minimum_size = Vector2(0, 40)
 	_summary_main_menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_summary_main_menu_btn.pressed.connect(func() -> void:
-		app._close_all_modals()
-		if app.bridge.is_multiplayer_active():
-			app.bridge.return_to_lobby()
-		app._set_app_screen(app.AppScreen.MAIN_MENU)
+		navigation.close_requested.emit()
+		if session.bridge.is_multiplayer_active():
+			session.bridge.return_to_lobby()
+		navigation.screen_requested.emit(GameSession.AppScreen.MAIN_MENU)
 	)
 	btn_row.add_child(_summary_main_menu_btn)
 
@@ -273,7 +284,7 @@ func _build_summary_panel() -> void:
 	_summary_view_map_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_summary_view_map_btn.pressed.connect(func() -> void:
 		_summary_panel.visible = false
-		app._sync_modal_backdrop()
+		navigation.backdrop_requested.emit()
 	)
 	btn_row.add_child(_summary_view_map_btn)
 
@@ -282,8 +293,8 @@ func _build_summary_panel() -> void:
 	_summary_replay_btn.custom_minimum_size = Vector2(0, 40)
 	_summary_replay_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_summary_replay_btn.pressed.connect(func() -> void:
-		app.audio_mgr.play_sfx("UiClick")
-		if app.bridge.has_recorded_replay():
+		views.audio_mgr.play_sfx("UiClick")
+		if session.bridge.has_recorded_replay():
 			_save_latest_replay()
 		_start_latest_replay()
 	)
@@ -295,9 +306,9 @@ func _latest_replay_abs_path() -> String:
 
 
 func _save_latest_replay() -> bool:
-	if not app.bridge.has_recorded_replay():
+	if not session.bridge.has_recorded_replay():
 		return false
-	return app.bridge.save_replay_file(_latest_replay_abs_path())
+	return session.bridge.save_replay_file(_latest_replay_abs_path())
 
 
 static func _format_replay_time(total_secs: int) -> String:
@@ -317,19 +328,19 @@ func _turn_to_replay_secs(turn_idx: int) -> int:
 
 
 func _seek_replay_to_turn(target_turn: int) -> void:
-	if not app.bridge.is_replay_active():
+	if not session.bridge.is_replay_active():
 		return
 	var clamped := clampi(target_turn, 0, maxi(_replay_total_turns, 0))
-	if app.bridge.seek_replay_turn(clamped):
+	if session.bridge.seek_replay_turn(clamped):
 		_replay_accum = 0.0
-		app._last_fetched_tick = -1
-		app._force_snapshot_refresh = true
-		var snap = app._fetch_snapshot()
-		var fog = app.bridge.get_fog_of_war()
+		session.last_fetched_tick = -1
+		session.force_snapshot_refresh = true
+		var snap = session.fetch_snapshot()
+		var fog = session.bridge.get_fog_of_war()
 		if not snap.is_empty():
-			app.renderer.update_state(snap, fog)
-			app.minimap.update_minimap(snap, fog, 0.0)
-			app.hud._update_hud(snap)
+			views.renderer.update_state(snap, fog)
+			views.minimap.update_minimap(snap, fog, 0.0)
+			peers.hud._update_hud(snap)
 		_update_replay_bar()
 
 
@@ -347,7 +358,7 @@ func _ensure_replay_bar() -> void:
 	_replay_bar_panel.offset_bottom = 122.0
 	_replay_bar_panel.visible = false
 	_replay_bar_panel.add_theme_stylebox_override("panel", UiThemeManagerScript.make_flat(Color(0.10, 0.08, 0.05, 0.94), Color(0.86, 0.72, 0.34, 0.95), 2, 12, 6, 8))
-	app.canvas_layer.add_child(_replay_bar_panel)
+	views.canvas_layer.add_child(_replay_bar_panel)
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 5)
@@ -372,7 +383,7 @@ func _ensure_replay_bar() -> void:
 	_replay_back_btn.text = "⏮ −15s"
 	_replay_back_btn.tooltip_text = "15 Sekunden zurückspringen"
 	_replay_back_btn.pressed.connect(func() -> void:
-		app.audio_mgr.play_sfx("UiClick")
+		views.audio_mgr.play_sfx("UiClick")
 		var step_15s := maxi(1, int(round(15.0 * float(_replay_ticks_per_sec) / float(maxi(_replay_ticks_per_turn, 1)))))
 		var cur_t := int(_replay_slider.value) if _replay_slider != null else 0
 		_seek_replay_to_turn(cur_t - step_15s)
@@ -382,7 +393,7 @@ func _ensure_replay_bar() -> void:
 	_replay_play_btn = Button.new()
 	_replay_play_btn.text = "|| Pause"
 	_replay_play_btn.pressed.connect(func() -> void:
-		app.audio_mgr.play_sfx("UiClick")
+		views.audio_mgr.play_sfx("UiClick")
 		_replay_paused = not _replay_paused
 		_update_replay_bar()
 	)
@@ -392,7 +403,7 @@ func _ensure_replay_bar() -> void:
 	_replay_fwd_btn.text = "+15s ⏭"
 	_replay_fwd_btn.tooltip_text = "15 Sekunden vorspringen"
 	_replay_fwd_btn.pressed.connect(func() -> void:
-		app.audio_mgr.play_sfx("UiClick")
+		views.audio_mgr.play_sfx("UiClick")
 		var step_15s := maxi(1, int(round(15.0 * float(_replay_ticks_per_sec) / float(maxi(_replay_ticks_per_turn, 1)))))
 		var cur_t := int(_replay_slider.value) if _replay_slider != null else 0
 		_seek_replay_to_turn(cur_t + step_15s)
@@ -403,7 +414,7 @@ func _ensure_replay_bar() -> void:
 	_replay_speed_btn.text = "1x"
 	_replay_speed_btn.tooltip_text = "Wiedergabegeschwindigkeit umschalten (0.5x – 8x)"
 	_replay_speed_btn.pressed.connect(func() -> void:
-		app.audio_mgr.play_sfx("UiClick")
+		views.audio_mgr.play_sfx("UiClick")
 		if _replay_speed_mult < 0.75:
 			_replay_speed_mult = 1.0
 		elif _replay_speed_mult < 1.5:
@@ -421,11 +432,11 @@ func _ensure_replay_bar() -> void:
 	_replay_stop_btn = Button.new()
 	_replay_stop_btn.text = "⏹ Beenden"
 	_replay_stop_btn.pressed.connect(func() -> void:
-		app.audio_mgr.play_sfx("UiClick")
-		app.bridge.stop_replay_mode()
+		views.audio_mgr.play_sfx("UiClick")
+		session.bridge.stop_replay_mode()
 		_replay_scrubbing = false
 		_replay_bar_panel.visible = false
-		app._set_app_screen(app.AppScreen.MAIN_MENU)
+		navigation.screen_requested.emit(GameSession.AppScreen.MAIN_MENU)
 	)
 	hb.add_child(_replay_stop_btn)
 
@@ -472,7 +483,7 @@ func _ensure_replay_bar() -> void:
 	ui_theme_provider.bind_label(_replay_time_lbl, UiThemeProviderScript.ROLE_OVERLAY_HEADING)
 	row2.add_child(_replay_time_lbl)
 
-	_apply_replay_bar_zoom(app.theme_ui._effective_hud_zoom(), app.top_bar_bg.offset_bottom if app.top_bar_bg != null else 44.0, app.get_viewport().get_visible_rect().size.x if app.get_viewport() != null else 1280.0)
+	_apply_replay_bar_zoom(peers.theme_ui._effective_hud_zoom(), views.top_bar_bg.offset_bottom if views.top_bar_bg != null else 44.0, views.canvas_layer.get_viewport().get_visible_rect().size.x if views.canvas_layer.get_viewport() != null else 1280.0)
 
 
 func _apply_replay_bar_zoom(z: float, top_h: float, vp_w: float) -> void:
@@ -501,11 +512,11 @@ func _apply_replay_bar_zoom(z: float, top_h: float, vp_w: float) -> void:
 func _update_replay_bar() -> void:
 	if _replay_bar_panel == null:
 		return
-	var active = app.bridge.is_replay_active()
-	_replay_bar_panel.visible = active and app._app_screen == app.AppScreen.IN_GAME
+	var active = session.bridge.is_replay_active()
+	_replay_bar_panel.visible = active and session.app_screen == GameSession.AppScreen.IN_GAME
 	if not active:
 		return
-	var raw = app.bridge.get_replay_progress_json()
+	var raw = session.bridge.get_replay_progress_json()
 	var d = JSON.parse_string(raw) if not raw.is_empty() else {}
 	var cur := int(d.get("turn", 0)) if (d is Dictionary) else 0
 	var tot := int(d.get("total", 0)) if (d is Dictionary) else 0
@@ -532,45 +543,45 @@ func _update_replay_bar() -> void:
 func _start_latest_replay() -> void:
 	var p := _latest_replay_abs_path()
 	if not FileAccess.file_exists(p):
-		app.hud._show_toast("Noch kein gespeichertes Replay vorhanden — spiele zuerst ein Gefecht!")
+		peers.hud._show_toast("Noch kein gespeichertes Replay vorhanden — spiele zuerst ein Gefecht!")
 		return
-	if not app.bridge.start_replay_file(p):
-		app.hud._show_toast("Replay konnte nicht geladen werden.")
+	if not session.bridge.start_replay_file(p):
+		peers.hud._show_toast("Replay konnte nicht geladen werden.")
 		return
-	app._close_all_modals()
+	navigation.close_requested.emit()
 	if _postgame_bar != null:
 		_postgame_bar.visible = false
-	if app.hud._pause_overlay_panel != null:
-		app.hud._pause_overlay_panel.visible = false
-	app.renderer.selected_unit_ids.clear()
-	app.renderer.selected_building_id = -1
-	app.controls._cancel_build_ghost()
-	app.controls._command_mode = ""
+	if peers.hud._pause_overlay_panel != null:
+		peers.hud._pause_overlay_panel.visible = false
+	views.renderer.selected_unit_ids.clear()
+	views.renderer.selected_building_id = -1
+	peers.controls._cancel_build_ghost()
+	peers.controls._command_mode = ""
 	_ensure_replay_bar()
 	_replay_paused = false
 	_replay_scrubbing = false
 	_replay_speed_mult = 1.0
 	_replay_accum = 0.0
-	app._paused = false
-	app._last_fetched_tick = -1
-	app._force_snapshot_refresh = true
-	app._sync_map_from_bridge()
-	app._set_app_screen(app.AppScreen.IN_GAME)
-	app._center_camera_on_player_base()
-	app.hud._apply_hud_zoom()
+	session.paused = false
+	session.last_fetched_tick = -1
+	session.force_snapshot_refresh = true
+	navigation.map_sync_requested.emit()
+	navigation.screen_requested.emit(GameSession.AppScreen.IN_GAME)
+	navigation.center_requested.emit()
+	peers.hud._apply_hud_zoom()
 	_update_replay_bar()
-	app.hud._show_toast("Replay gestartet — Freie Beobachter-Sicht (Zeitleiste + 0.5x–8x)!")
+	peers.hud._show_toast("Replay gestartet — Freie Beobachter-Sicht (Zeitleiste + 0.5x–8x)!")
 
 
 func _open_summary_panel() -> void:
-	if _summary_panel == null or app.bridge.is_replay_active():
+	if _summary_panel == null or session.bridge.is_replay_active():
 		return
-	if app.bridge.has_recorded_replay():
+	if session.bridge.has_recorded_replay():
 		_save_latest_replay()
-	app._close_all_modals()
+	navigation.close_requested.emit()
 	# Fit generously to viewport width so graphs & 13-column stats table shine!
-	var vp = app.get_viewport_rect().size
-	if not app._is_touch_ui and vp.x > 640.0 and vp.y > 480.0:
+	var vp = views.renderer.get_viewport_rect().size
+	if not session.is_touch_ui and vp.x > 640.0 and vp.y > 480.0:
 		var hw := clampf(vp.x * 0.45, 480.0, 740.0)
 		var hh := clampf(vp.y * 0.42, 290.0, 420.0)
 		_summary_panel.offset_left = -hw
@@ -578,19 +589,19 @@ func _open_summary_panel() -> void:
 		_summary_panel.offset_top = -hh
 		_summary_panel.offset_bottom = hh
 	_refresh_summary_panel()
-	var is_mp = app.bridge.is_multiplayer_active()
+	var is_mp = session.bridge.is_multiplayer_active()
 	if _summary_return_lobby_btn != null:
 		_summary_return_lobby_btn.visible = is_mp
 	if _summary_rematch_btn != null:
 		_summary_rematch_btn.visible = not is_mp
 	_summary_panel.visible = true
-	app._sync_modal_backdrop()
+	navigation.backdrop_requested.emit()
 
 
 func _add_stats_table_cell(text_val: String, bg: Color, fg: Color, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, bold: bool = false, swatch: Color = Color(0, 0, 0, 0)) -> void:
 	if _summary_table_grid == null:
 		return
-	var z = app.theme_ui._effective_hud_zoom()
+	var z = peers.theme_ui._effective_hud_zoom()
 	var cell := PanelContainer.new()
 	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var sb := StyleBoxFlat.new()
@@ -632,7 +643,7 @@ func _update_summary_chart() -> void:
 	const METRICS := ["score", "economy_score", "military_score", "tech_score", "population", "resources_total"]
 	var m_idx := clampi(_summary_metric_opt.selected, 0, METRICS.size() - 1)
 	if _summary_chart.has_method("set_ui_scale"):
-		_summary_chart.set_ui_scale(app.theme_ui._effective_hud_zoom())
+		_summary_chart.set_ui_scale(peers.theme_ui._effective_hud_zoom())
 	_summary_chart.set_data(_cached_summary.get("timeline", []), _cached_summary.get("players", []), METRICS[m_idx])
 
 
@@ -654,11 +665,11 @@ func _fmt_opt_time(v) -> String:
 
 func _refresh_summary_panel() -> void:
 	var summary: Dictionary = {}
-	var snap_sum = app._latest_snapshot.get("summary", null)
+	var snap_sum = session.latest_snapshot.get("summary", null)
 	if snap_sum is Dictionary and not snap_sum.is_empty():
 		summary = snap_sum
 	else:
-		var raw = app.bridge.get_match_summary_json()
+		var raw = session.bridge.get_match_summary_json()
 		var parsed = JSON.parse_string(raw)
 		if parsed is Dictionary:
 			summary = parsed
@@ -667,7 +678,7 @@ func _refresh_summary_panel() -> void:
 	if _summary_table_grid != null:
 		for ch in _summary_table_grid.get_children():
 			ch.queue_free()
-	var orig_s = app.theme_loader.is_sandstone_hud()
+	var orig_s = views.theme_loader.is_sandstone_hud()
 	if summary.is_empty():
 		_summary_header_lbl.text = "GEFECHTS-STATISTIK"
 		ui_theme_provider.bind_label(_summary_header_lbl, UiThemeProviderScript.ROLE_TEXT_HEADING)
@@ -677,7 +688,7 @@ func _refresh_summary_panel() -> void:
 		_update_summary_chart()
 		return
 
-	var local_pid = app.bridge.get_local_player_id()
+	var local_pid = session.bridge.get_local_player_id()
 	var dur := int(summary.get("duration_secs", 0))
 	var mm := dur / 60
 	var ss := dur % 60
@@ -685,13 +696,13 @@ func _refresh_summary_panel() -> void:
 	var cheats: Array = summary.get("cheats_used", [])
 
 	var local_won := false
-	var local_defeated := bool(app._local_player_dict().get("defeated", false))
+	var local_defeated := bool(session.local_player_dict().get("defeated", false))
 	for p in players:
 		if int(p.get("player_id", -1)) == local_pid:
 			local_won = bool(p.get("won", false))
 			break
 
-	if bool(app._latest_snapshot.get("finished", false)):
+	if bool(session.latest_snapshot.get("finished", false)):
 		_summary_header_lbl.text = "★  SIEG! DEIN IMPERIUM HERRSCHT!  ★" if local_won else "NIEDERLAGE — ZUSAMMENFASSUNG"
 
 
@@ -713,7 +724,7 @@ func _refresh_summary_panel() -> void:
 	var row_a := Color(0.96, 0.91, 0.80, 1.0) if orig_s else Color(0.11, 0.10, 0.08, 1.0)
 	var row_b := Color(0.90, 0.84, 0.71, 1.0) if orig_s else Color(0.15, 0.13, 0.10, 1.0)
 	var row_fg := Color(0.08, 0.04, 0.01, 1.0) if orig_s else Color(0.95, 0.92, 0.84, 1.0)
-	var c_fair := UiThemeManagerScript.status_ok_color(orig_s, app.settings._colorblind_mode)
+	var c_fair := UiThemeManagerScript.status_ok_color(orig_s, peers.settings._colorblind_mode)
 	var c_warn := Color(0.64, 0.24, 0.02, 1.0) if orig_s else Color(1.0, 0.72, 0.32, 1.0)
 
 	var headers := [
@@ -735,7 +746,7 @@ func _refresh_summary_panel() -> void:
 		_add_stats_table_cell(str(hdef[0]), hdr_bg, hdr_fg, int(hdef[1]), true)
 
 	var pcolor_map: Dictionary = {}
-	for sp in app._latest_snapshot.get("players", []):
+	for sp in session.latest_snapshot.get("players", []):
 		var rgb: Array = sp.get("color_rgb", [180, 180, 180])
 		pcolor_map[int(sp["player_id"])] = Color(float(rgb[0]) / 255.0, float(rgb[1]) / 255.0, float(rgb[2]) / 255.0, 1.0)
 
@@ -782,7 +793,7 @@ func _refresh_summary_panel() -> void:
 		var st_txt := ("⚠ %d Cheat" % ch) if ch > 0 else "✓ Fair"
 		_add_stats_table_cell(st_txt, rbg, c_warn if ch > 0 else c_fair, HORIZONTAL_ALIGNMENT_CENTER, true)
 
-	var orig_c = app.theme_loader.is_sandstone_hud()
+	var orig_c = views.theme_loader.is_sandstone_hud()
 	if cheats.is_empty():
 		_summary_cheats_rtl.text = "[color=%s][b]✓ Ehrenhaftes Gefecht — Es wurden keine Cheats eingesetzt![/b][/color]" % ("#0e5c22" if orig_c else "#66ee88")
 	else:
