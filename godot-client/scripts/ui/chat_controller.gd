@@ -82,7 +82,7 @@ func _build_discreet_chat_bar() -> void:
 
 	var lbl := Label.new()
 	lbl.text = "Chat:"
-	ui_theme_provider.bind_label(lbl, UiThemeProviderScript.ROLE_TEXT_ACCENT)
+	ui_theme_provider.bind_label(lbl, UiThemeProviderScript.ROLE_OVERLAY_HEADING)
 	h.add_child(lbl)
 
 	_chat_bar_input = LineEdit.new()
@@ -94,10 +94,10 @@ func _build_discreet_chat_bar() -> void:
 			var tid := int(t)
 			if TAUNT_TEXTS.has(tid):
 				_chat_preview_lbl.text = "Taunt #%d: „%s“" % [tid, str(TAUNT_TEXTS[tid])]
-				ui_theme_provider.bind_label(_chat_preview_lbl, UiThemeProviderScript.ROLE_TEXT_INFO)
+				ui_theme_provider.bind_label(_chat_preview_lbl, UiThemeProviderScript.ROLE_OVERLAY_INFO)
 				return
 		_chat_preview_lbl.text = "Tipp: 1–25 für Taunts"
-		ui_theme_provider.bind_label(_chat_preview_lbl, UiThemeProviderScript.ROLE_TEXT_MUTED)
+		ui_theme_provider.bind_label(_chat_preview_lbl, UiThemeProviderScript.ROLE_OVERLAY_MUTED)
 	)
 	_chat_bar_input.text_submitted.connect(func(txt: String) -> void:
 		app.cheat_dialog._submit_cheat_code(txt)
@@ -159,7 +159,7 @@ func _reset_chat_preview_label() -> void:
 	if _chat_preview_lbl == null:
 		return
 	_chat_preview_lbl.text = "Tipp: 1–25 für Taunts"
-	ui_theme_provider.bind_label(_chat_preview_lbl, UiThemeProviderScript.ROLE_TEXT_MUTED)
+	ui_theme_provider.bind_label(_chat_preview_lbl, UiThemeProviderScript.ROLE_OVERLAY_MUTED)
 
 
 func _build_chat_commands_popup() -> void:
