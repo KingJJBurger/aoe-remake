@@ -1,14 +1,25 @@
 extends RefCounted
 
+const GameSession := preload("res://scripts/ui/game_session.gd")
+const SceneViews := preload("res://scripts/ui/scene_views.gd")
+const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
+const UiPeers := preload("res://scripts/ui/ui_peers.gd")
+
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
-var app
+var session: GameSession
+var views: SceneViews
+var navigation: UiNavigation
+var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
-	get: return app.ui_theme_provider
+	get: return views.ui_theme_provider
 
 
-func _init(main: Node2D) -> void:
-	app = main
+func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	session = p_session
+	views = p_views
+	navigation = p_navigation
+	peers = p_peers
 
 
 var _cheat_panel: PanelContainer
@@ -26,7 +37,7 @@ const KNOWN_CHEATS := [
 ]
 
 func _build_cheat_panel() -> void:
-	_cheat_panel = app._make_modal_panel(410.0, 260.0)
+	_cheat_panel = navigation.make_modal_panel(410.0, 260.0)
 
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 16)
@@ -40,7 +51,7 @@ func _build_cheat_panel() -> void:
 	m.add_child(vbox)
 
 	var title := Label.new()
-	title.text = "Chat, Original-1997 & Moderne Cheats + Taunts" if app._is_touch_ui else "Chat, Original-1997 & Moderne Cheats + Taunts [Enter]"
+	title.text = "Chat, Original-1997 & Moderne Cheats + Taunts" if session.is_touch_ui else "Chat, Original-1997 & Moderne Cheats + Taunts [Enter]"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ui_theme_provider.bind_label(title, UiThemeProviderScript.ROLE_TEXT_HEADING)
 	vbox.add_child(title)
@@ -85,7 +96,7 @@ func _build_cheat_panel() -> void:
 		ui_theme_provider.bind_label(lbl, UiThemeProviderScript.ROLE_TEXT_SUBHEADING)
 		inner.add_child(lbl)
 		var g := GridContainer.new()
-		g.columns = 3 if app._is_touch_ui else 4
+		g.columns = 3 if session.is_touch_ui else 4
 		g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		g.add_theme_constant_override("h_separation", 6)
 		g.add_theme_constant_override("v_separation", 6)
@@ -96,7 +107,7 @@ func _build_cheat_panel() -> void:
 			var b := Button.new()
 			b.text = "%s\n%s" % [code, desc]
 			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			b.custom_minimum_size = Vector2(0, 44 if app._is_touch_ui else 38)
+			b.custom_minimum_size = Vector2(0, 44 if session.is_touch_ui else 38)
 			b.pressed.connect(func() -> void:
 				_submit_cheat_code(code)
 			)
@@ -154,7 +165,7 @@ func _build_cheat_panel() -> void:
 	])
 
 	var close := Button.new()
-	close.text = "Schließen" if app._is_touch_ui else "Schließen [Esc]"
+	close.text = "Schließen" if session.is_touch_ui else "Schließen [Esc]"
 	close.pressed.connect(func() -> void: _cheat_panel.visible = false)
 	vbox.add_child(close)
 
@@ -163,7 +174,7 @@ func _on_cheat_panel_pressed() -> void:
 	if _cheat_panel == null:
 		return
 	var opening := not _cheat_panel.visible
-	app._close_all_modals()
+	navigation.close_requested.emit()
 	_cheat_panel.visible = opening
 	if opening and _cheat_input != null:
 		_cheat_input.text = ""
@@ -179,21 +190,21 @@ func _submit_cheat_code(raw_code: String) -> void:
 	if trimmed.is_valid_int():
 		var tid := int(trimmed)
 		if tid >= 1 and tid <= 25:
-			app.bridge.issue_send_taunt(tid)
-			app.audio_mgr.play_taunt(tid)
+			session.bridge.issue_send_taunt(tid)
+			views.audio_mgr.play_taunt(tid)
 			if _cheat_status_lbl != null:
-				_cheat_status_lbl.text = "Taunt #%d: %s" % [tid, str(app.chat_ui.TAUNT_TEXTS.get(tid, ""))]
+				_cheat_status_lbl.text = "Taunt #%d: %s" % [tid, str(peers.chat_ui.TAUNT_TEXTS.get(tid, ""))]
 			return
 	var upper := trimmed.to_upper()
 	var is_cheat := KNOWN_CHEATS.has(upper) or upper.begins_with("KILL ")
 	if is_cheat:
-		app.bridge.issue_trigger_cheat(trimmed)
-		app.audio_mgr.play_sfx("CheatActivated")
+		session.bridge.issue_trigger_cheat(trimmed)
+		views.audio_mgr.play_sfx("CheatActivated")
 		if _cheat_status_lbl != null:
 			_cheat_status_lbl.text = "Befehl ausgeführt."
 	else:
-		app.bridge.issue_chat_message(trimmed)
-		app.chat_ui._chat_last_msg_ms = Time.get_ticks_msec()
+		session.bridge.issue_chat_message(trimmed)
+		peers.chat_ui._chat_last_msg_ms = Time.get_ticks_msec()
 		if _cheat_status_lbl != null:
 			_cheat_status_lbl.text = "Nachricht gesendet."
 
