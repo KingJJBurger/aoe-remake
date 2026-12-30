@@ -1882,3 +1882,7 @@ var _res_val_labels: Dictionary:
 	get: return ui.hud.res_val_labels
 var light_hud_surface: bool:
 	get: return ui.hud.light_hud_surface
+var _sel_title_lbl: Label:
+	get: return ui.hud.sel_title_lbl
+var _sel_hp_lbl: Label:
+	get: return ui.hud.sel_hp_lbl
