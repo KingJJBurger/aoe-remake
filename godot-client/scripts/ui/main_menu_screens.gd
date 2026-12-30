@@ -1,10 +1,10 @@
 extends RefCounted
 
 const UiContext := preload("res://scripts/ui/ui_context.gd")
+const UiFormat := preload("res://scripts/ui/ui_format.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
-const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
 const StartScreenParallaxScript := preload("res://scripts/startscreen_parallax.gd")
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
@@ -14,17 +14,15 @@ var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
-var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation) -> void:
 	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
-	peers = p_peers
 
 
 var _intro_return_to_menu: bool = false
@@ -121,16 +119,16 @@ func _finish_intro_video() -> void:
 	if session.bridge != null and session.bridge.has_method("cancel_zip_extract"):
 		session.bridge.cancel_zip_extract()
 	DisplayServer.screen_set_keep_on(false)
-	if peers.assets_importer._assets_import_thread != null and peers.assets_importer._assets_import_thread.is_started():
-		peers.assets_importer._assets_import_cancel = true
-		peers.assets_importer._assets_import_thread.wait_to_finish()
-		peers.assets_importer._assets_import_thread = null
-	if peers.assets_importer._assets_stage_src != null:
-		peers.assets_importer._assets_stage_src.close()
-		peers.assets_importer._assets_stage_src = null
-	if peers.assets_importer._assets_stage_dst != null:
-		peers.assets_importer._assets_stage_dst.close()
-		peers.assets_importer._assets_stage_dst = null
+	if ui.dialogs.assets_import_thread != null and ui.dialogs.assets_import_thread.is_started():
+		ui.dialogs.assets_import_cancel = true
+		ui.dialogs.assets_import_thread.wait_to_finish()
+		ui.dialogs.assets_import_thread = null
+	if ui.dialogs.assets_stage_src != null:
+		ui.dialogs.assets_stage_src.close()
+		ui.dialogs.assets_stage_src = null
+	if ui.dialogs.assets_stage_dst != null:
+		ui.dialogs.assets_stage_dst.close()
+		ui.dialogs.assets_stage_dst = null
 	if _intro_video != null and _intro_video.is_playing():
 		_intro_video.stop()
 	views.audio_mgr.pause_music_temporarily(false)
@@ -227,7 +225,7 @@ func _build_loading_screen() -> void:
 	card.offset_top = -188.0
 	card.offset_bottom = -28.0
 	card.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	card.add_theme_stylebox_override("panel", peers.hud._make_card_style(Color(0.09, 0.07, 0.05, 0.90), Color(0.84, 0.68, 0.34, 1.0), 2, 10))
+	card.add_theme_stylebox_override("panel", UiFormat.make_card_style(Color(0.09, 0.07, 0.05, 0.90), Color(0.84, 0.68, 0.34, 1.0), 2, 10))
 	_loading_layer.add_child(card)
 
 	var m := MarginContainer.new()
@@ -256,8 +254,8 @@ func _build_loading_screen() -> void:
 	_loading_bar.max_value = 100.0
 	_loading_bar.value = 35.0
 	_loading_bar.custom_minimum_size = Vector2(0, 22)
-	var bar_bg = peers.hud._make_card_style(Color(0.16, 0.13, 0.09, 1.0), Color(0.65, 0.52, 0.26, 1.0), 1, 4)
-	var bar_fill = peers.hud._make_card_style(Color(0.84, 0.64, 0.22, 1.0), Color(1.0, 0.88, 0.48, 1.0), 1, 4)
+	var bar_bg = UiFormat.make_card_style(Color(0.16, 0.13, 0.09, 1.0), Color(0.65, 0.52, 0.26, 1.0), 1, 4)
+	var bar_fill = UiFormat.make_card_style(Color(0.84, 0.64, 0.22, 1.0), Color(1.0, 0.88, 0.48, 1.0), 1, 4)
 	_loading_bar.add_theme_stylebox_override("background", bar_bg)
 	_loading_bar.add_theme_stylebox_override("fill", bar_fill)
 	vbox.add_child(_loading_bar)
@@ -441,7 +439,7 @@ func _build_main_menu_screen() -> void:
 	_menu_sp_btn.pressed.connect(func() -> void:
 		views.audio_mgr.play_sfx("UiClick")
 		navigation.close_requested.emit()
-		peers.setup_dialog._setup_panel.visible = true
+		ui.dialogs.setup_panel.visible = true
 		navigation.backdrop_requested.emit()
 	)
 	_attach_cta_hover_anim(_menu_sp_btn)
@@ -456,8 +454,8 @@ func _build_main_menu_screen() -> void:
 		views.audio_mgr.play_sfx("UiClick")
 		navigation.close_requested.emit()
 		views.mp_panel.visible = true
-		peers.lobby_ui._refresh_mp_view_visibility()
-		if peers.lobby_ui._mp_connected and peers.lobby_ui._mp_local_user_id >= 0 and not peers.lobby_ui._mp_in_lobby:
+		ui.events.refresh_mp_view_visibility_requested.emit()
+		if ui.dialogs.mp_connected and ui.dialogs.mp_local_user_id >= 0 and not ui.dialogs.mp_in_lobby:
 			session.bridge.request_lobbies()
 		navigation.backdrop_requested.emit()
 	)
@@ -475,7 +473,7 @@ func _build_main_menu_screen() -> void:
 	_menu_load_btn.custom_minimum_size = Vector2(340, 50 if session.is_touch_ui else 48)
 	_menu_load_btn.pressed.connect(func() -> void:
 		views.audio_mgr.play_sfx("UiClick")
-		peers.saves._open_save_load_panel(false)
+		ui.events.open_save_load_panel_requested.emit(false)
 	)
 	util_row.add_child(_menu_load_btn)
 
@@ -485,7 +483,7 @@ func _build_main_menu_screen() -> void:
 	_menu_replay_btn.custom_minimum_size = Vector2(340, 50 if session.is_touch_ui else 48)
 	_menu_replay_btn.pressed.connect(func() -> void:
 		views.audio_mgr.play_sfx("UiClick")
-		peers.results._start_latest_replay()
+		ui.events.start_latest_replay_requested.emit()
 	)
 	util_row.add_child(_menu_replay_btn)
 
@@ -506,11 +504,11 @@ func _build_main_menu_screen() -> void:
 	_menu_layer.add_child(corner)
 
 	_menu_theme_btn = Button.new()
-	_menu_theme_btn.text = peers.hud._compact_theme_btn_label()
+	_menu_theme_btn.text = ui.layout.compact_theme_btn_label()
 	_menu_theme_btn.tooltip_text = "Grafik-Theme wechseln"
 	_menu_theme_btn.pressed.connect(func() -> void:
 		views.audio_mgr.play_sfx("UiClick")
-		peers.hud._on_theme_pressed()
+		ui.events.theme_toggle_requested.emit()
 	)
 	corner.add_child(_menu_theme_btn)
 
@@ -519,7 +517,7 @@ func _build_main_menu_screen() -> void:
 	hist_btn.tooltip_text = "Statistiken & Spielverlauf"
 	hist_btn.pressed.connect(func() -> void:
 		views.audio_mgr.play_sfx("UiClick")
-		peers.history._open_history_panel()
+		ui.events.open_history_panel_requested.emit()
 	)
 	corner.add_child(hist_btn)
 
@@ -539,7 +537,7 @@ func _build_main_menu_screen() -> void:
 	opt_btn.pressed.connect(func() -> void:
 		views.audio_mgr.play_sfx("UiClick")
 		navigation.close_requested.emit()
-		peers.settings._on_settings_pressed()
+		ui.events.open_settings_requested.emit()
 	)
 	corner.add_child(opt_btn)
 
@@ -583,7 +581,7 @@ func _build_main_menu_screen() -> void:
 	_menu_assets_import_btn.visible = not views.theme_loader.has_original_assets
 	_menu_assets_import_btn.pressed.connect(func() -> void:
 		views.audio_mgr.play_sfx("UiClick")
-		peers.assets_importer._open_assets_import_panel()
+		ui.events.open_assets_import_panel_requested.emit()
 	)
 	bot_left.add_child(_menu_assets_import_btn)
 
@@ -593,9 +591,9 @@ func _build_main_menu_screen() -> void:
 	_menu_update_btn.pressed.connect(func() -> void:
 		views.audio_mgr.play_sfx("UiClick")
 		navigation.close_requested.emit()
-		peers.settings._on_settings_pressed()
-		if peers.settings._settings_tabs != null and peers.settings._settings_tabs.get_tab_count() >= 3:
-			peers.settings._settings_tabs.current_tab = 2
+		ui.events.open_settings_requested.emit()
+		if ui.preferences.settings_tabs != null and ui.preferences.settings_tabs.get_tab_count() >= 3:
+			ui.preferences.settings_tabs.current_tab = 2
 	)
 	bot_left.add_child(_menu_update_btn)
 
@@ -605,8 +603,8 @@ func _build_main_menu_screen() -> void:
 func _refresh_menu_backdrops() -> void:
 	if _loading_bg != null:
 		_loading_bg.texture = views.theme_loader.get_menu_backdrop("loading")
-	if peers.results._summary_bg != null:
-		peers.results._summary_bg.texture = views.theme_loader.get_menu_backdrop("summary")
+	if ui.dialogs.summary_bg != null:
+		ui.dialogs.summary_bg.texture = views.theme_loader.get_menu_backdrop("summary")
 	# Always use the modern Parallax Startscreen (1997 flat startscreen removed per user preference!)
 	if _menu_parallax != null:
 		_menu_parallax.visible = true
@@ -672,8 +670,8 @@ func _refresh_menu_backdrops() -> void:
 				ub.add_theme_color_override("font_pressed_color", Color(1.0, 0.94, 0.78))
 	if _loading_bg != null:
 		_loading_bg.texture = views.theme_loader.get_menu_backdrop("loading")
-	if peers.results._summary_bg != null:
-		peers.results._summary_bg.texture = views.theme_loader.get_menu_backdrop("summary")
+	if ui.dialogs.summary_bg != null:
+		ui.dialogs.summary_bg.texture = views.theme_loader.get_menu_backdrop("summary")
 
 
 # ---------------------------------------------------------------------------
