@@ -500,7 +500,7 @@ func _update_mouse_confinement() -> void:
 		and _app_screen == AppScreen.IN_GAME
 		and not _paused
 		and not _any_modal_open()
-		and not chat_ui._is_chat_bar_open()
+		and not ui.hud.is_chat_bar_open()
 	)
 	var desired := Input.MOUSE_MODE_CONFINED if should_confine else Input.MOUSE_MODE_VISIBLE
 	if Input.mouse_mode != desired:
@@ -655,7 +655,7 @@ func _step_interval_secs() -> float:
 
 func _process(delta: float) -> void:
 	# Lock map camera zoom/pan/WASD whenever we are not actively playing or any modal/chat bar is open!
-	camera.input_locked = (_app_screen != AppScreen.IN_GAME) or _any_modal_open() or chat_ui._is_chat_bar_open() or _paused or not _window_focused
+	camera.input_locked = (_app_screen != AppScreen.IN_GAME) or _any_modal_open() or ui.hud.is_chat_bar_open() or _paused or not _window_focused
 	_update_mouse_confinement()
 
 	if _app_screen == AppScreen.LOADING:
@@ -702,7 +702,7 @@ func _process(delta: float) -> void:
 			diplomacy._refresh_diplomacy_panel()
 
 	# Auto-hide chat overlay after 8 seconds of inactivity (when chat bar is closed)
-	if ui.hud.chat_feed_panel != null and ui.hud.chat_feed_panel.visible and not chat_ui._is_chat_bar_open():
+	if ui.hud.chat_feed_panel != null and ui.hud.chat_feed_panel.visible and not ui.hud.is_chat_bar_open():
 		if ui.hud.chat_last_msg_ms > 0 and Time.get_ticks_msec() - ui.hud.chat_last_msg_ms > 8000:
 			ui.hud.chat_feed_panel.visible = false
 
