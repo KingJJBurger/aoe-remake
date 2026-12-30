@@ -685,3 +685,8 @@ func _apply_startscreen_zoom(z: float) -> void:
 		var bh := roundf(44.0 * z)
 		ui.dialogs.menu_bot_left.offset_top = -(12.0 + bh)
 		ui.dialogs.menu_bot_left.offset_bottom = -12.0
+
+
+# Read-only access for the scene smoke tests.
+var _menu_badge_lbl: Label:
+	get: return ui.dialogs.menu_badge_lbl
