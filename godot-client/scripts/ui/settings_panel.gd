@@ -5,7 +5,6 @@ const PreferenceState := preload("res://scripts/ui/preference_state.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
-const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
 const ClassicSliderScript := preload("res://scripts/classic_slider.gd")
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
@@ -15,17 +14,15 @@ var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
-var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation) -> void:
 	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
-	peers = p_peers
 
 
 var _settings_replay_box: HBoxContainer
@@ -214,7 +211,7 @@ func _build_settings_panel() -> void:
 		var list = views.theme_loader.available_themes()
 		if idx >= 0 and idx < list.size():
 			views.theme_loader.set_theme(list[idx])
-			peers.theme_ui._sync_theme_everywhere()
+			ui.events.sync_theme_everywhere_requested.emit()
 			_save_encrypted_settings()
 			views.audio_mgr.play_sfx("UiClick")
 	)
@@ -230,7 +227,7 @@ func _build_settings_panel() -> void:
 	_settings_hud_opt.add_item("Modern Dunkel")
 	_settings_hud_opt.item_selected.connect(func(idx: int) -> void:
 		views.theme_loader.hud_style = "auto" if idx == 0 else ("original_1997" if idx == 1 else "modern_dark")
-		peers.theme_ui._sync_theme_everywhere()
+		ui.events.sync_theme_everywhere_requested.emit()
 		_save_encrypted_settings()
 	)
 	gfx_grid.add_child(_settings_hud_opt)
@@ -296,8 +293,8 @@ func _build_settings_panel() -> void:
 	)
 	gfx_v.add_child(_settings_chunk_budget_slider)
 
-	_settings_debug_btn = UiThemeManagerScript.create_toggle_button("Performance- & Debug-Insights", peers.hud._debug_overlay_visible, func(on: bool) -> void:
-		peers.hud._set_debug_overlay(on)
+	_settings_debug_btn = UiThemeManagerScript.create_toggle_button("Performance- & Debug-Insights", ui.hud.debug_overlay_visible, func(on: bool) -> void:
+		ui.events.set_debug_overlay_requested.emit(on)
 		_save_encrypted_settings()
 	)
 	gfx_v.add_child(_settings_debug_btn)
@@ -313,16 +310,16 @@ func _build_settings_panel() -> void:
 	_settings_hud_zoom_slider.label_prefix = "HUD- & Cursor-Zoom"
 	_settings_hud_zoom_slider.value_formatter = func(v: float) -> String:
 		var pct := int(round((v / HUD_ZOOM_BASE) * 100.0))
-		var ds = peers.theme_ui._display_scale_factor()
+		var ds = ui.layout.display_scale_factor()
 		if ds > 1.05:
 			return "%d%% (Auto ×%.2f)" % [pct, ds]
 		return "%d%%" % pct
 	_settings_hud_zoom_slider.set_value_no_signal(session.hud_zoom)
 	_settings_hud_zoom_slider.drag_ended.connect(func(v: float) -> void:
 		session.hud_zoom = clampf(v, HUD_ZOOM_MIN, HUD_ZOOM_MAX)
-		peers.theme_ui._apply_unified_ui_theme()
-		peers.hud._apply_hud_zoom()
-		peers.action_panel._rebuild_action_panel(true)
+		ui.events.apply_unified_ui_theme_requested.emit()
+		ui.events.apply_hud_zoom_requested.emit()
+		ui.events.rebuild_action_panel_requested.emit(true)
 		_save_encrypted_settings()
 	)
 	hud_v.add_child(_settings_hud_zoom_slider)
@@ -332,7 +329,7 @@ func _build_settings_panel() -> void:
 		_colorblind_mode,
 		func(on: bool) -> void:
 			_colorblind_mode = on
-			peers.theme_ui._sync_theme_everywhere()
+			ui.events.sync_theme_everywhere_requested.emit()
 			_save_encrypted_settings(),
 		"Ersetzt Rot/Grün-Markierungen (z.B. fehlende Rohstoffe, HP-Balken, Baugeist) durch kontrastreiches Blau/Orange"
 	)
@@ -357,7 +354,7 @@ func _build_settings_panel() -> void:
 	var byoa_btn := Button.new()
 	byoa_btn.text = "Import"
 	byoa_btn.tooltip_text = "Original 1997 Asset-Pack (.zip) importieren"
-	byoa_btn.pressed.connect(func() -> void: peers.assets_importer._open_assets_import_panel())
+	byoa_btn.pressed.connect(func() -> void: ui.events.open_assets_import_panel_requested.emit())
 	byoa_row.add_child(byoa_btn)
 
 	# --- TAB 3: Steuerung & Kamera ---
@@ -446,7 +443,7 @@ func _build_settings_panel() -> void:
 	_settings_sfx_opt.item_selected.connect(func(idx: int) -> void:
 		if idx >= 0 and idx < GameSession.SFX_MODES.size():
 			views.audio_mgr.set_sfx_theme(str(GameSession.SFX_MODES[idx]["key"]))
-			peers.theme_ui._sync_theme_everywhere()
+			ui.events.sync_theme_everywhere_requested.emit()
 			_save_encrypted_settings()
 	)
 	aud_grid.add_child(_settings_sfx_opt)
@@ -461,7 +458,7 @@ func _build_settings_panel() -> void:
 	_settings_music_opt.item_selected.connect(func(idx: int) -> void:
 		if idx >= 0 and idx < GameSession.MUSIC_MODES.size():
 			views.audio_mgr.set_music_theme(str(GameSession.MUSIC_MODES[idx]["key"]))
-			peers.theme_ui._sync_theme_everywhere()
+			ui.events.sync_theme_everywhere_requested.emit()
 			_save_encrypted_settings()
 	)
 	aud_grid.add_child(_settings_music_opt)
@@ -474,7 +471,7 @@ func _build_settings_panel() -> void:
 		s["original_1997"] = on
 		views.audio_mgr.set_music_theme("playlist")
 		views.audio_mgr.set_playlist_sources(s, views.audio_mgr.music_shuffle)
-		peers.theme_ui._sync_theme_everywhere()
+		ui.events.sync_theme_everywhere_requested.emit()
 		_save_encrypted_settings()
 	)
 	_settings_pl_1997_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -484,7 +481,7 @@ func _build_settings_panel() -> void:
 		s["pixel_classic"] = on
 		views.audio_mgr.set_music_theme("playlist")
 		views.audio_mgr.set_playlist_sources(s, views.audio_mgr.music_shuffle)
-		peers.theme_ui._sync_theme_everywhere()
+		ui.events.sync_theme_everywhere_requested.emit()
 		_save_encrypted_settings()
 	)
 	_settings_pl_pixel_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -494,14 +491,14 @@ func _build_settings_panel() -> void:
 		s["0ad_ancient"] = on
 		views.audio_mgr.set_music_theme("playlist")
 		views.audio_mgr.set_playlist_sources(s, views.audio_mgr.music_shuffle)
-		peers.theme_ui._sync_theme_everywhere()
+		ui.events.sync_theme_everywhere_requested.emit()
 		_save_encrypted_settings()
 	)
 	_settings_pl_0ad_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_settings_pl_row.add_child(_settings_pl_0ad_btn)
 	_settings_pl_shuffle_btn = UiThemeManagerScript.create_toggle_button("Zufall", views.audio_mgr.music_shuffle, func(on: bool) -> void:
 		views.audio_mgr.set_music_shuffle(on)
-		peers.theme_ui._sync_theme_everywhere()
+		ui.events.sync_theme_everywhere_requested.emit()
 		_save_encrypted_settings()
 	)
 	_settings_pl_shuffle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -520,19 +517,19 @@ func _build_settings_panel() -> void:
 	prev_b.text = "⏮"
 	prev_b.pressed.connect(func() -> void:
 		views.audio_mgr.prev_music_track()
-		peers.theme_ui._refresh_track_labels()
+		ui.events.refresh_track_labels_requested.emit()
 	)
 	trk_row.add_child(prev_b)
 	var play_b := Button.new()
 	play_b.text = "||" if views.audio_mgr.music_enabled else "▶"
-	play_b.pressed.connect(peers.theme_ui._on_music_pressed)
+	play_b.pressed.connect(ui.events.music_toggle_requested.emit)
 	_settings_play_btn = play_b
 	trk_row.add_child(play_b)
 	var next_b := Button.new()
 	next_b.text = "⏭ Weiter"
 	next_b.pressed.connect(func() -> void:
 		views.audio_mgr.next_music_track()
-		peers.theme_ui._refresh_track_labels()
+		ui.events.refresh_track_labels_requested.emit()
 	)
 	trk_row.add_child(next_b)
 
@@ -609,55 +606,55 @@ func _build_settings_panel() -> void:
 	upd_m.add_child(upd_v)
 
 	var ver_lbl := Label.new()
-	ver_lbl.text = "Installierte Version: v%s  (GitHub: %s)" % [session.app_version(), peers.updater.GITHUB_REPO]
+	ver_lbl.text = "Installierte Version: v%s  (GitHub: %s)" % [session.app_version(), ui.preferences.GITHUB_REPO]
 	upd_v.add_child(ver_lbl)
 
-	peers.updater._update_status_lbl = Label.new()
-	peers.updater._update_status_lbl.text = "Bereit zum Prüfen auf neue Releases auf GitHub."
-	peers.updater._update_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	upd_v.add_child(peers.updater._update_status_lbl)
+	ui.preferences.update_status_lbl = Label.new()
+	ui.preferences.update_status_lbl.text = "Bereit zum Prüfen auf neue Releases auf GitHub."
+	ui.preferences.update_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	upd_v.add_child(ui.preferences.update_status_lbl)
 
-	peers.updater._update_progress = ProgressBar.new()
-	peers.updater._update_progress.min_value = 0.0
-	peers.updater._update_progress.max_value = 100.0
-	peers.updater._update_progress.value = 0.0
-	peers.updater._update_progress.visible = false
-	peers.updater._update_progress.custom_minimum_size = Vector2(0, 18)
-	upd_v.add_child(peers.updater._update_progress)
+	ui.preferences.update_progress = ProgressBar.new()
+	ui.preferences.update_progress.min_value = 0.0
+	ui.preferences.update_progress.max_value = 100.0
+	ui.preferences.update_progress.value = 0.0
+	ui.preferences.update_progress.visible = false
+	ui.preferences.update_progress.custom_minimum_size = Vector2(0, 18)
+	upd_v.add_child(ui.preferences.update_progress)
 
-	peers.updater._update_notes_rtl = RichTextLabel.new()
-	peers.updater._update_notes_rtl.bbcode_enabled = true
-	peers.updater._update_notes_rtl.selection_enabled = true
-	peers.updater._update_notes_rtl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	peers.updater._update_notes_rtl.meta_clicked.connect(func(meta) -> void: OS.shell_open(str(meta)))
-	peers.updater._last_release_markdown = "Klicke auf **Nach Updates suchen**, um die neueste Version und Release-Notizen von GitHub abzurufen."
-	peers.updater._render_update_notes_markdown()
-	upd_v.add_child(peers.updater._update_notes_rtl)
+	ui.preferences.update_notes_rtl = RichTextLabel.new()
+	ui.preferences.update_notes_rtl.bbcode_enabled = true
+	ui.preferences.update_notes_rtl.selection_enabled = true
+	ui.preferences.update_notes_rtl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ui.preferences.update_notes_rtl.meta_clicked.connect(func(meta) -> void: OS.shell_open(str(meta)))
+	ui.preferences.last_release_markdown = "Klicke auf **Nach Updates suchen**, um die neueste Version und Release-Notizen von GitHub abzurufen."
+	ui.events.render_update_notes_markdown_requested.emit()
+	upd_v.add_child(ui.preferences.update_notes_rtl)
 
 	var upd_row := HBoxContainer.new()
 	upd_row.add_theme_constant_override("separation", 8)
 	upd_v.add_child(upd_row)
 
-	peers.updater._update_check_btn = Button.new()
-	peers.updater._update_check_btn.text = "Nach Updates suchen"
-	peers.updater._update_check_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	peers.updater._update_check_btn.pressed.connect(func() -> void: peers.updater._check_for_github_updates(false))
-	upd_row.add_child(peers.updater._update_check_btn)
+	ui.preferences.update_check_btn = Button.new()
+	ui.preferences.update_check_btn.text = "Nach Updates suchen"
+	ui.preferences.update_check_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui.preferences.update_check_btn.pressed.connect(func() -> void: ui.events.check_for_github_updates_requested.emit(false))
+	upd_row.add_child(ui.preferences.update_check_btn)
 
-	peers.updater._update_dl_btn = Button.new()
-	peers.updater._update_dl_btn.text = "⬇ Update herunterladen"
-	peers.updater._update_dl_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	peers.updater._update_dl_btn.visible = false
-	peers.updater._update_dl_btn.pressed.connect(func() -> void: peers.updater._start_github_update_download())
-	upd_row.add_child(peers.updater._update_dl_btn)
+	ui.preferences.update_dl_btn = Button.new()
+	ui.preferences.update_dl_btn.text = "⬇ Update herunterladen"
+	ui.preferences.update_dl_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui.preferences.update_dl_btn.visible = false
+	ui.preferences.update_dl_btn.pressed.connect(func() -> void: ui.events.start_github_update_download_requested.emit())
+	upd_row.add_child(ui.preferences.update_dl_btn)
 
-	peers.updater._update_open_btn = Button.new()
-	peers.updater._update_open_btn.text = "GitHub öffnen"
-	peers.updater._update_open_btn.pressed.connect(func() -> void:
-		var u = peers.updater._latest_release_url if not peers.updater._latest_release_url.is_empty() else ("https://github.com/%s/releases" % peers.updater.GITHUB_REPO)
+	ui.preferences.update_open_btn = Button.new()
+	ui.preferences.update_open_btn.text = "GitHub öffnen"
+	ui.preferences.update_open_btn.pressed.connect(func() -> void:
+		var u = ui.preferences.latest_release_url if not ui.preferences.latest_release_url.is_empty() else ("https://github.com/%s/releases" % ui.preferences.GITHUB_REPO)
 		OS.shell_open(u)
 	)
-	upd_row.add_child(peers.updater._update_open_btn)
+	upd_row.add_child(ui.preferences.update_open_btn)
 
 	# --- Clean, Uncluttered In-Game Actions Bar (NO Load, NO Hauptmenü, Resign with Confirmation!) ---
 	_settings_ingame_box = VBoxContainer.new()
@@ -671,14 +668,14 @@ func _build_settings_panel() -> void:
 	var sp_save_b := Button.new()
 	sp_save_b.text = "Speichern"
 	sp_save_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sp_save_b.pressed.connect(func() -> void: peers.saves._open_save_load_panel(true))
+	sp_save_b.pressed.connect(func() -> void: ui.events.open_save_load_panel_requested.emit(true))
 	_settings_sp_box.add_child(sp_save_b)
 	var sp_new_b := Button.new()
 	sp_new_b.text = "Neues Gefecht"
 	sp_new_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sp_new_b.pressed.connect(func() -> void:
 		navigation.close_requested.emit()
-		peers.setup_dialog._setup_panel.visible = true
+		ui.dialogs.setup_panel.visible = true
 		navigation.backdrop_requested.emit()
 	)
 	_settings_sp_box.add_child(sp_new_b)
@@ -700,7 +697,7 @@ func _build_settings_panel() -> void:
 		session.bridge.return_to_lobby()
 		navigation.screen_requested.emit(GameSession.AppScreen.MAIN_MENU)
 		views.mp_panel.visible = true
-		peers.lobby_ui._refresh_mp_view_visibility()
+		ui.events.refresh_mp_view_visibility_requested.emit()
 		navigation.backdrop_requested.emit()
 	)
 	_settings_mp_box.add_child(mp_lob_b)
@@ -715,10 +712,10 @@ func _build_settings_panel() -> void:
 	mp_leave_b.pressed.connect(func() -> void:
 		navigation.close_requested.emit()
 		session.bridge.leave_lobby()
-		peers.lobby_ui._mp_in_lobby = false
+		ui.dialogs.mp_in_lobby = false
 		navigation.screen_requested.emit(GameSession.AppScreen.MAIN_MENU)
 		views.mp_panel.visible = true
-		peers.lobby_ui._refresh_mp_view_visibility()
+		ui.events.refresh_mp_view_visibility_requested.emit()
 		navigation.backdrop_requested.emit()
 	)
 	_settings_mp_box.add_child(mp_leave_b)
@@ -740,22 +737,22 @@ func _build_settings_panel() -> void:
 		views.audio_mgr.play_sfx("UiClick")
 		navigation.close_requested.emit()
 		session.bridge.stop_replay_mode()
-		if peers.results._replay_bar_panel != null:
-			peers.results._replay_bar_panel.visible = false
+		if ui.dialogs.replay_bar_panel != null:
+			ui.dialogs.replay_bar_panel.visible = false
 		navigation.screen_requested.emit(GameSession.AppScreen.MAIN_MENU)
 	)
 	_settings_replay_box.add_child(rep_exit_b)
 	var pg_stats_b := Button.new()
 	pg_stats_b.text = "Statistik anzeigen"
 	pg_stats_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pg_stats_b.pressed.connect(func() -> void: peers.results._open_summary_panel())
+	pg_stats_b.pressed.connect(func() -> void: ui.events.open_summary_panel_requested.emit())
 	_settings_postgame_box.add_child(pg_stats_b)
 	var pg_new_b := Button.new()
 	pg_new_b.text = "Neues Gefecht"
 	pg_new_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pg_new_b.pressed.connect(func() -> void:
 		navigation.close_requested.emit()
-		peers.setup_dialog._setup_panel.visible = true
+		ui.dialogs.setup_panel.visible = true
 		navigation.backdrop_requested.emit()
 	)
 	_settings_postgame_box.add_child(pg_new_b)
@@ -786,11 +783,11 @@ func _build_settings_panel() -> void:
 	bottom_row.add_child(close)
 
 	_build_resign_confirm_panel()
-	peers.updater._setup_github_updater_nodes()
-	peers.theme_ui._sync_theme_everywhere()
+	ui.events.setup_github_updater_nodes_requested.emit()
+	ui.events.sync_theme_everywhere_requested.emit()
 	# Quietly check GitHub once after startup for available updates
 	if session.screenshot_path.is_empty():
-		peers.updater._check_for_github_updates(true)
+		ui.events.check_for_github_updates_requested.emit(true)
 
 
 func _build_resign_confirm_panel() -> void:
@@ -835,8 +832,8 @@ func _build_resign_confirm_panel() -> void:
 			if not _resign_confirm_is_mp:
 				session.bridge.step_local_sandbox()
 				session.fetch_snapshot()
-			peers.results._summary_shown_for_match = true
-			peers.results._open_summary_panel()
+			ui.dialogs.summary_shown_for_match = true
+			ui.events.open_summary_panel_requested.emit()
 		navigation.backdrop_requested.emit()
 	)
 	row.add_child(yes_btn)
@@ -880,7 +877,7 @@ func _on_settings_pressed() -> void:
 			_settings_postgame_box.visible = ended
 		if _settings_replay_box != null:
 			_settings_replay_box.visible = in_replay
-	peers.theme_ui._refresh_track_labels()
+	ui.events.refresh_track_labels_requested.emit()
 	_settings_panel.visible = opening
 	navigation.backdrop_requested.emit()
 
@@ -922,7 +919,7 @@ func _load_encrypted_settings() -> void:
 	if parsed.has("sfx_vol"):
 		views.audio_mgr.set_sfx_volume_linear(float(parsed["sfx_vol"]))
 	if parsed.has("debug_overlay"):
-		peers.hud._debug_overlay_visible = bool(parsed["debug_overlay"])
+		ui.hud.debug_overlay_visible = bool(parsed["debug_overlay"])
 	if parsed.has("colorblind_mode"):
 		_colorblind_mode = bool(parsed["colorblind_mode"])
 	if parsed.has("hud_zoom"):
@@ -966,7 +963,7 @@ func _save_encrypted_settings() -> void:
 		"hud_style": views.theme_loader.hud_style,
 		"music_vol": views.audio_mgr.music_volume_linear,
 		"sfx_vol": views.audio_mgr.sfx_volume_linear,
-		"debug_overlay": peers.hud._debug_overlay_visible,
+		"debug_overlay": ui.hud.debug_overlay_visible,
 		"colorblind_mode": _colorblind_mode,
 		"hud_zoom": session.hud_zoom,
 		"edge_scroll_speed": views.camera.edge_scroll_speed if views.camera != null else 720.0,
