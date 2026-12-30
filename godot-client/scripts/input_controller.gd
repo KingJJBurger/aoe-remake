@@ -204,7 +204,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_command_mode = ""
 				return
 			if not app.renderer.selected_unit_ids.is_empty() or app.renderer.selected_building_id >= 0:
-				app.renderer.selected_unit_ids = []
+				app.renderer.selected_unit_ids.clear()
 				app.renderer.selected_building_id = -1
 				_delete_confirm_until_ms = 0
 				app.action_panel._rebuild_action_panel(true)
@@ -291,7 +291,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				elif saved_bldg >= 0:
 					for b in app._latest_snapshot.get("buildings", []):
 						if int(b["id"]) == saved_bldg:
-							app.renderer.selected_unit_ids = []
+							app.renderer.selected_unit_ids.clear()
 							app.renderer.selected_building_id = saved_bldg
 							app.action_panel._rebuild_action_panel(true)
 							var now_ms := Time.get_ticks_msec()
@@ -325,7 +325,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			var del_ids: Array[int] = []
 			if not app.renderer.selected_unit_ids.is_empty():
 				del_ids = app.renderer.selected_unit_ids.duplicate()
-				app.renderer.selected_unit_ids = []
+				app.renderer.selected_unit_ids.clear()
 			elif app.renderer.selected_building_id >= 0:
 				del_ids = [app.renderer.selected_building_id]
 				app.renderer.selected_building_id = -1
@@ -767,7 +767,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 					app.renderer.add_command_marker(bpos, Color(0.95, 0.85, 0.30))
 					app.audio_mgr.play_sfx("BuildHammer")
 					return
-				app.renderer.selected_unit_ids = []
+				app.renderer.selected_unit_ids.clear()
 				app.renderer.selected_building_id = b_id
 				_delete_confirm_until_ms = 0
 				app.audio_mgr.play_building_select(b_kind)
@@ -851,7 +851,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 			var ay := float(a.get("pos_y_milli", int(a["tile"]["y"]) * 1000 + 500)) / 1000.0
 			var apos = app.renderer.tile_to_iso_elevated(ax, ay)
 			if apos.distance_to(world_pos) <= unit_r:
-				app.renderer.selected_unit_ids = [int(a["id"])]
+				app.renderer.selected_unit_ids.assign([int(a["id"])])
 				app.renderer.selected_building_id = -1
 				_delete_confirm_until_ms = 0
 				app.audio_mgr.play_unit_select("Artifact")
@@ -859,7 +859,7 @@ func _handle_touch_tap(world_pos: Vector2, screen_pos: Vector2) -> void:
 				return
 
 	if not hit_building.is_empty() and int(hit_building["owner"]) == local_pid:
-		app.renderer.selected_unit_ids = []
+		app.renderer.selected_unit_ids.clear()
 		app.renderer.selected_building_id = int(hit_building["id"])
 		_delete_confirm_until_ms = 0
 		app.audio_mgr.play_building_select(str(hit_building["kind"]))
@@ -890,7 +890,7 @@ func _is_double_tap_same_unit(now_ms: int, screen_pos: Vector2, kind_name: Strin
 
 
 func _select_single_own_unit(u_id: int, kind_name: String, now_ms: int, screen_pos: Vector2) -> void:
-	app.renderer.selected_unit_ids = [u_id]
+	app.renderer.selected_unit_ids.assign([u_id])
 	app.renderer.selected_building_id = -1
 	_delete_confirm_until_ms = 0
 	_last_tap_ms = now_ms
@@ -931,7 +931,7 @@ func _select_next_idle_villager() -> void:
 	_idle_cycle_idx = _idle_cycle_idx % idles.size()
 	var pick := idles[_idle_cycle_idx]
 	_idle_cycle_idx += 1
-	app.renderer.selected_unit_ids = [int(pick["id"])]
+	app.renderer.selected_unit_ids.assign([int(pick["id"])])
 	app.renderer.selected_building_id = -1
 	app.camera.position = app.renderer.tile_to_iso_elevated(float(pick["pos_x_milli"]) / 1000.0, float(pick["pos_y_milli"]) / 1000.0)
 	app.audio_mgr.play_unit_select("Villager")
@@ -986,13 +986,13 @@ func _select_in_rect(rect: Rect2, touch_mode: bool = false) -> void:
 			var b_off := (fp - 1.0) * 0.5
 			var center = app.renderer.tile_to_iso_elevated(float(t["x"]) + b_off, float(t["y"]) + b_off)
 			if center.distance_to(rect.position) <= maxf(fp * 24.0, unit_r):
-				app.renderer.selected_unit_ids = []
+				app.renderer.selected_unit_ids.clear()
 				app.renderer.selected_building_id = int(b["id"])
 				_delete_confirm_until_ms = 0
 				app.audio_mgr.play_building_select(str(b["kind"]))
 				return
 
-	app.renderer.selected_unit_ids = []
+	app.renderer.selected_unit_ids.clear()
 	app.renderer.selected_building_id = -1
 	_delete_confirm_until_ms = 0
 
@@ -1262,7 +1262,7 @@ func _trigger_delete_selected_with_confirm() -> void:
 	var del_ids: Array[int] = []
 	if not app.renderer.selected_unit_ids.is_empty():
 		del_ids = app.renderer.selected_unit_ids.duplicate()
-		app.renderer.selected_unit_ids = []
+		app.renderer.selected_unit_ids.clear()
 	elif app.renderer.selected_building_id >= 0:
 		del_ids = [app.renderer.selected_building_id]
 		app.renderer.selected_building_id = -1
