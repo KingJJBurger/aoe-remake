@@ -9,6 +9,7 @@ extends Node2D
 ## - Control Groups (Ctrl+1..9), Attack-Move (A), Patrol (P), Unit Stances, Delete (Del), Pause (ESC)
 
 const GameSession := preload("res://scripts/ui/game_session.gd")
+const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const AssetsImporterPanelScript := preload("res://scripts/ui/assets_importer_panel.gd")
 const PasswordPanelScript := preload("res://scripts/ui/password_panel.gd")
 const SaveLoadPanelScript := preload("res://scripts/ui/save_load_panel.gd")
@@ -32,6 +33,7 @@ const OfflineProfileScript := preload("res://scripts/ui/offline_profile.gd")
 const ChatControllerScript := preload("res://scripts/ui/chat_controller.gd")
 
 var session := GameSession.new()
+var views := SceneViews.new()
 var assets_importer := AssetsImporterPanelScript.new(self)
 var password_dialog := PasswordPanelScript.new(self)
 var saves := SaveLoadPanelScript.new(self)
@@ -198,6 +200,7 @@ const CREDS_ENC_PATH = GameSession.CREDS_ENC_PATH
 const SAVES_DIR = GameSession.SAVES_DIR
 const APP_VERSION = GameSession.APP_VERSION
 func _ready() -> void:
+	views.bind(canvas_layer, camera, renderer, audio_mgr, theme_loader, ui_theme_provider)
 	session.bridge = bridge
 	setup_dialog.start_skirmish_requested.connect(_on_skirmish_requested)
 	assets_importer.assets_imported.connect(_on_assets_imported)
