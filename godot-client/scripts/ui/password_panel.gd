@@ -1,11 +1,13 @@
 extends RefCounted
 
+const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
 
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
+var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
@@ -13,17 +15,24 @@ var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation) -> void:
+	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
 
 
-var _pwd_panel: PanelContainer
+var _pwd_panel: PanelContainer:
+	get: return ui.dialogs.pwd_panel
+	set(value): ui.dialogs.pwd_panel = value
 var _pwd_cur_input: LineEdit
 var _pwd_new_input: LineEdit
-var _pwd_status_lbl: Label
-var _pwd_forced: bool = false
+var _pwd_status_lbl: Label:
+	get: return ui.dialogs.pwd_status_lbl
+	set(value): ui.dialogs.pwd_status_lbl = value
+var _pwd_forced: bool:
+	get: return ui.dialogs.pwd_forced
+	set(value): ui.dialogs.pwd_forced = value
 func _build_password_panel() -> void:
 	_pwd_panel = navigation.make_modal_panel(230.0, 150.0)
 	var m := MarginContainer.new()

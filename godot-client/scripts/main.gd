@@ -43,7 +43,7 @@ var feedback := EventFeedback.new(session, views)
 var ui := UiContext.new(session, views)
 var peers := UiPeers.new()
 var assets_importer := AssetsImporterPanelScript.new(ui, session, views, navigation, peers)
-var password_dialog := PasswordPanelScript.new(session, views, navigation)
+var password_dialog := PasswordPanelScript.new(ui, session, views, navigation)
 var saves := SaveLoadPanelScript.new(session, views, navigation, peers)
 var history := HistoryPanelScript.new(session, views, navigation, peers)
 var cheat_dialog := CheatPanelScript.new(session, views, navigation, peers)
@@ -413,7 +413,7 @@ func _ready() -> void:
 	_all_modals.append(views.mp_panel)
 	views.mp_panel.visibility_changed.connect(_sync_modal_backdrop)
 	canvas_layer.move_child(views.mp_panel, canvas_layer.get_child_count() - 1)
-	canvas_layer.move_child(password_dialog._pwd_panel, canvas_layer.get_child_count() - 1)
+	canvas_layer.move_child(ui.dialogs.pwd_panel, canvas_layer.get_child_count() - 1)
 	if ui.dialogs.assets_import_panel != null:
 		canvas_layer.move_child(ui.dialogs.assets_import_panel, canvas_layer.get_child_count() - 1)
 
@@ -563,7 +563,7 @@ func _close_all_modals() -> void:
 	if ui.dialogs.assets_import_panel != null and not assets_importer._assets_import_active and not assets_importer._assets_import_downloading:
 		ui.dialogs.assets_import_panel.visible = false
 	if settings._resign_confirm_panel != null: settings._resign_confirm_panel.visible = false
-	if password_dialog._pwd_panel != null and not password_dialog._pwd_forced: password_dialog._pwd_panel.visible = false
+	if ui.dialogs.pwd_panel != null and not ui.dialogs.pwd_forced: ui.dialogs.pwd_panel.visible = false
 	if views.mp_panel != null: views.mp_panel.visible = false
 	if mobile_hud._mobile_menu_panel != null: mobile_hud._mobile_menu_panel.visible = false
 	chat_ui._sync_chat_feed_layout()
