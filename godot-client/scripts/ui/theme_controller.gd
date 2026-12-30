@@ -4,7 +4,6 @@ const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
-const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
@@ -13,17 +12,15 @@ var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
-var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation) -> void:
 	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
-	peers = p_peers
 
 
 var _last_built_theme_zoom: float:
@@ -32,112 +29,112 @@ var _last_built_theme_zoom: float:
 
 
 func _sync_theme_everywhere() -> void:
-	ui_theme_provider.sync_from(views.theme_loader, peers.settings._colorblind_mode)
+	ui_theme_provider.sync_from(views.theme_loader, ui.preferences.colorblind_mode)
 	var lbl = views.theme_loader.theme_display_label()
-	views.theme_btn.text = peers.hud._compact_theme_btn_label()
-	if peers.mobile_hud._mobile_theme_btn != null:
-		peers.mobile_hud._mobile_theme_btn.text = lbl
-	if peers.menu_screens._menu_theme_btn != null:
-		peers.menu_screens._menu_theme_btn.text = peers.hud._compact_theme_btn_label()
-	if peers.menu_screens._menu_intro_btn != null:
-		peers.menu_screens._menu_intro_btn.visible = peers.menu_screens._has_intro_video()
-		peers.menu_screens._menu_intro_btn.text = "▶ Intro"
-	if peers.menu_screens._menu_badge_lbl != null:
+	views.theme_btn.text = ui.layout.compact_theme_btn_label()
+	if ui.hud.mobile_theme_btn != null:
+		ui.hud.mobile_theme_btn.text = lbl
+	if ui.dialogs.menu_theme_btn != null:
+		ui.dialogs.menu_theme_btn.text = ui.layout.compact_theme_btn_label()
+	if ui.dialogs.menu_intro_btn != null:
+		ui.dialogs.menu_intro_btn.visible = ui.layout.has_intro_video()
+		ui.dialogs.menu_intro_btn.text = "▶ Intro"
+	if ui.dialogs.menu_badge_lbl != null:
 		var src_hint := ""
 		if views.theme_loader.is_original():
 			src_hint = " [Extern]" if views.theme_loader.original_assets_is_external else ""
-		peers.menu_screens._menu_badge_lbl.text = "Paket: %s%s" % [lbl.replace("Theme: ", ""), src_hint]
-	if peers.settings._settings_byoa_lbl != null:
+		ui.dialogs.menu_badge_lbl.text = "Paket: %s%s" % [lbl.replace("Theme: ", ""), src_hint]
+	if ui.preferences.settings_byoa_lbl != null:
 		if views.theme_loader.has_original_assets:
-			peers.settings._settings_byoa_lbl.text = "Original-1997-Assets: %s" % views.theme_loader.original_assets_source_label()
-			ui_theme_provider.bind_label(peers.settings._settings_byoa_lbl, UiThemeProviderScript.ROLE_TEXT_SUCCESS)
+			ui.preferences.settings_byoa_lbl.text = "Original-1997-Assets: %s" % views.theme_loader.original_assets_source_label()
+			ui_theme_provider.bind_label(ui.preferences.settings_byoa_lbl, UiThemeProviderScript.ROLE_TEXT_SUCCESS)
 		else:
-			peers.settings._settings_byoa_lbl.text = "Original-1997-Assets nicht installiert — nutze '1997-Assets importieren'."
-			ui_theme_provider.bind_label(peers.settings._settings_byoa_lbl, UiThemeProviderScript.ROLE_TEXT_WARNING)
+			ui.preferences.settings_byoa_lbl.text = "Original-1997-Assets nicht installiert — nutze '1997-Assets importieren'."
+			ui_theme_provider.bind_label(ui.preferences.settings_byoa_lbl, UiThemeProviderScript.ROLE_TEXT_WARNING)
 	var themes = views.theme_loader.available_themes()
 	var idx = themes.find(views.theme_loader.active_theme)
-	if peers.settings._settings_theme_opt != null and idx >= 0:
-		peers.settings._settings_theme_opt.selected = idx
-	if peers.hud._theme_quick_gfx_opt != null and idx >= 0:
-		peers.hud._theme_quick_gfx_opt.selected = idx
-	if peers.hud._theme_quick_sfx_opt != null:
+	if ui.preferences.settings_theme_opt != null and idx >= 0:
+		ui.preferences.settings_theme_opt.selected = idx
+	if ui.hud.theme_quick_gfx_opt != null and idx >= 0:
+		ui.hud.theme_quick_gfx_opt.selected = idx
+	if ui.hud.theme_quick_sfx_opt != null:
 		var sidx := 0
 		for i in range(GameSession.SFX_MODES.size()):
 			if str(GameSession.SFX_MODES[i]["key"]) == views.audio_mgr.sfx_theme:
 				sidx = i
 				break
-		peers.hud._theme_quick_sfx_opt.selected = sidx
-	if peers.settings._settings_sfx_opt != null:
+		ui.hud.theme_quick_sfx_opt.selected = sidx
+	if ui.preferences.settings_sfx_opt != null:
 		var sidx2 := 0
 		for i in range(GameSession.SFX_MODES.size()):
 			if str(GameSession.SFX_MODES[i]["key"]) == views.audio_mgr.sfx_theme:
 				sidx2 = i
 				break
-		peers.settings._settings_sfx_opt.selected = sidx2
-	if peers.hud._theme_quick_music_opt != null:
+		ui.preferences.settings_sfx_opt.selected = sidx2
+	if ui.hud.theme_quick_music_opt != null:
 		var midx := 0
 		for i in range(GameSession.MUSIC_MODES.size()):
 			if str(GameSession.MUSIC_MODES[i]["key"]) == views.audio_mgr.music_theme:
 				midx = i
 				break
-		peers.hud._theme_quick_music_opt.selected = midx
-	if peers.settings._settings_music_opt != null:
+		ui.hud.theme_quick_music_opt.selected = midx
+	if ui.preferences.settings_music_opt != null:
 		var midx2 := 0
 		for i in range(GameSession.MUSIC_MODES.size()):
 			if str(GameSession.MUSIC_MODES[i]["key"]) == views.audio_mgr.music_theme:
 				midx2 = i
 				break
-		peers.settings._settings_music_opt.selected = midx2
-	if peers.settings._settings_pl_1997_btn != null:
-		UiThemeManagerScript.set_toggle_state(peers.settings._settings_pl_1997_btn, bool(views.audio_mgr.music_playlist_sources.get("original_1997", true)))
-	if peers.settings._settings_pl_pixel_btn != null:
-		UiThemeManagerScript.set_toggle_state(peers.settings._settings_pl_pixel_btn, bool(views.audio_mgr.music_playlist_sources.get("pixel_classic", true)))
-	if peers.settings._settings_pl_0ad_btn != null:
-		UiThemeManagerScript.set_toggle_state(peers.settings._settings_pl_0ad_btn, bool(views.audio_mgr.music_playlist_sources.get("0ad_ancient", true)))
-	if peers.settings._settings_pl_shuffle_btn != null:
-		UiThemeManagerScript.set_toggle_state(peers.settings._settings_pl_shuffle_btn, views.audio_mgr.music_shuffle)
-	if peers.settings._settings_colorblind_btn != null:
-		UiThemeManagerScript.set_toggle_state(peers.settings._settings_colorblind_btn, peers.settings._colorblind_mode)
+		ui.preferences.settings_music_opt.selected = midx2
+	if ui.preferences.settings_pl_1997_btn != null:
+		UiThemeManagerScript.set_toggle_state(ui.preferences.settings_pl_1997_btn, bool(views.audio_mgr.music_playlist_sources.get("original_1997", true)))
+	if ui.preferences.settings_pl_pixel_btn != null:
+		UiThemeManagerScript.set_toggle_state(ui.preferences.settings_pl_pixel_btn, bool(views.audio_mgr.music_playlist_sources.get("pixel_classic", true)))
+	if ui.preferences.settings_pl_0ad_btn != null:
+		UiThemeManagerScript.set_toggle_state(ui.preferences.settings_pl_0ad_btn, bool(views.audio_mgr.music_playlist_sources.get("0ad_ancient", true)))
+	if ui.preferences.settings_pl_shuffle_btn != null:
+		UiThemeManagerScript.set_toggle_state(ui.preferences.settings_pl_shuffle_btn, views.audio_mgr.music_shuffle)
+	if ui.preferences.settings_colorblind_btn != null:
+		UiThemeManagerScript.set_toggle_state(ui.preferences.settings_colorblind_btn, ui.preferences.colorblind_mode)
 	var hud_idx := 0 if views.theme_loader.hud_style == "auto" else (1 if views.theme_loader.hud_style == "original_1997" else 2)
-	if peers.hud._theme_quick_hud_opt != null:
-		peers.hud._theme_quick_hud_opt.selected = hud_idx
-	if peers.settings._settings_hud_opt != null:
-		peers.settings._settings_hud_opt.selected = hud_idx
+	if ui.hud.theme_quick_hud_opt != null:
+		ui.hud.theme_quick_hud_opt.selected = hud_idx
+	if ui.preferences.settings_hud_opt != null:
+		ui.preferences.settings_hud_opt.selected = hud_idx
 	_refresh_track_labels()
 	if views.renderer != null:
-		views.renderer.colorblind_mode = peers.settings._colorblind_mode
+		views.renderer.colorblind_mode = ui.preferences.colorblind_mode
 		views.renderer.invalidate_chunks()
 	if views.minimap != null:
 		views.minimap.is_original_theme = views.theme_loader.is_sandstone_hud()
 		views.minimap.queue_redraw()
-	peers.hud._apply_hud_theme_styling()
+	ui.events.apply_hud_theme_styling_requested.emit()
 	_apply_unified_ui_theme()
-	peers.hud._apply_hud_zoom()
-	if is_instance_valid(peers.setup_dialog._scenario_editor):
-		peers.setup_dialog._scenario_editor.set_ui_theme(views.theme_loader.is_sandstone_hud())
-	peers.controls._apply_custom_cursors()
-	peers.action_panel._rebuild_action_panel(true)
-	peers.menu_screens._refresh_menu_backdrops()
+	ui.events.apply_hud_zoom_requested.emit()
+	if is_instance_valid(ui.dialogs.scenario_editor):
+		ui.dialogs.scenario_editor.set_ui_theme(views.theme_loader.is_sandstone_hud())
+	ui.events.apply_custom_cursors_requested.emit()
+	ui.events.rebuild_action_panel_requested.emit(true)
+	ui.events.refresh_menu_backdrops_requested.emit()
 	_sync_music_play_icons()
-	if peers.tech_tree._tech_panel != null and peers.tech_tree._tech_panel.visible:
-		peers.tech_tree._refresh_tech_tree_panel()
-	if peers.results._summary_panel != null and peers.results._summary_panel.visible:
-		peers.results._refresh_summary_panel()
+	if ui.dialogs.tech_panel != null and ui.dialogs.tech_panel.visible:
+		ui.events.refresh_tech_tree_panel_requested.emit()
+	if ui.dialogs.summary_panel != null and ui.dialogs.summary_panel.visible:
+		ui.events.refresh_summary_panel_requested.emit()
 
 
 func _refresh_track_labels() -> void:
 	var tlabel = views.audio_mgr.current_track_label()
-	if peers.hud._theme_quick_track_lbl != null:
-		peers.hud._theme_quick_track_lbl.text = "♪ " + tlabel
-	if peers.settings._settings_track_lbl != null:
-		peers.settings._settings_track_lbl.text = "♪ " + tlabel
+	if ui.hud.theme_quick_track_lbl != null:
+		ui.hud.theme_quick_track_lbl.text = "♪ " + tlabel
+	if ui.preferences.settings_track_lbl != null:
+		ui.preferences.settings_track_lbl.text = "♪ " + tlabel
 
 
 func _on_music_pressed() -> void:
 	var on = views.audio_mgr.toggle_music()
 	_sync_music_play_icons()
-	if peers.mobile_hud._mobile_music_btn != null:
-		peers.mobile_hud._mobile_music_btn.text = "Musik: AN ||" if on else "Musik: AUS ▶"
+	if ui.hud.mobile_music_btn != null:
+		ui.hud.mobile_music_btn.text = "Musik: AN ||" if on else "Musik: AUS ▶"
 	_refresh_track_labels()
 
 
@@ -146,10 +143,10 @@ func _sync_music_play_icons() -> void:
 	if views.music_btn != null:
 		views.music_btn.text = "♪ || ▾" if on else "♪ ▶ ▾"
 		views.music_btn.tooltip_text = ("Linksklick: Musik pausieren" if on else "Linksklick: Musik fortsetzen") + "\nRechtsklick: Grafik-, Audio-, SFX- & HUD-Einstellungen"
-	if peers.hud._theme_quick_play_btn != null:
-		peers.hud._theme_quick_play_btn.text = "||" if on else "▶"
-	if peers.settings._settings_play_btn != null:
-		peers.settings._settings_play_btn.text = "||" if on else "▶"
+	if ui.hud.theme_quick_play_btn != null:
+		ui.hud.theme_quick_play_btn.text = "||" if on else "▶"
+	if ui.preferences.settings_play_btn != null:
+		ui.preferences.settings_play_btn.text = "||" if on else "▶"
 
 
 func _make_button_style(bg: Color, border: Color, border_w: int = 2, pad_x: int = 12, pad_y: int = 8) -> StyleBoxFlat:
@@ -166,7 +163,7 @@ func _make_button_style(bg: Color, border: Color, border_w: int = 2, pad_x: int 
 
 
 func _apply_unified_ui_theme() -> void:
-	ui_theme_provider.sync_from(views.theme_loader, peers.settings._colorblind_mode)
+	ui_theme_provider.sync_from(views.theme_loader, ui.preferences.colorblind_mode)
 	var orig := ui_theme_provider.is_light()
 	var eff_z := _effective_hud_zoom()
 	_last_built_theme_zoom = eff_z
@@ -180,16 +177,16 @@ func _apply_unified_ui_theme() -> void:
 		views.bottom_bar.theme = th
 	if views.top_bar != null:
 		views.top_bar.theme = th
-	if peers.hud._top_btn_bar != null:
-		peers.hud._top_btn_bar.theme = th
-	if peers.lobby_ui._mp_slots_frame != null:
-		peers.lobby_ui._mp_slots_frame.add_theme_stylebox_override("panel", inner_sb)
-	if peers.assets_importer._assets_import_prog_panel != null:
-		peers.assets_importer._assets_import_prog_panel.add_theme_stylebox_override("panel", inner_sb)
-	if peers.results._summary_chart != null and peers.results._summary_chart.has_method("set_light_theme"):
-		peers.results._summary_chart.set_light_theme(orig)
-	if peers.history._history_chart != null and peers.history._history_chart.has_method("set_light_theme"):
-		peers.history._history_chart.set_light_theme(orig)
+	if ui.hud.top_btn_bar != null:
+		ui.hud.top_btn_bar.theme = th
+	if ui.dialogs.mp_slots_frame != null:
+		ui.dialogs.mp_slots_frame.add_theme_stylebox_override("panel", inner_sb)
+	if ui.dialogs.assets_import_prog_panel != null:
+		ui.dialogs.assets_import_prog_panel.add_theme_stylebox_override("panel", inner_sb)
+	if ui.dialogs.summary_chart != null and ui.dialogs.summary_chart.has_method("set_light_theme"):
+		ui.dialogs.summary_chart.set_light_theme(orig)
+	if ui.dialogs.history_chart != null and ui.dialogs.history_chart.has_method("set_light_theme"):
+		ui.dialogs.history_chart.set_light_theme(orig)
 
 	var click_cb := func() -> void: views.audio_mgr.play_sfx("UiClick")
 	for modal in navigation.modals:
@@ -199,40 +196,40 @@ func _apply_unified_ui_theme() -> void:
 			modal.add_theme_stylebox_override("panel", panel_sb)
 			ui_theme_provider.apply_to_tree(modal)
 			UiThemeManagerScript.wire_button_click_sfx(modal, click_cb)
-	for extra_panel in [peers.settings._resign_confirm_panel, peers.hud._theme_quick_panel, peers.results._postgame_bar, peers.hud._pause_overlay_panel, peers.chat_ui._chat_cmds_panel]:
+	for extra_panel in [ui.preferences.resign_confirm_panel, ui.hud.theme_quick_panel, ui.dialogs.postgame_bar, ui.hud.pause_overlay_panel, ui.hud.chat_cmds_panel]:
 		if extra_panel != null:
 			UiThemeManagerScript.clear_stale_control_overrides(extra_panel)
 			extra_panel.theme = th
 			extra_panel.add_theme_stylebox_override("panel", panel_sb)
 			ui_theme_provider.apply_to_tree(extra_panel)
 			UiThemeManagerScript.wire_button_click_sfx(extra_panel, click_cb)
-	if peers.menu_screens._menu_corner_top_right != null:
-		UiThemeManagerScript.clear_stale_control_overrides(peers.menu_screens._menu_corner_top_right)
-		peers.menu_screens._menu_corner_top_right.theme = th
-		UiThemeManagerScript.wire_button_click_sfx(peers.menu_screens._menu_corner_top_right, click_cb)
-	if peers.menu_screens._menu_bot_left != null:
-		UiThemeManagerScript.clear_stale_control_overrides(peers.menu_screens._menu_bot_left)
-		peers.menu_screens._menu_bot_left.theme = th
-		UiThemeManagerScript.wire_button_click_sfx(peers.menu_screens._menu_bot_left, click_cb)
-	if peers.menu_screens._menu_layer != null:
-		peers.menu_screens._menu_layer.theme = th
-		UiThemeManagerScript.wire_button_click_sfx(peers.menu_screens._menu_layer, click_cb)
-	if peers.menu_screens._loading_layer != null:
-		peers.menu_screens._loading_layer.theme = th
+	if ui.dialogs.menu_corner_top_right != null:
+		UiThemeManagerScript.clear_stale_control_overrides(ui.dialogs.menu_corner_top_right)
+		ui.dialogs.menu_corner_top_right.theme = th
+		UiThemeManagerScript.wire_button_click_sfx(ui.dialogs.menu_corner_top_right, click_cb)
+	if ui.dialogs.menu_bot_left != null:
+		UiThemeManagerScript.clear_stale_control_overrides(ui.dialogs.menu_bot_left)
+		ui.dialogs.menu_bot_left.theme = th
+		UiThemeManagerScript.wire_button_click_sfx(ui.dialogs.menu_bot_left, click_cb)
+	if ui.dialogs.menu_layer != null:
+		ui.dialogs.menu_layer.theme = th
+		UiThemeManagerScript.wire_button_click_sfx(ui.dialogs.menu_layer, click_cb)
+	if ui.dialogs.loading_layer != null:
+		ui.dialogs.loading_layer.theme = th
 	if views.top_bar != null:
 		UiThemeManagerScript.wire_button_click_sfx(views.top_bar, click_cb)
 	if views.bottom_bar != null:
 		UiThemeManagerScript.wire_button_click_sfx(views.bottom_bar, click_cb)
-	if peers.mobile_hud._touch_rail != null:
-		peers.mobile_hud._touch_rail.theme = th
-		UiThemeManagerScript.wire_button_click_sfx(peers.mobile_hud._touch_rail, click_cb)
-	if peers.mobile_hud._touch_confirm_bar != null:
-		peers.mobile_hud._touch_confirm_bar.theme = th
-		UiThemeManagerScript.wire_button_click_sfx(peers.mobile_hud._touch_confirm_bar, click_cb)
-	for sl in [peers.settings._settings_music_slider, peers.settings._settings_sfx_slider, peers.settings._settings_hud_zoom_slider, peers.settings._settings_chunk_budget_slider, peers.settings._settings_edge_scroll_slider]:
+	if ui.hud.touch_rail != null:
+		ui.hud.touch_rail.theme = th
+		UiThemeManagerScript.wire_button_click_sfx(ui.hud.touch_rail, click_cb)
+	if ui.hud.touch_confirm_bar != null:
+		ui.hud.touch_confirm_bar.theme = th
+		UiThemeManagerScript.wire_button_click_sfx(ui.hud.touch_confirm_bar, click_cb)
+	for sl in [ui.preferences.settings_music_slider, ui.preferences.settings_sfx_slider, ui.preferences.settings_hud_zoom_slider, ui.preferences.settings_chunk_budget_slider, ui.preferences.settings_edge_scroll_slider]:
 		if sl != null:
 			sl.set_theme_style(orig, _effective_hud_zoom())
-	peers.updater._render_update_notes_markdown()
+	ui.events.render_update_notes_markdown_requested.emit()
 
 
 func _wire_1997_button_hover(btn: BaseButton) -> void:
@@ -277,26 +274,26 @@ func _apply_modal_zoom(z: float) -> void:
 	for modal in navigation.modals:
 		if modal != null and is_instance_valid(modal):
 			_scale_modal_titles(modal, z)
-	if peers.settings._resign_confirm_panel != null:
-		_scale_modal_titles(peers.settings._resign_confirm_panel, z)
-	if peers.lobby_ui._mp_title_lbl != null:
-		peers.lobby_ui._mp_title_lbl.add_theme_font_size_override("font_size", int(round(20.0 * z)))
-	if peers.lobby_ui._mp_room_title_lbl != null:
-		peers.lobby_ui._mp_room_title_lbl.add_theme_font_size_override("font_size", int(round(18.0 * z)))
-	if peers.tech_tree._tech_title_lbl != null:
-		peers.tech_tree._tech_title_lbl.add_theme_font_size_override("font_size", int(round(22.0 * z)))
-	if peers.results._summary_header_lbl != null:
-		peers.results._summary_header_lbl.add_theme_font_size_override("font_size", int(round(24.0 * z)))
-	if peers.results._summary_sub_lbl != null:
-		peers.results._summary_sub_lbl.add_theme_font_size_override("font_size", int(round(16.0 * z)))
-	if peers.results._summary_chart != null and peers.results._summary_chart.has_method("set_ui_scale"):
-		peers.results._summary_chart.set_ui_scale(z)
-	if peers.history._history_chart != null and peers.history._history_chart.has_method("set_ui_scale"):
-		peers.history._history_chart.set_ui_scale(z)
-	if peers.tech_tree._tech_panel != null and peers.tech_tree._tech_panel.visible:
-		peers.tech_tree._refresh_tech_tree_panel()
-	if peers.results._summary_panel != null and peers.results._summary_panel.visible:
-		peers.results._refresh_summary_panel()
+	if ui.preferences.resign_confirm_panel != null:
+		_scale_modal_titles(ui.preferences.resign_confirm_panel, z)
+	if ui.dialogs.mp_title_lbl != null:
+		ui.dialogs.mp_title_lbl.add_theme_font_size_override("font_size", int(round(20.0 * z)))
+	if ui.dialogs.mp_room_title_lbl != null:
+		ui.dialogs.mp_room_title_lbl.add_theme_font_size_override("font_size", int(round(18.0 * z)))
+	if ui.dialogs.tech_title_lbl != null:
+		ui.dialogs.tech_title_lbl.add_theme_font_size_override("font_size", int(round(22.0 * z)))
+	if ui.dialogs.summary_header_lbl != null:
+		ui.dialogs.summary_header_lbl.add_theme_font_size_override("font_size", int(round(24.0 * z)))
+	if ui.dialogs.summary_sub_lbl != null:
+		ui.dialogs.summary_sub_lbl.add_theme_font_size_override("font_size", int(round(16.0 * z)))
+	if ui.dialogs.summary_chart != null and ui.dialogs.summary_chart.has_method("set_ui_scale"):
+		ui.dialogs.summary_chart.set_ui_scale(z)
+	if ui.dialogs.history_chart != null and ui.dialogs.history_chart.has_method("set_ui_scale"):
+		ui.dialogs.history_chart.set_ui_scale(z)
+	if ui.dialogs.tech_panel != null and ui.dialogs.tech_panel.visible:
+		ui.events.refresh_tech_tree_panel_requested.emit()
+	if ui.dialogs.summary_panel != null and ui.dialogs.summary_panel.visible:
+		ui.events.refresh_summary_panel_requested.emit()
 
 
 func _scale_modal_titles(node: Node, z: float) -> void:
@@ -334,7 +331,7 @@ func _display_scale_factor() -> float:
 
 func _effective_hud_zoom() -> float:
 	var ds := _display_scale_factor()
-	return clampf(session.hud_zoom * ds, peers.settings.HUD_ZOOM_MIN, peers.settings.HUD_ZOOM_MAX * ds)
+	return clampf(session.hud_zoom * ds, ui.preferences.HUD_ZOOM_MIN, ui.preferences.HUD_ZOOM_MAX * ds)
 
 
 func _hud_bar_zoom() -> float:
@@ -344,5 +341,5 @@ func _hud_bar_zoom() -> float:
 		var vp_h = views.canvas_layer.get_viewport().get_visible_rect().size.y
 		if vp_h > 100.0:
 			# Allow full 200% on 1080p/4K+, while preserving map playability on smaller windows.
-			z = minf(z, clampf((vp_h * 0.76) / 232.0, peers.settings.HUD_ZOOM_MIN, peers.settings.HUD_ZOOM_MAX * ds))
+			z = minf(z, clampf((vp_h * 0.76) / 232.0, ui.preferences.HUD_ZOOM_MIN, ui.preferences.HUD_ZOOM_MAX * ds))
 	return z
