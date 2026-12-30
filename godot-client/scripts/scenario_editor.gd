@@ -1,6 +1,7 @@
 extends Control
 
 const ScenarioDocument := preload("res://scripts/editor/scenario_document.gd")
+const BrushCatalog := preload("res://scripts/editor/brush_catalog.gd")
 const EditorCanvasScript := preload("res://scripts/editor/editor_canvas.gd")
 
 const ScnCodecScript := preload("res://scripts/editor/scn_codec.gd")
@@ -42,15 +43,8 @@ const TERRAIN_NAMES := {
 	0: "Gras", 1: "Wasser", 2: "Strand", 3: "Furt", 4: "Furt",
 	6: "Sand", 10: "Wald", 13: "Wald", 19: "Wald", 20: "Gras", 22: "Steppe",
 }
-const COLORS := {
-	0: "91a458", 1: "245a8b", 2: "dbbc79", 3: "70afc3", 4: "70afc3",
-	6: "cfac6d", 10: "315735", 13: "46622e", 19: "305536", 20: "476a33", 22: "9c8353",
-}
-const MARKERS := {
-	59: "e56352", 66: "ffde42", 102: "ddd9cd", 53: "97e4ff", 52: "97e4ff",
-	80: "79bfc8", 365: "1c4529", 366: "1c4529", 367: "1c4529",
-	65: "f3b46b", 48: "bba592", 126: "d9843b", 158: "d6d2c4", 159: "67e8f9",
-}
+const COLORS := BrushCatalog.COLORS
+const MARKERS := BrushCatalog.MARKERS
 const MARKER_NAMES := {
 	59: "Beeren", 66: "Goldmine", 102: "Steinbruch", 53: "Fisch", 52: "Fisch",
 	80: "Furt-Stein", 365: "Wald", 366: "Wald", 367: "Wald",
@@ -148,7 +142,7 @@ var rule_toggle: Button
 var rule_panel: VBoxContainer
 
 # Extensible Brush Registry (Interface)
-var _brush_registry: Array[Dictionary] = []
+var brushes := BrushCatalog.new()
 
 # Editing state
 var history: Array[Dictionary] = []
@@ -191,59 +185,13 @@ func get_editor_capabilities() -> Dictionary:
 
 ## Public Interface: Register or override a custom brush in the editor toolbar.
 func register_brush(id: String, spec: Dictionary) -> void:
-	var entry := {
-		"id": id,
-		"label": str(spec.get("label", id)),
-		"kind": str(spec.get("kind", "terrain")),
-		"terrain": int(spec.get("terrain", -1)),
-		"object": int(spec.get("object", 0)),
-		"elev_delta": int(spec.get("elev_delta", 0)),
-		"color": spec.get("color", Color("82734e")),
-	}
-	for i in range(_brush_registry.size()):
-		if str(_brush_registry[i]["id"]) == id:
-			_brush_registry[i] = entry
-			_sync_brush_dropdown()
-			return
-	_brush_registry.append(entry)
+	brushes.register_brush(id, spec)
 	_sync_brush_dropdown()
 
 
 ## Public Interface: Return all registered brushes.
 func get_registered_brushes() -> Array[Dictionary]:
-	if _brush_registry.is_empty():
-		_init_default_brushes()
-	var out: Array[Dictionary] = []
-	for b in _brush_registry:
-		out.append(b.duplicate(true))
-	return out
-
-
-func _init_default_brushes() -> void:
-	_brush_registry.clear()
-	var defs: Array[Dictionary] = [
-		{"id": "grass", "label": "Gras", "kind": "terrain", "terrain": 0, "object": 0, "color": Color(COLORS[0])},
-		{"id": "water", "label": "Wasser", "kind": "terrain", "terrain": 1, "object": 0, "color": Color(COLORS[1])},
-		{"id": "sand", "label": "Sand", "kind": "terrain", "terrain": 6, "object": 0, "color": Color(COLORS[6])},
-		{"id": "shallows", "label": "Furt", "kind": "terrain", "terrain": 4, "object": 80, "color": Color(COLORS[4])},
-		{"id": "forest", "label": "Wald", "kind": "terrain", "terrain": 10, "object": 365, "color": Color(COLORS[10])},
-		{"id": "berries", "label": "Beeren", "kind": "gaia", "terrain": -1, "object": 59, "color": Color(MARKERS[59])},
-		{"id": "gold", "label": "Gold", "kind": "gaia", "terrain": -1, "object": 66, "color": Color(MARKERS[66])},
-		{"id": "stone", "label": "Stein", "kind": "gaia", "terrain": -1, "object": 102, "color": Color(MARKERS[102])},
-		{"id": "fish", "label": "Fisch", "kind": "gaia", "terrain": 1, "object": 53, "color": Color(MARKERS[53])},
-		{"id": "clear", "label": "Entfernen", "kind": "clear", "terrain": -1, "object": 0, "color": Color("6a7280")},
-		{"id": "dirt", "label": "Erde / Steppe", "kind": "terrain", "terrain": 22, "object": 0, "color": Color(COLORS[22])},
-		{"id": "elev_up", "label": "Höhe +1 (Hügel)", "kind": "elev", "terrain": -1, "object": 0, "elev_delta": 1, "color": Color("d4c49a")},
-		{"id": "elev_down", "label": "Höhe −1 (Tal)", "kind": "elev", "terrain": -1, "object": 0, "elev_delta": -1, "color": Color("6b624b")},
-		{"id": "elev_flat", "label": "Ebnen (Höhe 0)", "kind": "elev", "terrain": -1, "object": 0, "elev_delta": -99, "color": Color("9b9582")},
-		{"id": "gazelle", "label": "Gazelle", "kind": "gaia", "terrain": -1, "object": 65, "color": Color(MARKERS[65])},
-		{"id": "elephant", "label": "Elefant", "kind": "gaia", "terrain": -1, "object": 48, "color": Color(MARKERS[48])},
-		{"id": "lion", "label": "Löwe", "kind": "gaia", "terrain": -1, "object": 126, "color": Color(MARKERS[126])},
-		{"id": "ruin", "label": "Ruine", "kind": "gaia", "terrain": -1, "object": 158, "color": Color(MARKERS[158])},
-		{"id": "artifact", "label": "Artefakt", "kind": "gaia", "terrain": -1, "object": 159, "color": Color(MARKERS[159])},
-	]
-	for d in defs:
-		_brush_registry.append(d)
+	return brushes.get_registered_brushes()
 
 
 func _sync_brush_dropdown() -> void:
@@ -251,7 +199,7 @@ func _sync_brush_dropdown() -> void:
 		return
 	var prev := brush.selected
 	brush.clear()
-	for spec in _brush_registry:
+	for spec in brushes.entries:
 		brush.add_item(str(spec["label"]))
 	if brush.item_count > 0:
 		brush.selected = clampi(prev, 0, brush.item_count - 1)
@@ -262,8 +210,8 @@ func _update_brush_swatch() -> void:
 	if _brush_swatch == null or brush == null:
 		return
 	var idx := brush.selected
-	if idx >= 0 and idx < _brush_registry.size():
-		_brush_swatch.color = _brush_registry[idx]["color"]
+	if idx >= 0 and idx < brushes.entries.size():
+		_brush_swatch.color = brushes.entries[idx]["color"]
 
 
 ## Public Interface: Live HUD-Zoom update (called automatically by main.gd on zoom/resize changes).
@@ -286,8 +234,8 @@ func open_new(side_len: int = 96, player_count: int = 2, original_root: String =
 
 ## Public Interface: Open an existing template dictionary in the Map Builder.
 func open(template: Dictionary, original_root: String, p_hud_zoom: float = 1.0, orig_theme: bool = false) -> void:
-	if _brush_registry.is_empty():
-		_init_default_brushes()
+	if brushes.entries.is_empty():
+		brushes.init_defaults()
 	hud_zoom = clampf(p_hud_zoom, 0.60, 2.00)
 	is_original_theme = orig_theme
 	source_root = original_root
@@ -1193,41 +1141,10 @@ func _paint_event(event: InputEvent) -> void:
 	accept_event()
 
 
-## Paints a brush (index into `_brush_registry`) with radius `r` (0=1x1, 1=3x3, 2=5x5, 3=7x7).
+## Paints a brush (index into `brushes.entries`) with radius `r` (0=1x1, 1=3x3, 2=5x5, 3=7x7).
 func paint(center: Vector2i, tool: int, r: int) -> void:
-	if _brush_registry.is_empty():
-		_init_default_brushes()
-	if tool < 0 or tool >= _brush_registry.size():
-		return
-	var spec: Dictionary = _brush_registry[tool]
-	var kind: String = str(spec["kind"])
-	var terr: int = int(spec["terrain"])
-	var obj_id: int = int(spec["object"])
-	var elev_delta: int = int(spec.get("elev_delta", 0))
-
-	for y in range(maxi(0, center.y - r), mini(side, center.y + r + 1)):
-		for x in range(maxi(0, center.x - r), mini(side, center.x + r + 1)):
-			var i := y * side + x
-			if protected_cells.has(i):
-				continue
-			if not stroke.has(i):
-				stroke[i] = [int(data.terrain[i]), int(data.height[i]), cells.get(i, []).duplicate()]
-			if kind == "elev":
-				if int(data.terrain[i]) in [1, 4]:
-					data.height[i] = 0
-				elif elev_delta <= -90:
-					data.height[i] = 0
-				else:
-					data.height[i] = clampi(int(data.height[i]) + elev_delta, 0, 8)
-				continue
-			if terr >= 0:
-				data.terrain[i] = terr
-			elif int(data.terrain[i]) in [1, 4, 10]:
-				data.terrain[i] = 0
-			if int(data.terrain[i]) in [1, 4]:
-				data.height[i] = 0
-			cells[i] = [] if obj_id == 0 else [obj_id]
-	_redraw()
+	if brushes.paint(document, stroke, center, tool, r):
+		_redraw()
 
 
 func undo() -> void:
