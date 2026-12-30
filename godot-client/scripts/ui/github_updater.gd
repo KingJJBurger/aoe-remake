@@ -1,38 +1,58 @@
 extends RefCounted
 
+const UiContext := preload("res://scripts/ui/ui_context.gd")
+const PreferenceState := preload("res://scripts/ui/preference_state.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
 const MarkdownBBCodeScript := preload("res://scripts/markdown_bbcode.gd")
 
+var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var peers: UiPeers
 
 
-func _init(p_session: GameSession, p_views: SceneViews, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_peers: UiPeers) -> void:
+	ui = p_ui
 	session = p_session
 	views = p_views
 	peers = p_peers
 
 
-var _last_release_markdown: String = ""
+var _last_release_markdown: String:
+	get: return ui.preferences.last_release_markdown
+	set(value): ui.preferences.last_release_markdown = value
 # GitHub Update Checker & Updater state
 var _update_http: HTTPRequest
 var _update_dl_http: HTTPRequest
-var _update_status_lbl: Label
-var _update_notes_rtl: RichTextLabel
-var _update_check_btn: Button
-var _update_dl_btn: Button
-var _update_open_btn: Button
-var _update_progress: ProgressBar
+var _update_status_lbl: Label:
+	get: return ui.preferences.update_status_lbl
+	set(value): ui.preferences.update_status_lbl = value
+var _update_notes_rtl: RichTextLabel:
+	get: return ui.preferences.update_notes_rtl
+	set(value): ui.preferences.update_notes_rtl = value
+var _update_check_btn: Button:
+	get: return ui.preferences.update_check_btn
+	set(value): ui.preferences.update_check_btn = value
+var _update_dl_btn: Button:
+	get: return ui.preferences.update_dl_btn
+	set(value): ui.preferences.update_dl_btn = value
+var _update_open_btn: Button:
+	get: return ui.preferences.update_open_btn
+	set(value): ui.preferences.update_open_btn = value
+var _update_progress: ProgressBar:
+	get: return ui.preferences.update_progress
+	set(value): ui.preferences.update_progress = value
 var _latest_release_tag: String = ""
-var _latest_release_url: String = ""
+var _latest_release_url: String:
+	get: return ui.preferences.latest_release_url
+	set(value): ui.preferences.latest_release_url = value
 var _latest_asset_url: String = ""
 var _latest_asset_name: String = ""
 var _update_downloading: bool = false
-const GITHUB_REPO := "KingJJBurger/aoe-remake"
+const GITHUB_REPO := PreferenceState.GITHUB_REPO
 const GITHUB_RELEASES_API := "https://api.github.com/repos/KingJJBurger/aoe-remake/releases/latest"
 
 func _setup_github_updater_nodes() -> void:

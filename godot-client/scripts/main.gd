@@ -53,7 +53,7 @@ var results := SummaryReplayPanelScript.new(ui, session, views, navigation, peer
 var lobby_ui := MultiplayerLobbyPanelScript.new(ui, session, views, navigation, peers)
 var setup_dialog := SkirmishSetupPanelScript.new(ui, session, views, navigation, peers)
 var settings := SettingsPanelScript.new(ui, session, views, navigation, peers)
-var updater := GithubUpdaterScript.new(session, views, peers)
+var updater := GithubUpdaterScript.new(ui, session, views, peers)
 var menu_screens := MainMenuScreensScript.new(session, views, navigation, peers)
 var hud := HudControllerScript.new(session, views, navigation, peers)
 var mobile_hud := MobileHudControllerScript.new(session, views, navigation, peers)
@@ -811,13 +811,13 @@ func _process(delta: float) -> void:
 			if hud._debug_overlay_visible:
 				hud._update_debug_insights(delta)
 
-	if updater._update_downloading and updater._update_dl_http != null and updater._update_progress != null:
+	if updater._update_downloading and updater._update_dl_http != null and ui.preferences.update_progress != null:
 		var total_b := updater._update_dl_http.get_body_size()
 		var got_b := updater._update_dl_http.get_downloaded_bytes()
 		if total_b > 0:
-			updater._update_progress.value = clampf(float(got_b) / float(total_b) * 100.0, 0.0, 100.0)
+			ui.preferences.update_progress.value = clampf(float(got_b) / float(total_b) * 100.0, 0.0, 100.0)
 		elif got_b > 0:
-			updater._update_progress.value = fmod(updater._update_progress.value + delta * 25.0, 95.0)
+			ui.preferences.update_progress.value = fmod(ui.preferences.update_progress.value + delta * 25.0, 95.0)
 
 	if not session.screenshot_path.is_empty():
 		_screenshot_frames += 1
