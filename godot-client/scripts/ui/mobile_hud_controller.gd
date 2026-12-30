@@ -1,5 +1,6 @@
 extends RefCounted
 
+const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
@@ -7,6 +8,7 @@ const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
+var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
@@ -15,30 +17,49 @@ var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
 	peers = p_peers
 
 
-var _toast_hide_at_ms: int = 0
+var _toast_hide_at_ms: int:
+	get: return ui.hud.toast_hide_at_ms
+	set(value): ui.hud.toast_hide_at_ms = value
 var _android_back_quit_until_ms: int = 0
 
 # Mobile HUD widgets
-var _mobile_base_btn: Button
-var _mobile_menu_btn: Button
+var _mobile_base_btn: Button:
+	get: return ui.hud.mobile_base_btn
+	set(value): ui.hud.mobile_base_btn = value
+var _mobile_menu_btn: Button:
+	get: return ui.hud.mobile_menu_btn
+	set(value): ui.hud.mobile_menu_btn = value
 var _mobile_menu_panel: PanelContainer
-var _mobile_theme_btn: Button
-var _mobile_music_btn: Button
-var _mobile_autofarm_btn: Button
-var _touch_rail: VBoxContainer
+var _mobile_theme_btn: Button:
+	get: return ui.hud.mobile_theme_btn
+	set(value): ui.hud.mobile_theme_btn = value
+var _mobile_music_btn: Button:
+	get: return ui.hud.mobile_music_btn
+	set(value): ui.hud.mobile_music_btn = value
+var _mobile_autofarm_btn: Button:
+	get: return ui.hud.mobile_autofarm_btn
+	set(value): ui.hud.mobile_autofarm_btn = value
+var _touch_rail: VBoxContainer:
+	get: return ui.hud.touch_rail
+	set(value): ui.hud.touch_rail = value
 var _box_select_btn: Button
 var _deselect_btn: Button
-var _touch_confirm_bar: PanelContainer
+var _touch_confirm_bar: PanelContainer:
+	get: return ui.hud.touch_confirm_bar
+	set(value): ui.hud.touch_confirm_bar = value
 var _touch_confirm_lbl: Label
 var _touch_confirm_ok_btn: Button
-var _touch_toast_panel: PanelContainer
+var _touch_toast_panel: PanelContainer:
+	get: return ui.hud.touch_toast_panel
+	set(value): ui.hud.touch_toast_panel = value
 var _touch_toast_lbl: Label
 var _mobile_btn_style_normal: StyleBoxFlat
 var _mobile_btn_style_active: StyleBoxFlat

@@ -56,7 +56,7 @@ var settings := SettingsPanelScript.new(ui, session, views, navigation, peers)
 var updater := GithubUpdaterScript.new(ui, session, views, peers)
 var menu_screens := MainMenuScreensScript.new(ui, session, views, navigation, peers)
 var hud := HudControllerScript.new(ui, session, views, navigation, peers)
-var mobile_hud := MobileHudControllerScript.new(session, views, navigation, peers)
+var mobile_hud := MobileHudControllerScript.new(ui, session, views, navigation, peers)
 var controls := InputControllerScript.new(session, views, navigation, peers)
 var action_panel := ActionPanelScript.new(session, views, peers)
 var tooltips := TooltipControllerScript.new(session, views, navigation, peers)
@@ -582,10 +582,10 @@ func _sync_modal_backdrop() -> void:
 		ui.dialogs.menu_corner_top_right.visible = (_app_screen == AppScreen.MAIN_MENU and not open)
 	if ui.hud.pause_overlay_panel != null:
 		ui.hud.pause_overlay_panel.visible = (_app_screen == AppScreen.IN_GAME and _paused and not session.is_match_ended() and not open)
-	if mobile_hud._touch_rail != null:
-		mobile_hud._touch_rail.visible = (_app_screen == AppScreen.IN_GAME and _is_touch_ui and not open)
-	if mobile_hud._touch_confirm_bar != null and open:
-		mobile_hud._touch_confirm_bar.visible = false
+	if ui.hud.touch_rail != null:
+		ui.hud.touch_rail.visible = (_app_screen == AppScreen.IN_GAME and _is_touch_ui and not open)
+	if ui.hud.touch_confirm_bar != null and open:
+		ui.hud.touch_confirm_bar.visible = false
 	results._sync_postgame_ui()
 	_update_mouse_confinement()
 
