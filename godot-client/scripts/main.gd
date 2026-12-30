@@ -57,7 +57,7 @@ var controls := InputControllerScript.new(self)
 var action_panel := ActionPanelScript.new(self)
 var tooltips := TooltipControllerScript.new(self)
 var theme_ui := ThemeControllerScript.new(self)
-var profile_store := OfflineProfileScript.new(self)
+var profile_store := OfflineProfileScript.new(session)
 var chat_ui := ChatControllerScript.new(self)
 
 @onready var bridge: AoeGameBridge = $AoeGameBridge

@@ -1,11 +1,13 @@
 extends RefCounted
 
+const GameSession := preload("res://scripts/ui/game_session.gd")
 
-var app
+
+var session: GameSession
 
 
-func _init(main: Node2D) -> void:
-	app = main
+func _init(p_session: GameSession) -> void:
+	session = p_session
 
 
 var _offline_playtime_accum: float = 0.0
@@ -17,7 +19,7 @@ func _load_offline_profile() -> void:
 	_offline_profile = {"playtime_secs": 0, "matches_played": 0, "wins": 0, "losses": 0, "resources": 0, "kills": 0, "migrated_accounts": []}
 	if not FileAccess.file_exists(OFFLINE_ENC_PATH):
 		return
-	var f := FileAccess.open_encrypted_with_pass(OFFLINE_ENC_PATH, FileAccess.READ, app.ENC_KEY)
+	var f := FileAccess.open_encrypted_with_pass(OFFLINE_ENC_PATH, FileAccess.READ, GameSession.ENC_KEY)
 	if f == null:
 		return
 	var parsed = JSON.parse_string(f.get_as_text())
@@ -27,7 +29,7 @@ func _load_offline_profile() -> void:
 
 
 func _save_offline_profile() -> void:
-	var f := FileAccess.open_encrypted_with_pass(OFFLINE_ENC_PATH, FileAccess.WRITE, app.ENC_KEY)
+	var f := FileAccess.open_encrypted_with_pass(OFFLINE_ENC_PATH, FileAccess.WRITE, GameSession.ENC_KEY)
 	if f == null:
 		return
 	f.store_string(JSON.stringify(_offline_profile))
@@ -39,7 +41,7 @@ func _record_offline_match(won: bool) -> void:
 		_offline_profile["wins"] = int(_offline_profile.get("wins", 0)) + 1
 	else:
 		_offline_profile["losses"] = int(_offline_profile.get("losses", 0)) + 1
-	var lp = app._local_player_dict()
+	var lp = session.local_player_dict()
 	_offline_profile["resources"] = int(_offline_profile.get("resources", 0)) + int(lp.get("food_gathered", 0)) + int(lp.get("wood_gathered", 0)) + int(lp.get("gold_gathered", 0)) + int(lp.get("stone_gathered", 0))
 	_save_offline_profile()
 
@@ -60,7 +62,7 @@ func _migrate_offline_stats_if_needed(username: String) -> void:
 		"offline_resources": int(_offline_profile.get("resources", 0)),
 		"offline_kills": int(_offline_profile.get("kills", 0)),
 	}
-	if app.bridge.sync_offline_stats_json(JSON.stringify(payload)):
+	if session.bridge.sync_offline_stats_json(JSON.stringify(payload)):
 		migrated.append(username)
 		_offline_profile["migrated_accounts"] = migrated
 		_save_offline_profile()
