@@ -54,7 +54,7 @@ var lobby_ui := MultiplayerLobbyPanelScript.new(ui, session, views, navigation, 
 var setup_dialog := SkirmishSetupPanelScript.new(ui, session, views, navigation, peers)
 var settings := SettingsPanelScript.new(ui, session, views, navigation, peers)
 var updater := GithubUpdaterScript.new(ui, session, views, peers)
-var menu_screens := MainMenuScreensScript.new(session, views, navigation, peers)
+var menu_screens := MainMenuScreensScript.new(ui, session, views, navigation, peers)
 var hud := HudControllerScript.new(session, views, navigation, peers)
 var mobile_hud := MobileHudControllerScript.new(session, views, navigation, peers)
 var controls := InputControllerScript.new(session, views, navigation, peers)
@@ -535,10 +535,10 @@ func _set_app_screen(screen: int) -> void:
 	_app_screen = screen
 	if menu_screens._intro_layer != null:
 		menu_screens._intro_layer.visible = (screen == AppScreen.INTRO_VIDEO)
-	if menu_screens._loading_layer != null:
-		menu_screens._loading_layer.visible = (screen == AppScreen.LOADING)
-	if menu_screens._menu_layer != null:
-		menu_screens._menu_layer.visible = (screen == AppScreen.MAIN_MENU)
+	if ui.dialogs.loading_layer != null:
+		ui.dialogs.loading_layer.visible = (screen == AppScreen.LOADING)
+	if ui.dialogs.menu_layer != null:
+		ui.dialogs.menu_layer.visible = (screen == AppScreen.MAIN_MENU)
 	hud._set_ingame_hud_visible(screen == AppScreen.IN_GAME)
 	_sync_modal_backdrop()
 	if screen == AppScreen.MAIN_MENU:
@@ -578,8 +578,8 @@ func _sync_modal_backdrop() -> void:
 		menu_screens._menu_card.visible = (_app_screen == AppScreen.MAIN_MENU and not open)
 	if menu_screens._menu_hero_box != null:
 		menu_screens._menu_hero_box.visible = (_app_screen == AppScreen.MAIN_MENU and not open)
-	if menu_screens._menu_corner_top_right != null:
-		menu_screens._menu_corner_top_right.visible = (_app_screen == AppScreen.MAIN_MENU and not open)
+	if ui.dialogs.menu_corner_top_right != null:
+		ui.dialogs.menu_corner_top_right.visible = (_app_screen == AppScreen.MAIN_MENU and not open)
 	if hud._pause_overlay_panel != null:
 		hud._pause_overlay_panel.visible = (_app_screen == AppScreen.IN_GAME and _paused and not session.is_match_ended() and not open)
 	if mobile_hud._touch_rail != null:

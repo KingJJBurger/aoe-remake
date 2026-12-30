@@ -1,5 +1,6 @@
 extends RefCounted
 
+const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
@@ -9,6 +10,7 @@ const StartScreenParallaxScript := preload("res://scripts/startscreen_parallax.g
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
+var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
@@ -17,7 +19,8 @@ var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
@@ -32,13 +35,17 @@ var _menu_replay_btn: Button
 var _intro_layer: Control
 var _intro_video: VideoStreamPlayer
 var _intro_hint_lbl: Label
-var _loading_layer: Control
+var _loading_layer: Control:
+	get: return ui.dialogs.loading_layer
+	set(value): ui.dialogs.loading_layer = value
 var _loading_bg: TextureRect
 var _loading_title_lbl: Label
 var _loading_bar: ProgressBar
 var _loading_tip_lbl: Label
 var _loading_skip_lbl: Label
-var _menu_layer: Control
+var _menu_layer: Control:
+	get: return ui.dialogs.menu_layer
+	set(value): ui.dialogs.menu_layer = value
 var _menu_parallax: Control
 var _menu_bg_ambient: TextureRect
 var _menu_bg: TextureRect
@@ -50,16 +57,28 @@ var _menu_hero_sub: Label
 var _menu_sp_btn: Button
 var _menu_mp_btn: Button
 var _menu_load_btn: Button
-var _menu_corner_top_right: HBoxContainer
-var _menu_bot_left: HBoxContainer
+var _menu_corner_top_right: HBoxContainer:
+	get: return ui.dialogs.menu_corner_top_right
+	set(value): ui.dialogs.menu_corner_top_right = value
+var _menu_bot_left: HBoxContainer:
+	get: return ui.dialogs.menu_bot_left
+	set(value): ui.dialogs.menu_bot_left = value
 var _menu_quit_btn: Button
 var _menu_assets_import_btn: Button
-var _menu_theme_btn: Button
-var _menu_intro_btn: Button
-var _menu_badge_lbl: Label
+var _menu_theme_btn: Button:
+	get: return ui.dialogs.menu_theme_btn
+	set(value): ui.dialogs.menu_theme_btn = value
+var _menu_intro_btn: Button:
+	get: return ui.dialogs.menu_intro_btn
+	set(value): ui.dialogs.menu_intro_btn = value
+var _menu_badge_lbl: Label:
+	get: return ui.dialogs.menu_badge_lbl
+	set(value): ui.dialogs.menu_badge_lbl = value
 var _menu_cta_tweens: Array[Tween] = []
 var _menu_card: PanelContainer
-var _menu_update_btn: Button
+var _menu_update_btn: Button:
+	get: return ui.dialogs.menu_update_btn
+	set(value): ui.dialogs.menu_update_btn = value
 const INTRO_VIDEO_PATH := "res://assets/video/intro_original.ogv"
 const LOADING_TIPS := [
 	"Tipp: Einheiten auf Hügeln erhalten +50% Bergab-Kampfbonus und +1 Sichtweite — bergauf marschieren sie langsamer!",
