@@ -365,7 +365,7 @@ func _ensure_replay_bar() -> void:
 	_replay_status_lbl.clip_text = true
 	_replay_status_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_replay_status_lbl.add_theme_font_size_override("font_size", 14)
-	ui_theme_provider.bind_label(_replay_status_lbl, UiThemeProviderScript.ROLE_TEXT_PRIMARY)
+	ui_theme_provider.bind_label(_replay_status_lbl, UiThemeProviderScript.ROLE_OVERLAY_SUBHEADING)
 	hb.add_child(_replay_status_lbl)
 
 	_replay_back_btn = Button.new()
@@ -469,7 +469,7 @@ func _ensure_replay_bar() -> void:
 	_replay_time_lbl.text = "00:00 / 00:00"
 	_replay_time_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_replay_time_lbl.add_theme_font_size_override("font_size", 14)
-	ui_theme_provider.bind_label(_replay_time_lbl, UiThemeProviderScript.ROLE_TEXT_ACCENT)
+	ui_theme_provider.bind_label(_replay_time_lbl, UiThemeProviderScript.ROLE_OVERLAY_HEADING)
 	row2.add_child(_replay_time_lbl)
 
 	_apply_replay_bar_zoom(app.theme_ui._effective_hud_zoom(), app.top_bar_bg.offset_bottom if app.top_bar_bg != null else 44.0, app.get_viewport().get_visible_rect().size.x if app.get_viewport() != null else 1280.0)
