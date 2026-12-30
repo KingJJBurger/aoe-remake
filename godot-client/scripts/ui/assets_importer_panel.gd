@@ -24,13 +24,7 @@ func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navig
 	navigation = p_navigation
 
 
-var _assets_import_panel: PanelContainer:
-	get: return ui.dialogs.assets_import_panel
-	set(value): ui.dialogs.assets_import_panel = value
 var _assets_import_status_lbl: Label
-var _assets_import_prog_panel: PanelContainer:
-	get: return ui.dialogs.assets_import_prog_panel
-	set(value): ui.dialogs.assets_import_prog_panel = value
 var _assets_import_spinner_lbl: Label
 var _assets_import_progress: ProgressBar
 var _assets_import_detail_lbl: Label
@@ -47,13 +41,7 @@ var _assets_import_finalizing: bool = false
 var _assets_import_started_ms: int = 0
 var _assets_import_spin_accum: float = 0.0
 var _assets_import_spin_idx: int = 0
-var _assets_import_thread: Thread:
-	get: return ui.dialogs.assets_import_thread
-	set(value): ui.dialogs.assets_import_thread = value
 var _assets_import_mutex: Mutex
-var _assets_import_cancel: bool:
-	get: return ui.dialogs.assets_import_cancel
-	set(value): ui.dialogs.assets_import_cancel = value
 var _assets_import_stage: String = ""  # "", "download", "stage_copy", "extract", "finalize", "done", "error"
 var _assets_import_pct: float = 0.0
 var _assets_import_files_done: int = 0
@@ -63,23 +51,17 @@ var _assets_import_bytes_total: int = 0
 var _assets_import_cur_file: String = ""
 var _assets_import_err: String = ""
 var _assets_import_cleanup_zip: String = ""
-var _assets_stage_src: FileAccess:
-	get: return ui.dialogs.assets_stage_src
-	set(value): ui.dialogs.assets_stage_src = value
-var _assets_stage_dst: FileAccess:
-	get: return ui.dialogs.assets_stage_dst
-	set(value): ui.dialogs.assets_stage_dst = value
 var _assets_stage_out_path: String = ""
 
 func _build_assets_import_panel() -> void:
-	_assets_import_panel = navigation.make_modal_panel(380.0, 270.0)
+	ui.dialogs.assets_import_panel = navigation.make_modal_panel(380.0, 270.0)
 	_assets_import_mutex = Mutex.new()
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 16)
 	m.add_theme_constant_override("margin_right", 16)
 	m.add_theme_constant_override("margin_top", 12)
 	m.add_theme_constant_override("margin_bottom", 12)
-	_assets_import_panel.add_child(m)
+	ui.dialogs.assets_import_panel.add_child(m)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -197,17 +179,17 @@ func _build_assets_import_panel() -> void:
 	_assets_import_action_btns.append(dl_btn)
 
 	# Dedicated animated loading & progress card (visible during download, Android SAF copy, extract & reload!)
-	_assets_import_prog_panel = PanelContainer.new()
-	_assets_import_prog_panel.visible = false
-	_assets_import_prog_panel.add_theme_stylebox_override("panel", UiFormat.make_card_style(Color(0.09, 0.08, 0.05, 0.96), Color(0.92, 0.76, 0.34, 0.95), 2, 8))
-	v.add_child(_assets_import_prog_panel)
+	ui.dialogs.assets_import_prog_panel = PanelContainer.new()
+	ui.dialogs.assets_import_prog_panel.visible = false
+	ui.dialogs.assets_import_prog_panel.add_theme_stylebox_override("panel", UiFormat.make_card_style(Color(0.09, 0.08, 0.05, 0.96), Color(0.92, 0.76, 0.34, 0.95), 2, 8))
+	v.add_child(ui.dialogs.assets_import_prog_panel)
 
 	var pm := MarginContainer.new()
 	pm.add_theme_constant_override("margin_left", 10)
 	pm.add_theme_constant_override("margin_right", 10)
 	pm.add_theme_constant_override("margin_top", 8)
 	pm.add_theme_constant_override("margin_bottom", 8)
-	_assets_import_prog_panel.add_child(pm)
+	ui.dialogs.assets_import_prog_panel.add_child(pm)
 
 	var pv := VBoxContainer.new()
 	pv.add_theme_constant_override("separation", 6)
@@ -254,7 +236,7 @@ func _build_assets_import_panel() -> void:
 	_assets_import_close_btn.pressed.connect(func() -> void:
 		if _assets_import_active or _assets_import_downloading:
 			return
-		_assets_import_panel.visible = false
+		ui.dialogs.assets_import_panel.visible = false
 		navigation.backdrop_requested.emit()
 	)
 	v.add_child(_assets_import_close_btn)
@@ -298,8 +280,8 @@ func _set_assets_import_busy(busy: bool) -> void:
 
 
 func _show_assets_import_progress(vis: bool, headline: String = "", pct: float = 0.0, detail: String = "") -> void:
-	if _assets_import_prog_panel != null:
-		_assets_import_prog_panel.visible = vis
+	if ui.dialogs.assets_import_prog_panel != null:
+		ui.dialogs.assets_import_prog_panel.visible = vis
 	if _assets_import_spinner_lbl != null and not headline.is_empty():
 		_assets_import_spinner_lbl.text = headline
 	if _assets_import_progress != null:
@@ -372,24 +354,24 @@ func _scan_and_import_assets_zip() -> void:
 
 
 func _open_assets_import_panel() -> void:
-	if _assets_import_panel == null:
+	if ui.dialogs.assets_import_panel == null:
 		return
 	navigation.close_requested.emit()
 	if not _assets_import_active and not _assets_import_downloading:
 		_show_assets_import_progress(false)
 		_assets_import_status_lbl.text = "Bereit. (Aktuell: %s)" % views.theme_loader.original_assets_source_label()
-	_assets_import_panel.visible = true
+	ui.dialogs.assets_import_panel.visible = true
 	navigation.backdrop_requested.emit()
 
 
 func _import_original_assets_zip(zip_path: String) -> void:
 	if _assets_import_active or _assets_import_finalizing:
 		return
-	if _assets_import_panel != null:
-		_assets_import_panel.visible = true
+	if ui.dialogs.assets_import_panel != null:
+		ui.dialogs.assets_import_panel.visible = true
 		navigation.backdrop_requested.emit()
 	_assets_import_active = true
-	_assets_import_cancel = false
+	ui.dialogs.assets_import_cancel = false
 	_assets_import_started_ms = Time.get_ticks_msec()
 	_assets_import_spin_accum = 0.0
 	_assets_import_files_done = 0
@@ -412,24 +394,24 @@ func _import_original_assets_zip(zip_path: String) -> void:
 			zip_path = abs_zip
 
 	if needs_stage:
-		_assets_stage_src = FileAccess.open(zip_path, FileAccess.READ)
-		if _assets_stage_src == null:
+		ui.dialogs.assets_stage_src = FileAccess.open(zip_path, FileAccess.READ)
+		if ui.dialogs.assets_stage_src == null:
 			_assets_import_active = false
 			_set_assets_import_busy(false)
 			_show_assets_import_progress(false)
 			_assets_import_status_lbl.text = "Datei konnte nicht geöffnet werden (Android-Zugriff verweigert). Tipp: Datei über '.zip Datei auswählen (SAF)' oder LAN-URL laden!"
 			return
 		_assets_stage_out_path = OS.get_user_data_dir().path_join("import_stage.zip")
-		_assets_stage_dst = FileAccess.open(_assets_stage_out_path, FileAccess.WRITE)
-		if _assets_stage_dst == null:
-			_assets_stage_src.close()
-			_assets_stage_src = null
+		ui.dialogs.assets_stage_dst = FileAccess.open(_assets_stage_out_path, FileAccess.WRITE)
+		if ui.dialogs.assets_stage_dst == null:
+			ui.dialogs.assets_stage_src.close()
+			ui.dialogs.assets_stage_src = null
 			_assets_import_active = false
 			_set_assets_import_busy(false)
 			_show_assets_import_progress(false)
 			_assets_import_status_lbl.text = "Zwischenspeicher in user:// konnte nicht angelegt werden (Speicherplatz prüfen)."
 			return
-		_assets_import_bytes_total = _assets_stage_src.get_length()
+		_assets_import_bytes_total = ui.dialogs.assets_stage_src.get_length()
 		_assets_import_bytes_done = 0
 		_assets_import_cleanup_zip = _assets_stage_out_path
 		_assets_import_stage = "stage_copy"
@@ -465,10 +447,10 @@ func _launch_extract_thread(local_zip_path: String) -> void:
 	_assets_import_err = ""
 	_assets_import_mutex.unlock()
 
-	_assets_import_thread = Thread.new()
-	var err := _assets_import_thread.start(_assets_extract_worker.bind(local_zip_path, dest_orig, dest_hd, pct_base))
+	ui.dialogs.assets_import_thread = Thread.new()
+	var err := ui.dialogs.assets_import_thread.start(_assets_extract_worker.bind(local_zip_path, dest_orig, dest_hd, pct_base))
 	if err != OK:
-		_assets_import_thread = null
+		ui.dialogs.assets_import_thread = null
 		# Synchronous fallback if Thread creation is unavailable on an exotic device
 		_assets_extract_worker(local_zip_path, dest_orig, dest_hd, pct_base)
 
@@ -513,7 +495,7 @@ func _assets_extract_worker(local_zip_path: String, dest_root: String, hd_root: 
 	var pct_span := 94.0 - pct_base
 
 	for i in range(total):
-		if _assets_import_cancel:
+		if ui.dialogs.assets_import_cancel:
 			break
 		var raw_entry := entries[i]
 		var rel := raw_entry.replace("\\", "/")
@@ -545,8 +527,8 @@ func _assets_extract_worker(local_zip_path: String, dest_root: String, hd_root: 
 	_assets_import_mutex.lock()
 	_assets_import_files_done = extracted
 	_assets_import_pct = 95.0
-	_assets_import_stage = "done" if not _assets_import_cancel else "error"
-	if _assets_import_cancel:
+	_assets_import_stage = "done" if not ui.dialogs.assets_import_cancel else "error"
+	if ui.dialogs.assets_import_cancel:
 		_assets_import_err = "Import abgebrochen."
 	_assets_import_mutex.unlock()
 
@@ -575,7 +557,7 @@ func _poll_assets_import(delta: float) -> void:
 
 	# 2. Non-blocking chunked copy for Android SAF `content://` URIs (~12 ms frame budget -> smooth 60 FPS, zero black screen!)
 	if _assets_import_stage == "stage_copy":
-		if _assets_stage_src == null or _assets_stage_dst == null:
+		if ui.dialogs.assets_stage_src == null or ui.dialogs.assets_stage_dst == null:
 			_assets_import_stage = "error"
 			_assets_import_err = "SAF-Lesezugriff unterbrochen."
 		else:
@@ -583,13 +565,13 @@ func _poll_assets_import(delta: float) -> void:
 			var chunk_bytes := 1048576  # 1 MB sequential chunks
 			var eof_hit := false
 			while Time.get_ticks_msec() - t0 < 12:
-				var buf := _assets_stage_src.get_buffer(chunk_bytes)
+				var buf := ui.dialogs.assets_stage_src.get_buffer(chunk_bytes)
 				if buf.is_empty():
 					eof_hit = true
 					break
-				_assets_stage_dst.store_buffer(buf)
+				ui.dialogs.assets_stage_dst.store_buffer(buf)
 				_assets_import_bytes_done += buf.size()
-				if _assets_stage_src.eof_reached():
+				if ui.dialogs.assets_stage_src.eof_reached():
 					eof_hit = true
 					break
 			var ratio := clampf(float(_assets_import_bytes_done) / maxf(float(_assets_import_bytes_total), 1.0), 0.0, 1.0) if _assets_import_bytes_total > 0 else 0.5
@@ -599,10 +581,10 @@ func _poll_assets_import(delta: float) -> void:
 			var det := "%.1f / %.1f MB kopiert · %s" % [mb_done, mb_tot, time_s] if _assets_import_bytes_total > 0 else ("%.1f MB kopiert · %s" % [mb_done, time_s])
 			_show_assets_import_progress(true, "%s Kopiere Archiv aus Android-Speicher…  %d%%" % [sp, int(round(pct))], pct, det)
 			if eof_hit:
-				_assets_stage_src.close()
-				_assets_stage_dst.close()
-				_assets_stage_src = null
-				_assets_stage_dst = null
+				ui.dialogs.assets_stage_src.close()
+				ui.dialogs.assets_stage_dst.close()
+				ui.dialogs.assets_stage_src = null
+				ui.dialogs.assets_stage_dst = null
 				_launch_extract_thread(_assets_stage_out_path)
 		return
 
@@ -645,17 +627,17 @@ func _poll_assets_import(delta: float) -> void:
 	elif st == "done":
 		_assets_import_active = false
 		_assets_import_use_rust = false
-		if _assets_import_thread != null and _assets_import_thread.is_started():
-			_assets_import_thread.wait_to_finish()
-		_assets_import_thread = null
+		if ui.dialogs.assets_import_thread != null and ui.dialogs.assets_import_thread.is_started():
+			ui.dialogs.assets_import_thread.wait_to_finish()
+		ui.dialogs.assets_import_thread = null
 		_cleanup_temp_import_zip()
 		_finalize_assets_import(done_n)
 	elif st == "error":
 		_assets_import_active = false
 		_assets_import_use_rust = false
-		if _assets_import_thread != null and _assets_import_thread.is_started():
-			_assets_import_thread.wait_to_finish()
-		_assets_import_thread = null
+		if ui.dialogs.assets_import_thread != null and ui.dialogs.assets_import_thread.is_started():
+			ui.dialogs.assets_import_thread.wait_to_finish()
+		ui.dialogs.assets_import_thread = null
 		_cleanup_temp_import_zip()
 		_set_assets_import_busy(false)
 		_show_assets_import_progress(false)
@@ -684,8 +666,3 @@ func _finalize_assets_import(extracted: int) -> void:
 		_assets_import_status_lbl.text = "Entpackt (%d Dateien), aber manifest.json fehlt im Archiv!" % extracted
 	_assets_import_finalizing = false
 	_set_assets_import_busy(false)
-
-
-# ---------------------------------------------------------------------------
-# Artifact Helper, Keybindings, HUD Zoom, Original 1997 Cursors & GitHub Updater
-# ---------------------------------------------------------------------------
