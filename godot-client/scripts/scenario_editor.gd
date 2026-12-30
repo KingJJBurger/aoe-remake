@@ -2,6 +2,7 @@ extends Control
 
 const ScenarioDocument := preload("res://scripts/editor/scenario_document.gd")
 const BrushCatalog := preload("res://scripts/editor/brush_catalog.gd")
+const EditHistory := preload("res://scripts/editor/edit_history.gd")
 const EditorCanvasScript := preload("res://scripts/editor/editor_canvas.gd")
 
 const ScnCodecScript := preload("res://scripts/editor/scn_codec.gd")
@@ -145,8 +146,11 @@ var rule_panel: VBoxContainer
 var brushes := BrushCatalog.new()
 
 # Editing state
-var history: Array[Dictionary] = []
-var redo_stack: Array[Dictionary] = []
+var edits := EditHistory.new(document)
+var history: Array[Dictionary]:
+	get: return edits.history
+var redo_stack: Array[Dictionary]:
+	get: return edits.redo_stack
 var stroke := {}
 var painting := false
 var rmb_panning := false
@@ -903,7 +907,7 @@ func _place_player_object(owner_idx: int, kind: int, tile: Vector2i) -> bool:
 	var new_obj := [kind, tile.x, tile.y]
 	data.players[owner_idx].append(new_obj)
 	var new_idx: int = int(data.players[owner_idx].size()) - 1
-	_remember({"added_object": Vector2i(owner_idx, new_idx), "obj": new_obj.duplicate()})
+	edits.remember({"added_object": Vector2i(owner_idx, new_idx), "obj": new_obj.duplicate()})
 	_protect_starts()
 	_rebuild_formation_list()
 	surface.queue_redraw()
@@ -925,7 +929,7 @@ func _delete_selected_player_object() -> void:
 	if int(obj[0]) in [83, 109] and core_count <= 1:
 		status.text = "Spieler %d benötigt mindestens ein Dorfzentrum oder einen Arbeiter." % (which.x + 1)
 		return
-	_remember({"removed_object": which, "obj": obj.duplicate()})
+	edits.remember({"removed_object": which, "obj": obj.duplicate()})
 	grp.remove_at(which.y)
 	_protect_starts()
 	formation.selected = 0
@@ -958,7 +962,7 @@ func _move_object(which: Vector2i, tile: Vector2i) -> bool:
 			var corner := Vector2i(int(other[1]), int(other[2])) - Vector2i.ONE * (sz_o / 2)
 			if rect.intersects(Rect2i(corner, Vector2i.ONE * sz_o)):
 				return false
-	_remember({"object": which, "before": obj.duplicate(), "after": [obj[0], tile.x, tile.y]})
+	edits.remember({"object": which, "before": obj.duplicate(), "after": [obj[0], tile.x, tile.y]})
 	obj[1] = tile.x
 	obj[2] = tile.y
 	_protect_starts()
@@ -974,12 +978,16 @@ func _width(kind: int) -> int:
 	return 1
 
 
-func _remember(change: Dictionary) -> void:
-	history.append(change)
-	redo_stack.clear()
-	if history.size() > 40:
-		history.pop_front()
-	_update_history_buttons()
+func _init() -> void:
+	edits.changed.connect(_update_history_buttons)
+	edits.tiles_changed.connect(_redraw)
+	edits.objects_changed.connect(_on_objects_changed)
+
+
+func _on_objects_changed(rebuild_list: bool) -> void:
+	if rebuild_list:
+		_rebuild_formation_list()
+	surface.queue_redraw()
 
 
 func _update_history_buttons() -> void:
@@ -1136,7 +1144,7 @@ func _paint_event(event: InputEvent) -> void:
 		else:
 			paint(tile, brush.selected, radius.selected)
 	elif not stroke.is_empty():
-		_remember({"tiles": stroke})
+		edits.remember({"tiles": stroke})
 		stroke = {}
 	accept_event()
 
@@ -1148,81 +1156,11 @@ func paint(center: Vector2i, tool: int, r: int) -> void:
 
 
 func undo() -> void:
-	if history.is_empty():
-		return
-	var change: Dictionary = history.pop_back()
-	if change.has("object"):
-		var which: Vector2i = change.object
-		var cur: Array = data.players[which.x][which.y].duplicate()
-		data.players[which.x][which.y] = change.before.duplicate()
-		redo_stack.append({"object": which, "before": change.before, "after": cur})
-		_protect_starts()
-		surface.queue_redraw()
-	elif change.has("added_object"):
-		var which: Vector2i = change.added_object
-		if which.x < data.players.size() and which.y < data.players[which.x].size():
-			data.players[which.x].remove_at(which.y)
-		redo_stack.append(change)
-		_protect_starts()
-		_rebuild_formation_list()
-		surface.queue_redraw()
-	elif change.has("removed_object"):
-		var which: Vector2i = change.removed_object
-		data.players[which.x].insert(mini(which.y, data.players[which.x].size()), change.obj.duplicate())
-		redo_stack.append(change)
-		_protect_starts()
-		_rebuild_formation_list()
-		surface.queue_redraw()
-	else:
-		var tiles: Dictionary = change.get("tiles", change)
-		var redo_tiles := {}
-		for i in tiles:
-			redo_tiles[i] = [int(data.terrain[i]), int(data.height[i]), cells.get(i, []).duplicate()]
-			data.terrain[i] = tiles[i][0]
-			data.height[i] = tiles[i][1]
-			cells[i] = tiles[i][2].duplicate()
-		redo_stack.append({"tiles": redo_tiles})
-		_redraw()
-	_update_history_buttons()
+	edits.undo()
 
 
 func redo() -> void:
-	if redo_stack.is_empty():
-		return
-	var change: Dictionary = redo_stack.pop_back()
-	if change.has("object"):
-		var which: Vector2i = change.object
-		var cur: Array = data.players[which.x][which.y].duplicate()
-		data.players[which.x][which.y] = change.after.duplicate()
-		history.append({"object": which, "before": cur, "after": change.after})
-		_protect_starts()
-		surface.queue_redraw()
-	elif change.has("added_object"):
-		var which: Vector2i = change.added_object
-		data.players[which.x].insert(mini(which.y, data.players[which.x].size()), change.obj.duplicate())
-		history.append(change)
-		_protect_starts()
-		_rebuild_formation_list()
-		surface.queue_redraw()
-	elif change.has("removed_object"):
-		var which: Vector2i = change.removed_object
-		if which.x < data.players.size() and which.y < data.players[which.x].size():
-			data.players[which.x].remove_at(which.y)
-		history.append(change)
-		_protect_starts()
-		_rebuild_formation_list()
-		surface.queue_redraw()
-	else:
-		var tiles: Dictionary = change.get("tiles", change)
-		var undo_tiles := {}
-		for i in tiles:
-			undo_tiles[i] = [int(data.terrain[i]), int(data.height[i]), cells.get(i, []).duplicate()]
-			data.terrain[i] = tiles[i][0]
-			data.height[i] = tiles[i][1]
-			cells[i] = tiles[i][2].duplicate()
-		history.append({"tiles": undo_tiles})
-		_redraw()
-	_update_history_buttons()
+	edits.redo()
 
 
 func _copy_path(extension: String) -> String:
