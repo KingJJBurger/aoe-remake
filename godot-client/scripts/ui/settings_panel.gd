@@ -1,7 +1,6 @@
 extends RefCounted
 
 const UiContext := preload("res://scripts/ui/ui_context.gd")
-const PreferenceState := preload("res://scripts/ui/preference_state.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
@@ -26,104 +25,23 @@ func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navig
 
 
 var _settings_replay_box: HBoxContainer
-var _colorblind_mode: bool:
-	get: return ui.preferences.colorblind_mode
-	set(value): ui.preferences.colorblind_mode = value
-var _settings_colorblind_btn: Button:
-	get: return ui.preferences.settings_colorblind_btn
-	set(value): ui.preferences.settings_colorblind_btn = value
-var _settings_panel: PanelContainer:
-	get: return ui.preferences.settings_panel
-	set(value): ui.preferences.settings_panel = value
-var _settings_music_slider: Control:
-	get: return ui.preferences.settings_music_slider
-	set(value): ui.preferences.settings_music_slider = value
-var _settings_sfx_slider: Control:
-	get: return ui.preferences.settings_sfx_slider
-	set(value): ui.preferences.settings_sfx_slider = value
-var _settings_theme_opt: OptionButton:
-	get: return ui.preferences.settings_theme_opt
-	set(value): ui.preferences.settings_theme_opt = value
-var _settings_sfx_opt: OptionButton:
-	get: return ui.preferences.settings_sfx_opt
-	set(value): ui.preferences.settings_sfx_opt = value
-var _settings_music_opt: OptionButton:
-	get: return ui.preferences.settings_music_opt
-	set(value): ui.preferences.settings_music_opt = value
-var _settings_hud_opt: OptionButton:
-	get: return ui.preferences.settings_hud_opt
-	set(value): ui.preferences.settings_hud_opt = value
-var _settings_track_lbl: Label:
-	get: return ui.preferences.settings_track_lbl
-	set(value): ui.preferences.settings_track_lbl = value
-var _settings_play_btn: Button:
-	get: return ui.preferences.settings_play_btn
-	set(value): ui.preferences.settings_play_btn = value
-var _settings_byoa_lbl: Label:
-	get: return ui.preferences.settings_byoa_lbl
-	set(value): ui.preferences.settings_byoa_lbl = value
-var _settings_autofarm_btn: Button:
-	get: return ui.preferences.settings_autofarm_btn
-	set(value): ui.preferences.settings_autofarm_btn = value
-var _settings_debug_btn: Button:
-	get: return ui.preferences.settings_debug_btn
-	set(value): ui.preferences.settings_debug_btn = value
-var _settings_autofarm_on: bool:
-	get: return ui.preferences.settings_autofarm_on
-	set(value): ui.preferences.settings_autofarm_on = value
 var _settings_pl_row: HBoxContainer
-var _settings_pl_1997_btn: Button:
-	get: return ui.preferences.settings_pl_1997_btn
-	set(value): ui.preferences.settings_pl_1997_btn = value
-var _settings_pl_pixel_btn: Button:
-	get: return ui.preferences.settings_pl_pixel_btn
-	set(value): ui.preferences.settings_pl_pixel_btn = value
-var _settings_pl_0ad_btn: Button:
-	get: return ui.preferences.settings_pl_0ad_btn
-	set(value): ui.preferences.settings_pl_0ad_btn = value
-var _settings_pl_shuffle_btn: Button:
-	get: return ui.preferences.settings_pl_shuffle_btn
-	set(value): ui.preferences.settings_pl_shuffle_btn = value
 var _settings_ingame_box: VBoxContainer
 var _settings_sp_box: HBoxContainer
 var _settings_mp_box: HBoxContainer
 var _settings_postgame_box: HBoxContainer
-var _settings_tabs: TabContainer:
-	get: return ui.preferences.settings_tabs
-	set(value): ui.preferences.settings_tabs = value
-const HUD_ZOOM_MIN := PreferenceState.HUD_ZOOM_MIN
 const HUD_ZOOM_BASE := 1.00
-const HUD_ZOOM_MAX := PreferenceState.HUD_ZOOM_MAX
-var _settings_hud_zoom_slider: Control:
-	get: return ui.preferences.settings_hud_zoom_slider
-	set(value): ui.preferences.settings_hud_zoom_slider = value
 var _video_vsync: bool = true
 var _video_max_fps: int = 0
-var _settings_edge_scroll_slider: Control:
-	get: return ui.preferences.settings_edge_scroll_slider
-	set(value): ui.preferences.settings_edge_scroll_slider = value
 var _settings_zoom_cursor_btn: Button
 var _settings_vsync_btn: Button
 var _settings_fps_opt: OptionButton
 var _settings_water_anim_btn: Button
 var _settings_birds_btn: Button
 var _settings_fast_slopes_btn: Button
-var _settings_chunk_budget_slider: Control:
-	get: return ui.preferences.settings_chunk_budget_slider
-	set(value): ui.preferences.settings_chunk_budget_slider = value
-var _keybindings: Dictionary:
-	get: return ui.preferences.keybindings
-	set(value): ui.preferences.keybindings = value
 var _keybind_buttons: Dictionary = {}
-var _rebinding_action: String:
-	get: return ui.preferences.rebinding_action
-	set(value): ui.preferences.rebinding_action = value
-var _resign_confirm_panel: PanelContainer:
-	get: return ui.preferences.resign_confirm_panel
-	set(value): ui.preferences.resign_confirm_panel = value
 var _resign_confirm_is_mp: bool = false
 const SETTINGS_ENC_PATH := "user://settings.enc"
-const DEFAULT_KEYBINDINGS := PreferenceState.DEFAULT_KEYBINDINGS
 
 const KEYBIND_LABELS := {
 	"pause": "Spiel pausieren / fortsetzen",
@@ -145,14 +63,14 @@ const KEYBIND_LABELS := {
 }
 
 func _build_settings_panel() -> void:
-	_settings_panel = navigation.make_modal_panel(395.0, 295.0)
+	ui.preferences.settings_panel = navigation.make_modal_panel(395.0, 295.0)
 
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 18)
 	m.add_theme_constant_override("margin_right", 18)
 	m.add_theme_constant_override("margin_top", 14)
 	m.add_theme_constant_override("margin_bottom", 14)
-	_settings_panel.add_child(m)
+	ui.preferences.settings_panel.add_child(m)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 8)
@@ -166,15 +84,15 @@ func _build_settings_panel() -> void:
 	ui_theme_provider.bind_label(title, UiThemeProviderScript.ROLE_TEXT_HEADING)
 	vbox.add_child(title)
 
-	_settings_tabs = TabContainer.new()
-	_settings_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_child(_settings_tabs)
+	ui.preferences.settings_tabs = TabContainer.new()
+	ui.preferences.settings_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(ui.preferences.settings_tabs)
 
 	var make_settings_tab := func(tab_title: String) -> VBoxContainer:
 		var sc := ScrollContainer.new()
 		sc.name = tab_title
 		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		_settings_tabs.add_child(sc)
+		ui.preferences.settings_tabs.add_child(sc)
 		var tm := MarginContainer.new()
 		tm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tm.add_theme_constant_override("margin_left", 10)
@@ -199,15 +117,15 @@ func _build_settings_panel() -> void:
 	var t_lbl := Label.new()
 	t_lbl.text = "Grafik-Paket:"
 	gfx_grid.add_child(t_lbl)
-	_settings_theme_opt = OptionButton.new()
-	_settings_theme_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui.preferences.settings_theme_opt = OptionButton.new()
+	ui.preferences.settings_theme_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for tkey in views.theme_loader.available_themes():
 		match tkey:
-			ThemeLoader.THEME_ORIGINAL: _settings_theme_opt.add_item("Original AoE (1997)")
-			ThemeLoader.THEME_ORIGINAL_HD: _settings_theme_opt.add_item("Original AoE HD (4×)")
-			ThemeLoader.THEME_HQ: _settings_theme_opt.add_item("Enhanced HQ (Nano Banana)")
-			_: _settings_theme_opt.add_item("Classic Pixel")
-	_settings_theme_opt.item_selected.connect(func(idx: int) -> void:
+			ThemeLoader.THEME_ORIGINAL: ui.preferences.settings_theme_opt.add_item("Original AoE (1997)")
+			ThemeLoader.THEME_ORIGINAL_HD: ui.preferences.settings_theme_opt.add_item("Original AoE HD (4×)")
+			ThemeLoader.THEME_HQ: ui.preferences.settings_theme_opt.add_item("Enhanced HQ (Nano Banana)")
+			_: ui.preferences.settings_theme_opt.add_item("Classic Pixel")
+	ui.preferences.settings_theme_opt.item_selected.connect(func(idx: int) -> void:
 		var list = views.theme_loader.available_themes()
 		if idx >= 0 and idx < list.size():
 			views.theme_loader.set_theme(list[idx])
@@ -215,22 +133,22 @@ func _build_settings_panel() -> void:
 			_save_encrypted_settings()
 			views.audio_mgr.play_sfx("UiClick")
 	)
-	gfx_grid.add_child(_settings_theme_opt)
+	gfx_grid.add_child(ui.preferences.settings_theme_opt)
 
 	var hud_lbl := Label.new()
 	hud_lbl.text = "HUD-Stil:"
 	gfx_grid.add_child(hud_lbl)
-	_settings_hud_opt = OptionButton.new()
-	_settings_hud_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_settings_hud_opt.add_item("Auto (Original 1997 Kulturkreis)")
-	_settings_hud_opt.add_item("Original 1997 (Kulturkreis)")
-	_settings_hud_opt.add_item("Modern Dunkel")
-	_settings_hud_opt.item_selected.connect(func(idx: int) -> void:
+	ui.preferences.settings_hud_opt = OptionButton.new()
+	ui.preferences.settings_hud_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui.preferences.settings_hud_opt.add_item("Auto (Original 1997 Kulturkreis)")
+	ui.preferences.settings_hud_opt.add_item("Original 1997 (Kulturkreis)")
+	ui.preferences.settings_hud_opt.add_item("Modern Dunkel")
+	ui.preferences.settings_hud_opt.item_selected.connect(func(idx: int) -> void:
 		views.theme_loader.hud_style = "auto" if idx == 0 else ("original_1997" if idx == 1 else "modern_dark")
 		ui.events.sync_theme_everywhere_requested.emit()
 		_save_encrypted_settings()
 	)
-	gfx_grid.add_child(_settings_hud_opt)
+	gfx_grid.add_child(ui.preferences.settings_hud_opt)
 
 	var fps_lbl := Label.new()
 	fps_lbl.text = "FPS-Limit:"
@@ -279,61 +197,61 @@ func _build_settings_panel() -> void:
 	)
 	gfx_v.add_child(_settings_fast_slopes_btn)
 
-	_settings_chunk_budget_slider = ClassicSliderScript.new()
-	_settings_chunk_budget_slider.min_value = 1.0
-	_settings_chunk_budget_slider.max_value = 6.0
-	_settings_chunk_budget_slider.step = 1.0
-	_settings_chunk_budget_slider.label_prefix = "Karten-Chunks pro Frame"
-	_settings_chunk_budget_slider.value_formatter = func(v: float) -> String: return "%d" % int(round(v))
-	_settings_chunk_budget_slider.set_value_no_signal(float(views.renderer.video_chunk_budget if views.renderer != null else 2))
-	_settings_chunk_budget_slider.drag_ended.connect(func(v: float) -> void:
+	ui.preferences.settings_chunk_budget_slider = ClassicSliderScript.new()
+	ui.preferences.settings_chunk_budget_slider.min_value = 1.0
+	ui.preferences.settings_chunk_budget_slider.max_value = 6.0
+	ui.preferences.settings_chunk_budget_slider.step = 1.0
+	ui.preferences.settings_chunk_budget_slider.label_prefix = "Karten-Chunks pro Frame"
+	ui.preferences.settings_chunk_budget_slider.value_formatter = func(v: float) -> String: return "%d" % int(round(v))
+	ui.preferences.settings_chunk_budget_slider.set_value_no_signal(float(views.renderer.video_chunk_budget if views.renderer != null else 2))
+	ui.preferences.settings_chunk_budget_slider.drag_ended.connect(func(v: float) -> void:
 		if views.renderer != null:
 			views.renderer.video_chunk_budget = clampi(int(round(v)), 1, 6)
 		_save_encrypted_settings()
 	)
-	gfx_v.add_child(_settings_chunk_budget_slider)
+	gfx_v.add_child(ui.preferences.settings_chunk_budget_slider)
 
-	_settings_debug_btn = UiThemeManagerScript.create_toggle_button("Performance- & Debug-Insights", ui.hud.debug_overlay_visible, func(on: bool) -> void:
+	ui.preferences.settings_debug_btn = UiThemeManagerScript.create_toggle_button("Performance- & Debug-Insights", ui.hud.debug_overlay_visible, func(on: bool) -> void:
 		ui.events.set_debug_overlay_requested.emit(on)
 		_save_encrypted_settings()
 	)
-	gfx_v.add_child(_settings_debug_btn)
+	gfx_v.add_child(ui.preferences.settings_debug_btn)
 
 	# --- TAB 2: HUD & Oberfläche ---
 	var hud_v: VBoxContainer = make_settings_tab.call("HUD & Oberfläche")
 
 	# HUD-Zoom slider: 60%..200% in exact 5% steps (0.60..2.00, step 0.05 around 1.00 = 100%)!
-	_settings_hud_zoom_slider = ClassicSliderScript.new()
-	_settings_hud_zoom_slider.min_value = HUD_ZOOM_MIN
-	_settings_hud_zoom_slider.max_value = HUD_ZOOM_MAX
-	_settings_hud_zoom_slider.step = 0.05
-	_settings_hud_zoom_slider.label_prefix = "HUD- & Cursor-Zoom"
-	_settings_hud_zoom_slider.value_formatter = func(v: float) -> String:
+	ui.preferences.settings_hud_zoom_slider = ClassicSliderScript.new()
+	ui.preferences.settings_hud_zoom_slider.min_value = ui.preferences.HUD_ZOOM_MIN
+	ui.preferences.settings_hud_zoom_slider.max_value = ui.preferences.HUD_ZOOM_MAX
+	ui.preferences.settings_hud_zoom_slider.step = 0.05
+	ui.preferences.settings_hud_zoom_slider.label_prefix = "HUD- & Cursor-Zoom"
+	ui.preferences.settings_hud_zoom_slider.value_formatter = func(v: float) -> String:
 		var pct := int(round((v / HUD_ZOOM_BASE) * 100.0))
 		var ds = ui.layout.display_scale_factor()
 		if ds > 1.05:
 			return "%d%% (Auto ×%.2f)" % [pct, ds]
 		return "%d%%" % pct
-	_settings_hud_zoom_slider.set_value_no_signal(session.hud_zoom)
-	_settings_hud_zoom_slider.drag_ended.connect(func(v: float) -> void:
-		session.hud_zoom = clampf(v, HUD_ZOOM_MIN, HUD_ZOOM_MAX)
+	ui.preferences.settings_hud_zoom_slider.set_value_no_signal(session.hud_zoom)
+	ui.preferences.settings_hud_zoom_slider.drag_ended.connect(func(v: float) -> void:
+		session.hud_zoom = clampf(v, ui.preferences.HUD_ZOOM_MIN, ui.preferences.HUD_ZOOM_MAX)
 		ui.events.apply_unified_ui_theme_requested.emit()
 		ui.events.apply_hud_zoom_requested.emit()
 		ui.events.rebuild_action_panel_requested.emit(true)
 		_save_encrypted_settings()
 	)
-	hud_v.add_child(_settings_hud_zoom_slider)
+	hud_v.add_child(ui.preferences.settings_hud_zoom_slider)
 
-	_settings_colorblind_btn = UiThemeManagerScript.create_toggle_button(
+	ui.preferences.settings_colorblind_btn = UiThemeManagerScript.create_toggle_button(
 		"Rot-Grün-Schwäche-Modus",
-		_colorblind_mode,
+		ui.preferences.colorblind_mode,
 		func(on: bool) -> void:
-			_colorblind_mode = on
+			ui.preferences.colorblind_mode = on
 			ui.events.sync_theme_everywhere_requested.emit()
 			_save_encrypted_settings(),
 		"Ersetzt Rot/Grün-Markierungen (z.B. fehlende Rohstoffe, HP-Balken, Baugeist) durch kontrastreiches Blau/Orange"
 	)
-	hud_v.add_child(_settings_colorblind_btn)
+	hud_v.add_child(ui.preferences.settings_colorblind_btn)
 
 	var byoa_row := HBoxContainer.new()
 	byoa_row.add_theme_constant_override("separation", 8)
@@ -348,7 +266,7 @@ func _build_settings_panel() -> void:
 	else:
 		byoa_lbl.text = "Original-1997-Assets nicht gefunden. Importiere das .zip-Paket."
 		ui_theme_provider.bind_label(byoa_lbl, UiThemeProviderScript.ROLE_TEXT_WARNING)
-	_settings_byoa_lbl = byoa_lbl
+	ui.preferences.settings_byoa_lbl = byoa_lbl
 	byoa_row.add_child(byoa_lbl)
 
 	var byoa_btn := Button.new()
@@ -360,19 +278,19 @@ func _build_settings_panel() -> void:
 	# --- TAB 3: Steuerung & Kamera ---
 	var ctrl_v: VBoxContainer = make_settings_tab.call("Steuerung & Kamera")
 
-	_settings_edge_scroll_slider = ClassicSliderScript.new()
-	_settings_edge_scroll_slider.min_value = 0.0
-	_settings_edge_scroll_slider.max_value = 1600.0
-	_settings_edge_scroll_slider.step = 80.0
-	_settings_edge_scroll_slider.label_prefix = "Kartenrand-Scrolltempo"
-	_settings_edge_scroll_slider.value_formatter = func(v: float) -> String: return "AUS" if v < 10.0 else "%d px/s" % int(round(v))
-	_settings_edge_scroll_slider.set_value_no_signal(views.camera.edge_scroll_speed if views.camera != null else 720.0)
-	_settings_edge_scroll_slider.drag_ended.connect(func(v: float) -> void:
+	ui.preferences.settings_edge_scroll_slider = ClassicSliderScript.new()
+	ui.preferences.settings_edge_scroll_slider.min_value = 0.0
+	ui.preferences.settings_edge_scroll_slider.max_value = 1600.0
+	ui.preferences.settings_edge_scroll_slider.step = 80.0
+	ui.preferences.settings_edge_scroll_slider.label_prefix = "Kartenrand-Scrolltempo"
+	ui.preferences.settings_edge_scroll_slider.value_formatter = func(v: float) -> String: return "AUS" if v < 10.0 else "%d px/s" % int(round(v))
+	ui.preferences.settings_edge_scroll_slider.set_value_no_signal(views.camera.edge_scroll_speed if views.camera != null else 720.0)
+	ui.preferences.settings_edge_scroll_slider.drag_ended.connect(func(v: float) -> void:
 		if views.camera != null:
 			views.camera.edge_scroll_speed = v
 		_save_encrypted_settings()
 	)
-	ctrl_v.add_child(_settings_edge_scroll_slider)
+	ctrl_v.add_child(ui.preferences.settings_edge_scroll_slider)
 
 	_settings_zoom_cursor_btn = UiThemeManagerScript.create_toggle_button(
 		"Zoom auf Mauszeiger als Mittelpunkt",
@@ -385,47 +303,47 @@ func _build_settings_panel() -> void:
 	)
 	ctrl_v.add_child(_settings_zoom_cursor_btn)
 
-	_settings_autofarm_btn = UiThemeManagerScript.create_toggle_button("Weizenfelder automatisch neu aussäen", _settings_autofarm_on, func(on: bool) -> void:
-		_settings_autofarm_on = on
+	ui.preferences.settings_autofarm_btn = UiThemeManagerScript.create_toggle_button("Weizenfelder automatisch neu aussäen", ui.preferences.settings_autofarm_on, func(on: bool) -> void:
+		ui.preferences.settings_autofarm_on = on
 		if session.bridge.has_active_world():
-			session.bridge.issue_set_auto_reseed_farms(_settings_autofarm_on)
+			session.bridge.issue_set_auto_reseed_farms(ui.preferences.settings_autofarm_on)
 	)
-	ctrl_v.add_child(_settings_autofarm_btn)
+	ctrl_v.add_child(ui.preferences.settings_autofarm_btn)
 
 	# --- TAB 4: Audio ---
 	var aud_v: VBoxContainer = make_settings_tab.call("Audio")
 
-	_settings_music_slider = ClassicSliderScript.new()
-	_settings_music_slider.min_value = 0.0
-	_settings_music_slider.max_value = 1.0
-	_settings_music_slider.step = 0.05
-	_settings_music_slider.label_prefix = "Musik-Lautstärke"
-	_settings_music_slider.value_formatter = func(v: float) -> String: return "AUS" if v <= 0.01 else "%d%%" % int(round(v * 100.0))
-	_settings_music_slider.set_value_no_signal(views.audio_mgr.music_volume_linear)
-	_settings_music_slider.value_changed.connect(func(v: float) -> void:
+	ui.preferences.settings_music_slider = ClassicSliderScript.new()
+	ui.preferences.settings_music_slider.min_value = 0.0
+	ui.preferences.settings_music_slider.max_value = 1.0
+	ui.preferences.settings_music_slider.step = 0.05
+	ui.preferences.settings_music_slider.label_prefix = "Musik-Lautstärke"
+	ui.preferences.settings_music_slider.value_formatter = func(v: float) -> String: return "AUS" if v <= 0.01 else "%d%%" % int(round(v * 100.0))
+	ui.preferences.settings_music_slider.set_value_no_signal(views.audio_mgr.music_volume_linear)
+	ui.preferences.settings_music_slider.value_changed.connect(func(v: float) -> void:
 		views.audio_mgr.set_music_volume_linear(v)
 	)
-	_settings_music_slider.drag_ended.connect(func(v: float) -> void:
+	ui.preferences.settings_music_slider.drag_ended.connect(func(v: float) -> void:
 		views.audio_mgr.set_music_volume_linear(v)
 		_save_encrypted_settings()
 	)
-	aud_v.add_child(_settings_music_slider)
+	aud_v.add_child(ui.preferences.settings_music_slider)
 
-	_settings_sfx_slider = ClassicSliderScript.new()
-	_settings_sfx_slider.min_value = 0.0
-	_settings_sfx_slider.max_value = 1.0
-	_settings_sfx_slider.step = 0.05
-	_settings_sfx_slider.label_prefix = "Soundeffekte"
-	_settings_sfx_slider.value_formatter = func(v: float) -> String: return "AUS" if v <= 0.01 else "%d%%" % int(round(v * 100.0))
-	_settings_sfx_slider.set_value_no_signal(views.audio_mgr.sfx_volume_linear)
-	_settings_sfx_slider.value_changed.connect(func(v: float) -> void:
+	ui.preferences.settings_sfx_slider = ClassicSliderScript.new()
+	ui.preferences.settings_sfx_slider.min_value = 0.0
+	ui.preferences.settings_sfx_slider.max_value = 1.0
+	ui.preferences.settings_sfx_slider.step = 0.05
+	ui.preferences.settings_sfx_slider.label_prefix = "Soundeffekte"
+	ui.preferences.settings_sfx_slider.value_formatter = func(v: float) -> String: return "AUS" if v <= 0.01 else "%d%%" % int(round(v * 100.0))
+	ui.preferences.settings_sfx_slider.set_value_no_signal(views.audio_mgr.sfx_volume_linear)
+	ui.preferences.settings_sfx_slider.value_changed.connect(func(v: float) -> void:
 		views.audio_mgr.set_sfx_volume_linear(v)
 	)
-	_settings_sfx_slider.drag_ended.connect(func(v: float) -> void:
+	ui.preferences.settings_sfx_slider.drag_ended.connect(func(v: float) -> void:
 		views.audio_mgr.set_sfx_volume_linear(v)
 		_save_encrypted_settings()
 	)
-	aud_v.add_child(_settings_sfx_slider)
+	aud_v.add_child(ui.preferences.settings_sfx_slider)
 
 	var aud_grid := GridContainer.new()
 	aud_grid.columns = 2
@@ -436,37 +354,37 @@ func _build_settings_panel() -> void:
 	var sfx_lbl := Label.new()
 	sfx_lbl.text = "SFX-Stil:"
 	aud_grid.add_child(sfx_lbl)
-	_settings_sfx_opt = OptionButton.new()
-	_settings_sfx_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui.preferences.settings_sfx_opt = OptionButton.new()
+	ui.preferences.settings_sfx_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for sm in GameSession.SFX_MODES:
-		_settings_sfx_opt.add_item(str(sm["label"]))
-	_settings_sfx_opt.item_selected.connect(func(idx: int) -> void:
+		ui.preferences.settings_sfx_opt.add_item(str(sm["label"]))
+	ui.preferences.settings_sfx_opt.item_selected.connect(func(idx: int) -> void:
 		if idx >= 0 and idx < GameSession.SFX_MODES.size():
 			views.audio_mgr.set_sfx_theme(str(GameSession.SFX_MODES[idx]["key"]))
 			ui.events.sync_theme_everywhere_requested.emit()
 			_save_encrypted_settings()
 	)
-	aud_grid.add_child(_settings_sfx_opt)
+	aud_grid.add_child(ui.preferences.settings_sfx_opt)
 
 	var mus_lbl := Label.new()
 	mus_lbl.text = "Musik-Quelle / Modus:"
 	aud_grid.add_child(mus_lbl)
-	_settings_music_opt = OptionButton.new()
-	_settings_music_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui.preferences.settings_music_opt = OptionButton.new()
+	ui.preferences.settings_music_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for mm in GameSession.MUSIC_MODES:
-		_settings_music_opt.add_item(str(mm["label"]))
-	_settings_music_opt.item_selected.connect(func(idx: int) -> void:
+		ui.preferences.settings_music_opt.add_item(str(mm["label"]))
+	ui.preferences.settings_music_opt.item_selected.connect(func(idx: int) -> void:
 		if idx >= 0 and idx < GameSession.MUSIC_MODES.size():
 			views.audio_mgr.set_music_theme(str(GameSession.MUSIC_MODES[idx]["key"]))
 			ui.events.sync_theme_everywhere_requested.emit()
 			_save_encrypted_settings()
 	)
-	aud_grid.add_child(_settings_music_opt)
+	aud_grid.add_child(ui.preferences.settings_music_opt)
 
 	_settings_pl_row = HBoxContainer.new()
 	_settings_pl_row.add_theme_constant_override("separation", 6)
 	aud_v.add_child(_settings_pl_row)
-	_settings_pl_1997_btn = UiThemeManagerScript.create_toggle_button("1997", bool(views.audio_mgr.music_playlist_sources.get("original_1997", true)), func(on: bool) -> void:
+	ui.preferences.settings_pl_1997_btn = UiThemeManagerScript.create_toggle_button("1997", bool(views.audio_mgr.music_playlist_sources.get("original_1997", true)), func(on: bool) -> void:
 		var s = views.audio_mgr.music_playlist_sources.duplicate()
 		s["original_1997"] = on
 		views.audio_mgr.set_music_theme("playlist")
@@ -474,9 +392,9 @@ func _build_settings_panel() -> void:
 		ui.events.sync_theme_everywhere_requested.emit()
 		_save_encrypted_settings()
 	)
-	_settings_pl_1997_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_settings_pl_row.add_child(_settings_pl_1997_btn)
-	_settings_pl_pixel_btn = UiThemeManagerScript.create_toggle_button("Pixel", bool(views.audio_mgr.music_playlist_sources.get("pixel_classic", true)), func(on: bool) -> void:
+	ui.preferences.settings_pl_1997_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_settings_pl_row.add_child(ui.preferences.settings_pl_1997_btn)
+	ui.preferences.settings_pl_pixel_btn = UiThemeManagerScript.create_toggle_button("Pixel", bool(views.audio_mgr.music_playlist_sources.get("pixel_classic", true)), func(on: bool) -> void:
 		var s = views.audio_mgr.music_playlist_sources.duplicate()
 		s["pixel_classic"] = on
 		views.audio_mgr.set_music_theme("playlist")
@@ -484,9 +402,9 @@ func _build_settings_panel() -> void:
 		ui.events.sync_theme_everywhere_requested.emit()
 		_save_encrypted_settings()
 	)
-	_settings_pl_pixel_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_settings_pl_row.add_child(_settings_pl_pixel_btn)
-	_settings_pl_0ad_btn = UiThemeManagerScript.create_toggle_button("0 A.D.", bool(views.audio_mgr.music_playlist_sources.get("0ad_ancient", true)), func(on: bool) -> void:
+	ui.preferences.settings_pl_pixel_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_settings_pl_row.add_child(ui.preferences.settings_pl_pixel_btn)
+	ui.preferences.settings_pl_0ad_btn = UiThemeManagerScript.create_toggle_button("0 A.D.", bool(views.audio_mgr.music_playlist_sources.get("0ad_ancient", true)), func(on: bool) -> void:
 		var s = views.audio_mgr.music_playlist_sources.duplicate()
 		s["0ad_ancient"] = on
 		views.audio_mgr.set_music_theme("playlist")
@@ -494,25 +412,25 @@ func _build_settings_panel() -> void:
 		ui.events.sync_theme_everywhere_requested.emit()
 		_save_encrypted_settings()
 	)
-	_settings_pl_0ad_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_settings_pl_row.add_child(_settings_pl_0ad_btn)
-	_settings_pl_shuffle_btn = UiThemeManagerScript.create_toggle_button("Zufall", views.audio_mgr.music_shuffle, func(on: bool) -> void:
+	ui.preferences.settings_pl_0ad_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_settings_pl_row.add_child(ui.preferences.settings_pl_0ad_btn)
+	ui.preferences.settings_pl_shuffle_btn = UiThemeManagerScript.create_toggle_button("Zufall", views.audio_mgr.music_shuffle, func(on: bool) -> void:
 		views.audio_mgr.set_music_shuffle(on)
 		ui.events.sync_theme_everywhere_requested.emit()
 		_save_encrypted_settings()
 	)
-	_settings_pl_shuffle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_settings_pl_row.add_child(_settings_pl_shuffle_btn)
+	ui.preferences.settings_pl_shuffle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_settings_pl_row.add_child(ui.preferences.settings_pl_shuffle_btn)
 
 	var trk_row := HBoxContainer.new()
 	trk_row.add_theme_constant_override("separation", 6)
 	aud_v.add_child(trk_row)
-	_settings_track_lbl = Label.new()
-	_settings_track_lbl.text = "♪ -"
-	_settings_track_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_settings_track_lbl.clip_text = true
-	_settings_track_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	trk_row.add_child(_settings_track_lbl)
+	ui.preferences.settings_track_lbl = Label.new()
+	ui.preferences.settings_track_lbl.text = "♪ -"
+	ui.preferences.settings_track_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui.preferences.settings_track_lbl.clip_text = true
+	ui.preferences.settings_track_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	trk_row.add_child(ui.preferences.settings_track_lbl)
 	var prev_b := Button.new()
 	prev_b.text = "⏮"
 	prev_b.pressed.connect(func() -> void:
@@ -523,7 +441,7 @@ func _build_settings_panel() -> void:
 	var play_b := Button.new()
 	play_b.text = "||" if views.audio_mgr.music_enabled else "▶"
 	play_b.pressed.connect(ui.events.music_toggle_requested.emit)
-	_settings_play_btn = play_b
+	ui.preferences.settings_play_btn = play_b
 	trk_row.add_child(play_b)
 	var next_b := Button.new()
 	next_b.text = "⏭ Weiter"
@@ -537,7 +455,7 @@ func _build_settings_panel() -> void:
 	var kb_scroll := ScrollContainer.new()
 	kb_scroll.name = "Tastenbelegung"
 	kb_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_settings_tabs.add_child(kb_scroll)
+	ui.preferences.settings_tabs.add_child(kb_scroll)
 
 	var kb_m := MarginContainer.new()
 	kb_m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -574,7 +492,7 @@ func _build_settings_panel() -> void:
 		kbtn.custom_minimum_size = Vector2(130, 30)
 		var captured_act: String = act_key
 		kbtn.pressed.connect(func() -> void:
-			_rebinding_action = captured_act
+			ui.preferences.rebinding_action = captured_act
 			_refresh_keybind_buttons()
 		)
 		_keybind_buttons[act_key] = kbtn
@@ -584,7 +502,7 @@ func _build_settings_panel() -> void:
 	var kb_reset := Button.new()
 	kb_reset.text = "Standard-Tasten wiederherstellen"
 	kb_reset.pressed.connect(func() -> void:
-		_rebinding_action = ""
+		ui.preferences.rebinding_action = ""
 		_reset_keybindings_to_defaults()
 		_refresh_keybind_buttons()
 		_save_encrypted_settings()
@@ -599,7 +517,7 @@ func _build_settings_panel() -> void:
 	upd_m.add_theme_constant_override("margin_right", 10)
 	upd_m.add_theme_constant_override("margin_top", 10)
 	upd_m.add_theme_constant_override("margin_bottom", 10)
-	_settings_tabs.add_child(upd_m)
+	ui.preferences.settings_tabs.add_child(upd_m)
 
 	var upd_v := VBoxContainer.new()
 	upd_v.add_theme_constant_override("separation", 8)
@@ -775,9 +693,9 @@ func _build_settings_panel() -> void:
 	close.text = "Schließen"
 	close.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	close.pressed.connect(func() -> void:
-		_rebinding_action = ""
+		ui.preferences.rebinding_action = ""
 		_refresh_keybind_buttons()
-		_settings_panel.visible = false
+		ui.preferences.settings_panel.visible = false
 		navigation.backdrop_requested.emit()
 	)
 	bottom_row.add_child(close)
@@ -791,13 +709,13 @@ func _build_settings_panel() -> void:
 
 
 func _build_resign_confirm_panel() -> void:
-	_resign_confirm_panel = navigation.make_modal_panel(215.0, 95.0)
+	ui.preferences.resign_confirm_panel = navigation.make_modal_panel(215.0, 95.0)
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 18)
 	m.add_theme_constant_override("margin_right", 18)
 	m.add_theme_constant_override("margin_top", 16)
 	m.add_theme_constant_override("margin_bottom", 16)
-	_resign_confirm_panel.add_child(m)
+	ui.preferences.resign_confirm_panel.add_child(m)
 
 	var v := VBoxContainer.new()
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -826,7 +744,7 @@ func _build_resign_confirm_panel() -> void:
 	yes_btn.text = "Ja, aufgeben"
 	yes_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	yes_btn.pressed.connect(func() -> void:
-		_resign_confirm_panel.visible = false
+		ui.preferences.resign_confirm_panel.visible = false
 		if session.bridge.has_active_world():
 			session.bridge.issue_resign()
 			if not _resign_confirm_is_mp:
@@ -842,26 +760,26 @@ func _build_resign_confirm_panel() -> void:
 	no_btn.text = "Abbrechen"
 	no_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	no_btn.pressed.connect(func() -> void:
-		_resign_confirm_panel.visible = false
+		ui.preferences.resign_confirm_panel.visible = false
 		navigation.backdrop_requested.emit()
 	)
 	row.add_child(no_btn)
 
 
 func _open_resign_confirm_panel(is_mp: bool) -> void:
-	if _resign_confirm_panel == null or session.bridge.is_replay_active():
+	if ui.preferences.resign_confirm_panel == null or session.bridge.is_replay_active():
 		return
 	_resign_confirm_is_mp = is_mp
 	navigation.close_requested.emit()
-	_resign_confirm_panel.visible = true
+	ui.preferences.resign_confirm_panel.visible = true
 	navigation.backdrop_requested.emit()
 
 
 func _on_settings_pressed() -> void:
-	if _settings_panel == null:
+	if ui.preferences.settings_panel == null:
 		return
-	var opening := not _settings_panel.visible
-	_rebinding_action = ""
+	var opening := not ui.preferences.settings_panel.visible
+	ui.preferences.rebinding_action = ""
 	_refresh_keybind_buttons()
 	navigation.close_requested.emit()
 	if _settings_ingame_box != null:
@@ -878,7 +796,7 @@ func _on_settings_pressed() -> void:
 		if _settings_replay_box != null:
 			_settings_replay_box.visible = in_replay
 	ui.events.refresh_track_labels_requested.emit()
-	_settings_panel.visible = opening
+	ui.preferences.settings_panel.visible = opening
 	navigation.backdrop_requested.emit()
 
 
@@ -888,10 +806,6 @@ func _on_autofarm_toggled() -> void:
 	session.bridge.issue_set_auto_reseed_farms(not cur)
 	views.audio_mgr.play_sfx("UiClick")
 
-
-# ---------------------------------------------------------------------------
-# Modern Post-Game Statistics & Cheat Audit Log Screen
-# ---------------------------------------------------------------------------
 
 func _load_encrypted_settings() -> void:
 	if not FileAccess.file_exists(SETTINGS_ENC_PATH):
@@ -921,9 +835,9 @@ func _load_encrypted_settings() -> void:
 	if parsed.has("debug_overlay"):
 		ui.hud.debug_overlay_visible = bool(parsed["debug_overlay"])
 	if parsed.has("colorblind_mode"):
-		_colorblind_mode = bool(parsed["colorblind_mode"])
+		ui.preferences.colorblind_mode = bool(parsed["colorblind_mode"])
 	if parsed.has("hud_zoom"):
-		session.hud_zoom = clampf(float(parsed["hud_zoom"]), HUD_ZOOM_MIN, HUD_ZOOM_MAX)
+		session.hud_zoom = clampf(float(parsed["hud_zoom"]), ui.preferences.HUD_ZOOM_MIN, ui.preferences.HUD_ZOOM_MAX)
 	if parsed.has("edge_scroll_speed") and views.camera != null:
 		views.camera.edge_scroll_speed = clampf(float(parsed["edge_scroll_speed"]), 0.0, 1600.0)
 	if parsed.has("zoom_to_cursor") and views.camera != null:
@@ -943,8 +857,8 @@ func _load_encrypted_settings() -> void:
 			views.renderer.video_chunk_budget = clampi(int(parsed["video_chunk_budget"]), 1, 6)
 	if parsed.has("keybindings") and parsed["keybindings"] is Dictionary:
 		for k in parsed["keybindings"]:
-			if DEFAULT_KEYBINDINGS.has(k):
-				_keybindings[k] = int(parsed["keybindings"][k])
+			if ui.preferences.DEFAULT_KEYBINDINGS.has(k):
+				ui.preferences.keybindings[k] = int(parsed["keybindings"][k])
 	if parsed.has("setup") and parsed["setup"] is Dictionary:
 		for k in parsed["setup"]:
 			session.current_setup[k] = parsed["setup"][k]
@@ -964,7 +878,7 @@ func _save_encrypted_settings() -> void:
 		"music_vol": views.audio_mgr.music_volume_linear,
 		"sfx_vol": views.audio_mgr.sfx_volume_linear,
 		"debug_overlay": ui.hud.debug_overlay_visible,
-		"colorblind_mode": _colorblind_mode,
+		"colorblind_mode": ui.preferences.colorblind_mode,
 		"hud_zoom": session.hud_zoom,
 		"edge_scroll_speed": views.camera.edge_scroll_speed if views.camera != null else 720.0,
 		"zoom_to_cursor": views.camera.zoom_to_cursor if views.camera != null else false,
@@ -974,17 +888,13 @@ func _save_encrypted_settings() -> void:
 		"video_soaring_birds": views.renderer.video_soaring_birds if views.renderer != null else true,
 		"video_fast_slopes": views.renderer.video_fast_slopes if views.renderer != null else false,
 		"video_chunk_budget": views.renderer.video_chunk_budget if views.renderer != null else 2,
-		"keybindings": _keybindings,
+		"keybindings": ui.preferences.keybindings,
 		"setup": session.current_setup,
 	}))
 
 
 func _reset_keybindings_to_defaults() -> void:
-	_keybindings = DEFAULT_KEYBINDINGS.duplicate()
-
-
-func _get_keybind(action: String) -> int:
-	return int(_keybindings.get(action, DEFAULT_KEYBINDINGS.get(action, 0)))
+	ui.preferences.keybindings = ui.preferences.DEFAULT_KEYBINDINGS.duplicate()
 
 
 func _refresh_keybind_buttons() -> void:
@@ -992,10 +902,10 @@ func _refresh_keybind_buttons() -> void:
 		var btn: Button = _keybind_buttons[act_key]
 		if btn == null:
 			continue
-		if _rebinding_action == act_key:
+		if ui.preferences.rebinding_action == act_key:
 			btn.text = "[ Taste drücken... ]"
 		else:
-			var kc := _get_keybind(act_key)
+			var kc := ui.preferences.get_keybind(act_key)
 			var kname := OS.get_keycode_string(kc) if kc != 0 else "-"
 			btn.text = kname if not kname.is_empty() else str(kc)
 
@@ -1020,10 +930,10 @@ func _apply_video_settings() -> void:
 			UiThemeManagerScript.set_toggle_state(_settings_birds_btn, views.renderer.video_soaring_birds)
 		if _settings_fast_slopes_btn != null:
 			UiThemeManagerScript.set_toggle_state(_settings_fast_slopes_btn, views.renderer.video_fast_slopes)
-		if _settings_chunk_budget_slider != null:
-			_settings_chunk_budget_slider.set_value_no_signal(float(views.renderer.video_chunk_budget))
+		if ui.preferences.settings_chunk_budget_slider != null:
+			ui.preferences.settings_chunk_budget_slider.set_value_no_signal(float(views.renderer.video_chunk_budget))
 	if views.camera != null:
-		if _settings_edge_scroll_slider != null:
-			_settings_edge_scroll_slider.set_value_no_signal(views.camera.edge_scroll_speed)
+		if ui.preferences.settings_edge_scroll_slider != null:
+			ui.preferences.settings_edge_scroll_slider.set_value_no_signal(views.camera.edge_scroll_speed)
 		if _settings_zoom_cursor_btn != null:
 			UiThemeManagerScript.set_toggle_state(_settings_zoom_cursor_btn, views.camera.zoom_to_cursor)
