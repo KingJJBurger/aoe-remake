@@ -4,7 +4,6 @@ const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
-const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
 const StatsChartScript := preload("res://scripts/stats_chart.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
@@ -13,17 +12,15 @@ var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
-var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation) -> void:
 	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
-	peers = p_peers
 
 
 var _history_panel: PanelContainer:
@@ -109,13 +106,13 @@ func _open_history_panel() -> void:
 	if _history_panel == null:
 		return
 	navigation.close_requested.emit()
-	var pt := int(peers.profile_store._offline_profile.get("playtime_secs", 0))
+	var pt := int(ui.dialogs.offline_profile.get("playtime_secs", 0))
 	_history_offline_lbl.text = "Offline-Profil: %d Spiele (%d Siege) | Spielzeit: %d min" % [
-		int(peers.profile_store._offline_profile.get("matches_played", 0)),
-		int(peers.profile_store._offline_profile.get("wins", 0)),
+		int(ui.dialogs.offline_profile.get("matches_played", 0)),
+		int(ui.dialogs.offline_profile.get("wins", 0)),
 		pt / 60,
 	]
-	if peers.lobby_ui._mp_connected and peers.lobby_ui._mp_local_user_id >= 0:
+	if ui.dialogs.mp_connected and ui.dialogs.mp_local_user_id >= 0:
 		session.bridge.request_match_history(25)
 		_history_detail_rtl.text = "Lade Spielverlauf vom Server..."
 	else:
