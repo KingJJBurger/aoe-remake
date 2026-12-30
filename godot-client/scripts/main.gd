@@ -61,7 +61,7 @@ var controls := InputControllerScript.new(ui, session, views, navigation, peers)
 var action_panel := ActionPanelScript.new(ui, session, views, peers)
 var tooltips := TooltipControllerScript.new(session, views, navigation, peers)
 var theme_ui := ThemeControllerScript.new(ui, session, views, navigation, peers)
-var profile_store := OfflineProfileScript.new(session)
+var profile_store := OfflineProfileScript.new(ui, session)
 var chat_ui := ChatControllerScript.new(session, views, navigation, peers)
 
 @onready var bridge: AoeGameBridge = $AoeGameBridge
@@ -715,7 +715,7 @@ func _process(delta: float) -> void:
 			if profile_store._offline_playtime_accum >= 30.0:
 				var osecs := int(floor(profile_store._offline_playtime_accum))
 				profile_store._offline_playtime_accum -= float(osecs)
-				profile_store._offline_profile["playtime_secs"] = int(profile_store._offline_profile.get("playtime_secs", 0)) + osecs
+				ui.dialogs.offline_profile["playtime_secs"] = int(ui.dialogs.offline_profile.get("playtime_secs", 0)) + osecs
 				profile_store._save_offline_profile()
 
 	# Periodically refresh Diplomacy panel while open so stance updates reflect immediately

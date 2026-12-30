@@ -1,17 +1,22 @@
 extends RefCounted
 
+const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 
 
+var ui: UiContext
 var session: GameSession
 
 
-func _init(p_session: GameSession) -> void:
+func _init(p_ui: UiContext, p_session: GameSession) -> void:
+	ui = p_ui
 	session = p_session
 
 
 var _offline_playtime_accum: float = 0.0
-var _offline_profile: Dictionary = {}
+var _offline_profile: Dictionary:
+	get: return ui.dialogs.offline_profile
+	set(value): ui.dialogs.offline_profile = value
 const OFFLINE_ENC_PATH := "user://offline_profile.enc"
 
 
