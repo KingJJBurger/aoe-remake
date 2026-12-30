@@ -1,5 +1,6 @@
 extends RefCounted
 
+const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
@@ -8,6 +9,7 @@ const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 const StatsChartScript := preload("res://scripts/stats_chart.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
+var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
@@ -16,17 +18,22 @@ var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
 	peers = p_peers
 
 
-var _history_panel: PanelContainer
+var _history_panel: PanelContainer:
+	get: return ui.dialogs.history_panel
+	set(value): ui.dialogs.history_panel = value
 var _history_list: ItemList
 var _history_detail_rtl: RichTextLabel
-var _history_chart: Control
+var _history_chart: Control:
+	get: return ui.dialogs.history_chart
+	set(value): ui.dialogs.history_chart = value
 var _history_entries: Array = []
 var _history_offline_lbl: Label
 func _build_history_panel() -> void:
