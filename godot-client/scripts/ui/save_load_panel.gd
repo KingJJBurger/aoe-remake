@@ -4,7 +4,6 @@ const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
-const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
@@ -12,17 +11,15 @@ var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
-var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation) -> void:
 	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
-	peers = p_peers
 
 
 var _save_panel: PanelContainer:
@@ -110,7 +107,7 @@ func _build_save_load_panel() -> void:
 		var p_save = GameSession.SAVES_DIR + "/" + nm + ".aoesave"
 		if session.bridge.load_local_game(ProjectSettings.globalize_path(p_save)):
 			session.paused = false
-			peers.results._summary_shown_for_match = false
+			ui.dialogs.summary_shown_for_match = false
 			session.last_seen_turn = -1
 			session.last_fetched_tick = -1
 			session.force_snapshot_refresh = true
@@ -118,7 +115,7 @@ func _build_save_load_panel() -> void:
 			navigation.screen_requested.emit(GameSession.AppScreen.IN_GAME)
 			navigation.map_sync_requested.emit()
 			navigation.center_requested.emit()
-			peers.hud._show_toast("Spielstand '%s' geladen!" % nm)
+			ui.events.toast_requested.emit("Spielstand '%s' geladen!" % nm)
 		else:
 			_save_status_lbl.text = "Spielstand konnte nicht geladen werden."
 	)
