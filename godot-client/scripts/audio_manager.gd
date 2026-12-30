@@ -276,6 +276,33 @@ func _ready() -> void:
 	_start_music()
 
 
+func _exit_tree() -> void:
+	if _music_player == null:
+		return
+	if _music_player.finished.is_connected(_on_music_finished):
+		_music_player.finished.disconnect(_on_music_finished)
+	for player in [_music_player, _ambient_player] + _sfx_players:
+		player.stop()
+		player.stream = null
+	_music_tracks.clear()
+	_music_track_names.clear()
+	_stream_pools.clear()
+	_ambient_pools.clear()
+	_taunt_cache.clear()
+
+	# stop() queues playback removal for the mixer thread. On immediate quit
+	# (including the headless driver) the last Ogg stream can otherwise outlive
+	# the audio server. Wait for one mix, bounded in case the driver is paused.
+	var stopped_at := Time.get_ticks_usec()
+	var deadline := stopped_at + 150_000
+	while Time.get_ticks_usec() < deadline:
+		var elapsed := (Time.get_ticks_usec() - stopped_at) / 1_000_000.0
+		if AudioServer.get_time_since_last_mix() < elapsed:
+			break
+		var next_mix := int(AudioServer.get_time_to_next_mix() * 1_000_000)
+		OS.delay_usec(mini(maxi(1000, next_mix), maxi(0, deadline - Time.get_ticks_usec())))
+
+
 func set_original_assets_root(root: String) -> void:
 	var norm := root.rstrip("/") + "/" if not root.is_empty() else ""
 	if original_assets_root == norm:
