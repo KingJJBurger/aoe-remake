@@ -1,6 +1,7 @@
 extends RefCounted
 
 const UiContext := preload("res://scripts/ui/ui_context.gd")
+const UiFormat := preload("res://scripts/ui/ui_format.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
@@ -24,12 +25,6 @@ func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navig
 	navigation = p_navigation
 
 
-var _summary_shown_for_match: bool:
-	get: return ui.dialogs.summary_shown_for_match
-	set(value): ui.dialogs.summary_shown_for_match = value
-var _replay_bar_panel: PanelContainer:
-	get: return ui.dialogs.replay_bar_panel
-	set(value): ui.dialogs.replay_bar_panel = value
 var _replay_status_lbl: Label
 var _replay_time_lbl: Label
 var _replay_slider: HSlider
@@ -39,9 +34,6 @@ var _replay_fwd_btn: Button
 var _replay_speed_btn: Button
 var _replay_stop_btn: Button
 var _replay_speed_mult: float = 1.0  # 0.5, 1.0, 2.0, 4.0, 8.0
-var _replay_paused: bool:
-	get: return ui.dialogs.replay_paused
-	set(value): ui.dialogs.replay_paused = value
 var _replay_scrubbing: bool = false
 var _replay_accum: float = 0.0
 var _replay_total_turns: int = 0
@@ -50,26 +42,8 @@ var _replay_ticks_per_turn: int = 4
 var _replay_ticks_per_sec: int = 20
 var _summary_replay_btn: Button
 var _summary_save_replay_btn: Button
-var _postgame_bar: PanelContainer:
-	get: return ui.dialogs.postgame_bar
-	set(value): ui.dialogs.postgame_bar = value
 var _postgame_lbl: Label
-var _summary_panel: PanelContainer:
-	get: return ui.dialogs.summary_panel
-	set(value): ui.dialogs.summary_panel = value
-var _summary_bg: TextureRect:
-	get: return ui.dialogs.summary_bg
-	set(value): ui.dialogs.summary_bg = value
-var _summary_header_lbl: Label:
-	get: return ui.dialogs.summary_header_lbl
-	set(value): ui.dialogs.summary_header_lbl = value
-var _summary_sub_lbl: Label:
-	get: return ui.dialogs.summary_sub_lbl
-	set(value): ui.dialogs.summary_sub_lbl = value
 var _summary_tabs: TabContainer
-var _summary_chart: Control:
-	get: return ui.dialogs.summary_chart
-	set(value): ui.dialogs.summary_chart = value
 var _summary_metric_opt: OptionButton
 var _summary_table_grid: GridContainer
 var _summary_table_scroll: ScrollContainer
@@ -80,24 +54,24 @@ var _summary_main_menu_btn: Button
 var _summary_view_map_btn: Button
 var _cached_summary: Dictionary = {}
 func _build_postgame_bar() -> void:
-	_postgame_bar = PanelContainer.new()
-	_postgame_bar.visible = false
-	_postgame_bar.anchor_left = 0.5
-	_postgame_bar.anchor_right = 0.5
-	_postgame_bar.anchor_top = 0.0
-	_postgame_bar.anchor_bottom = 0.0
-	_postgame_bar.offset_left = -350.0
-	_postgame_bar.offset_right = 350.0
-	_postgame_bar.offset_top = 58.0
-	_postgame_bar.offset_bottom = 104.0
-	views.canvas_layer.add_child(_postgame_bar)
+	ui.dialogs.postgame_bar = PanelContainer.new()
+	ui.dialogs.postgame_bar.visible = false
+	ui.dialogs.postgame_bar.anchor_left = 0.5
+	ui.dialogs.postgame_bar.anchor_right = 0.5
+	ui.dialogs.postgame_bar.anchor_top = 0.0
+	ui.dialogs.postgame_bar.anchor_bottom = 0.0
+	ui.dialogs.postgame_bar.offset_left = -350.0
+	ui.dialogs.postgame_bar.offset_right = 350.0
+	ui.dialogs.postgame_bar.offset_top = 58.0
+	ui.dialogs.postgame_bar.offset_bottom = 104.0
+	views.canvas_layer.add_child(ui.dialogs.postgame_bar)
 
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 14)
 	m.add_theme_constant_override("margin_right", 14)
 	m.add_theme_constant_override("margin_top", 6)
 	m.add_theme_constant_override("margin_bottom", 6)
-	_postgame_bar.add_child(m)
+	ui.dialogs.postgame_bar.add_child(m)
 
 	var h := HBoxContainer.new()
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -136,8 +110,8 @@ func _build_postgame_bar() -> void:
 
 func _sync_postgame_ui() -> void:
 	var ended = (session.app_screen == GameSession.AppScreen.IN_GAME and session.is_match_ended())
-	if _postgame_bar != null:
-		_postgame_bar.visible = ended and not navigation.any_modal_open()
+	if ui.dialogs.postgame_bar != null:
+		ui.dialogs.postgame_bar.visible = ended and not navigation.any_modal_open()
 		if ended and _postgame_lbl != null:
 			var lp = session.local_player_dict()
 			var won = bool(session.latest_snapshot.get("finished", false)) and not lp.is_empty() and (int(session.latest_snapshot.get("winner_team", -1)) == int(lp.get("team", -2))) and not bool(lp.get("defeated", false))
@@ -149,37 +123,37 @@ func _sync_postgame_ui() -> void:
 
 
 func _build_summary_panel() -> void:
-	_summary_panel = navigation.make_modal_panel(590.0, 335.0)
+	ui.dialogs.summary_panel = navigation.make_modal_panel(590.0, 335.0)
 
-	_summary_bg = TextureRect.new()
-	_summary_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_summary_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_summary_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_summary_bg.modulate = Color(1.0, 1.0, 1.0, 0.14)
-	_summary_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_summary_panel.add_child(_summary_bg)
+	ui.dialogs.summary_bg = TextureRect.new()
+	ui.dialogs.summary_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui.dialogs.summary_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ui.dialogs.summary_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	ui.dialogs.summary_bg.modulate = Color(1.0, 1.0, 1.0, 0.14)
+	ui.dialogs.summary_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.dialogs.summary_panel.add_child(ui.dialogs.summary_bg)
 
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 22)
 	m.add_theme_constant_override("margin_right", 22)
 	m.add_theme_constant_override("margin_top", 16)
 	m.add_theme_constant_override("margin_bottom", 16)
-	_summary_panel.add_child(m)
+	ui.dialogs.summary_panel.add_child(m)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 10)
 	m.add_child(vbox)
 
-	_summary_header_lbl = Label.new()
-	_summary_header_lbl.text = "GEFECHTS-ZUSAMMENFASSUNG"
-	_summary_header_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_summary_header_lbl.add_theme_font_size_override("font_size", int(round(24.0 * session.hud_zoom)))
-	vbox.add_child(_summary_header_lbl)
+	ui.dialogs.summary_header_lbl = Label.new()
+	ui.dialogs.summary_header_lbl.text = "GEFECHTS-ZUSAMMENFASSUNG"
+	ui.dialogs.summary_header_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ui.dialogs.summary_header_lbl.add_theme_font_size_override("font_size", int(round(24.0 * session.hud_zoom)))
+	vbox.add_child(ui.dialogs.summary_header_lbl)
 
-	_summary_sub_lbl = Label.new()
-	_summary_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_summary_sub_lbl.add_theme_font_size_override("font_size", int(round(16.0 * session.hud_zoom)))
-	vbox.add_child(_summary_sub_lbl)
+	ui.dialogs.summary_sub_lbl = Label.new()
+	ui.dialogs.summary_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ui.dialogs.summary_sub_lbl.add_theme_font_size_override("font_size", int(round(16.0 * session.hud_zoom)))
+	vbox.add_child(ui.dialogs.summary_sub_lbl)
 
 	_summary_tabs = TabContainer.new()
 	_summary_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -211,11 +185,11 @@ func _build_summary_panel() -> void:
 	_summary_metric_opt.item_selected.connect(func(_i: int) -> void: _update_summary_chart())
 	m_row.add_child(_summary_metric_opt)
 
-	_summary_chart = StatsChartScript.new()
-	_summary_chart.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_summary_chart.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_summary_chart.custom_minimum_size = Vector2(0, 280)
-	chart_v.add_child(_summary_chart)
+	ui.dialogs.summary_chart = StatsChartScript.new()
+	ui.dialogs.summary_chart.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ui.dialogs.summary_chart.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui.dialogs.summary_chart.custom_minimum_size = Vector2(0, 280)
+	chart_v.add_child(ui.dialogs.summary_chart)
 
 	# Tab 2: Detaillierte Tabelle (True structured multi-column table!)
 	var table_tab := MarginContainer.new()
@@ -278,7 +252,7 @@ func _build_summary_panel() -> void:
 	_summary_rematch_btn.custom_minimum_size = Vector2(0, 40)
 	_summary_rematch_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_summary_rematch_btn.pressed.connect(func() -> void:
-		_summary_panel.visible = false
+		ui.dialogs.summary_panel.visible = false
 		ui.dialogs.setup_panel.visible = true
 		navigation.backdrop_requested.emit()
 	)
@@ -301,7 +275,7 @@ func _build_summary_panel() -> void:
 	_summary_view_map_btn.custom_minimum_size = Vector2(0, 40)
 	_summary_view_map_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_summary_view_map_btn.pressed.connect(func() -> void:
-		_summary_panel.visible = false
+		ui.dialogs.summary_panel.visible = false
 		navigation.backdrop_requested.emit()
 	)
 	btn_row.add_child(_summary_view_map_btn)
@@ -329,16 +303,6 @@ func _save_latest_replay() -> bool:
 	return session.bridge.save_replay_file(_latest_replay_abs_path())
 
 
-static func _format_replay_time(total_secs: int) -> String:
-	var s := maxi(0, total_secs)
-	var h := s / 3600
-	var m := (s % 3600) / 60
-	var sec := s % 60
-	if h > 0:
-		return "%d:%02d:%02d" % [h, m, sec]
-	return "%02d:%02d" % [m, sec]
-
-
 func _turn_to_replay_secs(turn_idx: int) -> int:
 	var tps := maxi(_replay_ticks_per_sec, 1)
 	var tpt := maxi(_replay_ticks_per_turn, 1)
@@ -363,24 +327,24 @@ func _seek_replay_to_turn(target_turn: int) -> void:
 
 
 func _ensure_replay_bar() -> void:
-	if _replay_bar_panel != null:
+	if ui.dialogs.replay_bar_panel != null:
 		return
-	_replay_bar_panel = PanelContainer.new()
-	_replay_bar_panel.anchor_left = 0.5
-	_replay_bar_panel.anchor_right = 0.5
-	_replay_bar_panel.anchor_top = 0.0
-	_replay_bar_panel.anchor_bottom = 0.0
-	_replay_bar_panel.offset_left = -320.0
-	_replay_bar_panel.offset_right = 320.0
-	_replay_bar_panel.offset_top = 48.0
-	_replay_bar_panel.offset_bottom = 122.0
-	_replay_bar_panel.visible = false
-	_replay_bar_panel.add_theme_stylebox_override("panel", UiThemeManagerScript.make_flat(Color(0.10, 0.08, 0.05, 0.94), Color(0.86, 0.72, 0.34, 0.95), 2, 12, 6, 8))
-	views.canvas_layer.add_child(_replay_bar_panel)
+	ui.dialogs.replay_bar_panel = PanelContainer.new()
+	ui.dialogs.replay_bar_panel.anchor_left = 0.5
+	ui.dialogs.replay_bar_panel.anchor_right = 0.5
+	ui.dialogs.replay_bar_panel.anchor_top = 0.0
+	ui.dialogs.replay_bar_panel.anchor_bottom = 0.0
+	ui.dialogs.replay_bar_panel.offset_left = -320.0
+	ui.dialogs.replay_bar_panel.offset_right = 320.0
+	ui.dialogs.replay_bar_panel.offset_top = 48.0
+	ui.dialogs.replay_bar_panel.offset_bottom = 122.0
+	ui.dialogs.replay_bar_panel.visible = false
+	ui.dialogs.replay_bar_panel.add_theme_stylebox_override("panel", UiThemeManagerScript.make_flat(Color(0.10, 0.08, 0.05, 0.94), Color(0.86, 0.72, 0.34, 0.95), 2, 12, 6, 8))
+	views.canvas_layer.add_child(ui.dialogs.replay_bar_panel)
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 5)
-	_replay_bar_panel.add_child(vb)
+	ui.dialogs.replay_bar_panel.add_child(vb)
 
 	# Row 1: Status + Controls
 	var hb := HBoxContainer.new()
@@ -412,7 +376,7 @@ func _ensure_replay_bar() -> void:
 	_replay_play_btn.text = "|| Pause"
 	_replay_play_btn.pressed.connect(func() -> void:
 		views.audio_mgr.play_sfx("UiClick")
-		_replay_paused = not _replay_paused
+		ui.dialogs.replay_paused = not ui.dialogs.replay_paused
 		_update_replay_bar()
 	)
 	hb.add_child(_replay_play_btn)
@@ -453,7 +417,7 @@ func _ensure_replay_bar() -> void:
 		views.audio_mgr.play_sfx("UiClick")
 		session.bridge.stop_replay_mode()
 		_replay_scrubbing = false
-		_replay_bar_panel.visible = false
+		ui.dialogs.replay_bar_panel.visible = false
 		navigation.screen_requested.emit(GameSession.AppScreen.MAIN_MENU)
 	)
 	hb.add_child(_replay_stop_btn)
@@ -478,7 +442,7 @@ func _ensure_replay_bar() -> void:
 	_replay_slider.value_changed.connect(func(v: float) -> void:
 		if _replay_scrubbing and _replay_time_lbl != null:
 			var t_idx := int(round(v))
-			_replay_time_lbl.text = "%s / %s" % [_format_replay_time(_turn_to_replay_secs(t_idx)), _format_replay_time(_replay_total_secs)]
+			_replay_time_lbl.text = "%s / %s" % [UiFormat.format_replay_time(_turn_to_replay_secs(t_idx)), UiFormat.format_replay_time(_replay_total_secs)]
 			if _replay_status_lbl != null:
 				_replay_status_lbl.text = "REPLAY (Sprung…) · Runde %d / %d" % [t_idx, _replay_total_turns]
 	)
@@ -505,14 +469,14 @@ func _ensure_replay_bar() -> void:
 
 
 func _apply_replay_bar_zoom(z: float, top_h: float, vp_w: float) -> void:
-	if _replay_bar_panel == null:
+	if ui.dialogs.replay_bar_panel == null:
 		return
 	var bar_w := clampf(roundf(660.0 * z), 380.0, maxf(340.0, vp_w - 24.0))
 	var bar_h := roundf(74.0 * z)
-	_replay_bar_panel.offset_left = -bar_w * 0.5
-	_replay_bar_panel.offset_right = bar_w * 0.5
-	_replay_bar_panel.offset_top = top_h + 6.0
-	_replay_bar_panel.offset_bottom = top_h + 6.0 + bar_h
+	ui.dialogs.replay_bar_panel.offset_left = -bar_w * 0.5
+	ui.dialogs.replay_bar_panel.offset_right = bar_w * 0.5
+	ui.dialogs.replay_bar_panel.offset_top = top_h + 6.0
+	ui.dialogs.replay_bar_panel.offset_bottom = top_h + 6.0 + bar_h
 	var fs := maxi(10, int(round(13.0 * z)))
 	if _replay_status_lbl != null:
 		_replay_status_lbl.add_theme_font_size_override("font_size", fs)
@@ -528,10 +492,10 @@ func _apply_replay_bar_zoom(z: float, top_h: float, vp_w: float) -> void:
 
 
 func _update_replay_bar() -> void:
-	if _replay_bar_panel == null:
+	if ui.dialogs.replay_bar_panel == null:
 		return
 	var active = session.bridge.is_replay_active()
-	_replay_bar_panel.visible = active and session.app_screen == GameSession.AppScreen.IN_GAME
+	ui.dialogs.replay_bar_panel.visible = active and session.app_screen == GameSession.AppScreen.IN_GAME
 	if not active:
 		return
 	var raw = session.bridge.get_replay_progress_json()
@@ -549,11 +513,11 @@ func _update_replay_bar() -> void:
 			_replay_slider.max_value = float(maxi(tot, 1))
 			_replay_slider.set_value_no_signal(float(clampi(cur, 0, maxi(tot, 1))))
 		if _replay_time_lbl != null:
-			_replay_time_lbl.text = "%s / %s" % [_format_replay_time(elapsed_s), _format_replay_time(total_s)]
+			_replay_time_lbl.text = "%s / %s" % [UiFormat.format_replay_time(elapsed_s), UiFormat.format_replay_time(total_s)]
 		if _replay_status_lbl != null:
 			_replay_status_lbl.text = "REPLAY (Beobachter) · Runde %d / %d" % [cur, tot]
 	if _replay_play_btn != null:
-		_replay_play_btn.text = "▶ Weiter" if _replay_paused else "|| Pause"
+		_replay_play_btn.text = "▶ Weiter" if ui.dialogs.replay_paused else "|| Pause"
 	if _replay_speed_btn != null:
 		_replay_speed_btn.text = "0.5x" if _replay_speed_mult < 0.75 else ("%dx" % int(round(_replay_speed_mult)))
 
@@ -567,8 +531,8 @@ func _start_latest_replay() -> void:
 		ui.events.toast_requested.emit("Replay konnte nicht geladen werden.")
 		return
 	navigation.close_requested.emit()
-	if _postgame_bar != null:
-		_postgame_bar.visible = false
+	if ui.dialogs.postgame_bar != null:
+		ui.dialogs.postgame_bar.visible = false
 	if ui.hud.pause_overlay_panel != null:
 		ui.hud.pause_overlay_panel.visible = false
 	views.renderer.selected_unit_ids.clear()
@@ -576,7 +540,7 @@ func _start_latest_replay() -> void:
 	ui.events.cancel_build_ghost_requested.emit()
 	ui.hud.command_mode = ""
 	_ensure_replay_bar()
-	_replay_paused = false
+	ui.dialogs.replay_paused = false
 	_replay_scrubbing = false
 	_replay_speed_mult = 1.0
 	_replay_accum = 0.0
@@ -592,7 +556,7 @@ func _start_latest_replay() -> void:
 
 
 func _open_summary_panel() -> void:
-	if _summary_panel == null or session.bridge.is_replay_active():
+	if ui.dialogs.summary_panel == null or session.bridge.is_replay_active():
 		return
 	if session.bridge.has_recorded_replay():
 		_save_latest_replay()
@@ -602,17 +566,17 @@ func _open_summary_panel() -> void:
 	if not session.is_touch_ui and vp.x > 640.0 and vp.y > 480.0:
 		var hw := clampf(vp.x * 0.45, 480.0, 740.0)
 		var hh := clampf(vp.y * 0.42, 290.0, 420.0)
-		_summary_panel.offset_left = -hw
-		_summary_panel.offset_right = hw
-		_summary_panel.offset_top = -hh
-		_summary_panel.offset_bottom = hh
+		ui.dialogs.summary_panel.offset_left = -hw
+		ui.dialogs.summary_panel.offset_right = hw
+		ui.dialogs.summary_panel.offset_top = -hh
+		ui.dialogs.summary_panel.offset_bottom = hh
 	_refresh_summary_panel()
 	var is_mp = session.bridge.is_multiplayer_active()
 	if _summary_return_lobby_btn != null:
 		_summary_return_lobby_btn.visible = is_mp
 	if _summary_rematch_btn != null:
 		_summary_rematch_btn.visible = not is_mp
-	_summary_panel.visible = true
+	ui.dialogs.summary_panel.visible = true
 	navigation.backdrop_requested.emit()
 
 
@@ -656,13 +620,13 @@ func _add_stats_table_cell(text_val: String, bg: Color, fg: Color, align: Horizo
 
 
 func _update_summary_chart() -> void:
-	if _summary_chart == null or _summary_metric_opt == null:
+	if ui.dialogs.summary_chart == null or _summary_metric_opt == null:
 		return
 	const METRICS := ["score", "economy_score", "military_score", "tech_score", "population", "resources_total"]
 	var m_idx := clampi(_summary_metric_opt.selected, 0, METRICS.size() - 1)
-	if _summary_chart.has_method("set_ui_scale"):
-		_summary_chart.set_ui_scale(ui.layout.effective_hud_zoom())
-	_summary_chart.set_data(_cached_summary.get("timeline", []), _cached_summary.get("players", []), METRICS[m_idx])
+	if ui.dialogs.summary_chart.has_method("set_ui_scale"):
+		ui.dialogs.summary_chart.set_ui_scale(ui.layout.effective_hud_zoom())
+	ui.dialogs.summary_chart.set_data(_cached_summary.get("timeline", []), _cached_summary.get("players", []), METRICS[m_idx])
 
 
 func _age_index_label(idx: int) -> String:
@@ -698,10 +662,10 @@ func _refresh_summary_panel() -> void:
 			ch.queue_free()
 	var orig_s = views.theme_loader.is_sandstone_hud()
 	if summary.is_empty():
-		_summary_header_lbl.text = "GEFECHTS-STATISTIK"
-		ui_theme_provider.bind_label(_summary_header_lbl, UiThemeProviderScript.ROLE_TEXT_HEADING)
-		_summary_sub_lbl.text = "Keine laufende Partie vorhanden."
-		ui_theme_provider.bind_label(_summary_sub_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
+		ui.dialogs.summary_header_lbl.text = "GEFECHTS-STATISTIK"
+		ui_theme_provider.bind_label(ui.dialogs.summary_header_lbl, UiThemeProviderScript.ROLE_TEXT_HEADING)
+		ui.dialogs.summary_sub_lbl.text = "Keine laufende Partie vorhanden."
+		ui_theme_provider.bind_label(ui.dialogs.summary_sub_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 		_summary_cheats_rtl.text = ""
 		_update_summary_chart()
 		return
@@ -721,19 +685,19 @@ func _refresh_summary_panel() -> void:
 			break
 
 	if bool(session.latest_snapshot.get("finished", false)):
-		_summary_header_lbl.text = "★  SIEG! DEIN IMPERIUM HERRSCHT!  ★" if local_won else "NIEDERLAGE — ZUSAMMENFASSUNG"
+		ui.dialogs.summary_header_lbl.text = "★  SIEG! DEIN IMPERIUM HERRSCHT!  ★" if local_won else "NIEDERLAGE — ZUSAMMENFASSUNG"
 
 
-		ui_theme_provider.bind_label(_summary_header_lbl, UiThemeProviderScript.ROLE_TEXT_SUCCESS if local_won else UiThemeProviderScript.ROLE_TEXT_DANGER)
+		ui_theme_provider.bind_label(ui.dialogs.summary_header_lbl, UiThemeProviderScript.ROLE_TEXT_SUCCESS if local_won else UiThemeProviderScript.ROLE_TEXT_DANGER)
 	elif local_defeated:
-		_summary_header_lbl.text = "AUFGEGEBEN — GEFECHTS-ZUSAMMENFASSUNG"
-		ui_theme_provider.bind_label(_summary_header_lbl, UiThemeProviderScript.ROLE_TEXT_DANGER)
+		ui.dialogs.summary_header_lbl.text = "AUFGEGEBEN — GEFECHTS-ZUSAMMENFASSUNG"
+		ui_theme_provider.bind_label(ui.dialogs.summary_header_lbl, UiThemeProviderScript.ROLE_TEXT_DANGER)
 	else:
-		_summary_header_lbl.text = "ZWISCHENSTAND & GEFECHTS-STATISTIK"
-		ui_theme_provider.bind_label(_summary_header_lbl, UiThemeProviderScript.ROLE_TEXT_HEADING)
+		ui.dialogs.summary_header_lbl.text = "ZWISCHENSTAND & GEFECHTS-STATISTIK"
+		ui_theme_provider.bind_label(ui.dialogs.summary_header_lbl, UiThemeProviderScript.ROLE_TEXT_HEADING)
 
-	_summary_sub_lbl.text = "Spieldauer: %02d:%02d   |   Spieler: %d   |   Cheats: %d" % [mm, ss, players.size(), cheats.size()]
-	ui_theme_provider.bind_label(_summary_sub_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
+	ui.dialogs.summary_sub_lbl.text = "Spieldauer: %02d:%02d   |   Spieler: %d   |   Cheats: %d" % [mm, ss, players.size(), cheats.size()]
+	ui_theme_provider.bind_label(ui.dialogs.summary_sub_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 	_update_summary_chart()
 
 	# Build real structured 13-column Table!
@@ -833,6 +797,6 @@ func _refresh_summary_panel() -> void:
 		_summary_cheats_rtl.text = "\n".join(clines)
 
 
-# ---------------------------------------------------------------------------
-# v0.5.0 Quick Theme/Audio/HUD Dropdown, Toast, Save/Load, History, Password & Encryption
-# ---------------------------------------------------------------------------
+# Read-only access for the scene smoke tests.
+var _replay_bar_panel: PanelContainer:
+	get: return ui.dialogs.replay_bar_panel
