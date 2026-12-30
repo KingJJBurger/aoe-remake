@@ -62,7 +62,7 @@ var action_panel := ActionPanelScript.new(ui, session, views, peers)
 var tooltips := TooltipControllerScript.new(session, views, navigation, peers)
 var theme_ui := ThemeControllerScript.new(ui, session, views, navigation, peers)
 var profile_store := OfflineProfileScript.new(ui, session)
-var chat_ui := ChatControllerScript.new(session, views, navigation, peers)
+var chat_ui := ChatControllerScript.new(ui, session, views, navigation, peers)
 
 @onready var bridge: AoeGameBridge = $AoeGameBridge
 @onready var camera: CameraController = $Camera2D
@@ -555,8 +555,8 @@ func _close_all_modals() -> void:
 	if ui.dialogs.cheat_panel != null: ui.dialogs.cheat_panel.visible = false
 	if ui.preferences.settings_panel != null: ui.preferences.settings_panel.visible = false
 	if ui.dialogs.summary_panel != null: ui.dialogs.summary_panel.visible = false
-	if chat_ui._chat_bar_panel != null: chat_ui._chat_bar_panel.visible = false
-	if chat_ui._chat_cmds_panel != null: chat_ui._chat_cmds_panel.visible = false
+	if ui.hud.chat_bar_panel != null: ui.hud.chat_bar_panel.visible = false
+	if ui.hud.chat_cmds_panel != null: ui.hud.chat_cmds_panel.visible = false
 	if ui.hud.theme_quick_panel != null: ui.hud.theme_quick_panel.visible = false
 	if ui.dialogs.save_panel != null: ui.dialogs.save_panel.visible = false
 	if ui.dialogs.history_panel != null: ui.dialogs.history_panel.visible = false
@@ -726,9 +726,9 @@ func _process(delta: float) -> void:
 			diplomacy._refresh_diplomacy_panel()
 
 	# Auto-hide chat overlay after 8 seconds of inactivity (when chat bar is closed)
-	if chat_ui._chat_feed_panel != null and chat_ui._chat_feed_panel.visible and not chat_ui._is_chat_bar_open():
-		if chat_ui._chat_last_msg_ms > 0 and Time.get_ticks_msec() - chat_ui._chat_last_msg_ms > 8000:
-			chat_ui._chat_feed_panel.visible = false
+	if ui.hud.chat_feed_panel != null and ui.hud.chat_feed_panel.visible and not chat_ui._is_chat_bar_open():
+		if ui.hud.chat_last_msg_ms > 0 and Time.get_ticks_msec() - ui.hud.chat_last_msg_ms > 8000:
+			ui.hud.chat_feed_panel.visible = false
 
 	if _app_screen == AppScreen.IN_GAME:
 		if _cli_run_cheats and not _cli_cheats_fired and bridge.has_active_world():

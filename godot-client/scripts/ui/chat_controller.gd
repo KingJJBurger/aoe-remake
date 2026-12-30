@@ -1,5 +1,7 @@
 extends RefCounted
 
+const UiContext := preload("res://scripts/ui/ui_context.gd")
+const HudState := preload("res://scripts/ui/hud_state.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
@@ -7,6 +9,7 @@ const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
+var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
@@ -15,53 +18,42 @@ var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
 	peers = p_peers
 
 
-var _chat_bar_panel: PanelContainer
+var _chat_bar_panel: PanelContainer:
+	get: return ui.hud.chat_bar_panel
+	set(value): ui.hud.chat_bar_panel = value
 var _chat_bar_input: LineEdit
-var _chat_feed_panel: PanelContainer
-var _chat_feed_lbl: RichTextLabel
+var _chat_feed_panel: PanelContainer:
+	get: return ui.hud.chat_feed_panel
+	set(value): ui.hud.chat_feed_panel = value
+var _chat_feed_lbl: RichTextLabel:
+	get: return ui.hud.chat_feed_lbl
+	set(value): ui.hud.chat_feed_lbl = value
 var _chat_preview_lbl: Label
 var _chat_send_btn: Button
-var _chat_cmds_btn: Button
-var _chat_cmds_panel: PanelContainer
+var _chat_cmds_btn: Button:
+	get: return ui.hud.chat_cmds_btn
+	set(value): ui.hud.chat_cmds_btn = value
+var _chat_cmds_panel: PanelContainer:
+	get: return ui.hud.chat_cmds_panel
+	set(value): ui.hud.chat_cmds_panel = value
 var _chat_cmds_tabs: TabContainer
 var _chat_feed_margin: MarginContainer
 var _chat_feed_scroll: ScrollContainer
-var _chat_last_msg_ms: int = 0
-var _chat_last_count: int = 0
-const TAUNT_TEXTS := {
-	1: "Ja.",
-	2: "Nein.",
-	3: "Nahrung, bitte.",
-	4: "Holz, bitte.",
-	5: "Gold, bitte.",
-	6: "Stein, bitte.",
-	7: "Aaaah!",
-	8: "Alle Heil dem König der Verlierer!",
-	9: "Oooooh!",
-	10: "Ich komme wieder!",
-	11: "Herb-Lachen (Hahaha!)",
-	12: "Hilfe! Ich werde angegriffen!",
-	13: "Schuld ist dein Internet!",
-	14: "Fang endlich an!",
-	15: "Nicht auf mich zeigen!",
-	16: "Feind in Sicht!",
-	17: "Es ist gut, König zu sein.",
-	18: "Ein Mönch! Ich brauche einen Mönch!",
-	19: "Lange nicht gesehen.",
-	20: "Meine Oma könnte das besser!",
-	21: "Schöne Stadt, ich nehm sie mir.",
-	22: "Hör auf zu stupsen!",
-	23: "Überfall!",
-	24: "Verdammt nochmal!",
-	25: "Nieder mit den Feinden!",
-}
+var _chat_last_msg_ms: int:
+	get: return ui.hud.chat_last_msg_ms
+	set(value): ui.hud.chat_last_msg_ms = value
+var _chat_last_count: int:
+	get: return ui.hud.chat_last_count
+	set(value): ui.hud.chat_last_count = value
+const TAUNT_TEXTS := HudState.TAUNT_TEXTS
 
 
 func _is_chat_bar_open() -> bool:
