@@ -4,7 +4,6 @@ const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
-const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
 const StatsChartScript := preload("res://scripts/stats_chart.gd")
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
@@ -14,17 +13,15 @@ var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
-var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation) -> void:
 	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
-	peers = p_peers
 
 
 var _summary_shown_for_match: bool:
@@ -121,7 +118,7 @@ func _build_postgame_bar() -> void:
 	b_new.text = "Neues Gefecht"
 	b_new.pressed.connect(func() -> void:
 		navigation.close_requested.emit()
-		peers.setup_dialog._setup_panel.visible = true
+		ui.dialogs.setup_panel.visible = true
 		navigation.backdrop_requested.emit()
 	)
 	h.add_child(b_new)
@@ -271,7 +268,7 @@ func _build_summary_panel() -> void:
 		session.bridge.return_to_lobby()
 		navigation.screen_requested.emit(GameSession.AppScreen.MAIN_MENU)
 		views.mp_panel.visible = true
-		peers.lobby_ui._refresh_mp_view_visibility()
+		ui.events.refresh_mp_view_visibility_requested.emit()
 		navigation.backdrop_requested.emit()
 	)
 	btn_row.add_child(_summary_return_lobby_btn)
@@ -282,7 +279,7 @@ func _build_summary_panel() -> void:
 	_summary_rematch_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_summary_rematch_btn.pressed.connect(func() -> void:
 		_summary_panel.visible = false
-		peers.setup_dialog._setup_panel.visible = true
+		ui.dialogs.setup_panel.visible = true
 		navigation.backdrop_requested.emit()
 	)
 	btn_row.add_child(_summary_rematch_btn)
@@ -361,7 +358,7 @@ func _seek_replay_to_turn(target_turn: int) -> void:
 		if not snap.is_empty():
 			views.renderer.update_state(snap, fog)
 			views.minimap.update_minimap(snap, fog, 0.0)
-			peers.hud._update_hud(snap)
+			ui.events.update_hud_requested.emit(snap)
 		_update_replay_bar()
 
 
@@ -504,7 +501,7 @@ func _ensure_replay_bar() -> void:
 	ui_theme_provider.bind_label(_replay_time_lbl, UiThemeProviderScript.ROLE_OVERLAY_HEADING)
 	row2.add_child(_replay_time_lbl)
 
-	_apply_replay_bar_zoom(peers.theme_ui._effective_hud_zoom(), views.top_bar_bg.offset_bottom if views.top_bar_bg != null else 44.0, views.canvas_layer.get_viewport().get_visible_rect().size.x if views.canvas_layer.get_viewport() != null else 1280.0)
+	_apply_replay_bar_zoom(ui.layout.effective_hud_zoom(), views.top_bar_bg.offset_bottom if views.top_bar_bg != null else 44.0, views.canvas_layer.get_viewport().get_visible_rect().size.x if views.canvas_layer.get_viewport() != null else 1280.0)
 
 
 func _apply_replay_bar_zoom(z: float, top_h: float, vp_w: float) -> void:
@@ -564,20 +561,20 @@ func _update_replay_bar() -> void:
 func _start_latest_replay() -> void:
 	var p := _latest_replay_abs_path()
 	if not FileAccess.file_exists(p):
-		peers.hud._show_toast("Noch kein gespeichertes Replay vorhanden — spiele zuerst ein Gefecht!")
+		ui.events.toast_requested.emit("Noch kein gespeichertes Replay vorhanden — spiele zuerst ein Gefecht!")
 		return
 	if not session.bridge.start_replay_file(p):
-		peers.hud._show_toast("Replay konnte nicht geladen werden.")
+		ui.events.toast_requested.emit("Replay konnte nicht geladen werden.")
 		return
 	navigation.close_requested.emit()
 	if _postgame_bar != null:
 		_postgame_bar.visible = false
-	if peers.hud._pause_overlay_panel != null:
-		peers.hud._pause_overlay_panel.visible = false
+	if ui.hud.pause_overlay_panel != null:
+		ui.hud.pause_overlay_panel.visible = false
 	views.renderer.selected_unit_ids.clear()
 	views.renderer.selected_building_id = -1
-	peers.controls._cancel_build_ghost()
-	peers.controls._command_mode = ""
+	ui.events.cancel_build_ghost_requested.emit()
+	ui.hud.command_mode = ""
 	_ensure_replay_bar()
 	_replay_paused = false
 	_replay_scrubbing = false
@@ -589,9 +586,9 @@ func _start_latest_replay() -> void:
 	navigation.map_sync_requested.emit()
 	navigation.screen_requested.emit(GameSession.AppScreen.IN_GAME)
 	navigation.center_requested.emit()
-	peers.hud._apply_hud_zoom()
+	ui.events.apply_hud_zoom_requested.emit()
 	_update_replay_bar()
-	peers.hud._show_toast("Replay gestartet — Freie Beobachter-Sicht (Zeitleiste + 0.5x–8x)!")
+	ui.events.toast_requested.emit("Replay gestartet — Freie Beobachter-Sicht (Zeitleiste + 0.5x–8x)!")
 
 
 func _open_summary_panel() -> void:
@@ -622,7 +619,7 @@ func _open_summary_panel() -> void:
 func _add_stats_table_cell(text_val: String, bg: Color, fg: Color, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, bold: bool = false, swatch: Color = Color(0, 0, 0, 0)) -> void:
 	if _summary_table_grid == null:
 		return
-	var z = peers.theme_ui._effective_hud_zoom()
+	var z = ui.layout.effective_hud_zoom()
 	var cell := PanelContainer.new()
 	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var sb := StyleBoxFlat.new()
@@ -664,7 +661,7 @@ func _update_summary_chart() -> void:
 	const METRICS := ["score", "economy_score", "military_score", "tech_score", "population", "resources_total"]
 	var m_idx := clampi(_summary_metric_opt.selected, 0, METRICS.size() - 1)
 	if _summary_chart.has_method("set_ui_scale"):
-		_summary_chart.set_ui_scale(peers.theme_ui._effective_hud_zoom())
+		_summary_chart.set_ui_scale(ui.layout.effective_hud_zoom())
 	_summary_chart.set_data(_cached_summary.get("timeline", []), _cached_summary.get("players", []), METRICS[m_idx])
 
 
@@ -745,7 +742,7 @@ func _refresh_summary_panel() -> void:
 	var row_a := Color(0.96, 0.91, 0.80, 1.0) if orig_s else Color(0.11, 0.10, 0.08, 1.0)
 	var row_b := Color(0.90, 0.84, 0.71, 1.0) if orig_s else Color(0.15, 0.13, 0.10, 1.0)
 	var row_fg := Color(0.08, 0.04, 0.01, 1.0) if orig_s else Color(0.95, 0.92, 0.84, 1.0)
-	var c_fair := UiThemeManagerScript.status_ok_color(orig_s, peers.settings._colorblind_mode)
+	var c_fair := UiThemeManagerScript.status_ok_color(orig_s, ui.preferences.colorblind_mode)
 	var c_warn := Color(0.64, 0.24, 0.02, 1.0) if orig_s else Color(1.0, 0.72, 0.32, 1.0)
 
 	var headers := [
