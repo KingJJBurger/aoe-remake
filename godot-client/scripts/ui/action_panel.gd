@@ -1,24 +1,22 @@
 extends RefCounted
 
 const UiContext := preload("res://scripts/ui/ui_context.gd")
+const UiFormat := preload("res://scripts/ui/ui_format.gd")
 const HudState := preload("res://scripts/ui/hud_state.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
-const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 
 var ui: UiContext
 var session: GameSession
 var views: SceneViews
-var peers: UiPeers
 
 
-func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews) -> void:
 	ui = p_ui
 	session = p_session
 	views = p_views
-	peers = p_peers
 
 
 var _last_action_context: String = ""
@@ -38,20 +36,20 @@ func _rebuild_action_panel(force: bool) -> void:
 	if session.bridge.is_replay_active():
 		ctx = "replay_observer"
 	elif not views.renderer.selected_unit_ids.is_empty():
-		var sel_art = peers.controls._selected_artifact_ids()
-		if not peers.controls._selected_villager_ids().is_empty():
+		var sel_art = ui.selection.selected_artifact_ids()
+		if not ui.selection.selected_villager_ids().is_empty():
 			var completed := 0
 			for b in session.latest_snapshot.get("buildings", []):
 				if int(b.owner) == session.bridge.get_local_player_id() and int(b.build_percent) == 100:
 					completed += 1
 			ctx = "villager:%s:%d:%s:%s:%d:%d:%d:%d:%d" % [str(views.renderer.selected_unit_ids), _build_page, str(me.get("age", "")), str(me.get("civ", "")), completed, my_techs.size(), int(me.get("wood", 0)), int(me.get("stone", 0)), int(me.get("gold", 0))]
-		elif not peers.controls._selected_unit_ids_of("Priest").is_empty():
+		elif not ui.selection.selected_unit_ids_of("Priest").is_empty():
 			ctx = "priest:%d" % views.renderer.selected_unit_ids.size()
-		elif not peers.controls._selected_unit_ids_of("TransportShip").is_empty():
+		elif not ui.selection.selected_unit_ids_of("TransportShip").is_empty():
 			ctx = "transport:%d" % views.renderer.selected_unit_ids.size()
-		elif not peers.controls._selected_unit_ids_of("TradeBoat").is_empty():
+		elif not ui.selection.selected_unit_ids_of("TradeBoat").is_empty():
 			var tr_res := "Wood"
-			var tr_ids = peers.controls._selected_unit_ids_of("TradeBoat")
+			var tr_ids = ui.selection.selected_unit_ids_of("TradeBoat")
 			for u in session.latest_snapshot.get("units", []):
 				if int(u["id"]) == tr_ids[0]:
 					tr_res = str(u.get("trade_resource", "Wood"))
@@ -122,7 +120,7 @@ func _rebuild_action_panel(force: bool) -> void:
 			if locked_age or locked_prereq:
 				var req_parts: Array[String] = []
 				if locked_age and not req_age.is_empty():
-					req_parts.append(peers.hud._age_short_label(req_age))
+					req_parts.append(UiFormat.age_short_label(req_age))
 				if locked_prereq and not miss_pr.is_empty():
 					req_parts.append(_building_german_name(miss_pr))
 				disp_lbl = "✕ " + base_lbl.split("\n")[0] + ("\n" + " + ".join(req_parts) if not req_parts.is_empty() else "")
@@ -135,26 +133,26 @@ func _rebuild_action_panel(force: bool) -> void:
 			var orig_hud = views.theme_loader.is_sandstone_hud()
 			if locked_age or locked_prereq:
 				if orig_hud:
-					btn.add_theme_stylebox_override("normal", peers.theme_ui._make_button_style(Color(0.70, 0.63, 0.50, 0.94), Color(0.42, 0.32, 0.18, 0.92), 2, 4, 4))
-					btn.add_theme_stylebox_override("hover", peers.theme_ui._make_button_style(Color(0.70, 0.63, 0.50, 0.94), Color(0.42, 0.32, 0.18, 0.92), 2, 4, 4))
+					btn.add_theme_stylebox_override("normal", UiFormat.make_button_style(Color(0.70, 0.63, 0.50, 0.94), Color(0.42, 0.32, 0.18, 0.92), 2, 4, 4))
+					btn.add_theme_stylebox_override("hover", UiFormat.make_button_style(Color(0.70, 0.63, 0.50, 0.94), Color(0.42, 0.32, 0.18, 0.92), 2, 4, 4))
 					btn.add_theme_color_override("font_color", Color(0.24, 0.17, 0.09))
 					btn.modulate = Color(0.84, 0.80, 0.74, 0.92)
 				else:
-					btn.add_theme_stylebox_override("normal", peers.theme_ui._make_button_style(Color(0.16, 0.14, 0.12, 0.90), Color(0.46, 0.40, 0.32, 0.88), 2, 4, 4))
-					btn.add_theme_stylebox_override("hover", peers.theme_ui._make_button_style(Color(0.22, 0.19, 0.15, 0.95), Color(0.72, 0.58, 0.34, 0.95), 2, 4, 4))
+					btn.add_theme_stylebox_override("normal", UiFormat.make_button_style(Color(0.16, 0.14, 0.12, 0.90), Color(0.46, 0.40, 0.32, 0.88), 2, 4, 4))
+					btn.add_theme_stylebox_override("hover", UiFormat.make_button_style(Color(0.22, 0.19, 0.15, 0.95), Color(0.72, 0.58, 0.34, 0.95), 2, 4, 4))
 					btn.add_theme_color_override("font_color", Color(0.84, 0.80, 0.72))
 					btn.modulate = Color(0.82, 0.80, 0.76, 0.90)
 				_add_tile_corner_badge(btn, "✕", Color(0.95, 0.88, 0.72))
 			elif not affordable:
-				var u_bg := UiThemeManagerScript.unaffordable_bg(orig_hud, peers.settings._colorblind_mode)
-				var u_bd := UiThemeManagerScript.unaffordable_border(orig_hud, peers.settings._colorblind_mode)
+				var u_bg := UiThemeManagerScript.unaffordable_bg(orig_hud, ui.preferences.colorblind_mode)
+				var u_bd := UiThemeManagerScript.unaffordable_border(orig_hud, ui.preferences.colorblind_mode)
 				var u_exp := UiThemeManagerScript.HOVER_EXPAND_PX if orig_hud else 0.0
 				btn.add_theme_stylebox_override("normal", UiThemeManagerScript.make_flat(u_bg, u_bd, 3, 4, 4, 4, 0.0))
 				btn.add_theme_stylebox_override("hover", UiThemeManagerScript.make_flat(u_bg if orig_hud else u_bg.lightened(0.08), u_bd, 3, 4, 4, 4, u_exp))
 				btn.add_theme_stylebox_override("pressed", UiThemeManagerScript.make_flat(u_bg.darkened(0.10), u_bd, 3, 4, 4, 4, 0.0))
 				btn.add_theme_stylebox_override("focus", UiThemeManagerScript.make_flat(u_bg, u_bd, 3, 4, 4, 4, 0.0))
-				btn.add_theme_color_override("font_color", Color(0.06, 0.14, 0.32) if (peers.settings._colorblind_mode and orig_hud) else (Color(0.42, 0.06, 0.02) if orig_hud else Color(0.92, 0.96, 1.0)))
-				_add_tile_corner_badge(btn, "!", UiThemeManagerScript.unaffordable_badge(peers.settings._colorblind_mode))
+				btn.add_theme_color_override("font_color", Color(0.06, 0.14, 0.32) if (ui.preferences.colorblind_mode and orig_hud) else (Color(0.42, 0.06, 0.02) if orig_hud else Color(0.92, 0.96, 1.0)))
+				_add_tile_corner_badge(btn, "!", UiThemeManagerScript.unaffordable_badge(ui.preferences.colorblind_mode))
 			if session.is_touch_ui:
 				btn.mouse_filter = Control.MOUSE_FILTER_PASS
 				_bind_action_help(btn, disp_tip)
@@ -164,32 +162,32 @@ func _rebuild_action_panel(force: bool) -> void:
 					return
 				if click_can:
 					views.audio_mgr.play_sfx("UiClick")
-					peers.controls._begin_build_ghost(idx, fp)
+					ui.events.begin_build_ghost_requested.emit(idx, fp)
 				else:
 					views.audio_mgr.play_sfx("UiError")
-					peers.hud._show_toast(disp_tip)
+					ui.events.toast_requested.emit(disp_tip)
 			)
 			views.action_grid.add_child(btn)
 		if session.is_touch_ui:
 			_add_action_button("Stopp", func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
-			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= peers.controls._delete_confirm_until_ms else "Löschen"
-			_add_action_button(del_txt, func() -> void: peers.controls._trigger_delete_selected_with_confirm(), "cmd_delete")
+			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= ui.hud.delete_confirm_until_ms else "Löschen"
+			_add_action_button(del_txt, func() -> void: ui.events.trigger_delete_selected_with_confirm_requested.emit(), "cmd_delete")
 	elif ctx.begins_with("priest:"):
 		views.selection_label.text = "Priester (%d)" % views.renderer.selected_unit_ids.size()
 		views.hint_label.text = "Tippe verwundeten Freund = Heilen | Feind = Bekehren" if session.is_touch_ui else "Rechtsklick Freund = Heilen | Feind = Bekehren (Wololo!)"
 		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
-		_add_action_button(_format_action_label("Patrouille [P]"), func() -> void: peers.controls._command_mode = "patrol", "cmd_patrol")
+		_add_action_button(_format_action_label("Patrouille [P]"), func() -> void: ui.hud.command_mode = "patrol", "cmd_patrol")
 		if session.is_touch_ui:
-			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= peers.controls._delete_confirm_until_ms else "Löschen"
-			_add_action_button(del_txt, func() -> void: peers.controls._trigger_delete_selected_with_confirm(), "cmd_delete")
+			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= ui.hud.delete_confirm_until_ms else "Löschen"
+			_add_action_button(del_txt, func() -> void: ui.events.trigger_delete_selected_with_confirm_requested.emit(), "cmd_delete")
 	elif ctx.begins_with("transport:"):
 		views.selection_label.text = "Transportschiff (%d)" % views.renderer.selected_unit_ids.size()
 		views.hint_label.text = "Landeinheit wählen & Schiff antippen zum Einsteigen | 'Ausladen' für Küste" if session.is_touch_ui else "Landeinheiten rechtsklicken auf Schiff | 'Ausladen' für Küste"
-		_add_action_button("Truppen\nausladen", func() -> void: peers.controls._command_mode = "unload", "cmd_unload")
+		_add_action_button("Truppen\nausladen", func() -> void: ui.hud.command_mode = "unload", "cmd_unload")
 		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
 		if session.is_touch_ui:
-			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= peers.controls._delete_confirm_until_ms else "Löschen"
-			_add_action_button(del_txt, func() -> void: peers.controls._trigger_delete_selected_with_confirm(), "cmd_delete")
+			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= ui.hud.delete_confirm_until_ms else "Löschen"
+			_add_action_button(del_txt, func() -> void: ui.events.trigger_delete_selected_with_confirm_requested.emit(), "cmd_delete")
 	elif ctx.begins_with("trader:"):
 		var tr_cur := ctx.split(":")[2] if ctx.split(":").size() > 2 else "Wood"
 		views.selection_label.text = "Handelsboot (%d)" % views.renderer.selected_unit_ids.size()
@@ -205,8 +203,8 @@ func _rebuild_action_panel(force: bool) -> void:
 			_rebuild_action_panel(true), "res_stone", "20 Stein gegen Gold am Zielhafen tauschen (Original 1997)")
 		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
 		if session.is_touch_ui:
-			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= peers.controls._delete_confirm_until_ms else "Löschen"
-			_add_action_button(del_txt, func() -> void: peers.controls._trigger_delete_selected_with_confirm(), "cmd_delete")
+			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= ui.hud.delete_confirm_until_ms else "Löschen"
+			_add_action_button(del_txt, func() -> void: ui.events.trigger_delete_selected_with_confirm_requested.emit(), "cmd_delete")
 	elif ctx.begins_with("artifact:"):
 		views.selection_label.text = "Antikes Artefakt (%d)" % views.renderer.selected_unit_ids.size()
 		views.hint_label.text = "Tippe Ziel zum Rollen | Tippe eigenes Transportschiff zum Verschiffen!" if session.is_touch_ui else "Rechtsklick: Rollen auf Rädern | Rechtsklick auf Transportschiff: Verschiffen"
@@ -214,16 +212,16 @@ func _rebuild_action_panel(force: bool) -> void:
 	elif ctx.begins_with("military:"):
 		views.selection_label.text = "Militär / Flotte (%d)" % views.renderer.selected_unit_ids.size()
 		views.hint_label.text = "Tippe Boden = Marsch | Feind = Angriff | Doppel-Tippen = Alle" if session.is_touch_ui else "[A] Angriff-Marsch | [P] Patrouille | [S] Stopp | [Strg+1..9] Gruppe"
-		_add_action_button(_format_action_label("Angriff [A]"), func() -> void: peers.controls._command_mode = "attack_move", "cmd_attack", "Angriffs-Marsch: greift Gegner auf dem Weg automatisch an")
-		_add_action_button(_format_action_label("Patrouille [P]"), func() -> void: peers.controls._command_mode = "patrol", "cmd_patrol", "Patrouille zwischen Startpunkt und Zielpunkt")
+		_add_action_button(_format_action_label("Angriff [A]"), func() -> void: ui.hud.command_mode = "attack_move", "cmd_attack", "Angriffs-Marsch: greift Gegner auf dem Weg automatisch an")
+		_add_action_button(_format_action_label("Patrouille [P]"), func() -> void: ui.hud.command_mode = "patrol", "cmd_patrol", "Patrouille zwischen Startpunkt und Zielpunkt")
 		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
 		_add_action_button("Aggressiv", func() -> void: session.bridge.issue_set_stance(packed_sel, 0), "stat_attack", "Haltung: Aggressiv (verfolgt Feinde in Sichtweite)")
 		_add_action_button("Defensiv", func() -> void: session.bridge.issue_set_stance(packed_sel, 1), "stat_shield", "Haltung: Defensiv (verteidigt nahe Umgebung)")
 		_add_action_button("Standhaft", func() -> void: session.bridge.issue_set_stance(packed_sel, 2), "stat_armor", "Haltung: Standhaft (hält Position)")
 		_add_action_button("Kein Angr.", func() -> void: session.bridge.issue_set_stance(packed_sel, 3), "cmd_stop", "Haltung: Kein automatischer Angriff")
 		if session.is_touch_ui:
-			var del_txt := "Sicher?\nAuflösen" if Time.get_ticks_msec() <= peers.controls._delete_confirm_until_ms else "Auflösen"
-			_add_action_button(del_txt, func() -> void: peers.controls._trigger_delete_selected_with_confirm(), "cmd_delete")
+			var del_txt := "Sicher?\nAuflösen" if Time.get_ticks_msec() <= ui.hud.delete_confirm_until_ms else "Auflösen"
+			_add_action_button(del_txt, func() -> void: ui.events.trigger_delete_selected_with_confirm_requested.emit(), "cmd_delete")
 	elif ctx.begins_with("building:") and not selected_b.is_empty():
 		var bkind := str(selected_b["kind"])
 		var bid := int(selected_b["id"])
@@ -235,10 +233,10 @@ func _rebuild_action_panel(force: bool) -> void:
 		if bpct < 100:
 			views.hint_label.text = "Im Bau — weitere Dorfbewohner beschleunigen den Bau."
 			if session.is_touch_ui:
-				var del_txt := "Sicher?\nAbreißen" if Time.get_ticks_msec() <= peers.controls._delete_confirm_until_ms else "Abreißen"
-				_add_action_button(del_txt, func() -> void: peers.controls._trigger_delete_selected_with_confirm(), "cmd_delete")
+				var del_txt := "Sicher?\nAbreißen" if Time.get_ticks_msec() <= ui.hud.delete_confirm_until_ms else "Abreißen"
+				_add_action_button(del_txt, func() -> void: ui.events.trigger_delete_selected_with_confirm_requested.emit(), "cmd_delete")
 			_sync_action_grid_columns()
-			peers.hud._refresh_selection_portrait()
+			ui.events.refresh_selection_portrait_requested.emit()
 			return
 		views.hint_label.text = "Tippe 'Sammelpunkt' für Zielpunkt." if session.is_touch_ui else "Rechtsklick setzt Sammelpunkt | Queue: %d | [Del] Abreißen" % qlen
 		var tq: Array = selected_b.get("train_queue", [])
@@ -263,7 +261,7 @@ func _rebuild_action_panel(force: bool) -> void:
 				var chip_lbl := ("%dx %s%s" % [gcnt, qname, prog_txt]) if gcnt > 1 else ("%s%s" % [qname, prog_txt])
 				var cancel_idx := grp_end
 				var q_badge := ("%d" % gcnt) if gcnt > 1 else ""
-				_add_action_button(chip_lbl, func() -> void: session.bridge.issue_cancel_train(bid, cancel_idx), peers.hud._unit_kind_to_icon(qname), "Klick bricht letzte Einheit dieser Gruppe ab (100% Erstattung)", q_badge)
+				_add_action_button(chip_lbl, func() -> void: session.bridge.issue_cancel_train(bid, cancel_idx), UiFormat.unit_kind_to_icon(qname), "Klick bricht letzte Einheit dieser Gruppe ab (100% Erstattung)", q_badge)
 				grp_start = grp_end + 1
 		elif qlen > 0:
 			_add_action_button("Abbruch\n(100% Zur.)", func() -> void: session.bridge.issue_cancel_train(bid, 0), "cmd_delete", "Bricht aktuelles Training ab und erstattet Rohstoffe")
@@ -286,9 +284,9 @@ func _rebuild_action_panel(force: bool) -> void:
 			_add_action_button("%dG→100H" % purchase, func() -> void: session.bridge.issue_market_trade(2, 1, 100), "trade_gold_wood", "100 Holz für %d Gold kaufen" % purchase)
 		if session.is_touch_ui:
 			if bkind in ["TownCenter", "Barracks", "ArcheryRange", "Stable", "Dock", "Academy", "Temple", "SiegeWorkshop"]:
-				_add_action_button("Sammelpunkt", func() -> void: peers.controls._command_mode = "rally", "cmd_rally")
-			var del_b_txt := "Sicher?\nAbreißen" if Time.get_ticks_msec() <= peers.controls._delete_confirm_until_ms else "Abreißen"
-			_add_action_button(del_b_txt, func() -> void: peers.controls._trigger_delete_selected_with_confirm(), "cmd_delete")
+				_add_action_button("Sammelpunkt", func() -> void: ui.hud.command_mode = "rally", "cmd_rally")
+			var del_b_txt := "Sicher?\nAbreißen" if Time.get_ticks_msec() <= ui.hud.delete_confirm_until_ms else "Abreißen"
+			_add_action_button(del_b_txt, func() -> void: ui.events.trigger_delete_selected_with_confirm_requested.emit(), "cmd_delete")
 	else:
 		if session.is_touch_ui:
 			views.selection_label.text = "Touch-Steuerung aktiv"
@@ -297,7 +295,7 @@ func _rebuild_action_panel(force: bool) -> void:
 			views.selection_label.text = "Bereit — Einheit oder Gebäude anklicken"
 			views.hint_label.text = "[.] Freier Arbeiter | [H] Basis | [Enter] Chat | [ESC] Pause"
 	_sync_action_grid_columns()
-	peers.hud._refresh_selection_portrait()
+	ui.events.refresh_selection_portrait_requested.emit()
 
 
 func _building_german_name(bkind: String) -> String:
@@ -333,11 +331,11 @@ func _format_action_label(raw_label: String) -> String:
 
 func _action_tile_size() -> Vector2:
 	if session.is_touch_ui:
-		var z = peers.theme_ui._effective_hud_zoom()
+		var z = ui.layout.effective_hud_zoom()
 		return Vector2(roundf(114.0 * z), roundf(48.0 * z))
 	# Authentic 1997 proportions: large icon-first square tiles, STRICTLY max 2 rows inside BottomBar!
 	# Scales linearly with HUD zoom all the way up to 200% (3.00x) with no premature 114px cap!
-	var bar_z = peers.theme_ui._hud_bar_zoom()
+	var bar_z = ui.layout.hud_bar_zoom()
 	var bot_h = -views.bottom_bar.offset_top if (views.bottom_bar != null and views.bottom_bar.offset_top < -100.0) else roundf(188.0 * bar_z)
 	var eff_z = bot_h / 188.0
 	var s := clampf(floorf((bot_h - roundf(28.0 * eff_z)) * 0.5), 54.0, 260.0)
@@ -361,7 +359,7 @@ func _sync_action_grid_columns() -> void:
 func _add_tile_corner_badge(btn: Button, badge_text: String, badge_col: Color) -> void:
 	if session.is_touch_ui or badge_text.is_empty():
 		return
-	var z = peers.theme_ui._effective_hud_zoom()
+	var z = ui.layout.effective_hud_zoom()
 	var b := Label.new()
 	b.text = badge_text
 	b.set_meta("_tile_badge", true)
@@ -444,7 +442,7 @@ func _style_hud_action_button(btn: Button, icon_key: String, tip: String) -> voi
 	else:
 		btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	btn.add_theme_font_size_override("font_size", 15 if session.is_touch_ui else int(round(12.0 * peers.theme_ui._effective_hud_zoom())))
+	btn.add_theme_font_size_override("font_size", 15 if session.is_touch_ui else int(round(12.0 * ui.layout.effective_hud_zoom())))
 	if views.theme_loader.is_sandstone_hud():
 		# 1997 button design: identical brightness on hover, uniform +3px outward expansion on all 4 sides!
 		var st_n := UiThemeManagerScript.make_flat(Color(0.90, 0.82, 0.65, 0.99), Color(0.36, 0.24, 0.10, 1.0), 2, 4, 4, 4, 0.0)
@@ -494,7 +492,7 @@ func _production_status(row: Dictionary) -> String:
 		"Running": return "In Forschung"
 		"Unavailable": return "Für dieses Volk gesperrt"
 		"Population": return "Bevölkerungsgrenze erreicht"
-		"MissingAge": return "Ab " + peers.hud._age_label(str(row.age))
+		"MissingAge": return "Ab " + UiFormat.age_label(str(row.age))
 		"MissingTech": return "Benötigt " + " + ".join(row.missing)
 		"MissingBuildings":
 			if not row.choices.is_empty() and row.built.size() < 2:
@@ -507,7 +505,7 @@ func _production_status(row: Dictionary) -> String:
 
 func _production_icon(row: Dictionary) -> String:
 	if row.has("unit"):
-		return peers.hud._unit_kind_to_icon(str(row.unit))
+		return UiFormat.unit_kind_to_icon(str(row.unit))
 	return str(row.icon)
 
 
@@ -520,7 +518,7 @@ func _production_detail(row: Dictionary) -> String:
 			choices.append(("✓ " if row.built.has(kind) else "") + _building_german_name(str(kind)))
 		lines.append(" · ".join(choices))
 	elif row.has("unit") and row.has("hp"):
-		lines.append_array(peers.tooltips._format_unit_stat_lines(
+		lines.append_array(UiFormat.format_unit_stat_lines(
 			str(int(row.get("hp", 0))),
 			int(row.get("attack", 0)),
 			int(row.get("armor", 0)),
@@ -618,7 +616,7 @@ func _progress_text(order: Dictionary) -> String:
 
 
 func _fit_touch_action(btn: Button) -> void:
-	var z = peers.theme_ui._effective_hud_zoom()
+	var z = ui.layout.effective_hud_zoom()
 	var font := btn.get_theme_font("font")
 	var icon_pad := roundf(36.0 * z) if btn.icon != null else 10.0
 	var available := btn.size.x - icon_pad
@@ -645,7 +643,7 @@ func _bind_action_help(btn: Button, tip: String) -> void:
 	btn.button_up.connect(timer.stop)
 	timer.timeout.connect(func() -> void:
 		btn.set_meta("help_shown", true)
-		peers.mobile_hud._show_touch_toast(tip)
+		ui.events.touch_toast_requested.emit(tip)
 	)
 
 
@@ -662,16 +660,16 @@ func _add_production_button(bid: int, row: Dictionary) -> void:
 	btn.clip_text = true
 	if session.is_touch_ui:
 		btn.mouse_filter = Control.MOUSE_FILTER_PASS
-		btn.add_theme_constant_override("icon_max_width", int(round(28.0 * peers.theme_ui._effective_hud_zoom())))
+		btn.add_theme_constant_override("icon_max_width", int(round(28.0 * ui.layout.effective_hud_zoom())))
 		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn.resized.connect(_fit_touch_action.bind(btn))
-		_bind_action_help(btn, peers.tooltips._strip_stat_tags(_production_tip(row)))
+		_bind_action_help(btn, UiFormat.strip_stat_tags(_production_tip(row)))
 	elif btn.icon == null:
 		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var orig = views.theme_loader.is_sandstone_hud()
 	if running_here or (ready and row.has("tech")):
-		var col := Color(0.98, 0.65, 0.14) if running_here else UiThemeManagerScript.status_ok_color(orig, peers.settings._colorblind_mode)
+		var col := Color(0.98, 0.65, 0.14) if running_here else UiThemeManagerScript.status_ok_color(orig, ui.preferences.colorblind_mode)
 		for state in ["normal", "hover", "focus"]:
 			var sb := btn.get_theme_stylebox(state)
 			var style := sb.duplicate() as StyleBoxFlat if sb != null else null
@@ -682,7 +680,7 @@ func _add_production_button(bid: int, row: Dictionary) -> void:
 		_add_tile_corner_badge(btn, "×" if running_here else "↑", Color.WHITE)
 	elif not ready:
 		if row.status == "Unaffordable":
-			var col := UiThemeManagerScript.unaffordable_border(orig, peers.settings._colorblind_mode)
+			var col := UiThemeManagerScript.unaffordable_border(orig, ui.preferences.colorblind_mode)
 			for state in ["normal", "hover"]:
 				var sb := btn.get_theme_stylebox(state)
 				var style := sb.duplicate() as StyleBoxFlat if sb != null else null
@@ -690,7 +688,7 @@ func _add_production_button(bid: int, row: Dictionary) -> void:
 					style.border_color = col
 					style.set_border_width_all(3)
 					btn.add_theme_stylebox_override(state, style)
-			_add_tile_corner_badge(btn, "!", UiThemeManagerScript.unaffordable_badge(peers.settings._colorblind_mode))
+			_add_tile_corner_badge(btn, "!", UiThemeManagerScript.unaffordable_badge(ui.preferences.colorblind_mode))
 		else:
 			btn.self_modulate = Color(0.67, 0.67, 0.67, 0.88)
 			_add_tile_corner_badge(btn, "–", Color.WHITE)
@@ -700,7 +698,7 @@ func _add_production_button(bid: int, row: Dictionary) -> void:
 		if running_here:
 			session.bridge.issue_cancel_research(bid)
 		elif not ready:
-			peers.hud._show_toast(peers.tooltips._strip_stat_tags(_production_tip(row)))
+			ui.events.toast_requested.emit(UiFormat.strip_stat_tags(_production_tip(row)))
 			views.audio_mgr.play_sfx("UiError")
 			return
 		elif row.has("unit"):
