@@ -196,6 +196,7 @@ func _build_loading_screen() -> void:
 	card.offset_right = 360.0
 	card.offset_top = -188.0
 	card.offset_bottom = -28.0
+	card.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	card.add_theme_stylebox_override("panel", app.hud._make_card_style(Color(0.09, 0.07, 0.05, 0.90), Color(0.84, 0.68, 0.34, 1.0), 2, 10))
 	_loading_layer.add_child(card)
 
