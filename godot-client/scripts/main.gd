@@ -42,7 +42,7 @@ var navigation := UiNavigation.new()
 var feedback := EventFeedback.new(session, views)
 var ui := UiContext.new(session, views)
 var peers := UiPeers.new()
-var assets_importer := AssetsImporterPanelScript.new(session, views, navigation, peers)
+var assets_importer := AssetsImporterPanelScript.new(ui, session, views, navigation, peers)
 var password_dialog := PasswordPanelScript.new(session, views, navigation)
 var saves := SaveLoadPanelScript.new(session, views, navigation, peers)
 var history := HistoryPanelScript.new(session, views, navigation, peers)
@@ -414,8 +414,8 @@ func _ready() -> void:
 	views.mp_panel.visibility_changed.connect(_sync_modal_backdrop)
 	canvas_layer.move_child(views.mp_panel, canvas_layer.get_child_count() - 1)
 	canvas_layer.move_child(password_dialog._pwd_panel, canvas_layer.get_child_count() - 1)
-	if assets_importer._assets_import_panel != null:
-		canvas_layer.move_child(assets_importer._assets_import_panel, canvas_layer.get_child_count() - 1)
+	if ui.dialogs.assets_import_panel != null:
+		canvas_layer.move_child(ui.dialogs.assets_import_panel, canvas_layer.get_child_count() - 1)
 
 	if _is_touch_ui:
 		mobile_hud._build_mobile_ui()
@@ -480,16 +480,16 @@ func _exit_tree() -> void:
 	if bridge != null and bridge.has_method("cancel_zip_extract"):
 		bridge.cancel_zip_extract()
 	DisplayServer.screen_set_keep_on(false)
-	if assets_importer._assets_import_thread != null and assets_importer._assets_import_thread.is_started():
-		assets_importer._assets_import_cancel = true
-		assets_importer._assets_import_thread.wait_to_finish()
-		assets_importer._assets_import_thread = null
-	if assets_importer._assets_stage_src != null:
-		assets_importer._assets_stage_src.close()
-		assets_importer._assets_stage_src = null
-	if assets_importer._assets_stage_dst != null:
-		assets_importer._assets_stage_dst.close()
-		assets_importer._assets_stage_dst = null
+	if ui.dialogs.assets_import_thread != null and ui.dialogs.assets_import_thread.is_started():
+		ui.dialogs.assets_import_cancel = true
+		ui.dialogs.assets_import_thread.wait_to_finish()
+		ui.dialogs.assets_import_thread = null
+	if ui.dialogs.assets_stage_src != null:
+		ui.dialogs.assets_stage_src.close()
+		ui.dialogs.assets_stage_src = null
+	if ui.dialogs.assets_stage_dst != null:
+		ui.dialogs.assets_stage_dst.close()
+		ui.dialogs.assets_stage_dst = null
 	if menu_screens._intro_video != null and menu_screens._intro_video.is_playing():
 		menu_screens._intro_video.stop()
 		menu_screens._intro_video.stream = null
@@ -560,8 +560,8 @@ func _close_all_modals() -> void:
 	if hud._theme_quick_panel != null: hud._theme_quick_panel.visible = false
 	if saves._save_panel != null: saves._save_panel.visible = false
 	if history._history_panel != null: history._history_panel.visible = false
-	if assets_importer._assets_import_panel != null and not assets_importer._assets_import_active and not assets_importer._assets_import_downloading:
-		assets_importer._assets_import_panel.visible = false
+	if ui.dialogs.assets_import_panel != null and not assets_importer._assets_import_active and not assets_importer._assets_import_downloading:
+		ui.dialogs.assets_import_panel.visible = false
 	if settings._resign_confirm_panel != null: settings._resign_confirm_panel.visible = false
 	if password_dialog._pwd_panel != null and not password_dialog._pwd_forced: password_dialog._pwd_panel.visible = false
 	if views.mp_panel != null: views.mp_panel.visible = false

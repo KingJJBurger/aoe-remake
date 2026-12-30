@@ -1,5 +1,6 @@
 extends RefCounted
 
+const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
@@ -8,6 +9,7 @@ const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 signal assets_imported
 
+var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
@@ -16,16 +18,21 @@ var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
 	peers = p_peers
 
 
-var _assets_import_panel: PanelContainer
+var _assets_import_panel: PanelContainer:
+	get: return ui.dialogs.assets_import_panel
+	set(value): ui.dialogs.assets_import_panel = value
 var _assets_import_status_lbl: Label
-var _assets_import_prog_panel: PanelContainer
+var _assets_import_prog_panel: PanelContainer:
+	get: return ui.dialogs.assets_import_prog_panel
+	set(value): ui.dialogs.assets_import_prog_panel = value
 var _assets_import_spinner_lbl: Label
 var _assets_import_progress: ProgressBar
 var _assets_import_detail_lbl: Label
@@ -42,9 +49,13 @@ var _assets_import_finalizing: bool = false
 var _assets_import_started_ms: int = 0
 var _assets_import_spin_accum: float = 0.0
 var _assets_import_spin_idx: int = 0
-var _assets_import_thread: Thread
+var _assets_import_thread: Thread:
+	get: return ui.dialogs.assets_import_thread
+	set(value): ui.dialogs.assets_import_thread = value
 var _assets_import_mutex: Mutex
-var _assets_import_cancel: bool = false
+var _assets_import_cancel: bool:
+	get: return ui.dialogs.assets_import_cancel
+	set(value): ui.dialogs.assets_import_cancel = value
 var _assets_import_stage: String = ""  # "", "download", "stage_copy", "extract", "finalize", "done", "error"
 var _assets_import_pct: float = 0.0
 var _assets_import_files_done: int = 0
@@ -54,8 +65,12 @@ var _assets_import_bytes_total: int = 0
 var _assets_import_cur_file: String = ""
 var _assets_import_err: String = ""
 var _assets_import_cleanup_zip: String = ""
-var _assets_stage_src: FileAccess
-var _assets_stage_dst: FileAccess
+var _assets_stage_src: FileAccess:
+	get: return ui.dialogs.assets_stage_src
+	set(value): ui.dialogs.assets_stage_src = value
+var _assets_stage_dst: FileAccess:
+	get: return ui.dialogs.assets_stage_dst
+	set(value): ui.dialogs.assets_stage_dst = value
 var _assets_stage_out_path: String = ""
 
 func _build_assets_import_panel() -> void:
