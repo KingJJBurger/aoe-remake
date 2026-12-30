@@ -44,7 +44,7 @@ var ui := UiContext.new(session, views)
 var peers := UiPeers.new()
 var assets_importer := AssetsImporterPanelScript.new(ui, session, views, navigation, peers)
 var password_dialog := PasswordPanelScript.new(ui, session, views, navigation)
-var saves := SaveLoadPanelScript.new(session, views, navigation, peers)
+var saves := SaveLoadPanelScript.new(ui, session, views, navigation, peers)
 var history := HistoryPanelScript.new(session, views, navigation, peers)
 var cheat_dialog := CheatPanelScript.new(session, views, navigation, peers)
 var diplomacy := DiplomacyPanelScript.new(session, views, navigation, peers)
@@ -558,7 +558,7 @@ func _close_all_modals() -> void:
 	if chat_ui._chat_bar_panel != null: chat_ui._chat_bar_panel.visible = false
 	if chat_ui._chat_cmds_panel != null: chat_ui._chat_cmds_panel.visible = false
 	if hud._theme_quick_panel != null: hud._theme_quick_panel.visible = false
-	if saves._save_panel != null: saves._save_panel.visible = false
+	if ui.dialogs.save_panel != null: ui.dialogs.save_panel.visible = false
 	if history._history_panel != null: history._history_panel.visible = false
 	if ui.dialogs.assets_import_panel != null and not assets_importer._assets_import_active and not assets_importer._assets_import_downloading:
 		ui.dialogs.assets_import_panel.visible = false
