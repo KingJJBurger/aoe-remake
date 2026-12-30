@@ -1679,6 +1679,8 @@ func _sync_desktop_toast_layout() -> void:
 		sb.content_margin_top = float(pad_y)
 		sb.content_margin_bottom = float(pad_y)
 	_desktop_toast_lbl.add_theme_font_size_override("font_size", int(round(14.5 * z)))
+	# A hidden label has no layout yet. Measure wrapping at its actual content width.
+	_desktop_toast_lbl.size.x = tw - 2 * pad_x
 	_desktop_toast_panel.custom_minimum_size = Vector2(tw, roundf(36.0 * z))
 	_desktop_toast_panel.offset_left = -tw * 0.5
 	_desktop_toast_panel.offset_right = tw * 0.5
