@@ -24,6 +24,19 @@ const ROLE_TEXT_SUCCESS := "text_success"
 const ROLE_TEXT_WARNING := "text_warning"
 const ROLE_TEXT_DANGER := "text_danger"
 
+# Menus and recessed cards stay dark even when dialogs use light sandstone.
+# The HUD bar and tooltip instead follow the local civilization's material.
+const ROLE_OVERLAY_HEADING := "overlay_heading"
+const ROLE_OVERLAY_SUBHEADING := "overlay_subheading"
+const ROLE_OVERLAY_PRIMARY := "overlay_primary"
+const ROLE_OVERLAY_SECONDARY := "overlay_secondary"
+const ROLE_OVERLAY_MUTED := "overlay_muted"
+const ROLE_OVERLAY_INFO := "overlay_info"
+const ROLE_OVERLAY_BADGE := "overlay_badge"
+const ROLE_HEALTH_VALUE := "health_value"
+const ROLE_HUD_ON_DARK := "hud_on_dark"
+const ROLE_HUD_ON_LIGHT := "hud_on_light"
+
 # Per-asset tone registry: defines whether each graphics asset pack uses a Light or Dark UI.
 const DEFAULT_ASSET_TONES := {
 	"original_1997": Tone.LIGHT,
@@ -110,6 +123,26 @@ func hex(role: String) -> String:
 
 static func color_for(role: String, light_mode: bool, cb_mode: bool = false) -> Color:
 	match role:
+		ROLE_OVERLAY_HEADING:
+			return Color(1.0, 0.88, 0.48)
+		ROLE_OVERLAY_SUBHEADING:
+			return Color(0.99, 0.92, 0.70)
+		ROLE_OVERLAY_PRIMARY:
+			return Color(0.94, 0.90, 0.80)
+		ROLE_OVERLAY_SECONDARY:
+			return Color(0.88, 0.84, 0.74)
+		ROLE_OVERLAY_MUTED:
+			return Color(0.75, 0.70, 0.58)
+		ROLE_OVERLAY_INFO:
+			return Color(0.74, 0.96, 1.0)
+		ROLE_OVERLAY_BADGE:
+			return Color(0.84, 0.90, 0.78)
+		ROLE_HEALTH_VALUE:
+			return Color(1.0, 1.0, 1.0)
+		ROLE_HUD_ON_DARK:
+			return Color(0.97, 0.93, 0.80)
+		ROLE_HUD_ON_LIGHT:
+			return Color(0.05, 0.02, 0.0)
 		ROLE_TEXT_PRIMARY:
 			return Color(0.06, 0.03, 0.01) if light_mode else Color(0.96, 0.92, 0.84)
 		ROLE_TEXT_SECONDARY:
