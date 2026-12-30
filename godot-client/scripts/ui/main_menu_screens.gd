@@ -214,10 +214,13 @@ func _build_loading_screen() -> void:
 	_loading_title_lbl.text = "AGE OF EMPIRES — WIRD GELADEN..."
 	_loading_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_loading_title_lbl.add_theme_font_size_override("font_size", 22)
-	ui_theme_provider.bind_label(_loading_title_lbl, UiThemeProviderScript.ROLE_TEXT_HEADING)
+	ui_theme_provider.bind_label(_loading_title_lbl, UiThemeProviderScript.ROLE_OVERLAY_HEADING)
 	vbox.add_child(_loading_title_lbl)
 
 	_loading_bar = ProgressBar.new()
+	_loading_bar.add_theme_constant_override("outline_size", 3)
+	_loading_bar.add_theme_color_override("font_outline_color", Color(0.08, 0.05, 0.02, 0.95))
+	_loading_bar.add_theme_color_override("font_color", ui_theme_provider.color(UiThemeProviderScript.ROLE_OVERLAY_PRIMARY))
 	_loading_bar.min_value = 0.0
 	_loading_bar.max_value = 100.0
 	_loading_bar.value = 35.0
@@ -232,13 +235,13 @@ func _build_loading_screen() -> void:
 	_loading_tip_lbl.text = LOADING_TIPS[0]
 	_loading_tip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_loading_tip_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD
-	ui_theme_provider.bind_label(_loading_tip_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
+	ui_theme_provider.bind_label(_loading_tip_lbl, UiThemeProviderScript.ROLE_OVERLAY_PRIMARY)
 	vbox.add_child(_loading_tip_lbl)
 
 	var skip_lbl := Label.new()
 	skip_lbl.text = "Tippen zum sofortigen Überspringen" if app._is_touch_ui else "Beliebige Taste / Klick zum sofortigen Überspringen"
 	skip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ui_theme_provider.bind_label(skip_lbl, UiThemeProviderScript.ROLE_TEXT_MUTED)
+	ui_theme_provider.bind_label(skip_lbl, UiThemeProviderScript.ROLE_OVERLAY_MUTED)
 	_loading_skip_lbl = skip_lbl
 	vbox.add_child(skip_lbl)
 
@@ -370,7 +373,7 @@ func _build_main_menu_screen() -> void:
 	_menu_hero_title.text = "AGE OF EMPIRES"
 	_menu_hero_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_menu_hero_title.add_theme_font_size_override("font_size", 54 if not app._is_touch_ui else 46)
-	ui_theme_provider.bind_label(_menu_hero_title, UiThemeProviderScript.ROLE_TEXT_HEADING)
+	ui_theme_provider.bind_label(_menu_hero_title, UiThemeProviderScript.ROLE_OVERLAY_HEADING)
 	_menu_hero_title.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.92))
 	_menu_hero_title.add_theme_constant_override("shadow_offset_x", 3)
 	_menu_hero_title.add_theme_constant_override("shadow_offset_y", 4)
@@ -382,7 +385,9 @@ func _build_main_menu_screen() -> void:
 	_menu_hero_sub.text = "1997 Classic & Rise of Rome — Remake"
 	_menu_hero_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_menu_hero_sub.add_theme_font_size_override("font_size", 17)
-	ui_theme_provider.bind_label(_menu_hero_sub, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
+	ui_theme_provider.bind_label(_menu_hero_sub, UiThemeProviderScript.ROLE_OVERLAY_SUBHEADING)
+	_menu_hero_sub.add_theme_constant_override("outline_size", 3)
+	_menu_hero_sub.add_theme_color_override("font_outline_color", Color(0.08, 0.05, 0.02, 0.95))
 	_menu_hero_sub.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.90))
 	_menu_hero_sub.add_theme_constant_override("shadow_offset_x", 2)
 	_menu_hero_sub.add_theme_constant_override("shadow_offset_y", 2)
@@ -536,7 +541,9 @@ func _build_main_menu_screen() -> void:
 		init_src_hint = " [Extern]" if app.theme_loader.original_assets_is_external else ""
 	_menu_badge_lbl.text = "Paket: %s%s" % [app.theme_loader.theme_display_label().replace("Theme: ", ""), init_src_hint]
 	_menu_badge_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	ui_theme_provider.bind_label(_menu_badge_lbl, UiThemeProviderScript.ROLE_TEXT_ACCENT)
+	ui_theme_provider.bind_label(_menu_badge_lbl, UiThemeProviderScript.ROLE_OVERLAY_BADGE)
+	_menu_badge_lbl.add_theme_constant_override("outline_size", 3)
+	_menu_badge_lbl.add_theme_color_override("font_outline_color", Color(0.08, 0.05, 0.02, 0.95))
 	_menu_badge_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.9))
 	bot_left.add_child(_menu_badge_lbl)
 
