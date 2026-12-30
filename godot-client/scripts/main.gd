@@ -11,6 +11,7 @@ extends Node2D
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
+const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 const AssetsImporterPanelScript := preload("res://scripts/ui/assets_importer_panel.gd")
 const PasswordPanelScript := preload("res://scripts/ui/password_panel.gd")
 const SaveLoadPanelScript := preload("res://scripts/ui/save_load_panel.gd")
@@ -36,6 +37,7 @@ const ChatControllerScript := preload("res://scripts/ui/chat_controller.gd")
 var session := GameSession.new()
 var views := SceneViews.new()
 var navigation := UiNavigation.new()
+var peers := UiPeers.new()
 var assets_importer := AssetsImporterPanelScript.new(self)
 var password_dialog := PasswordPanelScript.new(self)
 var saves := SaveLoadPanelScript.new(self)
@@ -203,6 +205,28 @@ const CREDS_ENC_PATH = GameSession.CREDS_ENC_PATH
 const SAVES_DIR = GameSession.SAVES_DIR
 const APP_VERSION = GameSession.APP_VERSION
 func _ready() -> void:
+	add_child(peers)
+	peers.assets_importer = assets_importer
+	peers.password_dialog = password_dialog
+	peers.saves = saves
+	peers.history = history
+	peers.cheat_dialog = cheat_dialog
+	peers.diplomacy = diplomacy
+	peers.tech_tree = tech_tree
+	peers.results = results
+	peers.lobby_ui = lobby_ui
+	peers.setup_dialog = setup_dialog
+	peers.settings = settings
+	peers.updater = updater
+	peers.menu_screens = menu_screens
+	peers.hud = hud
+	peers.mobile_hud = mobile_hud
+	peers.controls = controls
+	peers.action_panel = action_panel
+	peers.tooltips = tooltips
+	peers.theme_ui = theme_ui
+	peers.profile_store = profile_store
+	peers.chat_ui = chat_ui
 	navigation.layer = canvas_layer
 	theme_ui._modal_base_sizes = navigation.base_sizes
 	navigation.screen_requested.connect(_set_app_screen)
