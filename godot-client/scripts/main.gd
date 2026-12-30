@@ -1001,8 +1001,70 @@ func _is_match_ended() -> bool:
 	return not lp.is_empty() and bool(lp.get("defeated", false))
 
 
+# Main.tscn connects its buttons to the scene root, even after reparenting.
+func _on_idle_pressed() -> void:
+	hud._on_idle_pressed()
+
+
+func _on_speed_pressed() -> void:
+	hud._on_speed_pressed()
+
+
+func _on_pause_pressed() -> void:
+	hud._on_pause_pressed()
+
+
 func _on_tech_tree_pressed() -> void:
 	tech_tree._on_tech_tree_pressed()
+
+
+func _on_diplomacy_pressed() -> void:
+	diplomacy._on_diplomacy_pressed()
+
+
+func _on_theme_pressed() -> void:
+	hud._on_theme_pressed()
+
+
+func _on_music_pressed() -> void:
+	theme_ui._on_music_pressed()
+
+
+func _on_new_skirmish_pressed() -> void:
+	setup_dialog._on_new_skirmish_pressed()
+
+
+func _on_toggle_mp_pressed() -> void:
+	lobby_ui._on_toggle_mp_pressed()
+
+
+func _on_connect_pressed() -> void:
+	lobby_ui._on_connect_pressed()
+
+
+func _on_register_pressed() -> void:
+	lobby_ui._on_register_pressed()
+
+
+func _on_login_pressed() -> void:
+	lobby_ui._on_login_pressed()
+
+
+func _on_refresh_lobbies_pressed() -> void:
+	lobby_ui._on_refresh_lobbies_pressed()
+
+
+func _on_create_lobby_pressed() -> void:
+	lobby_ui._on_create_lobby_pressed()
+
+
+func _on_join_lobby_pressed() -> void:
+	lobby_ui._on_join_lobby_pressed()
+
+
+func _on_start_match_pressed() -> void:
+	lobby_ui._on_start_match_pressed()
+
 
 func _app_version() -> String:
 	if bridge != null and bridge.has_method("get_app_version"):
