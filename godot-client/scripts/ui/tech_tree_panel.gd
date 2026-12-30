@@ -1,15 +1,26 @@
 extends RefCounted
 
+const GameSession := preload("res://scripts/ui/game_session.gd")
+const SceneViews := preload("res://scripts/ui/scene_views.gd")
+const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
+const UiPeers := preload("res://scripts/ui/ui_peers.gd")
+
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
-var app
+var session: GameSession
+var views: SceneViews
+var navigation: UiNavigation
+var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
-	get: return app.ui_theme_provider
+	get: return views.ui_theme_provider
 
 
-func _init(main: Node2D) -> void:
-	app = main
+func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	session = p_session
+	views = p_views
+	navigation = p_navigation
+	peers = p_peers
 
 
 var _tech_panel: PanelContainer
@@ -22,7 +33,7 @@ var _tech_age_bar: HBoxContainer
 var _tech_bldg_vbox: VBoxContainer
 var _tech_list_vbox: VBoxContainer
 func _build_tech_tree_panel() -> void:
-	_tech_panel = app._make_modal_panel(540.0, 315.0)
+	_tech_panel = navigation.make_modal_panel(540.0, 315.0)
 
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 20)
@@ -39,13 +50,13 @@ func _build_tech_tree_panel() -> void:
 	ui_theme_provider.bind_label(title, UiThemeProviderScript.ROLE_TEXT_HEADING)
 	title.text = "Technologiebaum & Gebäude-Ketten"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", int(round(22.0 * app._hud_zoom)))
+	title.add_theme_font_size_override("font_size", int(round(22.0 * session.hud_zoom)))
 	_tech_title_lbl = title
 	vbox.add_child(title)
 
 	_tech_hdr_lbl = Label.new()
 	_tech_hdr_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_tech_hdr_lbl.add_theme_font_size_override("font_size", int(round(16.0 * app._hud_zoom)))
+	_tech_hdr_lbl.add_theme_font_size_override("font_size", int(round(16.0 * session.hud_zoom)))
 	vbox.add_child(_tech_hdr_lbl)
 
 	# 4-Age visual progression bar
@@ -94,23 +105,23 @@ func _build_tech_tree_panel() -> void:
 
 	var close := Button.new()
 	close.text = "Schließen"
-	close.custom_minimum_size = Vector2(0, 48 if app._is_touch_ui else 38)
+	close.custom_minimum_size = Vector2(0, 48 if session.is_touch_ui else 38)
 	close.pressed.connect(func() -> void:
 		_tech_panel.visible = false
-		app._sync_modal_backdrop()
+		navigation.backdrop_requested.emit()
 	)
 	vbox.add_child(close)
 
 
 func _make_tech_visual_card(icon_key: String, title_txt: String, sub_txt: String, state_txt: String, card_bg: Color, card_bd: Color, title_col: Color, sub_col: Color, state_col: Color) -> PanelContainer:
-	var z = app.theme_ui._effective_hud_zoom()
+	var z = peers.theme_ui._effective_hud_zoom()
 	var pc := PanelContainer.new()
 	pc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pc.add_theme_stylebox_override("panel", UiThemeManagerScript.make_flat(card_bg, card_bd, 2, int(round(8.0 * z)), int(round(6.0 * z)), 5))
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", int(round(8.0 * z)))
 	pc.add_child(h)
-	var tex = app.action_panel._resolve_hud_icon(icon_key) if not icon_key.is_empty() else null
+	var tex = peers.action_panel._resolve_hud_icon(icon_key) if not icon_key.is_empty() else null
 	if tex != null:
 		var ico := TextureRect.new()
 		var isz := roundf(40.0 * z)
@@ -153,35 +164,35 @@ func _refresh_tech_tree_panel() -> void:
 		for ch in box.get_children():
 			ch.queue_free()
 
-	var me = app._local_player_dict()
+	var me = session.local_player_dict()
 	var done: Array = me.get("techs", [])
 	var cur_age := str(me.get("age", "Stone"))
 	var age_order := ["Stone", "Tool", "Bronze", "Iron"]
 	var age_names := ["Altsteinzeit", "Jungsteinzeit", "Bronzezeit", "Eisenzeit"]
 	var cur_age_idx := maxi(age_order.find(cur_age), 0)
-	var orig = app.theme_loader.is_sandstone_hud()
+	var orig = views.theme_loader.is_sandstone_hud()
 
 	var c_title: Color = ui_theme_provider.color(UiThemeProviderScript.ROLE_TEXT_PRIMARY)
 	var c_sub: Color = ui_theme_provider.color(UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 	var c_ok: Color = ui_theme_provider.color(UiThemeProviderScript.ROLE_TEXT_SUCCESS)
 	var c_lock: Color = ui_theme_provider.color(UiThemeProviderScript.ROLE_TEXT_MUTED)
 	var c_card_ok_bg := Color(0.96, 0.92, 0.82, 0.98) if orig else Color(0.14, 0.12, 0.09, 0.96)
-	var c_card_done_bg := (Color(0.84, 0.91, 0.98, 0.98) if app.settings._colorblind_mode else Color(0.86, 0.95, 0.84, 0.98)) if orig else (Color(0.08, 0.20, 0.30, 0.96) if app.settings._colorblind_mode else Color(0.10, 0.22, 0.13, 0.96))
+	var c_card_done_bg := (Color(0.84, 0.91, 0.98, 0.98) if peers.settings._colorblind_mode else Color(0.86, 0.95, 0.84, 0.98)) if orig else (Color(0.08, 0.20, 0.30, 0.96) if peers.settings._colorblind_mode else Color(0.10, 0.22, 0.13, 0.96))
 	var c_card_lock_bg := Color(0.84, 0.78, 0.66, 0.88) if orig else Color(0.09, 0.085, 0.075, 0.88)
 	var c_bd_norm := Color(0.48, 0.34, 0.16, 0.95) if orig else Color(0.56, 0.45, 0.24, 0.90)
 
 	var civ_name := str(me.get("civ", "Greek"))
-	var full_tt := bool(app._latest_snapshot.get("full_tech_tree", false))
-	var rest_raw = app.bridge.get_civ_restrictions_json(civ_name, full_tt)
+	var full_tt := bool(session.latest_snapshot.get("full_tech_tree", false))
+	var rest_raw = session.bridge.get_civ_restrictions_json(civ_name, full_tt)
 	var rest_parsed = JSON.parse_string(rest_raw) if not rest_raw.is_empty() else {}
 	var locked_techs: Array = rest_parsed.get("locked_techs", []) if (rest_parsed is Dictionary) else []
 	var locked_units: Array = rest_parsed.get("locked_units", []) if (rest_parsed is Dictionary) else []
 	var c_civ_lock: Color = ui_theme_provider.color(UiThemeProviderScript.ROLE_TEXT_DANGER)
 	var tt_mode_note := " · Alle Techs aktiv" if full_tt else (" · %d Ziv-Sperren" % (locked_techs.size() + locked_units.size()))
-	var z = app.theme_ui._effective_hud_zoom()
+	var z = peers.theme_ui._effective_hud_zoom()
 	if _tech_title_lbl != null:
 		_tech_title_lbl.add_theme_font_size_override("font_size", int(round(22.0 * z)))
-	_tech_hdr_lbl.text = "Volk: %s   ·   Zeitalter: %s   ·   Erforscht: %d%s" % [civ_name, app.hud._age_label(cur_age), done.size(), tt_mode_note]
+	_tech_hdr_lbl.text = "Volk: %s   ·   Zeitalter: %s   ·   Erforscht: %d%s" % [civ_name, peers.hud._age_label(cur_age), done.size(), tt_mode_note]
 	_tech_hdr_lbl.add_theme_font_size_override("font_size", int(round(16.0 * z)))
 	ui_theme_provider.bind_label(_tech_hdr_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 
@@ -244,20 +255,20 @@ func _refresh_tech_tree_panel() -> void:
 		ui_theme_provider.bind_label(gh, UiThemeProviderScript.ROLE_TEXT_HEADING)
 		_tech_bldg_vbox.add_child(gh)
 		var ggrid := GridContainer.new()
-		ggrid.columns = 2 if app._is_touch_ui else 3
+		ggrid.columns = 2 if session.is_touch_ui else 3
 		ggrid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		ggrid.add_theme_constant_override("h_separation", 8)
 		ggrid.add_theme_constant_override("v_separation", 8)
 		_tech_bldg_vbox.add_child(ggrid)
 		for it in grp["items"]:
 			var bidx: int = int(it[0])
-			var raw = app.bridge.get_building_status_json(bidx)
+			var raw = session.bridge.get_building_status_json(bidx)
 			var st = JSON.parse_string(raw) if not raw.is_empty() else {}
 			var locked := not bool(st.get("can_build", false))
 			var card := _make_tech_visual_card(
 				str(it[2]),
 				str(it[1]),
-				str(st.get("required_age", "")) + " · " + app.action_panel._cost_text(st.get("cost", {}), false, true),
+				str(st.get("required_age", "")) + " · " + peers.action_panel._cost_text(st.get("cost", {}), false, true),
 				str(st.get("reason", "")) if locked else "✓ Baubar",
 				c_card_lock_bg if locked else c_card_ok_bg,
 				c_bd_norm if locked else c_ok,
@@ -267,10 +278,10 @@ func _refresh_tech_tree_panel() -> void:
 			)
 			ggrid.add_child(card)
 
-	var ror_on := bool(app._latest_snapshot.get("ror_techs", true))
-	var custom_on := bool(app._latest_snapshot.get("custom_techs", true))
+	var ror_on := bool(session.latest_snapshot.get("ror_techs", true))
+	var custom_on := bool(session.latest_snapshot.get("custom_techs", true))
 	var tech_groups := {}
-	for row in app.action_panel._production_rows(-1):
+	for row in peers.action_panel._production_rows(-1):
 		if bool(row.get("removed", false)):
 			continue
 		if row.has("tech") and row.tech != null:
@@ -302,12 +313,12 @@ func _refresh_tech_tree_panel() -> void:
 
 	for tgrp in tech_groups:
 		var th := Label.new()
-		th.text = app.action_panel._building_german_name(str(tgrp))
+		th.text = peers.action_panel._building_german_name(str(tgrp))
 		th.add_theme_font_size_override("font_size", int(round(18.0 * z)))
 		ui_theme_provider.bind_label(th, UiThemeProviderScript.ROLE_TEXT_HEADING)
 		_tech_list_vbox.add_child(th)
 		var tgrid := GridContainer.new()
-		tgrid.columns = 2 if app._is_touch_ui else 3
+		tgrid.columns = 2 if session.is_touch_ui else 3
 		tgrid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tgrid.add_theme_constant_override("h_separation", 8)
 		tgrid.add_theme_constant_override("v_separation", 8)
@@ -317,12 +328,12 @@ func _refresh_tech_tree_panel() -> void:
 			var finished: bool = row.status == "Done"
 			var blocked: bool = row.status in ["Unavailable", "Unaffordable"]
 			var accent := c_ok if ready or finished else (c_civ_lock if blocked else c_lock)
-			var details := "%s · %s s" % [app.action_panel._cost_text(row.cost, false, true), str(row.seconds).trim_suffix(".0")]
-			var extra = app.action_panel._production_detail(row)
+			var details := "%s · %s s" % [peers.action_panel._cost_text(row.cost, false, true), str(row.seconds).trim_suffix(".0")]
+			var extra = peers.action_panel._production_detail(row)
 			if not extra.is_empty():
 				details += "\n" + extra
-			var card := _make_tech_visual_card(app.action_panel._production_icon(row), str(row.name), details,
-				app.action_panel._production_status(row), c_card_done_bg if finished else (c_card_ok_bg if ready else c_card_lock_bg),
+			var card := _make_tech_visual_card(peers.action_panel._production_icon(row), str(row.name), details,
+				peers.action_panel._production_status(row), c_card_done_bg if finished else (c_card_ok_bg if ready else c_card_lock_bg),
 				accent, c_title, c_sub, accent)
 			tgrid.add_child(card)
 
@@ -331,8 +342,8 @@ func _refresh_tech_tree_panel() -> void:
 
 func _on_tech_tree_pressed() -> void:
 	var opening := not _tech_panel.visible
-	app._close_all_modals()
+	navigation.close_requested.emit()
 	_tech_panel.visible = opening
 	if opening:
 		_refresh_tech_tree_panel()
-	app._sync_modal_backdrop()
+	navigation.backdrop_requested.emit()
