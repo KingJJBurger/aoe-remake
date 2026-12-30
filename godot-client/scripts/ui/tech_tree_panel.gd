@@ -1,5 +1,6 @@
 extends RefCounted
 
+const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
@@ -8,6 +9,7 @@ const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
+var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
@@ -16,17 +18,22 @@ var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
 	peers = p_peers
 
 
-var _tech_panel: PanelContainer
+var _tech_panel: PanelContainer:
+	get: return ui.dialogs.tech_panel
+	set(value): ui.dialogs.tech_panel = value
 var _tech_refresh_at := 0
 var _tech_context := ""
-var _tech_title_lbl: Label
+var _tech_title_lbl: Label:
+	get: return ui.dialogs.tech_title_lbl
+	set(value): ui.dialogs.tech_title_lbl = value
 var _tech_tabs: TabContainer
 var _tech_hdr_lbl: Label
 var _tech_age_bar: HBoxContainer

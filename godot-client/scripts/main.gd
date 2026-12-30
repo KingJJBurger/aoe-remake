@@ -48,7 +48,7 @@ var saves := SaveLoadPanelScript.new(ui, session, views, navigation, peers)
 var history := HistoryPanelScript.new(ui, session, views, navigation, peers)
 var cheat_dialog := CheatPanelScript.new(ui, session, views, navigation, peers)
 var diplomacy := DiplomacyPanelScript.new(ui, session, views, navigation, peers)
-var tech_tree := TechTreePanelScript.new(session, views, navigation, peers)
+var tech_tree := TechTreePanelScript.new(ui, session, views, navigation, peers)
 var results := SummaryReplayPanelScript.new(session, views, navigation, peers)
 var lobby_ui := MultiplayerLobbyPanelScript.new(session, views, navigation, peers)
 var setup_dialog := SkirmishSetupPanelScript.new(session, views, navigation, peers)
@@ -551,7 +551,7 @@ func _set_app_screen(screen: int) -> void:
 func _close_all_modals() -> void:
 	if setup_dialog._setup_panel != null: setup_dialog._setup_panel.visible = false
 	if ui.dialogs.diplo_panel != null: ui.dialogs.diplo_panel.visible = false
-	if tech_tree._tech_panel != null: tech_tree._tech_panel.visible = false
+	if ui.dialogs.tech_panel != null: ui.dialogs.tech_panel.visible = false
 	if ui.dialogs.cheat_panel != null: ui.dialogs.cheat_panel.visible = false
 	if settings._settings_panel != null: settings._settings_panel.visible = false
 	if results._summary_panel != null: results._summary_panel.visible = false
@@ -776,7 +776,7 @@ func _process(delta: float) -> void:
 					views.minimap.update_minimap(snap, fog, delta)
 					hud._update_hud(snap)
 					feedback.play(snap, settings._colorblind_mode)
-					if tech_tree._tech_panel.visible and Time.get_ticks_msec() >= tech_tree._tech_refresh_at:
+					if ui.dialogs.tech_panel.visible and Time.get_ticks_msec() >= tech_tree._tech_refresh_at:
 						tech_tree._tech_refresh_at = Time.get_ticks_msec() + 750
 						var tech_context := str(_local_player_dict().get("age", "")) + bridge.get_production_json(-1)
 						for idx in range(17):
