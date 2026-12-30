@@ -1,15 +1,26 @@
 extends RefCounted
 
+const GameSession := preload("res://scripts/ui/game_session.gd")
+const SceneViews := preload("res://scripts/ui/scene_views.gd")
+const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
+const UiPeers := preload("res://scripts/ui/ui_peers.gd")
+
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
-var app
+var session: GameSession
+var views: SceneViews
+var navigation: UiNavigation
+var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
-	get: return app.ui_theme_provider
+	get: return views.ui_theme_provider
 
 
-func _init(main: Node2D) -> void:
-	app = main
+func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	session = p_session
+	views = p_views
+	navigation = p_navigation
+	peers = p_peers
 
 
 var _mp_room_ror_enabled: bool = true
@@ -70,8 +81,8 @@ var _mp_create_ror_chk: Button
 var _mp_create_custom_chk: Button
 var _mp_create_seed_input: LineEdit
 func _load_mp_prefs() -> Dictionary:
-	if FileAccess.file_exists(app.CREDS_ENC_PATH):
-		var f := FileAccess.open_encrypted_with_pass(app.CREDS_ENC_PATH, FileAccess.READ, app.ENC_KEY)
+	if FileAccess.file_exists(GameSession.CREDS_ENC_PATH):
+		var f := FileAccess.open_encrypted_with_pass(GameSession.CREDS_ENC_PATH, FileAccess.READ, GameSession.ENC_KEY)
 		if f != null:
 			var parsed = JSON.parse_string(f.get_as_text())
 			if parsed is Dictionary:
@@ -87,44 +98,44 @@ func _load_mp_prefs() -> Dictionary:
 func _save_mp_prefs() -> void:
 	var remember := (_mp_remember_chk == null) or _mp_remember_chk.button_pressed
 	var data := {
-		"server_url": app.server_input.text.strip_edges(),
-		"username": app.user_input.text.strip_edges(),
-		"password": app.pass_input.text if remember else "",
+		"server_url": views.server_input.text.strip_edges(),
+		"username": views.user_input.text.strip_edges(),
+		"password": views.pass_input.text if remember else "",
 		"remember": remember,
 	}
-	var f := FileAccess.open_encrypted_with_pass(app.CREDS_ENC_PATH, FileAccess.WRITE, app.ENC_KEY)
+	var f := FileAccess.open_encrypted_with_pass(GameSession.CREDS_ENC_PATH, FileAccess.WRITE, GameSession.ENC_KEY)
 	if f != null:
 		f.store_string(JSON.stringify(data))
 
 
 func _build_multiplayer_panel() -> void:
 	var prefs := _load_mp_prefs()
-	var default_url := str(prefs.get("server_url", app.server_input.text if app.server_input != null else "ws://192.168.178.11:7777/ws"))
+	var default_url := str(prefs.get("server_url", views.server_input.text if views.server_input != null else "ws://192.168.178.11:7777/ws"))
 	if default_url.is_empty():
 		default_url = "ws://192.168.178.11:7777/ws"
 	var default_user := str(prefs.get("username", ""))
 
 	# Replace legacy bare scene children with our clean 3-step Multiplayer UI
-	for ch in app.mp_panel.get_children():
-		app.mp_panel.remove_child(ch)
+	for ch in views.mp_panel.get_children():
+		views.mp_panel.remove_child(ch)
 		ch.queue_free()
 
-	app.mp_panel.anchor_left = 0.5
-	app.mp_panel.anchor_top = 0.5
-	app.mp_panel.anchor_right = 0.5
-	app.mp_panel.anchor_bottom = 0.5
-	app.mp_panel.offset_left = -335.0
-	app.mp_panel.offset_top = -275.0
-	app.mp_panel.offset_right = 335.0
-	app.mp_panel.offset_bottom = 275.0
-	app.mp_panel.add_theme_stylebox_override("panel", app.hud._make_card_style(Color(0.09, 0.08, 0.07, 0.97), Color(0.86, 0.70, 0.34, 1.0), 2, 10))
+	views.mp_panel.anchor_left = 0.5
+	views.mp_panel.anchor_top = 0.5
+	views.mp_panel.anchor_right = 0.5
+	views.mp_panel.anchor_bottom = 0.5
+	views.mp_panel.offset_left = -335.0
+	views.mp_panel.offset_top = -275.0
+	views.mp_panel.offset_right = 335.0
+	views.mp_panel.offset_bottom = 275.0
+	views.mp_panel.add_theme_stylebox_override("panel", peers.hud._make_card_style(Color(0.09, 0.08, 0.07, 0.97), Color(0.86, 0.70, 0.34, 1.0), 2, 10))
 
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 18)
 	m.add_theme_constant_override("margin_right", 18)
 	m.add_theme_constant_override("margin_top", 14)
 	m.add_theme_constant_override("margin_bottom", 14)
-	app.mp_panel.add_child(m)
+	views.mp_panel.add_child(m)
 
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 10)
@@ -138,7 +149,7 @@ func _build_multiplayer_panel() -> void:
 	var title := Label.new()
 	title.text = "⚔  Multiplayer-Lobby"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_font_size_override("font_size", int(round(20.0 * app._hud_zoom)))
+	title.add_theme_font_size_override("font_size", int(round(20.0 * session.hud_zoom)))
 	ui_theme_provider.bind_label(title, UiThemeProviderScript.ROLE_TEXT_HEADING)
 	_mp_title_lbl = title
 	hdr.add_child(title)
@@ -182,31 +193,31 @@ func _build_multiplayer_panel() -> void:
 	var lbl_srv := Label.new()
 	lbl_srv.text = "Server-Adresse:"
 	auth_grid.add_child(lbl_srv)
-	app.server_input = LineEdit.new()
-	app.server_input.text = default_url
-	app.server_input.placeholder_text = "ws://<server-ip>:7777/ws"
-	app.server_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	auth_grid.add_child(app.server_input)
+	views.server_input = LineEdit.new()
+	views.server_input.text = default_url
+	views.server_input.placeholder_text = "ws://<server-ip>:7777/ws"
+	views.server_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	auth_grid.add_child(views.server_input)
 
 	var lbl_usr := Label.new()
 	lbl_usr.text = "Spielername:"
 	auth_grid.add_child(lbl_usr)
-	app.user_input = LineEdit.new()
-	app.user_input.text = default_user
-	app.user_input.placeholder_text = "Dein Name (mind. 3 Zeichen)"
-	app.user_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	auth_grid.add_child(app.user_input)
+	views.user_input = LineEdit.new()
+	views.user_input.text = default_user
+	views.user_input.placeholder_text = "Dein Name (mind. 3 Zeichen)"
+	views.user_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	auth_grid.add_child(views.user_input)
 
 	var lbl_pwd := Label.new()
 	lbl_pwd.text = "Passwort:"
 	auth_grid.add_child(lbl_pwd)
-	app.pass_input = LineEdit.new()
-	app.pass_input.placeholder_text = "Passwort (mind. 6 Zeichen)"
-	app.pass_input.text = str(prefs.get("password", ""))
-	app.pass_input.secret = true
-	app.pass_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	app.pass_input.text_submitted.connect(func(_t: String) -> void: _on_login_pressed())
-	auth_grid.add_child(app.pass_input)
+	views.pass_input = LineEdit.new()
+	views.pass_input.placeholder_text = "Passwort (mind. 6 Zeichen)"
+	views.pass_input.text = str(prefs.get("password", ""))
+	views.pass_input.secret = true
+	views.pass_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	views.pass_input.text_submitted.connect(func(_t: String) -> void: _on_login_pressed())
+	auth_grid.add_child(views.pass_input)
 
 	_mp_remember_chk = UiThemeManagerScript.create_toggle_button(
 		"Zugangsdaten verschlüsselt merken",
@@ -260,12 +271,12 @@ func _build_multiplayer_panel() -> void:
 
 	var hist_btn := Button.new()
 	hist_btn.text = "📊 Verlauf"
-	hist_btn.pressed.connect(func() -> void: app.history._open_history_panel())
+	hist_btn.pressed.connect(func() -> void: peers.history._open_history_panel())
 	acct_row.add_child(hist_btn)
 
 	var pwd_btn := Button.new()
 	pwd_btn.text = "Passwort"
-	pwd_btn.pressed.connect(func() -> void: app.password_dialog._open_password_panel(false))
+	pwd_btn.pressed.connect(func() -> void: peers.password_dialog._open_password_panel(false))
 	acct_row.add_child(pwd_btn)
 
 	var logout_btn := Button.new()
@@ -282,13 +293,13 @@ func _build_multiplayer_panel() -> void:
 	ui_theme_provider.bind_label(list_lbl, UiThemeProviderScript.ROLE_TEXT_SUBHEADING)
 	list_hdr.add_child(list_lbl)
 
-	app.lobby_list = ItemList.new()
-	app.lobby_list.custom_minimum_size = Vector2(0, 115)
-	app.lobby_list.item_activated.connect(func(idx: int) -> void:
+	views.lobby_list = ItemList.new()
+	views.lobby_list.custom_minimum_size = Vector2(0, 115)
+	views.lobby_list.item_activated.connect(func(idx: int) -> void:
 		if idx >= 0 and idx < _known_lobbies.size():
 			_join_lobby_by_index(idx)
 	)
-	_mp_browser_view.add_child(app.lobby_list)
+	_mp_browser_view.add_child(views.lobby_list)
 
 	_mp_empty_lobbies_lbl = Label.new()
 	_mp_empty_lobbies_lbl.text = "Aktuell keine offenen Lobbys — erstelle unten eine neue Lobby."
@@ -473,7 +484,7 @@ func _build_multiplayer_panel() -> void:
 
 	_mp_room_title_lbl = Label.new()
 	_mp_room_title_lbl.text = "★  Lobby-Warteraum"
-	_mp_room_title_lbl.add_theme_font_size_override("font_size", int(round(18.0 * app._hud_zoom)))
+	_mp_room_title_lbl.add_theme_font_size_override("font_size", int(round(18.0 * session.hud_zoom)))
 	ui_theme_provider.bind_label(_mp_room_title_lbl, UiThemeProviderScript.ROLE_TEXT_HEADING)
 	_mp_room_view.add_child(_mp_room_title_lbl)
 
@@ -553,7 +564,7 @@ func _build_multiplayer_panel() -> void:
 	add_bot_btn.text = "+ KI-Bot"
 	add_bot_btn.pressed.connect(func() -> void:
 		var civ_arg := _mp_bot_civ_opt.get_selected_id() if _mp_bot_civ_opt.selected >= 0 else -1
-		app.bridge.add_lobby_bot(_mp_bot_diff_opt.selected, civ_arg, _mp_bot_team_opt.selected + 1)
+		session.bridge.add_lobby_bot(_mp_bot_diff_opt.selected, civ_arg, _mp_bot_team_opt.selected + 1)
 	)
 	_mp_bot_bar.add_child(add_bot_btn)
 
@@ -594,12 +605,12 @@ func _build_multiplayer_panel() -> void:
 	bot.add_theme_constant_override("separation", 10)
 	root.add_child(bot)
 
-	app.status_label = Label.new()
-	app.status_label.text = "Bereit zum Verbinden."
-	app.status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	app.status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ui_theme_provider.bind_label(app.status_label, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
-	bot.add_child(app.status_label)
+	views.status_label = Label.new()
+	views.status_label.text = "Bereit zum Verbinden."
+	views.status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	views.status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ui_theme_provider.bind_label(views.status_label, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
+	bot.add_child(views.status_label)
 
 	var close_btn := Button.new()
 	close_btn.text = "Schließen"
@@ -634,36 +645,36 @@ func _refresh_mp_view_visibility() -> void:
 
 
 func _begin_mp_auth(mode: String) -> void:
-	var url = app.server_input.text.strip_edges()
-	var uname = app.user_input.text.strip_edges()
-	var pwd = app.pass_input.text
+	var url = views.server_input.text.strip_edges()
+	var uname = views.user_input.text.strip_edges()
+	var pwd = views.pass_input.text
 	if url.is_empty() or (not url.begins_with("ws://") and not url.begins_with("wss://")):
-		app.status_label.text = "Bitte gültige Server-Adresse eingeben (z.B. ws://192.168.178.11:7777/ws)."
+		views.status_label.text = "Bitte gültige Server-Adresse eingeben (z.B. ws://192.168.178.11:7777/ws)."
 		return
 	if uname.length() < 3:
-		app.status_label.text = "Spielername muss mindestens 3 Zeichen lang sein."
+		views.status_label.text = "Spielername muss mindestens 3 Zeichen lang sein."
 		return
 	if pwd.length() < 6:
-		app.status_label.text = "Passwort muss mindestens 6 Zeichen lang sein."
+		views.status_label.text = "Passwort muss mindestens 6 Zeichen lang sein."
 		return
 	_save_mp_prefs()
-	if _mp_connected and _mp_connected_url == url and app.bridge.is_server_connected():
+	if _mp_connected and _mp_connected_url == url and session.bridge.is_server_connected():
 		_mp_pending_auth = ""
-		app.status_label.text = "Sende %s für %s..." % ["Anmeldung" if mode == "login" else "Registrierung", uname]
+		views.status_label.text = "Sende %s für %s..." % ["Anmeldung" if mode == "login" else "Registrierung", uname]
 		if mode == "login":
-			app.bridge.login_user(uname, pwd)
+			session.bridge.login_user(uname, pwd)
 		else:
-			app.bridge.register_user(uname, pwd)
+			session.bridge.register_user(uname, pwd)
 	else:
 		_mp_connected = false
 		_mp_local_user_id = -1
 		_mp_in_lobby = false
 		_mp_pending_auth = mode
 		_mp_connected_url = url
-		app.status_label.text = "Verbinde mit %s ..." % url
-		if not app.bridge.connect_server(url):
+		views.status_label.text = "Verbinde mit %s ..." % url
+		if not session.bridge.connect_server(url):
 			_mp_pending_auth = ""
-			app.status_label.text = "Fehler: Ungültige Server-URL (%s)." % url
+			views.status_label.text = "Fehler: Ungültige Server-URL (%s)." % url
 
 
 func _on_connect_pressed() -> void:
@@ -679,7 +690,7 @@ func _on_login_pressed() -> void:
 
 
 func _on_mp_disconnect_pressed() -> void:
-	app.bridge.disconnect_server()
+	session.bridge.disconnect_server()
 	_mp_connected = false
 	_mp_local_user_id = -1
 	_mp_local_username = ""
@@ -687,19 +698,19 @@ func _on_mp_disconnect_pressed() -> void:
 	_mp_current_lobby = {}
 	_mp_pending_auth = ""
 	_known_lobbies = []
-	app.lobby_list.clear()
-	app.status_label.text = "Verbindung getrennt."
+	views.lobby_list.clear()
+	views.status_label.text = "Verbindung getrennt."
 	_refresh_mp_view_visibility()
 
 
 func _on_refresh_lobbies_pressed() -> void:
-	app.status_label.text = "Aktualisiere offene Lobbys..."
-	app.bridge.request_lobbies()
+	views.status_label.text = "Aktualisiere offene Lobbys..."
+	session.bridge.request_lobbies()
 
 
 func _try_mp_auto_login() -> void:
 	# Automatically check connection & log in on startup if saved credentials exist (skip in headless tests)
-	if DisplayServer.get_name() == "headless" or not app._screenshot_path.is_empty():
+	if DisplayServer.get_name() == "headless" or not session.screenshot_path.is_empty():
 		return
 	var prefs := _load_mp_prefs()
 	var url := str(prefs.get("server_url", "")).strip_edges()
@@ -709,25 +720,25 @@ func _try_mp_auto_login() -> void:
 		return
 	if uname.length() < 3 or pwd.length() < 6:
 		return
-	if app.server_input != null:
-		app.server_input.text = url
-	if app.user_input != null:
-		app.user_input.text = uname
-	if app.pass_input != null:
-		app.pass_input.text = pwd
+	if views.server_input != null:
+		views.server_input.text = url
+	if views.user_input != null:
+		views.user_input.text = uname
+	if views.pass_input != null:
+		views.pass_input.text = pwd
 	_mp_connected = false
 	_mp_local_user_id = -1
 	_mp_in_lobby = false
 	_mp_pending_auth = "login"
 	_mp_connected_url = url
-	if app.status_label != null:
-		app.status_label.text = "Automatische Anmeldung bei %s..." % url
-	app.bridge.connect_server(url)
+	if views.status_label != null:
+		views.status_label.text = "Automatische Anmeldung bei %s..." % url
+	session.bridge.connect_server(url)
 
 
 func _on_create_lobby_pressed() -> void:
-	app.setup_dialog._read_setup_from_ui()
-	var mp_cfg = app._current_setup.duplicate(true)
+	peers.setup_dialog._read_setup_from_ui()
+	var mp_cfg = session.current_setup.duplicate(true)
 	if _mp_create_players_opt != null:
 		mp_cfg["player_count"] = _mp_create_players_opt.get_selected_id()
 	if _mp_create_size_opt != null:
@@ -771,8 +782,8 @@ func _on_create_lobby_pressed() -> void:
 	var custom_name := _mp_create_name_input.text.strip_edges() if _mp_create_name_input != null else ""
 	if custom_name.is_empty():
 		custom_name = "Gefecht von %s" % (_mp_local_username if not _mp_local_username.is_empty() else "Host")
-	app.status_label.text = "Erstelle Lobby '%s'..." % custom_name
-	app.bridge.create_lobby_json(custom_name, JSON.stringify(mp_cfg))
+	views.status_label.text = "Erstelle Lobby '%s'..." % custom_name
+	session.bridge.create_lobby_json(custom_name, JSON.stringify(mp_cfg))
 
 
 func _join_lobby_by_index(idx: int) -> void:
@@ -781,30 +792,30 @@ func _join_lobby_by_index(idx: int) -> void:
 	var lid := str(_known_lobbies[idx].get("lobby_id", ""))
 	if lid.is_empty():
 		return
-	app.status_label.text = "Trete Lobby '%s' bei..." % str(_known_lobbies[idx].get("name", lid))
-	app.bridge.join_lobby(lid)
+	views.status_label.text = "Trete Lobby '%s' bei..." % str(_known_lobbies[idx].get("name", lid))
+	session.bridge.join_lobby(lid)
 
 
 func _on_join_lobby_pressed() -> void:
 	if _known_lobbies.is_empty():
-		app.status_label.text = "Keine offene Lobby gefunden — erstelle unten eine neue oder klicke auf 'Aktualisieren'!"
+		views.status_label.text = "Keine offene Lobby gefunden — erstelle unten eine neue oder klicke auf 'Aktualisieren'!"
 		return
-	var sel = app.lobby_list.get_selected_items()
+	var sel = views.lobby_list.get_selected_items()
 	if sel.size() > 0:
 		_join_lobby_by_index(sel[0])
 	elif _known_lobbies.size() == 1:
 		# Super intuitive: if there is exactly 1 open lobby, join it directly!
 		_join_lobby_by_index(0)
 	else:
-		app.status_label.text = "Bitte klicke zuerst eine Lobby in der Liste an (oder Doppelklick)."
+		views.status_label.text = "Bitte klicke zuerst eine Lobby in der Liste an (oder Doppelklick)."
 
 
 func _on_leave_lobby_pressed() -> void:
-	app.bridge.leave_lobby()
+	session.bridge.leave_lobby()
 	_mp_in_lobby = false
 	_mp_current_lobby = {}
 	_mp_local_ready = false
-	app.status_label.text = "Lobby verlassen."
+	views.status_label.text = "Lobby verlassen."
 	_refresh_mp_view_visibility()
 
 
@@ -829,8 +840,8 @@ const COLOR_GERMAN_LABELS := ["Blau", "Rot", "Gelb", "Braun", "Orange", "Grün",
 
 
 func _civ_enum_to_id(enum_name: String) -> int:
-	for i in range(app._civ_catalog.size()):
-		var c: Dictionary = app._civ_catalog[i]
+	for i in range(session.civ_catalog.size()):
+		var c: Dictionary = session.civ_catalog[i]
 		if str(c.get("enum_name", "")) == enum_name or str(c.get("name", "")) == enum_name:
 			return int(c.get("id", i))
 	return FALLBACK_CIV_ENUMS.find(enum_name)
@@ -838,8 +849,8 @@ func _civ_enum_to_id(enum_name: String) -> int:
 
 func _civ_display_name(enum_name: String) -> String:
 	var cid := _civ_enum_to_id(enum_name)
-	if cid >= 0 and cid < app._civ_catalog.size():
-		return str(app._civ_catalog[cid].get("name", enum_name))
+	if cid >= 0 and cid < session.civ_catalog.size():
+		return str(session.civ_catalog[cid].get("name", enum_name))
 	if cid >= 0 and cid < FALLBACK_CIV_LABELS.size():
 		return FALLBACK_CIV_LABELS[cid]
 	return enum_name
@@ -865,9 +876,9 @@ func _populate_civ_option(opt: OptionButton, include_ror: bool, include_random: 
 	opt.clear()
 	if include_random:
 		opt.add_item("Zufall", -1)
-	if not app._civ_catalog.is_empty():
-		for i in range(app._civ_catalog.size()):
-			var c: Dictionary = app._civ_catalog[i]
+	if not session.civ_catalog.is_empty():
+		for i in range(session.civ_catalog.size()):
+			var c: Dictionary = session.civ_catalog[i]
 			var cid := int(c.get("id", i))
 			var is_ror := bool(c.get("is_ror", cid >= 12))
 			if is_ror and not include_ror:
@@ -891,26 +902,26 @@ func _send_my_lobby_slot_update() -> void:
 	var col_idx := _mp_room_color_opt.selected if _mp_room_color_opt != null else -1
 	var team_num := _mp_room_team_opt.get_selected_id() if _mp_room_team_opt != null else -1
 	var is_host := (_mp_local_user_id >= 0 and _mp_local_user_id == _mp_lobby_host_id)
-	app.bridge.update_lobby_slot(civ_idx, col_idx, team_num, true if is_host else _mp_local_ready)
+	session.bridge.update_lobby_slot(civ_idx, col_idx, team_num, true if is_host else _mp_local_ready)
 
 
 func _on_start_match_pressed() -> void:
 	if not _mp_in_lobby or _mp_local_user_id < 0 or _mp_local_user_id != _mp_lobby_host_id:
-		app.status_label.text = "Nur der Lobby-Host kann das Match starten."
+		views.status_label.text = "Nur der Lobby-Host kann das Match starten."
 		return
-	app.status_label.text = "Starte Multiplayer-Match..."
-	app.bridge.start_match()
+	views.status_label.text = "Starte Multiplayer-Match..."
+	session.bridge.start_match()
 
 
 func _on_toggle_mp_pressed() -> void:
-	var opening = not app.mp_panel.visible
-	app._close_all_modals()
-	app.mp_panel.visible = opening
+	var opening = not views.mp_panel.visible
+	navigation.close_requested.emit()
+	views.mp_panel.visible = opening
 	if opening:
 		_refresh_mp_view_visibility()
 		if _mp_connected and _mp_local_user_id >= 0 and not _mp_in_lobby:
-			app.bridge.request_lobbies()
-	app._sync_modal_backdrop()
+			session.bridge.request_lobbies()
+	navigation.backdrop_requested.emit()
 
 
 func _render_mp_room(l: Dictionary) -> void:
@@ -986,7 +997,7 @@ func _render_mp_room(l: Dictionary) -> void:
 				var rm_btn := Button.new()
 				rm_btn.text = "✕"
 				rm_btn.tooltip_text = "KI-Bot entfernen"
-				rm_btn.pressed.connect(func() -> void: app.bridge.remove_lobby_bot(rm_idx))
+				rm_btn.pressed.connect(func() -> void: session.bridge.remove_lobby_bot(rm_idx))
 				row.add_child(rm_btn)
 			_mp_room_slots_box.add_child(row)
 
@@ -1041,18 +1052,18 @@ func _handle_net_event_json(raw: String) -> void:
 		var ev_name := str(parsed["event"])
 		if ev_name == "connected":
 			_mp_connected = true
-			app.status_label.text = "Mit Server verbunden!"
+			views.status_label.text = "Mit Server verbunden!"
 			_refresh_mp_view_visibility()
 			if not _mp_pending_auth.is_empty():
 				var mode := _mp_pending_auth
 				_mp_pending_auth = ""
-				var uname = app.user_input.text.strip_edges()
-				var pwd = app.pass_input.text
-				app.status_label.text = "Verbunden — sende %s..." % ("Login" if mode == "login" else "Registrierung")
+				var uname = views.user_input.text.strip_edges()
+				var pwd = views.pass_input.text
+				views.status_label.text = "Verbunden — sende %s..." % ("Login" if mode == "login" else "Registrierung")
 				if mode == "login":
-					app.bridge.login_user(uname, pwd)
+					session.bridge.login_user(uname, pwd)
 				else:
-					app.bridge.register_user(uname, pwd)
+					session.bridge.register_user(uname, pwd)
 		elif ev_name == "disconnected":
 			_mp_connected = false
 			_mp_local_user_id = -1
@@ -1060,13 +1071,13 @@ func _handle_net_event_json(raw: String) -> void:
 			_mp_pending_auth = ""
 			_mp_current_lobby = {}
 			_known_lobbies = []
-			if app.lobby_list != null:
-				app.lobby_list.clear()
+			if views.lobby_list != null:
+				views.lobby_list.clear()
 			var reason := str(parsed.get("reason", ""))
-			app.status_label.text = "Verbindung getrennt%s" % (": " + reason if not reason.is_empty() else ".")
+			views.status_label.text = "Verbindung getrennt%s" % (": " + reason if not reason.is_empty() else ".")
 			_refresh_mp_view_visibility()
 		else:
-			app.status_label.text = "Netzwerk: %s %s" % [ev_name, str(parsed.get("reason", ""))]
+			views.status_label.text = "Netzwerk: %s %s" % [ev_name, str(parsed.get("reason", ""))]
 	elif parsed.has("AuthOk"):
 		var auth_obj: Dictionary = parsed["AuthOk"]
 		var prof: Dictionary = auth_obj["profile"]
@@ -1075,51 +1086,51 @@ func _handle_net_event_json(raw: String) -> void:
 		_mp_must_change_pwd = bool(auth_obj.get("must_change_password", false))
 		_mp_local_stats = "(S:%d / N:%d)" % [int(prof.get("wins", 0)), int(prof.get("losses", 0))]
 		_mp_in_lobby = false
-		app.status_label.text = "Erfolgreich angemeldet als %s!" % _mp_local_username
-		app.profile_store._migrate_offline_stats_if_needed(_mp_local_username)
+		views.status_label.text = "Erfolgreich angemeldet als %s!" % _mp_local_username
+		peers.profile_store._migrate_offline_stats_if_needed(_mp_local_username)
 		_refresh_mp_view_visibility()
-		app.bridge.request_lobbies()
+		session.bridge.request_lobbies()
 		if _mp_must_change_pwd:
-			app.password_dialog._open_password_panel(true)
+			peers.password_dialog._open_password_panel(true)
 	elif parsed.has("PasswordChanged"):
 		_mp_must_change_pwd = false
-		app.password_dialog._pwd_forced = false
-		if app.password_dialog._pwd_status_lbl != null:
-			app.password_dialog._pwd_status_lbl.text = "✓ Passwort erfolgreich geändert!"
-		if app.password_dialog._pwd_panel != null:
-			app.password_dialog._pwd_panel.visible = false
-		app._sync_modal_backdrop()
-		app.hud._show_toast("Passwort wurde erfolgreich geändert!")
+		peers.password_dialog._pwd_forced = false
+		if peers.password_dialog._pwd_status_lbl != null:
+			peers.password_dialog._pwd_status_lbl.text = "✓ Passwort erfolgreich geändert!"
+		if peers.password_dialog._pwd_panel != null:
+			peers.password_dialog._pwd_panel.visible = false
+		navigation.backdrop_requested.emit()
+		peers.hud._show_toast("Passwort wurde erfolgreich geändert!")
 	elif parsed.has("OfflineStatsSynced"):
 		var synced: Dictionary = parsed["OfflineStatsSynced"]
 		_mp_local_stats = "(S:%d / N:%d)" % [int(synced.get("wins", 0)), int(synced.get("losses", 0))]
 		_refresh_mp_view_visibility()
-		app.hud._show_toast("Offline-Statistiken wurden mit deinem Konto synchronisiert!")
+		peers.hud._show_toast("Offline-Statistiken wurden mit deinem Konto synchronisiert!")
 	elif parsed.has("MatchHistory"):
-		app.history._populate_history_panel(parsed["MatchHistory"])
+		peers.history._populate_history_panel(parsed["MatchHistory"])
 	elif parsed.has("Kicked"):
 		var k_reason := str(parsed["Kicked"].get("reason", "Vom Admin entfernt."))
 		_mp_in_lobby = false
 		_mp_current_lobby = {}
-		app.status_label.text = "Entfernt: %s" % k_reason
-		app.hud._show_toast("Vom Server getrennt: %s" % k_reason)
-		if app._app_screen == app.AppScreen.IN_GAME:
-			app._close_all_modals()
-			app._set_app_screen(app.AppScreen.MAIN_MENU)
+		views.status_label.text = "Entfernt: %s" % k_reason
+		peers.hud._show_toast("Vom Server getrennt: %s" % k_reason)
+		if session.app_screen == GameSession.AppScreen.IN_GAME:
+			navigation.close_requested.emit()
+			navigation.screen_requested.emit(GameSession.AppScreen.MAIN_MENU)
 	elif parsed.has("ServerNotice"):
 		var n_msg := str(parsed["ServerNotice"].get("message", ""))
 		if not n_msg.is_empty():
-			app.hud._show_toast("Server-Hinweis: %s" % n_msg)
-			app.status_label.text = "Server: %s" % n_msg
+			peers.hud._show_toast("Server-Hinweis: %s" % n_msg)
+			views.status_label.text = "Server: %s" % n_msg
 	elif parsed.has("LobbyList"):
 		_known_lobbies = parsed["LobbyList"]
-		app.lobby_list.clear()
+		views.lobby_list.clear()
 		for l in _known_lobbies:
 			var host_n := str(l.get("host_username", "?"))
 			var mtype := str(l.get("map_type", "Inland"))
 			var msize := str(l.get("map_size", "Medium"))
 			var lid := str(l.get("lobby_id", ""))
-			app.lobby_list.add_item("%s  |  Host: %s  |  %d/%d Spieler  |  %s · %s  [%s]" % [
+			views.lobby_list.add_item("%s  |  Host: %s  |  %d/%d Spieler  |  %s · %s  [%s]" % [
 				str(l.get("name", "Match")), host_n, int(l.get("current_players", 1)), int(l.get("max_players", 4)), mtype, msize, lid
 			])
 		if _mp_empty_lobbies_lbl != null:
@@ -1127,41 +1138,41 @@ func _handle_net_event_json(raw: String) -> void:
 		if _mp_join_btn != null:
 			_mp_join_btn.disabled = _known_lobbies.is_empty()
 		if _known_lobbies.size() == 1:
-			app.lobby_list.select(0)
+			views.lobby_list.select(0)
 	elif parsed.has("LobbyUpdated"):
 		var l: Dictionary = parsed["LobbyUpdated"]
 		_render_mp_room(l)
-		app.status_label.text = "Lobby aktualisiert (%d Spieler im Warteraum)." % l.get("slots", []).size()
+		views.status_label.text = "Lobby aktualisiert (%d Spieler im Warteraum)." % l.get("slots", []).size()
 	elif parsed.has("LobbyLeft"):
 		_mp_in_lobby = false
 		_mp_current_lobby = {}
 		_mp_local_ready = false
-		app.status_label.text = "Zurück in der Lobby-Übersicht."
+		views.status_label.text = "Zurück in der Lobby-Übersicht."
 		_refresh_mp_view_visibility()
 	elif parsed.has("MatchStarted"):
 		_mp_in_lobby = false
-		app._close_all_modals()
-		app.banner_label.visible = false
-		app.results._summary_shown_for_match = false
-		app._set_app_screen(app.AppScreen.IN_GAME)
-		app._sync_map_from_bridge()
-		app._center_camera_on_player_base()
-		app.status_label.text = "Multiplayer-Match aktiv!"
+		navigation.close_requested.emit()
+		views.banner_label.visible = false
+		peers.results._summary_shown_for_match = false
+		navigation.screen_requested.emit(GameSession.AppScreen.IN_GAME)
+		navigation.map_sync_requested.emit()
+		navigation.center_requested.emit()
+		views.status_label.text = "Multiplayer-Match aktiv!"
 	elif parsed.has("MatchEnded"):
-		app._fetch_snapshot()
-		if not app.results._summary_shown_for_match:
-			app.results._summary_shown_for_match = true
-			app.results._open_summary_panel()
+		session.fetch_snapshot()
+		if not peers.results._summary_shown_for_match:
+			peers.results._summary_shown_for_match = true
+			peers.results._open_summary_panel()
 	elif parsed.has("Error"):
 		var err_code := str(parsed["Error"].get("code", ""))
 		var err_msg := str(parsed["Error"].get("message", "Unbekannter Fehler"))
 		if err_code == "BANNED":
-			app.status_label.text = "Konto gesperrt: %s" % err_msg
-			app.hud._show_toast("Konto gesperrt: %s" % err_msg)
+			views.status_label.text = "Konto gesperrt: %s" % err_msg
+			peers.hud._show_toast("Konto gesperrt: %s" % err_msg)
 		else:
-			app.status_label.text = "Fehler: %s" % err_msg
-			if app.password_dialog._pwd_panel != null and app.password_dialog._pwd_panel.visible and app.password_dialog._pwd_status_lbl != null:
-				app.password_dialog._pwd_status_lbl.text = "Fehler: %s" % err_msg
+			views.status_label.text = "Fehler: %s" % err_msg
+			if peers.password_dialog._pwd_panel != null and peers.password_dialog._pwd_panel.visible and peers.password_dialog._pwd_status_lbl != null:
+				peers.password_dialog._pwd_status_lbl.text = "Fehler: %s" % err_msg
 
 
 # ---------------------------------------------------------------------------
