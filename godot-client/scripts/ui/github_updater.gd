@@ -4,21 +4,18 @@ const UiContext := preload("res://scripts/ui/ui_context.gd")
 const PreferenceState := preload("res://scripts/ui/preference_state.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
-const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
 const MarkdownBBCodeScript := preload("res://scripts/markdown_bbcode.gd")
 
 var ui: UiContext
 var session: GameSession
 var views: SceneViews
-var peers: UiPeers
 
 
-func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews) -> void:
 	ui = p_ui
 	session = p_session
 	views = p_views
-	peers = p_peers
 
 
 var _last_release_markdown: String:
@@ -175,9 +172,9 @@ func _on_github_release_checked(result: int, code: int, _hdrs: PackedStringArray
 				_update_dl_btn.text = "⬇ APK im Browser laden (%s)" % _latest_release_tag
 			else:
 				_update_dl_btn.text = "⬇ Update %s herunterladen" % _latest_release_tag
-		if peers.menu_screens._menu_update_btn != null:
-			peers.menu_screens._menu_update_btn.text = "⬇ Update %s verfügbar" % _latest_release_tag
-			peers.menu_screens._menu_update_btn.visible = true
+		if ui.dialogs.menu_update_btn != null:
+			ui.dialogs.menu_update_btn.text = "⬇ Update %s verfügbar" % _latest_release_tag
+			ui.dialogs.menu_update_btn.visible = true
 	else:
 		if _update_status_lbl != null:
 			_update_status_lbl.text = "✓ Du spielst bereits die neueste Version (v%s, GitHub: %s)." % [local_ver, _latest_release_tag]
