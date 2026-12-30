@@ -1,10 +1,10 @@
 extends RefCounted
 
 const UiContext := preload("res://scripts/ui/ui_context.gd")
+const UiFormat := preload("res://scripts/ui/ui_format.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
-const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
 const ScenarioEditor := preload("res://scripts/scenario_editor.gd")
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
@@ -14,17 +14,15 @@ var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
-var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation) -> void:
 	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
-	peers = p_peers
 
 
 var _debug_overlay_visible: bool:
@@ -152,29 +150,29 @@ func _set_ingame_hud_visible(vis: bool) -> void:
 		views.banner_label.visible = false
 		if _theme_quick_panel != null:
 			_theme_quick_panel.visible = false
-	if peers.chat_ui._chat_feed_panel != null and not vis:
-		peers.chat_ui._chat_feed_panel.visible = false
-	if peers.chat_ui._chat_bar_panel != null and not vis:
-		peers.chat_ui._chat_bar_panel.visible = false
-	if peers.chat_ui._chat_cmds_panel != null and not vis:
-		peers.chat_ui._chat_cmds_panel.visible = false
+	if ui.hud.chat_feed_panel != null and not vis:
+		ui.hud.chat_feed_panel.visible = false
+	if ui.hud.chat_bar_panel != null and not vis:
+		ui.hud.chat_bar_panel.visible = false
+	if ui.hud.chat_cmds_panel != null and not vis:
+		ui.hud.chat_cmds_panel.visible = false
 	if _debug_panel != null:
 		_debug_panel.visible = vis and _debug_overlay_visible
-	if peers.mobile_hud._touch_rail != null:
-		peers.mobile_hud._touch_rail.visible = vis and session.is_touch_ui
-	if peers.mobile_hud._touch_confirm_bar != null and not vis:
-		peers.mobile_hud._touch_confirm_bar.visible = false
+	if ui.hud.touch_rail != null:
+		ui.hud.touch_rail.visible = vis and session.is_touch_ui
+	if ui.hud.touch_confirm_bar != null and not vis:
+		ui.hud.touch_confirm_bar.visible = false
 	if not vis:
-		if peers.results._replay_bar_panel != null:
-			peers.results._replay_bar_panel.visible = false
-		if peers.results._postgame_bar != null:
-			peers.results._postgame_bar.visible = false
+		if ui.dialogs.replay_bar_panel != null:
+			ui.dialogs.replay_bar_panel.visible = false
+		if ui.dialogs.postgame_bar != null:
+			ui.dialogs.postgame_bar.visible = false
 		if _score_panel != null:
 			_score_panel.visible = false
 		if _pause_overlay_panel != null:
 			_pause_overlay_panel.visible = false
-		if peers.mobile_hud._touch_toast_panel != null:
-			peers.mobile_hud._touch_toast_panel.visible = false
+		if ui.hud.touch_toast_panel != null:
+			ui.hud.touch_toast_panel.visible = false
 		if _desktop_toast_panel != null:
 			_desktop_toast_panel.visible = false
 
@@ -224,8 +222,8 @@ func _update_hud(snap: Dictionary) -> void:
 				break
 	if session.paused:
 		obj_parts.append("== PAUSIERT ==")
-	if not peers.controls._command_mode.is_empty() and not session.is_touch_ui:
-		obj_parts.append("MODUS: %s (Linksklick Ziel / Rechtsklick Abbruch)" % peers.controls._command_mode.to_upper())
+	if not ui.hud.command_mode.is_empty() and not session.is_touch_ui:
+		obj_parts.append("MODUS: %s (Linksklick Ziel / Rechtsklick Abbruch)" % ui.hud.command_mode.to_upper())
 	if int(snap.get("speed_cheat_mult", 1)) > 1:
 		obj_parts.append("⚡ SPEEDX%d AKTIV" % int(snap.get("speed_cheat_mult", 1)))
 	if snap.get("ruins_victory_team") != null:
@@ -260,21 +258,21 @@ func _update_hud(snap: Dictionary) -> void:
 		views.objective_label.text = "  |  ".join(obj_parts)
 
 	# Update live Chat & Cheat notification feed (auto-hide after 8s unless chat bar open!)
-	if peers.chat_ui._chat_feed_panel != null and peers.chat_ui._chat_feed_lbl != null:
+	if ui.hud.chat_feed_panel != null and ui.hud.chat_feed_lbl != null:
 		var feed: Array = snap.get("chat_feed", [])
 		var got_new_msg := false
-		if feed.size() != peers.chat_ui._chat_last_count:
-			if feed.size() > peers.chat_ui._chat_last_count:
-				peers.chat_ui._chat_last_msg_ms = Time.get_ticks_msec()
+		if feed.size() != ui.hud.chat_last_count:
+			if feed.size() > ui.hud.chat_last_count:
+				ui.hud.chat_last_msg_ms = Time.get_ticks_msec()
 				got_new_msg = true
-			peers.chat_ui._chat_last_count = feed.size()
-		var show_full = peers.chat_ui._is_chat_bar_open()
+			ui.hud.chat_last_count = feed.size()
+		var show_full = ui.hud.is_chat_bar_open()
 		if feed.is_empty():
-			peers.chat_ui._chat_feed_panel.visible = show_full
-			peers.chat_ui._chat_feed_lbl.text = "[color=#a89f8c]Noch keine Nachrichten.[/color]"
+			ui.hud.chat_feed_panel.visible = show_full
+			ui.hud.chat_feed_lbl.text = "[color=#a89f8c]Noch keine Nachrichten.[/color]"
 		else:
-			var recent_ok = (peers.chat_ui._chat_last_msg_ms > 0 and Time.get_ticks_msec() - peers.chat_ui._chat_last_msg_ms <= 8000)
-			peers.chat_ui._chat_feed_panel.visible = show_full or recent_ok
+			var recent_ok = (ui.hud.chat_last_msg_ms > 0 and Time.get_ticks_msec() - ui.hud.chat_last_msg_ms <= 8000)
+			ui.hud.chat_feed_panel.visible = show_full or recent_ok
 			var slice_from := 0 if show_full else maxi(0, feed.size() - 5)
 			var shown := feed.slice(slice_from, feed.size())
 			var styled: Array[String] = []
@@ -286,9 +284,9 @@ func _update_hud(snap: Dictionary) -> void:
 					styled.append("[color=#9ee6ff]%s[/color]" % s)
 				else:
 					styled.append("[color=#e8e4d8]%s[/color]" % s)
-			peers.chat_ui._chat_feed_lbl.text = "\n".join(styled)
+			ui.hud.chat_feed_lbl.text = "\n".join(styled)
 			if got_new_msg:
-				peers.chat_ui._scroll_chat_to_bottom()
+				ui.events.scroll_chat_to_bottom_requested.emit()
 
 	var elapsed := int(snap.get("elapsed_secs", 0))
 	var mm := elapsed / 60
@@ -309,13 +307,13 @@ func _update_hud(snap: Dictionary) -> void:
 			if _autofarm_btn != null:
 				_autofarm_btn.visible = af_allowed and not session.is_touch_ui
 				_autofarm_btn.text = "Feld:AN" if af else "Feld:AUS"
-			if peers.mobile_hud._mobile_autofarm_btn != null:
-				peers.mobile_hud._mobile_autofarm_btn.disabled = not af_allowed
-				peers.mobile_hud._mobile_autofarm_btn.text = ("Auto-Feld: AN" if af else "Auto-Feld: AUS") if af_allowed else "Auto-Feld: Gesperrt"
-			peers.settings._settings_autofarm_on = af
-			if peers.settings._settings_autofarm_btn != null:
-				peers.settings._settings_autofarm_btn.disabled = not af_allowed
-				peers.settings._settings_autofarm_btn.text = ("Weizenfelder automatisch neu aussäen: AN" if af else "Weizenfelder automatisch neu aussäen: AUS") if af_allowed else "Weizenfelder automatisch neu aussäen: Gesperrt"
+			if ui.hud.mobile_autofarm_btn != null:
+				ui.hud.mobile_autofarm_btn.disabled = not af_allowed
+				ui.hud.mobile_autofarm_btn.text = ("Auto-Feld: AN" if af else "Auto-Feld: AUS") if af_allowed else "Auto-Feld: Gesperrt"
+			ui.preferences.settings_autofarm_on = af
+			if ui.preferences.settings_autofarm_btn != null:
+				ui.preferences.settings_autofarm_btn.disabled = not af_allowed
+				ui.preferences.settings_autofarm_btn.text = ("Weizenfelder automatisch neu aussäen: AN" if af else "Weizenfelder automatisch neu aussäen: AUS") if af_allowed else "Weizenfelder automatisch neu aussäen: Gesperrt"
 
 			var badges := ""
 			if god:
@@ -337,7 +335,7 @@ func _update_hud(snap: Dictionary) -> void:
 					if int(town.owner) == int(p.player_id) and town.kind == "TownCenter" and town.get("research") is Dictionary:
 						var rt = town.research.get("target")
 						if rt is Dictionary and rt.has("Advance"):
-							age_text = "→ %s %s" % [_age_short_label(str(rt.Advance)), peers.action_panel._progress_text(town.research).split(" · ")[0]]
+							age_text = "→ %s %s" % [_age_short_label(str(rt.Advance)), UiFormat.progress_text(town.research).split(" · ")[0]]
 							break
 				(_res_val_labels["age"] as Label).text = age_text + badges
 				(_res_val_labels["clock"] as Label).text = "%02d:%02d | %d Pkt" % [mm, ss, int(p.get("score", 0))]
@@ -354,7 +352,7 @@ func _update_hud(snap: Dictionary) -> void:
 					_apply_hud_theme_styling()
 			if bool(snap.get("finished", false)) or bool(p.get("defeated", false)):
 				views.banner_label.visible = false
-				peers.results._sync_postgame_ui()
+				ui.events.sync_postgame_ui_requested.emit()
 			return
 
 
@@ -385,7 +383,7 @@ func _compact_theme_btn_label() -> String:
 
 
 func _on_idle_pressed() -> void:
-	peers.controls._select_next_idle_villager()
+	ui.events.select_next_idle_villager_requested.emit()
 
 
 func _on_speed_pressed() -> void:
@@ -395,13 +393,13 @@ func _on_speed_pressed() -> void:
 
 func _on_pause_pressed() -> void:
 	if session.bridge.is_replay_active():
-		peers.results._replay_paused = not peers.results._replay_paused
-		peers.results._update_replay_bar()
+		ui.dialogs.replay_paused = not ui.dialogs.replay_paused
+		ui.events.update_replay_bar_requested.emit()
 		return
 	if session.is_match_ended():
 		session.paused = false
 		_sync_pause_ui()
-		peers.results._open_summary_panel()
+		ui.events.open_summary_panel_requested.emit()
 		return
 	session.paused = not session.paused
 	_sync_pause_ui()
@@ -417,7 +415,7 @@ func _sync_pause_ui() -> void:
 		views.pause_btn.text = "▶" if session.paused else "||"
 		views.pause_btn.tooltip_text = "Spiel fortsetzen" if session.paused else "Spiel pausieren"
 		if session.paused:
-			views.pause_btn.add_theme_stylebox_override("normal", peers.theme_ui._make_button_style(Color(0.68, 0.44, 0.08, 0.98), Color(1.0, 0.86, 0.34, 1.0), 2, 10, 4))
+			views.pause_btn.add_theme_stylebox_override("normal", UiFormat.make_button_style(Color(0.68, 0.44, 0.08, 0.98), Color(1.0, 0.86, 0.34, 1.0), 2, 10, 4))
 			views.pause_btn.add_theme_color_override("font_color", Color(1.0, 0.98, 0.88))
 		else:
 			_apply_hud_theme_styling()
@@ -474,8 +472,8 @@ func _build_pause_overlay() -> void:
 
 func _on_theme_pressed() -> void:
 	views.theme_loader.toggle_theme()
-	peers.theme_ui._sync_theme_everywhere()
-	peers.settings._save_encrypted_settings()
+	ui.events.sync_theme_everywhere_requested.emit()
+	ui.events.save_encrypted_settings_requested.emit()
 	views.audio_mgr.play_sfx("UiClick")
 
 
@@ -583,7 +581,7 @@ func _build_modern_topbar_controls() -> void:
 				if _theme_quick_panel != null:
 					_theme_quick_panel.visible = not _theme_quick_panel.visible
 					if _theme_quick_panel.visible:
-						peers.theme_ui._refresh_track_labels()
+						ui.events.refresh_track_labels_requested.emit()
 						_apply_hud_zoom()
 	)
 	if views.new_game_btn != null:
@@ -595,14 +593,14 @@ func _build_modern_topbar_controls() -> void:
 	_autofarm_btn = Button.new()
 	_autofarm_btn.text = "Feld:AN"
 	_autofarm_btn.tooltip_text = "Weizenfelder automatisch neu aussäen (Modern QoL — in Setup/MP sperrbar)"
-	_autofarm_btn.pressed.connect(peers.settings._on_autofarm_toggled)
+	_autofarm_btn.pressed.connect(ui.events.autofarm_toggle_requested.emit)
 	views.top_bar.add_child(_autofarm_btn)
 	views.top_bar.move_child(_autofarm_btn, views.tech_btn.get_index())
 
 	_settings_btn = Button.new()
 	_settings_btn.text = "Menü ⚙"
 	_settings_btn.tooltip_text = "Einstellungen & Spielmenü"
-	_settings_btn.pressed.connect(peers.settings._on_settings_pressed)
+	_settings_btn.pressed.connect(ui.events.open_settings_requested.emit)
 	views.top_bar.add_child(_settings_btn)
 
 	for b in [views.idle_btn, views.speed_btn, views.pause_btn, _autofarm_btn, views.tech_btn, views.diplo_btn, views.theme_btn, views.music_btn, _settings_btn]:
@@ -722,10 +720,10 @@ func _add_sel_stat_pill(icon_key: String, val_text: String, tip: String = "") ->
 	pill.add_theme_constant_override("separation", 4)
 	if not tip.is_empty():
 		pill.tooltip_text = tip
-	var tex = peers.action_panel._resolve_hud_icon(icon_key) if not icon_key.is_empty() else null
+	var tex = ui.production.resolve_hud_icon(icon_key) if not icon_key.is_empty() else null
 	if tex != null:
 		var tr := TextureRect.new()
-		var isz := roundf(19.0 * peers.theme_ui._effective_hud_zoom())
+		var isz := roundf(19.0 * ui.layout.effective_hud_zoom())
 		tr.custom_minimum_size = Vector2(isz, isz)
 		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -734,7 +732,7 @@ func _add_sel_stat_pill(icon_key: String, val_text: String, tip: String = "") ->
 	var lbl := Label.new()
 	lbl.text = val_text
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl.add_theme_font_size_override("font_size", int(round(12.5 * peers.theme_ui._effective_hud_zoom())))
+	lbl.add_theme_font_size_override("font_size", int(round(12.5 * ui.layout.effective_hud_zoom())))
 	ui_theme_provider.bind_label(lbl, UiThemeProviderScript.ROLE_HUD_ON_DARK)
 	pill.add_child(lbl)
 	_sel_icons_row.add_child(pill)
@@ -752,7 +750,7 @@ func _set_sel_stat_pills(pills: Array) -> void:
 	var sig_parts: PackedStringArray = PackedStringArray()
 	for p in pills:
 		sig_parts.append("%s=%s" % [str(p[0]), str(p[1])])
-	var sig := "|".join(sig_parts) + ("@%.2f" % peers.theme_ui._effective_hud_zoom())
+	var sig := "|".join(sig_parts) + ("@%.2f" % ui.layout.effective_hud_zoom())
 	if sig == _last_sel_pills_sig and _sel_icons_row != null and _sel_icons_row.get_child_count() == pills.size():
 		return
 	_last_sel_pills_sig = sig
@@ -822,7 +820,7 @@ func _refresh_selection_portrait() -> void:
 				var mhp := maxi(int(u["max_hp"]), 1)
 				_sel_hp_bar.max_value = float(mhp)
 				_sel_hp_bar.value = float(hp)
-				var hpc := UiThemeManagerScript.hp_bar_color(float(hp) / float(mhp), peers.settings._colorblind_mode)
+				var hpc := UiThemeManagerScript.hp_bar_color(float(hp) / float(mhp), ui.preferences.colorblind_mode)
 				_sel_hp_bar.add_theme_stylebox_override("fill", _make_card_style(hpc, hpc.lightened(0.18), 0, 3))
 				if _sel_hp_lbl != null:
 					_sel_hp_lbl.text = "%d / %d" % [hp, mhp]
@@ -855,11 +853,11 @@ func _refresh_selection_portrait() -> void:
 				if u_rarm > 0 or not is_civilian:
 					pills.append(["stat_shield", str(u_rarm), "Schild (Fernkampfrüstung)"])
 				if u_atk > 0 and u_rel > 0:
-					pills.append(["stat_time", "%ss" % peers.tooltips._fmt_de_num(float(u_rel) / 1000.0), "Schlagfolge (Angriffsintervall)"])
+					pills.append(["stat_time", "%ss" % UiFormat.fmt_de_num(float(u_rel) / 1000.0), "Schlagfolge (Angriffsintervall)"])
 				if u_rng > 1500:
-					pills.append(["stat_range", peers.tooltips._fmt_de_num(float(u_rng) / 1000.0), "Reichweite (Felder)"])
+					pills.append(["stat_range", UiFormat.fmt_de_num(float(u_rng) / 1000.0), "Reichweite (Felder)"])
 				if u_spd > 0:
-					pills.append(["stat_speed", peers.tooltips._fmt_de_num(float(u_spd) / 1000.0), "Bewegungstempo (Felder/s)"])
+					pills.append(["stat_speed", UiFormat.fmt_de_num(float(u_spd) / 1000.0), "Bewegungstempo (Felder/s)"])
 				if ukind == "Priest":
 					var faith_pct := clampi(int(u.get("faith", 1000)) / 10, 0, 100)
 					pills.append(["unit_priest", "%d%%" % faith_pct, "Glaube (Bekehrungskraft)"])
@@ -906,23 +904,23 @@ func _refresh_selection_portrait() -> void:
 					views.selection_label.visible = false
 				if views.hint_label != null:
 					views.hint_label.visible = false
-				_sel_portrait.texture = peers.action_panel._resolve_hud_icon(_building_kind_to_icon(str(b["kind"])), int(b.get("owner", -1)))
+				_sel_portrait.texture = ui.production.resolve_hud_icon(_building_kind_to_icon(str(b["kind"])), int(b.get("owner", -1)))
 				if _sel_portrait.get_parent() is Control:
 					(_sel_portrait.get_parent() as Control).visible = (_sel_portrait.texture != null)
 				var hp := int(b["hp"])
 				var mhp := maxi(int(b["max_hp"]), 1)
 				_sel_hp_bar.max_value = float(mhp)
 				_sel_hp_bar.value = float(hp)
-				var hpc := UiThemeManagerScript.hp_bar_color(float(hp) / float(mhp), peers.settings._colorblind_mode)
+				var hpc := UiThemeManagerScript.hp_bar_color(float(hp) / float(mhp), ui.preferences.colorblind_mode)
 				_sel_hp_bar.add_theme_stylebox_override("fill", _make_card_style(hpc, hpc.lightened(0.18), 0, 3))
 				if _sel_hp_lbl != null:
 					_sel_hp_lbl.text = "%d / %d" % [hp, mhp]
 				if _sel_title_lbl != null:
-					_sel_title_lbl.text = peers.action_panel._building_german_name(str(b["kind"]))
+					_sel_title_lbl.text = UiFormat.building_german_name(str(b["kind"]))
 				var bpills: Array = []
 				if b.get("research") is Dictionary and int(b.owner) == session.bridge.get_local_player_id():
 					var order: Dictionary = b.research
-					bpills.append(["stat_time", peers.action_panel._progress_text(order), "Forschungsfortschritt und verbleibende Spielzeit"])
+					bpills.append(["stat_time", UiFormat.progress_text(order), "Forschungsfortschritt und verbleibende Spielzeit"])
 					for tile in views.action_grid.get_children():
 						if tile.get_meta("cancel", false) and not tile.is_queued_for_deletion():
 							var row: Dictionary = tile.get_meta("production")
@@ -1352,7 +1350,7 @@ func _apply_hud_theme_styling() -> void:
 				b.add_theme_color_override("font_pressed_color", button_ink)
 				b.add_theme_color_override("font_focus_color", button_ink)
 		if views.hover_panel != null and views.hover_label != null:
-			views.hover_panel.add_theme_stylebox_override("panel", peers.theme_ui._make_button_style(Color(0.14, 0.13, 0.12, 0.97) if is_dark_orig else Color(0.93, 0.87, 0.72, 0.98), z_bd_col, 2, 8, 5))
+			views.hover_panel.add_theme_stylebox_override("panel", UiFormat.make_button_style(Color(0.14, 0.13, 0.12, 0.97) if is_dark_orig else Color(0.93, 0.87, 0.72, 0.98), z_bd_col, 2, 8, 5))
 			ui_theme_provider.bind_label(views.hover_label, ink_role)
 	else:
 		# Sleek dark ancient bronze-gold palette for 0 A.D. / Enhanced HQ / Classic Pixel (strictly zero 1997 leftovers!)
@@ -1369,7 +1367,7 @@ func _apply_hud_theme_styling() -> void:
 			_top_btns_sep.color = Color(0.68, 0.54, 0.28, 0.75)
 		if hbox != null:
 			hbox.add_theme_constant_override("separation", 10)
-		views.bottom_bar.add_theme_stylebox_override("panel", peers.theme_ui._make_button_style(Color(0.09, 0.075, 0.06, 0.96), Color(0.76, 0.60, 0.30, 1.0), 2, 10, 8))
+		views.bottom_bar.add_theme_stylebox_override("panel", UiFormat.make_button_style(Color(0.09, 0.075, 0.06, 0.96), Color(0.76, 0.60, 0.30, 1.0), 2, 10, 8))
 		if _bot_left_orig_wrap != null:
 			_bot_left_orig_wrap.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 		if _sel_card_panel != null:
@@ -1407,11 +1405,11 @@ func _apply_hud_theme_styling() -> void:
 				b.add_theme_color_override("font_pressed_color", Color(1.0, 0.95, 0.78))
 				b.add_theme_color_override("font_focus_color", Color(0.96, 0.93, 0.85))
 		if views.hover_panel != null and views.hover_label != null:
-			views.hover_panel.add_theme_stylebox_override("panel", peers.theme_ui._make_button_style(Color(0.10, 0.09, 0.07, 0.95), Color(0.76, 0.62, 0.32, 0.95), 2, 8, 5))
+			views.hover_panel.add_theme_stylebox_override("panel", UiFormat.make_button_style(Color(0.10, 0.09, 0.07, 0.95), Color(0.76, 0.62, 0.32, 0.95), 2, 8, 5))
 			ui_theme_provider.bind_label(views.hover_label, ink_role)
 	if session.is_touch_ui:
 		var stone_tex = views.theme_loader.get_hud_texture("hud_btn_1997") if orig else null
-		for b in [peers.mobile_hud._mobile_base_btn, peers.mobile_hud._mobile_menu_btn, views.idle_btn, views.speed_btn, views.pause_btn]:
+		for b in [ui.hud.mobile_base_btn, ui.hud.mobile_menu_btn, views.idle_btn, views.speed_btn, views.pause_btn]:
 			if b == null:
 				continue
 			UiThemeManagerScript.clear_stale_control_overrides(b)
@@ -1430,7 +1428,7 @@ func _apply_hud_theme_styling() -> void:
 				b.add_theme_stylebox_override("focus", dk_m)
 				b.add_theme_color_override("font_color", Color(0.96, 0.93, 0.86))
 	if session.paused and views.pause_btn != null:
-		views.pause_btn.add_theme_stylebox_override("normal", peers.theme_ui._make_button_style(Color(0.68, 0.44, 0.08, 0.98), Color(1.0, 0.86, 0.34, 1.0), 2, 10, 4))
+		views.pause_btn.add_theme_stylebox_override("normal", UiFormat.make_button_style(Color(0.68, 0.44, 0.08, 0.98), Color(1.0, 0.86, 0.34, 1.0), 2, 10, 4))
 		views.pause_btn.add_theme_color_override("font_color", Color(1.0, 0.98, 0.88))
 
 
@@ -1468,8 +1466,8 @@ func _set_debug_overlay(enabled: bool) -> void:
 	_debug_overlay_visible = enabled
 	if _debug_panel != null:
 		_debug_panel.visible = enabled and (session.app_screen == GameSession.AppScreen.IN_GAME)
-	if peers.settings._settings_debug_btn != null:
-		UiThemeManagerScript.set_toggle_state(peers.settings._settings_debug_btn, enabled)
+	if ui.preferences.settings_debug_btn != null:
+		UiThemeManagerScript.set_toggle_state(ui.preferences.settings_debug_btn, enabled)
 
 
 func _update_debug_insights(delta: float) -> void:
@@ -1554,14 +1552,14 @@ func _update_score_overlay() -> void:
 			lines.append("[color=#%s]■[/color] [b]%s[/b] [color=#c8bfa8](T%d)[/color]  [color=#f6d776]%d[/color]" % [hex, pname, team, sc])
 			plain_lines.append("■ %s (T%d)  %d" % [raw_name, team, sc])
 	_score_lbl.text = "\n".join(lines)
-	var z = peers.theme_ui._effective_hud_zoom()
+	var z = ui.layout.effective_hud_zoom()
 	var sfs := int(round(12.5 * z))
 	var fnt: Font = _score_lbl.get_theme_font("normal_font")
 	var max_line_w := roundf(180.0 * z)
 	if fnt != null:
 		for pl in plain_lines:
 			max_line_w = maxf(max_line_w, fnt.get_string_size(pl, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs + 1).x)
-	var bot_h = -views.bottom_bar.offset_top if views.bottom_bar != null else roundf(188.0 * peers.theme_ui._hud_bar_zoom())
+	var bot_h = -views.bottom_bar.offset_top if views.bottom_bar != null else roundf(188.0 * ui.layout.hud_bar_zoom())
 	var max_sw := maxf(260.0, views.renderer.get_viewport_rect().size.x * 0.72)
 	var pw := clampf(ceilf(max_line_w + roundf(36.0 * z)), roundf(220.0 * z), max_sw)
 	_score_panel.custom_minimum_size = Vector2(pw, 0.0)
@@ -1630,8 +1628,8 @@ func _build_theme_quick_panel() -> void:
 		var list = views.theme_loader.available_themes()
 		if idx >= 0 and idx < list.size():
 			views.theme_loader.set_theme(list[idx])
-			peers.theme_ui._sync_theme_everywhere()
-			peers.settings._save_encrypted_settings()
+			ui.events.sync_theme_everywhere_requested.emit()
+			ui.events.save_encrypted_settings_requested.emit()
 	)
 	g.add_child(_theme_quick_gfx_opt)
 
@@ -1643,8 +1641,8 @@ func _build_theme_quick_panel() -> void:
 	_theme_quick_sfx_opt.item_selected.connect(func(idx: int) -> void:
 		if idx >= 0 and idx < GameSession.SFX_MODES.size():
 			views.audio_mgr.set_sfx_theme(str(GameSession.SFX_MODES[idx]["key"]))
-			peers.theme_ui._sync_theme_everywhere()
-			peers.settings._save_encrypted_settings()
+			ui.events.sync_theme_everywhere_requested.emit()
+			ui.events.save_encrypted_settings_requested.emit()
 	)
 	g.add_child(_theme_quick_sfx_opt)
 
@@ -1656,8 +1654,8 @@ func _build_theme_quick_panel() -> void:
 	_theme_quick_music_opt.item_selected.connect(func(idx: int) -> void:
 		if idx >= 0 and idx < GameSession.MUSIC_MODES.size():
 			views.audio_mgr.set_music_theme(str(GameSession.MUSIC_MODES[idx]["key"]))
-			peers.theme_ui._sync_theme_everywhere()
-			peers.settings._save_encrypted_settings()
+			ui.events.sync_theme_everywhere_requested.emit()
+			ui.events.save_encrypted_settings_requested.emit()
 	)
 	g.add_child(_theme_quick_music_opt)
 
@@ -1669,8 +1667,8 @@ func _build_theme_quick_panel() -> void:
 	_theme_quick_hud_opt.add_item("Modern Dunkel")
 	_theme_quick_hud_opt.item_selected.connect(func(idx: int) -> void:
 		views.theme_loader.hud_style = "auto" if idx == 0 else ("original_1997" if idx == 1 else "modern_dark")
-		peers.theme_ui._sync_theme_everywhere()
-		peers.settings._save_encrypted_settings()
+		ui.events.sync_theme_everywhere_requested.emit()
+		ui.events.save_encrypted_settings_requested.emit()
 	)
 	g.add_child(_theme_quick_hud_opt)
 
@@ -1687,14 +1685,14 @@ func _build_theme_quick_panel() -> void:
 	tr.add_theme_constant_override("separation", 6)
 	v.add_child(tr)
 	var b_prev := Button.new(); b_prev.text = "⏮"; b_prev.tooltip_text = "Vorheriger Titel"; b_prev.clip_text = true; b_prev.custom_minimum_size = Vector2(0, 28); b_prev.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b_prev.pressed.connect(func() -> void: views.audio_mgr.prev_music_track(); peers.theme_ui._refresh_track_labels())
+	b_prev.pressed.connect(func() -> void: views.audio_mgr.prev_music_track(); ui.events.refresh_track_labels_requested.emit())
 	tr.add_child(b_prev)
 	var b_play := Button.new(); b_play.text = "||" if views.audio_mgr.music_enabled else "▶"; b_play.tooltip_text = "Musik pausieren / fortsetzen"; b_play.clip_text = true; b_play.custom_minimum_size = Vector2(0, 28); b_play.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b_play.pressed.connect(peers.theme_ui._on_music_pressed)
+	b_play.pressed.connect(ui.events.music_toggle_requested.emit)
 	_theme_quick_play_btn = b_play
 	tr.add_child(b_play)
 	var b_next := Button.new(); b_next.text = "⏭ Titel"; b_next.tooltip_text = "Nächster Titel"; b_next.clip_text = true; b_next.custom_minimum_size = Vector2(0, 28); b_next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b_next.pressed.connect(func() -> void: views.audio_mgr.next_music_track(); peers.theme_ui._refresh_track_labels())
+	b_next.pressed.connect(func() -> void: views.audio_mgr.next_music_track(); ui.events.refresh_track_labels_requested.emit())
 	tr.add_child(b_next)
 
 
@@ -1723,11 +1721,11 @@ func _build_desktop_toast() -> void:
 func _sync_desktop_toast_layout() -> void:
 	if _desktop_toast_panel == null or _desktop_toast_lbl == null:
 		return
-	var z = peers.theme_ui._effective_hud_zoom()
+	var z = ui.layout.effective_hud_zoom()
 	var vp_w = views.canvas_layer.get_viewport().get_visible_rect().size.x if views.canvas_layer.get_viewport() != null else 1280.0
-	var top_h = views.top_bar_bg.offset_bottom if (views.top_bar_bg != null and views.top_bar_bg.visible) else roundf(44.0 * peers.theme_ui._hud_bar_zoom())
-	if peers.results._replay_bar_panel != null and peers.results._replay_bar_panel.visible:
-		top_h = maxf(top_h, peers.results._replay_bar_panel.offset_bottom + 4.0)
+	var top_h = views.top_bar_bg.offset_bottom if (views.top_bar_bg != null and views.top_bar_bg.visible) else roundf(44.0 * ui.layout.hud_bar_zoom())
+	if ui.dialogs.replay_bar_panel != null and ui.dialogs.replay_bar_panel.visible:
+		top_h = maxf(top_h, ui.dialogs.replay_bar_panel.offset_bottom + 4.0)
 	var tw := clampf(roundf(560.0 * z), 320.0, maxf(300.0, vp_w - 24.0))
 	var pad_x := maxi(10, int(round(14.0 * z)))
 	var pad_y := maxi(6, int(round(8.0 * z)))
@@ -1753,7 +1751,7 @@ func _sync_desktop_toast_layout() -> void:
 
 func _show_toast(msg: String) -> void:
 	if session.is_touch_ui:
-		peers.mobile_hud._show_touch_toast(msg)
+		ui.events.touch_toast_requested.emit(msg)
 		return
 	if _desktop_toast_panel == null or _desktop_toast_lbl == null:
 		return
@@ -1804,21 +1802,21 @@ func _sync_top_bar_rows(two_row: bool) -> void:
 
 
 func _apply_hud_zoom() -> void:
-	var z = peers.theme_ui._effective_hud_zoom()
-	var bar_z = peers.theme_ui._hud_bar_zoom()
-	if peers.theme_ui._last_built_theme_zoom > 0.0 and absf(z - peers.theme_ui._last_built_theme_zoom) > 0.02:
-		peers.theme_ui._apply_unified_ui_theme()
-	if peers.settings._settings_hud_zoom_slider != null and absf(peers.settings._settings_hud_zoom_slider.value - session.hud_zoom) > 0.01:
-		peers.settings._settings_hud_zoom_slider.set_value_no_signal(session.hud_zoom)
+	var z = ui.layout.effective_hud_zoom()
+	var bar_z = ui.layout.hud_bar_zoom()
+	if ui.preferences.last_built_theme_zoom > 0.0 and absf(z - ui.preferences.last_built_theme_zoom) > 0.02:
+		ui.events.apply_unified_ui_theme_requested.emit()
+	if ui.preferences.settings_hud_zoom_slider != null and absf(ui.preferences.settings_hud_zoom_slider.value - session.hud_zoom) > 0.01:
+		ui.preferences.settings_hud_zoom_slider.set_value_no_signal(session.hud_zoom)
 
 	# Always zoom Startscreen, Modals, Charts, Map Builder & Tech/Stats tables on BOTH Desktop and Android!
-	peers.menu_screens._apply_startscreen_zoom(z)
-	peers.theme_ui._apply_modal_zoom(z)
-	if is_instance_valid(peers.setup_dialog._scenario_editor):
-		peers.setup_dialog._scenario_editor.set_hud_zoom(z)
+	ui.events.apply_startscreen_zoom_requested.emit(z)
+	ui.events.apply_modal_zoom_requested.emit(z)
+	if is_instance_valid(ui.dialogs.scenario_editor):
+		ui.dialogs.scenario_editor.set_hud_zoom(z)
 
 	if session.is_touch_ui:
-		peers.mobile_hud._apply_responsive_layout()
+		ui.events.apply_responsive_layout_requested.emit()
 		return
 
 	var vp_sz = views.canvas_layer.get_viewport().get_visible_rect().size if views.canvas_layer.get_viewport() != null else Vector2(1280.0, 720.0)
@@ -1829,8 +1827,8 @@ func _apply_hud_zoom() -> void:
 	var two_row = (1050.0 * z > vp_w_now)
 	_sync_top_bar_rows(two_row)
 
-	var res_fit = z if not two_row else minf(z, clampf((vp_w_now - 36.0) / 580.0, 0.60, peers.settings.HUD_ZOOM_MAX))
-	var btn_fit = z if not two_row else minf(z, clampf((vp_w_now - 36.0) / 580.0, 0.60, peers.settings.HUD_ZOOM_MAX))
+	var res_fit = z if not two_row else minf(z, clampf((vp_w_now - 36.0) / 580.0, 0.60, ui.preferences.HUD_ZOOM_MAX))
+	var btn_fit = z if not two_row else minf(z, clampf((vp_w_now - 36.0) / 580.0, 0.60, ui.preferences.HUD_ZOOM_MAX))
 
 	var row1_h := roundf(44.0 * bar_z) if not two_row else roundf(40.0 * res_fit)
 	var row2_h := 0.0 if not two_row else roundf(36.0 * btn_fit)
@@ -1851,10 +1849,10 @@ func _apply_hud_zoom() -> void:
 		_top_btn_bar.offset_bottom = top_h - 3.0
 		_top_btn_bar.add_theme_constant_override("separation", maxi(3, int(round(4.0 * btn_fit))))
 		_top_btn_bar.visible = views.top_bar.visible
-	if peers.results._postgame_bar != null:
-		peers.results._postgame_bar.offset_top = top_h + 8.0
-		peers.results._postgame_bar.offset_bottom = top_h + 8.0 + roundf(44.0 * z)
-	peers.results._apply_replay_bar_zoom(z, top_h, vp_w_now)
+	if ui.dialogs.postgame_bar != null:
+		ui.dialogs.postgame_bar.offset_top = top_h + 8.0
+		ui.dialogs.postgame_bar.offset_bottom = top_h + 8.0 + roundf(44.0 * z)
+	ui.events.apply_replay_bar_zoom_requested.emit(z, top_h, vp_w_now)
 	if _theme_quick_panel != null:
 		var qw := clampf(roundf(340.0 * z), 300.0, maxf(260.0, vp_w_now - 24.0))
 		_theme_quick_panel.custom_minimum_size = Vector2(qw, 0.0)
@@ -1959,7 +1957,7 @@ func _apply_hud_zoom() -> void:
 		var gsep := maxi(4, int(round(4.0 * eff_bot_z)))
 		views.action_grid.add_theme_constant_override("h_separation", gsep)
 		views.action_grid.add_theme_constant_override("v_separation", gsep)
-		var tsz = peers.action_panel._action_tile_size()
+		var tsz = ui.layout.action_tile_size()
 		var tile_fs := int(round(12.0 * z))
 		for ch in views.action_grid.get_children():
 			if ch is Button:
@@ -1975,14 +1973,14 @@ func _apply_hud_zoom() -> void:
 						bl.offset_bottom = roundf(30.0 * z)
 						bl.add_theme_font_size_override("font_size", int(round(18.0 * z)))
 						bl.add_theme_constant_override("outline_size", maxi(3, int(round(3.5 * z))))
-		peers.action_panel._sync_action_grid_columns()
+		ui.events.sync_action_grid_columns_requested.emit()
 	_refresh_selection_portrait()
 
 	# Scale Desktop Toast dynamically below TopBar / ReplayBar (never overlaps status bar!)
 	_sync_desktop_toast_layout()
 
 	# Scale Chat Feed + Chat Bar dynamically above bottom HUD (never overlaps!)
-	peers.chat_ui._sync_chat_feed_layout()
+	ui.events.sync_chat_feed_layout_requested.emit()
 
 	# Scale Debug Insights overlay with HUD zoom
 	if _debug_panel != null and _debug_lbl != null:
@@ -2019,4 +2017,4 @@ func _apply_hud_zoom() -> void:
 	_update_score_overlay()
 
 	# Scale Mouse Cursors cleanly with HUD zoom!
-	peers.controls._apply_custom_cursors()
+	ui.events.apply_custom_cursors_requested.emit()
