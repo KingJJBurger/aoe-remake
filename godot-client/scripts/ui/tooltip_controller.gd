@@ -270,7 +270,8 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 	var tile = app.renderer.iso_to_tile_elevated(world_pos)
 	# Never leak terrain, hills, units, resources, artifacts, or buildings inside unexplored black shroud!
 	if not app.controls._is_tile_explored(tile):
-		return ""
+		var visible: Dictionary = app.renderer.find_nearest_static_resource(world_pos, 0.0, tile)
+		return _static_resource_tip(visible, touch_mode) if not visible.is_empty() else ""
 	var local_team = app._local_player_team()
 	var unit_r = app.controls._touch_unit_hit_radius() if touch_mode else 26.0
 	var res_r = app.controls._touch_resource_hit_radius() if touch_mode else 32.0
@@ -336,15 +337,7 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 	# 2. Static resources via O(1) spatial chunk lookup (eliminates 5,000+ per-frame tree scan on huge maps!)
 	var sr = app.renderer.find_nearest_static_resource(world_pos, res_r, tile)
 	if not sr.is_empty():
-		var sr_sp := str(sr.get("sprite", ""))
-		var sr_id := int(sr.get("id", -1))
-		if not touch_mode and sr_sp != "ResourceTreeStump" and sr_id >= 0:
-			app.renderer.hovered_entity = {
-				"kind": "resource",
-				"id": sr_id,
-				"color": Color(1.0, 0.86, 0.28, 0.92),
-			}
-		return _format_resource_hover_desc(sr_id, sr_sp, str(sr.get("kind", "")), int(sr.get("remaining", 0)), false, 0, 0)
+		return _static_resource_tip(sr, touch_mode)
 
 	for a in app._latest_snapshot.get("artifacts", []):
 		var ax := float(a.get("pos_x_milli", int(a["tile"]["x"]) * 1000 + 500)) / 1000.0
@@ -414,3 +407,15 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 		return "Hügel (Höhe +%d) — +50%% Bergab-Kampfbonus, langsamer bergauf" % elev
 
 	return ""
+
+
+func _static_resource_tip(sr: Dictionary, touch_mode: bool) -> String:
+	var sr_sp := str(sr.get("sprite", ""))
+	var sr_id := int(sr.get("id", -1))
+	if not touch_mode and sr_sp != "ResourceTreeStump" and sr_id >= 0:
+		app.renderer.hovered_entity = {
+			"kind": "resource",
+			"id": sr_id,
+			"color": Color(1.0, 0.86, 0.28, 0.92),
+		}
+	return _format_resource_hover_desc(sr_id, sr_sp, str(sr.get("kind", "")), int(sr.get("remaining", 0)), false, 0, 0)
