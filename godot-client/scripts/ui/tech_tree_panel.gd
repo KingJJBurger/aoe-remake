@@ -24,28 +24,22 @@ func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navig
 	navigation = p_navigation
 
 
-var _tech_panel: PanelContainer:
-	get: return ui.dialogs.tech_panel
-	set(value): ui.dialogs.tech_panel = value
 var _tech_refresh_at := 0
 var _tech_context := ""
-var _tech_title_lbl: Label:
-	get: return ui.dialogs.tech_title_lbl
-	set(value): ui.dialogs.tech_title_lbl = value
 var _tech_tabs: TabContainer
 var _tech_hdr_lbl: Label
 var _tech_age_bar: HBoxContainer
 var _tech_bldg_vbox: VBoxContainer
 var _tech_list_vbox: VBoxContainer
 func _build_tech_tree_panel() -> void:
-	_tech_panel = navigation.make_modal_panel(540.0, 315.0)
+	ui.dialogs.tech_panel = navigation.make_modal_panel(540.0, 315.0)
 
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 20)
 	margin.add_theme_constant_override("margin_right", 20)
 	margin.add_theme_constant_override("margin_top", 14)
 	margin.add_theme_constant_override("margin_bottom", 14)
-	_tech_panel.add_child(margin)
+	ui.dialogs.tech_panel.add_child(margin)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 10)
@@ -56,7 +50,7 @@ func _build_tech_tree_panel() -> void:
 	title.text = "Technologiebaum & Gebäude-Ketten"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", int(round(22.0 * session.hud_zoom)))
-	_tech_title_lbl = title
+	ui.dialogs.tech_title_lbl = title
 	vbox.add_child(title)
 
 	_tech_hdr_lbl = Label.new()
@@ -112,7 +106,7 @@ func _build_tech_tree_panel() -> void:
 	close.text = "Schließen"
 	close.custom_minimum_size = Vector2(0, 48 if session.is_touch_ui else 38)
 	close.pressed.connect(func() -> void:
-		_tech_panel.visible = false
+		ui.dialogs.tech_panel.visible = false
 		navigation.backdrop_requested.emit()
 	)
 	vbox.add_child(close)
@@ -195,8 +189,8 @@ func _refresh_tech_tree_panel() -> void:
 	var c_civ_lock: Color = ui_theme_provider.color(UiThemeProviderScript.ROLE_TEXT_DANGER)
 	var tt_mode_note := " · Alle Techs aktiv" if full_tt else (" · %d Ziv-Sperren" % (locked_techs.size() + locked_units.size()))
 	var z = ui.layout.effective_hud_zoom()
-	if _tech_title_lbl != null:
-		_tech_title_lbl.add_theme_font_size_override("font_size", int(round(22.0 * z)))
+	if ui.dialogs.tech_title_lbl != null:
+		ui.dialogs.tech_title_lbl.add_theme_font_size_override("font_size", int(round(22.0 * z)))
 	_tech_hdr_lbl.text = "Volk: %s   ·   Zeitalter: %s   ·   Erforscht: %d%s" % [civ_name, UiFormat.age_label(cur_age), done.size(), tt_mode_note]
 	_tech_hdr_lbl.add_theme_font_size_override("font_size", int(round(16.0 * z)))
 	ui_theme_provider.bind_label(_tech_hdr_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
@@ -346,9 +340,9 @@ func _refresh_tech_tree_panel() -> void:
 # --- Top Bar & Multiplayer Callbacks ---
 
 func _on_tech_tree_pressed() -> void:
-	var opening := not _tech_panel.visible
+	var opening := not ui.dialogs.tech_panel.visible
 	navigation.close_requested.emit()
-	_tech_panel.visible = opening
+	ui.dialogs.tech_panel.visible = opening
 	if opening:
 		_refresh_tech_tree_panel()
 	navigation.backdrop_requested.emit()
