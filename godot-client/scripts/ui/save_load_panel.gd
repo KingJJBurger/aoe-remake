@@ -22,9 +22,6 @@ func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navig
 	navigation = p_navigation
 
 
-var _save_panel: PanelContainer:
-	get: return ui.dialogs.save_panel
-	set(value): ui.dialogs.save_panel = value
 var _save_list: ItemList
 var _save_name_input: LineEdit
 var _save_status_lbl: Label
@@ -32,13 +29,13 @@ var _save_files: Array[String] = []
 var _save_load_btn: Button
 var _save_save_btn: Button
 func _build_save_load_panel() -> void:
-	_save_panel = navigation.make_modal_panel(300.0, 225.0)
+	ui.dialogs.save_panel = navigation.make_modal_panel(300.0, 225.0)
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 16)
 	m.add_theme_constant_override("margin_right", 16)
 	m.add_theme_constant_override("margin_top", 12)
 	m.add_theme_constant_override("margin_bottom", 12)
-	_save_panel.add_child(m)
+	ui.dialogs.save_panel.add_child(m)
 
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
@@ -128,14 +125,14 @@ func _build_save_load_panel() -> void:
 	var close_b := Button.new()
 	close_b.text = "Schließen"
 	close_b.pressed.connect(func() -> void:
-		_save_panel.visible = false
+		ui.dialogs.save_panel.visible = false
 		navigation.backdrop_requested.emit()
 	)
 	v.add_child(close_b)
 
 
 func _open_save_load_panel(save_mode: bool) -> void:
-	if _save_panel == null:
+	if ui.dialogs.save_panel == null:
 		return
 	navigation.close_requested.emit()
 	_refresh_save_list()
@@ -149,7 +146,7 @@ func _open_save_load_panel(save_mode: bool) -> void:
 		_save_status_lbl.text = "Aktuelles Gefecht speichern (Laden über den Startscreen)."
 	else:
 		_save_status_lbl.text = "Wähle einen Spielstand zum Laden."
-	_save_panel.visible = true
+	ui.dialogs.save_panel.visible = true
 	navigation.backdrop_requested.emit()
 
 
