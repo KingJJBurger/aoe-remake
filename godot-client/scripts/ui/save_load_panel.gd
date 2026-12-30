@@ -1,14 +1,25 @@
 extends RefCounted
 
+const GameSession := preload("res://scripts/ui/game_session.gd")
+const SceneViews := preload("res://scripts/ui/scene_views.gd")
+const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
+const UiPeers := preload("res://scripts/ui/ui_peers.gd")
+
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
-var app
+var session: GameSession
+var views: SceneViews
+var navigation: UiNavigation
+var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
-	get: return app.ui_theme_provider
+	get: return views.ui_theme_provider
 
 
-func _init(main: Node2D) -> void:
-	app = main
+func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	session = p_session
+	views = p_views
+	navigation = p_navigation
+	peers = p_peers
 
 
 var _save_panel: PanelContainer
@@ -19,7 +30,7 @@ var _save_files: Array[String] = []
 var _save_load_btn: Button
 var _save_save_btn: Button
 func _build_save_load_panel() -> void:
-	_save_panel = app._make_modal_panel(300.0, 225.0)
+	_save_panel = navigation.make_modal_panel(300.0, 225.0)
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 16)
 	m.add_theme_constant_override("margin_right", 16)
@@ -35,7 +46,7 @@ func _build_save_load_panel() -> void:
 	t.text = "Lokales Spiel speichern / laden"
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t.set_meta("_modal_title", true)
-	t.add_theme_font_size_override("font_size", int(round(20.0 * app._hud_zoom)))
+	t.add_theme_font_size_override("font_size", int(round(20.0 * session.hud_zoom)))
 	ui_theme_provider.bind_label(t, UiThemeProviderScript.ROLE_TEXT_HEADING)
 	v.add_child(t)
 
@@ -58,18 +69,18 @@ func _build_save_load_panel() -> void:
 	var save_b := Button.new()
 	save_b.text = "Speichern"
 	save_b.pressed.connect(func() -> void:
-		if not app.bridge.has_active_world() or app.bridge.is_multiplayer_active():
+		if not session.bridge.has_active_world() or session.bridge.is_multiplayer_active():
 			_save_status_lbl.text = "Speichern ist nur im Einzelspieler möglich."
 			return
 		var nm := _save_name_input.text.strip_edges().replace("/", "_").replace("\\", "_")
 		if nm.is_empty():
 			nm = "spielstand_%d" % int(Time.get_unix_time_from_system())
-		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(app.SAVES_DIR))
-		var p_save = app.SAVES_DIR + "/" + nm + ".aoesave"
-		var ok = app.bridge.save_local_game(ProjectSettings.globalize_path(p_save))
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(GameSession.SAVES_DIR))
+		var p_save = GameSession.SAVES_DIR + "/" + nm + ".aoesave"
+		var ok = session.bridge.save_local_game(ProjectSettings.globalize_path(p_save))
 		if ok:
-			var meta := {"name": nm, "time": Time.get_datetime_string_from_system(false, true), "tick": app._last_fetched_tick}
-			var mf := FileAccess.open(app.SAVES_DIR + "/" + nm + ".meta.json", FileAccess.WRITE)
+			var meta := {"name": nm, "time": Time.get_datetime_string_from_system(false, true), "tick": session.last_fetched_tick}
+			var mf := FileAccess.open(GameSession.SAVES_DIR + "/" + nm + ".meta.json", FileAccess.WRITE)
 			if mf != null:
 				mf.store_string(JSON.stringify(meta))
 			_save_status_lbl.text = "✓ Gespeichert als '%s'!" % nm
@@ -83,7 +94,7 @@ func _build_save_load_panel() -> void:
 	var load_b := Button.new()
 	load_b.text = "Laden"
 	load_b.pressed.connect(func() -> void:
-		if app._app_screen != app.AppScreen.MAIN_MENU:
+		if session.app_screen != GameSession.AppScreen.MAIN_MENU:
 			_save_status_lbl.text = "Spielstände können nur über das Hauptmenü geladen werden."
 			return
 		var nm := _save_name_input.text.strip_edges()
@@ -91,18 +102,18 @@ func _build_save_load_panel() -> void:
 			nm = _save_files[_save_list.get_selected_items()[0]]
 		if nm.is_empty():
 			return
-		var p_save = app.SAVES_DIR + "/" + nm + ".aoesave"
-		if app.bridge.load_local_game(ProjectSettings.globalize_path(p_save)):
-			app._paused = false
-			app.results._summary_shown_for_match = false
-			app._last_seen_turn = -1
-			app._last_fetched_tick = -1
-			app._force_snapshot_refresh = true
-			app._close_all_modals()
-			app._set_app_screen(app.AppScreen.IN_GAME)
-			app._sync_map_from_bridge()
-			app._center_camera_on_player_base()
-			app.hud._show_toast("Spielstand '%s' geladen!" % nm)
+		var p_save = GameSession.SAVES_DIR + "/" + nm + ".aoesave"
+		if session.bridge.load_local_game(ProjectSettings.globalize_path(p_save)):
+			session.paused = false
+			peers.results._summary_shown_for_match = false
+			session.last_seen_turn = -1
+			session.last_fetched_tick = -1
+			session.force_snapshot_refresh = true
+			navigation.close_requested.emit()
+			navigation.screen_requested.emit(GameSession.AppScreen.IN_GAME)
+			navigation.map_sync_requested.emit()
+			navigation.center_requested.emit()
+			peers.hud._show_toast("Spielstand '%s' geladen!" % nm)
 		else:
 			_save_status_lbl.text = "Spielstand konnte nicht geladen werden."
 	)
@@ -116,7 +127,7 @@ func _build_save_load_panel() -> void:
 	close_b.text = "Schließen"
 	close_b.pressed.connect(func() -> void:
 		_save_panel.visible = false
-		app._sync_modal_backdrop()
+		navigation.backdrop_requested.emit()
 	)
 	v.add_child(close_b)
 
@@ -124,9 +135,9 @@ func _build_save_load_panel() -> void:
 func _open_save_load_panel(save_mode: bool) -> void:
 	if _save_panel == null:
 		return
-	app._close_all_modals()
+	navigation.close_requested.emit()
 	_refresh_save_list()
-	var from_main_menu = (app._app_screen == app.AppScreen.MAIN_MENU)
+	var from_main_menu = (session.app_screen == GameSession.AppScreen.MAIN_MENU)
 	if _save_save_btn != null:
 		_save_save_btn.visible = save_mode and not from_main_menu
 	if _save_load_btn != null:
@@ -137,13 +148,13 @@ func _open_save_load_panel(save_mode: bool) -> void:
 	else:
 		_save_status_lbl.text = "Wähle einen Spielstand zum Laden."
 	_save_panel.visible = true
-	app._sync_modal_backdrop()
+	navigation.backdrop_requested.emit()
 
 
 func _refresh_save_list() -> void:
 	_save_files.clear()
 	_save_list.clear()
-	var abs_dir := ProjectSettings.globalize_path(app.SAVES_DIR)
+	var abs_dir := ProjectSettings.globalize_path(GameSession.SAVES_DIR)
 	DirAccess.make_dir_recursive_absolute(abs_dir)
 	var d := DirAccess.open(abs_dir)
 	if d == null:
@@ -155,7 +166,7 @@ func _refresh_save_list() -> void:
 			var stem := fn.substr(0, fn.length() - 8)
 			_save_files.append(stem)
 			var meta_lbl := stem
-			var mp = app.SAVES_DIR + "/" + stem + ".meta.json"
+			var mp = GameSession.SAVES_DIR + "/" + stem + ".meta.json"
 			if FileAccess.file_exists(mp):
 				var parsed = JSON.parse_string(FileAccess.get_file_as_string(mp))
 				if parsed is Dictionary:
