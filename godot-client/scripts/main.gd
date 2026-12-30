@@ -62,7 +62,7 @@ var action_panel := ActionPanelScript.new(ui, session, views)
 var tooltips := TooltipControllerScript.new(ui, session, views, navigation)
 var theme_ui := ThemeControllerScript.new(ui, session, views, navigation)
 var profile_store := OfflineProfileScript.new(ui, session)
-var chat_ui := ChatControllerScript.new(ui, session, views, navigation, peers)
+var chat_ui := ChatControllerScript.new(ui, session, views, navigation)
 
 @onready var bridge: AoeGameBridge = $AoeGameBridge
 @onready var camera: CameraController = $Camera2D
