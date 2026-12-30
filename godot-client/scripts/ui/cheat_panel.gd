@@ -22,9 +22,6 @@ func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navig
 	navigation = p_navigation
 
 
-var _cheat_panel: PanelContainer:
-	get: return ui.dialogs.cheat_panel
-	set(value): ui.dialogs.cheat_panel = value
 var _cheat_input: LineEdit
 var _cheat_status_lbl: Label
 const KNOWN_CHEATS := [
@@ -39,14 +36,14 @@ const KNOWN_CHEATS := [
 ]
 
 func _build_cheat_panel() -> void:
-	_cheat_panel = navigation.make_modal_panel(410.0, 260.0)
+	ui.dialogs.cheat_panel = navigation.make_modal_panel(410.0, 260.0)
 
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 16)
 	m.add_theme_constant_override("margin_right", 16)
 	m.add_theme_constant_override("margin_top", 12)
 	m.add_theme_constant_override("margin_bottom", 12)
-	_cheat_panel.add_child(m)
+	ui.dialogs.cheat_panel.add_child(m)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 8)
@@ -168,16 +165,16 @@ func _build_cheat_panel() -> void:
 
 	var close := Button.new()
 	close.text = "Schließen" if session.is_touch_ui else "Schließen [Esc]"
-	close.pressed.connect(func() -> void: _cheat_panel.visible = false)
+	close.pressed.connect(func() -> void: ui.dialogs.cheat_panel.visible = false)
 	vbox.add_child(close)
 
 
 func _on_cheat_panel_pressed() -> void:
-	if _cheat_panel == null:
+	if ui.dialogs.cheat_panel == null:
 		return
-	var opening := not _cheat_panel.visible
+	var opening := not ui.dialogs.cheat_panel.visible
 	navigation.close_requested.emit()
-	_cheat_panel.visible = opening
+	ui.dialogs.cheat_panel.visible = opening
 	if opening and _cheat_input != null:
 		_cheat_input.text = ""
 		_cheat_input.grab_focus()
@@ -209,8 +206,3 @@ func _submit_cheat_code(raw_code: String) -> void:
 		ui.hud.chat_last_msg_ms = Time.get_ticks_msec()
 		if _cheat_status_lbl != null:
 			_cheat_status_lbl.text = "Nachricht gesendet."
-
-
-# ---------------------------------------------------------------------------
-# Modern Settings Dialog (Audio Volumes, Theme, Auto-Farm, Intro, Main Menu)
-# ---------------------------------------------------------------------------
