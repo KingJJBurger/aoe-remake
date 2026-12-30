@@ -56,7 +56,7 @@ var mobile_hud := MobileHudControllerScript.new(self)
 var controls := InputControllerScript.new(self)
 var action_panel := ActionPanelScript.new(session, views, peers)
 var tooltips := TooltipControllerScript.new(session, views, navigation, peers)
-var theme_ui := ThemeControllerScript.new(self)
+var theme_ui := ThemeControllerScript.new(session, views, navigation, peers)
 var profile_store := OfflineProfileScript.new(session)
 var chat_ui := ChatControllerScript.new(session, views, navigation, peers)
 
@@ -228,7 +228,6 @@ func _ready() -> void:
 	peers.profile_store = profile_store
 	peers.chat_ui = chat_ui
 	navigation.layer = canvas_layer
-	theme_ui._modal_base_sizes = navigation.base_sizes
 	navigation.screen_requested.connect(_set_app_screen)
 	navigation.backdrop_requested.connect(_sync_modal_backdrop)
 	navigation.close_requested.connect(_close_all_modals)
