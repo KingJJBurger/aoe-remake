@@ -64,7 +64,7 @@ func _handle_android_back_button() -> void:
 			_update_touch_controls_ui()
 			return
 		if not app.renderer.selected_unit_ids.is_empty() or app.renderer.selected_building_id >= 0:
-			app.renderer.selected_unit_ids = []
+			app.renderer.selected_unit_ids.clear()
 			app.renderer.selected_building_id = -1
 			app.action_panel._rebuild_action_panel(true)
 			_update_touch_controls_ui()
@@ -334,7 +334,7 @@ func _build_mobile_ui() -> void:
 		app.controls._command_mode = ""
 		app.controls._touch_box_mode = false
 		app.controls._delete_confirm_until_ms = 0
-		app.renderer.selected_unit_ids = []
+		app.renderer.selected_unit_ids.clear()
 		app.renderer.selected_building_id = -1
 		app.audio_mgr.play_sfx("UiClick")
 		app.action_panel._rebuild_action_panel(true)
