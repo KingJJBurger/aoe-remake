@@ -1,5 +1,7 @@
 extends RefCounted
 
+const UiContext := preload("res://scripts/ui/ui_context.gd")
+const PreferenceState := preload("res://scripts/ui/preference_state.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
@@ -9,6 +11,7 @@ const ClassicSliderScript := preload("res://scripts/classic_slider.gd")
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
+var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
@@ -17,7 +20,8 @@ var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
@@ -25,69 +29,104 @@ func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigati
 
 
 var _settings_replay_box: HBoxContainer
-var _colorblind_mode: bool = false
-var _settings_colorblind_btn: Button
-var _settings_panel: PanelContainer
-var _settings_music_slider: Control
-var _settings_sfx_slider: Control
-var _settings_theme_opt: OptionButton
-var _settings_sfx_opt: OptionButton
-var _settings_music_opt: OptionButton
-var _settings_hud_opt: OptionButton
-var _settings_track_lbl: Label
-var _settings_play_btn: Button
-var _settings_byoa_lbl: Label
-var _settings_autofarm_btn: Button
-var _settings_debug_btn: Button
-var _settings_autofarm_on: bool = true
+var _colorblind_mode: bool:
+	get: return ui.preferences.colorblind_mode
+	set(value): ui.preferences.colorblind_mode = value
+var _settings_colorblind_btn: Button:
+	get: return ui.preferences.settings_colorblind_btn
+	set(value): ui.preferences.settings_colorblind_btn = value
+var _settings_panel: PanelContainer:
+	get: return ui.preferences.settings_panel
+	set(value): ui.preferences.settings_panel = value
+var _settings_music_slider: Control:
+	get: return ui.preferences.settings_music_slider
+	set(value): ui.preferences.settings_music_slider = value
+var _settings_sfx_slider: Control:
+	get: return ui.preferences.settings_sfx_slider
+	set(value): ui.preferences.settings_sfx_slider = value
+var _settings_theme_opt: OptionButton:
+	get: return ui.preferences.settings_theme_opt
+	set(value): ui.preferences.settings_theme_opt = value
+var _settings_sfx_opt: OptionButton:
+	get: return ui.preferences.settings_sfx_opt
+	set(value): ui.preferences.settings_sfx_opt = value
+var _settings_music_opt: OptionButton:
+	get: return ui.preferences.settings_music_opt
+	set(value): ui.preferences.settings_music_opt = value
+var _settings_hud_opt: OptionButton:
+	get: return ui.preferences.settings_hud_opt
+	set(value): ui.preferences.settings_hud_opt = value
+var _settings_track_lbl: Label:
+	get: return ui.preferences.settings_track_lbl
+	set(value): ui.preferences.settings_track_lbl = value
+var _settings_play_btn: Button:
+	get: return ui.preferences.settings_play_btn
+	set(value): ui.preferences.settings_play_btn = value
+var _settings_byoa_lbl: Label:
+	get: return ui.preferences.settings_byoa_lbl
+	set(value): ui.preferences.settings_byoa_lbl = value
+var _settings_autofarm_btn: Button:
+	get: return ui.preferences.settings_autofarm_btn
+	set(value): ui.preferences.settings_autofarm_btn = value
+var _settings_debug_btn: Button:
+	get: return ui.preferences.settings_debug_btn
+	set(value): ui.preferences.settings_debug_btn = value
+var _settings_autofarm_on: bool:
+	get: return ui.preferences.settings_autofarm_on
+	set(value): ui.preferences.settings_autofarm_on = value
 var _settings_pl_row: HBoxContainer
-var _settings_pl_1997_btn: Button
-var _settings_pl_pixel_btn: Button
-var _settings_pl_0ad_btn: Button
-var _settings_pl_shuffle_btn: Button
+var _settings_pl_1997_btn: Button:
+	get: return ui.preferences.settings_pl_1997_btn
+	set(value): ui.preferences.settings_pl_1997_btn = value
+var _settings_pl_pixel_btn: Button:
+	get: return ui.preferences.settings_pl_pixel_btn
+	set(value): ui.preferences.settings_pl_pixel_btn = value
+var _settings_pl_0ad_btn: Button:
+	get: return ui.preferences.settings_pl_0ad_btn
+	set(value): ui.preferences.settings_pl_0ad_btn = value
+var _settings_pl_shuffle_btn: Button:
+	get: return ui.preferences.settings_pl_shuffle_btn
+	set(value): ui.preferences.settings_pl_shuffle_btn = value
 var _settings_ingame_box: VBoxContainer
 var _settings_sp_box: HBoxContainer
 var _settings_mp_box: HBoxContainer
 var _settings_postgame_box: HBoxContainer
-var _settings_tabs: TabContainer
-const HUD_ZOOM_MIN := 0.60
+var _settings_tabs: TabContainer:
+	get: return ui.preferences.settings_tabs
+	set(value): ui.preferences.settings_tabs = value
+const HUD_ZOOM_MIN := PreferenceState.HUD_ZOOM_MIN
 const HUD_ZOOM_BASE := 1.00
-const HUD_ZOOM_MAX := 2.00
-var _settings_hud_zoom_slider: Control
+const HUD_ZOOM_MAX := PreferenceState.HUD_ZOOM_MAX
+var _settings_hud_zoom_slider: Control:
+	get: return ui.preferences.settings_hud_zoom_slider
+	set(value): ui.preferences.settings_hud_zoom_slider = value
 var _video_vsync: bool = true
 var _video_max_fps: int = 0
-var _settings_edge_scroll_slider: Control
+var _settings_edge_scroll_slider: Control:
+	get: return ui.preferences.settings_edge_scroll_slider
+	set(value): ui.preferences.settings_edge_scroll_slider = value
 var _settings_zoom_cursor_btn: Button
 var _settings_vsync_btn: Button
 var _settings_fps_opt: OptionButton
 var _settings_water_anim_btn: Button
 var _settings_birds_btn: Button
 var _settings_fast_slopes_btn: Button
-var _settings_chunk_budget_slider: Control
-var _keybindings: Dictionary = {}
+var _settings_chunk_budget_slider: Control:
+	get: return ui.preferences.settings_chunk_budget_slider
+	set(value): ui.preferences.settings_chunk_budget_slider = value
+var _keybindings: Dictionary:
+	get: return ui.preferences.keybindings
+	set(value): ui.preferences.keybindings = value
 var _keybind_buttons: Dictionary = {}
-var _rebinding_action: String = ""
-var _resign_confirm_panel: PanelContainer
+var _rebinding_action: String:
+	get: return ui.preferences.rebinding_action
+	set(value): ui.preferences.rebinding_action = value
+var _resign_confirm_panel: PanelContainer:
+	get: return ui.preferences.resign_confirm_panel
+	set(value): ui.preferences.resign_confirm_panel = value
 var _resign_confirm_is_mp: bool = false
 const SETTINGS_ENC_PATH := "user://settings.enc"
-const DEFAULT_KEYBINDINGS := {
-	"pause": KEY_PAUSE,
-	"menu_settings": KEY_O,
-	"center_base": KEY_H,
-	"idle_villager": KEY_PERIOD,
-	"tech_tree": KEY_T,
-	"diplomacy": KEY_L,
-	"attack_move": KEY_A,
-	"patrol": KEY_P,
-	"stop": KEY_S,
-	"delete": KEY_DELETE,
-	"train_villager": KEY_V,
-	"advance_age": KEY_U,
-	"speed_up": KEY_EQUAL,
-	"speed_down": KEY_MINUS,
-	"chat": KEY_ENTER,
-	"debug_insights": KEY_I,
-}
+const DEFAULT_KEYBINDINGS := PreferenceState.DEFAULT_KEYBINDINGS
 
 const KEYBIND_LABELS := {
 	"pause": "Spiel pausieren / fortsetzen",

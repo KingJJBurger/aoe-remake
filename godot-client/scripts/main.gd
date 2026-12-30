@@ -52,7 +52,7 @@ var tech_tree := TechTreePanelScript.new(ui, session, views, navigation, peers)
 var results := SummaryReplayPanelScript.new(ui, session, views, navigation, peers)
 var lobby_ui := MultiplayerLobbyPanelScript.new(ui, session, views, navigation, peers)
 var setup_dialog := SkirmishSetupPanelScript.new(ui, session, views, navigation, peers)
-var settings := SettingsPanelScript.new(session, views, navigation, peers)
+var settings := SettingsPanelScript.new(ui, session, views, navigation, peers)
 var updater := GithubUpdaterScript.new(session, views, peers)
 var menu_screens := MainMenuScreensScript.new(session, views, navigation, peers)
 var hud := HudControllerScript.new(session, views, navigation, peers)
@@ -336,7 +336,7 @@ func _ready() -> void:
 		elif arg.begins_with("--hud-zoom="):
 			var hz := arg.substr("--hud-zoom=".length())
 			if hz.is_valid_float():
-				_cli_hud_zoom = clampf(float(hz), settings.HUD_ZOOM_MIN, settings.HUD_ZOOM_MAX)
+				_cli_hud_zoom = clampf(float(hz), ui.preferences.HUD_ZOOM_MIN, ui.preferences.HUD_ZOOM_MAX)
 		elif arg.begins_with("--cam-zoom="):
 			var cz := arg.substr("--cam-zoom=".length())
 			if cz.is_valid_float():
@@ -357,7 +357,7 @@ func _ready() -> void:
 			"hq", "enhanced": theme_loader.set_theme(ThemeLoader.THEME_HQ)
 			"pixel": theme_loader.set_theme(ThemeLoader.THEME_PIXEL_CLASSIC)
 	profile_store._load_offline_profile()
-	ui_theme_provider.sync_from(theme_loader, settings._colorblind_mode)
+	ui_theme_provider.sync_from(theme_loader, ui.preferences.colorblind_mode)
 	views.theme_btn.text = hud._compact_theme_btn_label()
 	audio_mgr.set_original_assets_root(theme_loader.original_assets_root)
 	audio_mgr.set_audio_theme(theme_loader.active_theme)
@@ -553,7 +553,7 @@ func _close_all_modals() -> void:
 	if ui.dialogs.diplo_panel != null: ui.dialogs.diplo_panel.visible = false
 	if ui.dialogs.tech_panel != null: ui.dialogs.tech_panel.visible = false
 	if ui.dialogs.cheat_panel != null: ui.dialogs.cheat_panel.visible = false
-	if settings._settings_panel != null: settings._settings_panel.visible = false
+	if ui.preferences.settings_panel != null: ui.preferences.settings_panel.visible = false
 	if ui.dialogs.summary_panel != null: ui.dialogs.summary_panel.visible = false
 	if chat_ui._chat_bar_panel != null: chat_ui._chat_bar_panel.visible = false
 	if chat_ui._chat_cmds_panel != null: chat_ui._chat_cmds_panel.visible = false
@@ -562,7 +562,7 @@ func _close_all_modals() -> void:
 	if ui.dialogs.history_panel != null: ui.dialogs.history_panel.visible = false
 	if ui.dialogs.assets_import_panel != null and not assets_importer._assets_import_active and not assets_importer._assets_import_downloading:
 		ui.dialogs.assets_import_panel.visible = false
-	if settings._resign_confirm_panel != null: settings._resign_confirm_panel.visible = false
+	if ui.preferences.resign_confirm_panel != null: ui.preferences.resign_confirm_panel.visible = false
 	if ui.dialogs.pwd_panel != null and not ui.dialogs.pwd_forced: ui.dialogs.pwd_panel.visible = false
 	if views.mp_panel != null: views.mp_panel.visible = false
 	if mobile_hud._mobile_menu_panel != null: mobile_hud._mobile_menu_panel.visible = false
@@ -775,7 +775,7 @@ func _process(delta: float) -> void:
 					renderer.update_state(snap, fog)
 					views.minimap.update_minimap(snap, fog, delta)
 					hud._update_hud(snap)
-					feedback.play(snap, settings._colorblind_mode)
+					feedback.play(snap, ui.preferences.colorblind_mode)
 					if ui.dialogs.tech_panel.visible and Time.get_ticks_msec() >= tech_tree._tech_refresh_at:
 						tech_tree._tech_refresh_at = Time.get_ticks_msec() + 750
 						var tech_context := str(_local_player_dict().get("age", "")) + bridge.get_production_json(-1)
