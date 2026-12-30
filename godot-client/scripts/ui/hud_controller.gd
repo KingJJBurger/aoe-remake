@@ -69,6 +69,7 @@ var _orig_bot_mid_tex: ImageTexture
 var _orig_bot_right_tex: ImageTexture
 var _orig_hud_slices_built: bool = false
 var _orig_hud_slices_style: int = -1
+var light_hud_surface := false
 var _orig_hud_slices_hd: bool = false
 
 
@@ -574,7 +575,7 @@ func _build_selection_portrait_card() -> void:
 	_sel_title_lbl = Label.new()
 	_sel_title_lbl.text = "Bereit"
 	_sel_title_lbl.add_theme_font_size_override("font_size", 17)
-	ui_theme_provider.bind_label(_sel_title_lbl, UiThemeProviderScript.ROLE_TEXT_HEADING)
+	ui_theme_provider.bind_label(_sel_title_lbl, UiThemeProviderScript.ROLE_OVERLAY_SUBHEADING)
 	_sel_title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	cv.add_child(_sel_title_lbl)
 
@@ -621,7 +622,7 @@ func _build_selection_portrait_card() -> void:
 	_sel_hp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_sel_hp_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_sel_hp_lbl.add_theme_font_size_override("font_size", 13)
-	ui_theme_provider.bind_label(_sel_hp_lbl, UiThemeProviderScript.ROLE_TEXT_PRIMARY)
+	ui_theme_provider.bind_label(_sel_hp_lbl, UiThemeProviderScript.ROLE_HEALTH_VALUE)
 	_sel_hp_lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.95))
 	_sel_hp_lbl.add_theme_constant_override("outline_size", 3)
 	hp_wrap.add_child(_sel_hp_lbl)
@@ -637,7 +638,7 @@ func _build_selection_portrait_card() -> void:
 	_sel_stats_lbl.text = ""
 	_sel_stats_lbl.visible = false
 	_sel_stats_lbl.add_theme_font_size_override("font_size", 13)
-	ui_theme_provider.bind_label(_sel_stats_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
+	ui_theme_provider.bind_label(_sel_stats_lbl, UiThemeProviderScript.ROLE_OVERLAY_PRIMARY)
 	_sel_stats_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD
 	stat_col.add_child(_sel_stats_lbl)
 
@@ -645,11 +646,12 @@ func _build_selection_portrait_card() -> void:
 	if app.selection_label != null and app.selection_label.get_parent() == app.left_info:
 		app.left_info.remove_child(app.selection_label)
 		cv.add_child(app.selection_label)
+		ui_theme_provider.bind_label(app.selection_label, UiThemeProviderScript.ROLE_OVERLAY_HEADING)
 		app.selection_label.visible = false
 	if app.hint_label != null and app.hint_label.get_parent() == app.left_info:
 		app.left_info.remove_child(app.hint_label)
 		cv.add_child(app.hint_label)
-		ui_theme_provider.bind_label(app.hint_label, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
+		ui_theme_provider.bind_label(app.hint_label, UiThemeProviderScript.ROLE_OVERLAY_SECONDARY)
 		app.hint_label.add_theme_font_size_override("font_size", 13)
 
 
@@ -673,7 +675,7 @@ func _add_sel_stat_pill(icon_key: String, val_text: String, tip: String = "") ->
 	lbl.text = val_text
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl.add_theme_font_size_override("font_size", int(round(12.5 * app.theme_ui._effective_hud_zoom())))
-	ui_theme_provider.bind_label(lbl, UiThemeProviderScript.ROLE_TEXT_PRIMARY)
+	ui_theme_provider.bind_label(lbl, UiThemeProviderScript.ROLE_HUD_ON_DARK)
 	pill.add_child(lbl)
 	_sel_icons_row.add_child(pill)
 
@@ -1151,9 +1153,11 @@ func _apply_hud_theme_styling() -> void:
 		_top_bar_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		app.top_bar_bg.add_child(_top_bar_tex)
 	var hbox := app.bottom_bar.get_node_or_null("HBox") as HBoxContainer if app.bottom_bar != null else null
+	var hud_si := _current_orig_hud_style_index() if orig else -1
+	light_hud_surface = hud_si in [0, 1]  # Sandstone and marble, unlike dark stone and wood.
+	var ink_role := UiThemeProviderScript.ROLE_HUD_ON_LIGHT if light_hud_surface else UiThemeProviderScript.ROLE_HUD_ON_DARK
 	if orig:
-		var hud_si := _current_orig_hud_style_index()
-		var is_dark_orig := (hud_si == 2 or hud_si == 3)  # Babylonian Dark Stone & Asian Timber need bright text!
+		var is_dark_orig := not light_hud_surface
 		_ensure_orig_hud_slices(hud_si)
 		var top_tex: Texture2D = _orig_top_clean_tex if _orig_top_clean_tex != null else app.theme_loader.get_hud_style_texture("top", hud_si)
 		var btn_tex = app.theme_loader.get_hud_style_texture("btn", hud_si)
@@ -1243,23 +1247,20 @@ func _apply_hud_theme_styling() -> void:
 			else:
 				app.minimap.set_anchors_preset(Control.PRESET_FULL_RECT)
 			app.minimap.queue_redraw()
-		var orig_txt_col := Color(0.97, 0.93, 0.80) if is_dark_orig else Color(0.05, 0.02, 0.0)
+		var button_ink := ui_theme_provider.color(ink_role if btn_tex != null else UiThemeProviderScript.ROLE_HUD_ON_LIGHT)
 		var orig_shd_col := Color(0.0, 0.0, 0.0, 0.92) if is_dark_orig else Color(1.0, 0.97, 0.86, 0.90)
 		var orig_out_col := Color(0.04, 0.03, 0.02, 0.90) if is_dark_orig else Color(0.97, 0.92, 0.79, 0.88)
 		for k in _res_val_labels:
 			var rlbl := _res_val_labels[k] as Label
-			ui_theme_provider.bind_label(rlbl, UiThemeProviderScript.ROLE_TEXT_PRIMARY)
+			ui_theme_provider.bind_label(rlbl, ink_role)
 			rlbl.add_theme_color_override("font_shadow_color", orig_shd_col)
 			rlbl.add_theme_color_override("font_outline_color", orig_out_col)
 			rlbl.add_theme_constant_override("outline_size", 2)
 			rlbl.add_theme_constant_override("shadow_offset_x", 1)
 			rlbl.add_theme_constant_override("shadow_offset_y", 1)
-		ui_theme_provider.bind_label(app.selection_label, UiThemeProviderScript.ROLE_TEXT_HEADING)
 		app.selection_label.add_theme_constant_override("outline_size", 0)
-		ui_theme_provider.bind_label(app.hint_label, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 		app.hint_label.add_theme_constant_override("outline_size", 0)
 		if _sel_stats_lbl != null:
-			ui_theme_provider.bind_label(_sel_stats_lbl, UiThemeProviderScript.ROLE_TEXT_PRIMARY)
 			_sel_stats_lbl.add_theme_constant_override("outline_size", 0)
 		for b in [app.idle_btn, app.speed_btn, app.pause_btn, _autofarm_btn, app.tech_btn, app.diplo_btn, app.theme_btn, _theme_drop_btn, app.music_btn, app.new_game_btn, app.mp_toggle_btn, _settings_btn]:
 			if b != null and not app._is_touch_ui:
@@ -1283,13 +1284,16 @@ func _apply_hud_theme_styling() -> void:
 					b.add_theme_stylebox_override("hover", st_fh)
 					b.add_theme_stylebox_override("focus", st_f)
 					b.add_theme_stylebox_override("pressed", st_fp)
-				b.add_theme_color_override("font_color", orig_txt_col)
-				b.add_theme_color_override("font_hover_color", orig_txt_col)
-				b.add_theme_color_override("font_pressed_color", orig_txt_col)
-				b.add_theme_color_override("font_focus_color", orig_txt_col)
+				# The grain can be brighter than the glyphs even on a dark wood button.
+				b.add_theme_constant_override("outline_size", 3 if is_dark_orig and btn_tex != null else 0)
+				b.add_theme_color_override("font_outline_color", orig_out_col)
+				b.add_theme_color_override("font_color", button_ink)
+				b.add_theme_color_override("font_hover_color", button_ink)
+				b.add_theme_color_override("font_pressed_color", button_ink)
+				b.add_theme_color_override("font_focus_color", button_ink)
 		if app.hover_panel != null and app.hover_label != null:
 			app.hover_panel.add_theme_stylebox_override("panel", app.theme_ui._make_button_style(Color(0.14, 0.13, 0.12, 0.97) if is_dark_orig else Color(0.93, 0.87, 0.72, 0.98), z_bd_col, 2, 8, 5))
-			ui_theme_provider.bind_label(app.hover_label, UiThemeProviderScript.ROLE_TEXT_PRIMARY)
+			ui_theme_provider.bind_label(app.hover_label, ink_role)
 	else:
 		# Sleek dark ancient bronze-gold palette for 0 A.D. / Enhanced HQ / Classic Pixel (strictly zero 1997 leftovers!)
 		if _top_bar_tex != null:
@@ -1317,21 +1321,20 @@ func _apply_hud_theme_styling() -> void:
 			app.minimap.queue_redraw()
 		for k in _res_val_labels:
 			var rlbl := _res_val_labels[k] as Label
-			ui_theme_provider.bind_label(rlbl, UiThemeProviderScript.ROLE_TEXT_PRIMARY)
+			ui_theme_provider.bind_label(rlbl, ink_role)
 			rlbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.80))
 			rlbl.add_theme_constant_override("outline_size", 0)
-		ui_theme_provider.bind_label(app.selection_label, UiThemeProviderScript.ROLE_TEXT_HEADING)
 		app.selection_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.80))
 		app.selection_label.add_theme_constant_override("outline_size", 0)
-		ui_theme_provider.bind_label(app.hint_label, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 		app.hint_label.add_theme_constant_override("outline_size", 0)
 		if _sel_stats_lbl != null:
-			ui_theme_provider.bind_label(_sel_stats_lbl, UiThemeProviderScript.ROLE_TEXT_PRIMARY)
 			_sel_stats_lbl.add_theme_constant_override("outline_size", 0)
 		for b in [app.idle_btn, app.speed_btn, app.pause_btn, _autofarm_btn, app.tech_btn, app.diplo_btn, app.theme_btn, _theme_drop_btn, app.music_btn, app.new_game_btn, app.mp_toggle_btn, _settings_btn]:
 			if b != null and not app._is_touch_ui:
 				UiThemeManagerScript.clear_stale_control_overrides(b)
 				var hpad := 7 if b == _theme_drop_btn else 11
+				b.remove_theme_constant_override("outline_size")
+				b.remove_theme_color_override("font_outline_color")
 				var dk_n := UiThemeManagerScript.make_flat(Color(0.17, 0.14, 0.10, 0.96), Color(0.70, 0.56, 0.30, 0.95), 2, hpad, 3, 4)
 				var dk_h := UiThemeManagerScript.make_flat(Color(0.28, 0.22, 0.15, 0.98), Color(0.96, 0.80, 0.40, 1.0), 2, hpad, 3, 4)
 				var dk_p := UiThemeManagerScript.make_flat(Color(0.36, 0.28, 0.16, 1.0), Color(1.0, 0.88, 0.48, 1.0), 2, hpad, 3, 4)
@@ -1345,7 +1348,7 @@ func _apply_hud_theme_styling() -> void:
 				b.add_theme_color_override("font_focus_color", Color(0.96, 0.93, 0.85))
 		if app.hover_panel != null and app.hover_label != null:
 			app.hover_panel.add_theme_stylebox_override("panel", app.theme_ui._make_button_style(Color(0.10, 0.09, 0.07, 0.95), Color(0.76, 0.62, 0.32, 0.95), 2, 8, 5))
-			ui_theme_provider.bind_label(app.hover_label, UiThemeProviderScript.ROLE_TEXT_PRIMARY)
+			ui_theme_provider.bind_label(app.hover_label, ink_role)
 	if app._is_touch_ui:
 		var stone_tex = app.theme_loader.get_hud_texture("hud_btn_1997") if orig else null
 		for b in [app.mobile_hud._mobile_base_btn, app.mobile_hud._mobile_menu_btn, app.idle_btn, app.speed_btn, app.pause_btn]:
@@ -1397,7 +1400,7 @@ func _build_debug_insights_overlay() -> void:
 	_debug_lbl = Label.new()
 	_debug_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_debug_lbl.add_theme_font_size_override("font_size", 12)
-	ui_theme_provider.bind_label(_debug_lbl, UiThemeProviderScript.ROLE_TEXT_INFO)
+	ui_theme_provider.bind_label(_debug_lbl, UiThemeProviderScript.ROLE_OVERLAY_INFO)
 	m.add_child(_debug_lbl)
 
 
@@ -1653,7 +1656,7 @@ func _build_desktop_toast() -> void:
 	_desktop_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_desktop_toast_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_desktop_toast_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ui_theme_provider.bind_label(_desktop_toast_lbl, UiThemeProviderScript.ROLE_TEXT_PRIMARY)
+	ui_theme_provider.bind_label(_desktop_toast_lbl, UiThemeProviderScript.ROLE_OVERLAY_SUBHEADING)
 	_desktop_toast_panel.add_child(_desktop_toast_lbl)
 
 
