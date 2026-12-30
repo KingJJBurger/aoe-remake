@@ -33,17 +33,11 @@ var _menu_replay_btn: Button
 var _intro_layer: Control
 var _intro_video: VideoStreamPlayer
 var _intro_hint_lbl: Label
-var _loading_layer: Control:
-	get: return ui.dialogs.loading_layer
-	set(value): ui.dialogs.loading_layer = value
 var _loading_bg: TextureRect
 var _loading_title_lbl: Label
 var _loading_bar: ProgressBar
 var _loading_tip_lbl: Label
 var _loading_skip_lbl: Label
-var _menu_layer: Control:
-	get: return ui.dialogs.menu_layer
-	set(value): ui.dialogs.menu_layer = value
 var _menu_parallax: Control
 var _menu_bg_ambient: TextureRect
 var _menu_bg: TextureRect
@@ -55,28 +49,10 @@ var _menu_hero_sub: Label
 var _menu_sp_btn: Button
 var _menu_mp_btn: Button
 var _menu_load_btn: Button
-var _menu_corner_top_right: HBoxContainer:
-	get: return ui.dialogs.menu_corner_top_right
-	set(value): ui.dialogs.menu_corner_top_right = value
-var _menu_bot_left: HBoxContainer:
-	get: return ui.dialogs.menu_bot_left
-	set(value): ui.dialogs.menu_bot_left = value
 var _menu_quit_btn: Button
 var _menu_assets_import_btn: Button
-var _menu_theme_btn: Button:
-	get: return ui.dialogs.menu_theme_btn
-	set(value): ui.dialogs.menu_theme_btn = value
-var _menu_intro_btn: Button:
-	get: return ui.dialogs.menu_intro_btn
-	set(value): ui.dialogs.menu_intro_btn = value
-var _menu_badge_lbl: Label:
-	get: return ui.dialogs.menu_badge_lbl
-	set(value): ui.dialogs.menu_badge_lbl = value
 var _menu_cta_tweens: Array[Tween] = []
 var _menu_card: PanelContainer
-var _menu_update_btn: Button:
-	get: return ui.dialogs.menu_update_btn
-	set(value): ui.dialogs.menu_update_btn = value
 const INTRO_VIDEO_PATH := "res://assets/video/intro_original.ogv"
 const LOADING_TIPS := [
 	"Tipp: Einheiten auf Hügeln erhalten +50% Bergab-Kampfbonus und +1 Sichtweite — bergauf marschieren sie langsamer!",
@@ -87,9 +63,6 @@ const LOADING_TIPS := [
 	"Tipp: Tippe Zahlen 1 bis 25 im Chat ein, um originale AoE-Sprach-Taunts abzuspielen (z.B. 11 = Lachen, 14 = Fang an!).",
 	"Tipp: Probier die Kartentypen 'Binnenland', 'Hügelland' und 'Engpass' im Gefechts-Setup aus!",
 ]
-
-func _has_intro_video() -> bool:
-	return not views.theme_loader.get_intro_video_path().is_empty()
 
 
 func _enter_intro_video(return_to_menu: bool) -> void:
@@ -194,26 +167,26 @@ func _build_intro_video_screen() -> void:
 
 
 func _build_loading_screen() -> void:
-	_loading_layer = Control.new()
-	_loading_layer.visible = false
-	_loading_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	views.canvas_layer.add_child(_loading_layer)
+	ui.dialogs.loading_layer = Control.new()
+	ui.dialogs.loading_layer.visible = false
+	ui.dialogs.loading_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	views.canvas_layer.add_child(ui.dialogs.loading_layer)
 
 	var fallback_bg := ColorRect.new()
 	fallback_bg.color = Color(0.08, 0.06, 0.04, 1.0)
 	fallback_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_loading_layer.add_child(fallback_bg)
+	ui.dialogs.loading_layer.add_child(fallback_bg)
 
 	_loading_bg = TextureRect.new()
 	_loading_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_loading_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_loading_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_loading_layer.add_child(_loading_bg)
+	ui.dialogs.loading_layer.add_child(_loading_bg)
 
 	var scrim := ColorRect.new()
 	scrim.color = Color(0.04, 0.03, 0.02, 0.42)
 	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_loading_layer.add_child(scrim)
+	ui.dialogs.loading_layer.add_child(scrim)
 
 	var card := PanelContainer.new()
 	card.anchor_left = 0.5
@@ -226,7 +199,7 @@ func _build_loading_screen() -> void:
 	card.offset_bottom = -28.0
 	card.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	card.add_theme_stylebox_override("panel", UiFormat.make_card_style(Color(0.09, 0.07, 0.05, 0.90), Color(0.84, 0.68, 0.34, 1.0), 2, 10))
-	_loading_layer.add_child(card)
+	ui.dialogs.loading_layer.add_child(card)
 
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 24)
@@ -313,21 +286,21 @@ func _attach_cta_hover_anim(btn: Button) -> void:
 
 
 func _build_main_menu_screen() -> void:
-	_menu_layer = Control.new()
-	_menu_layer.visible = false
-	_menu_layer.clip_contents = true
-	_menu_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	views.canvas_layer.add_child(_menu_layer)
+	ui.dialogs.menu_layer = Control.new()
+	ui.dialogs.menu_layer.visible = false
+	ui.dialogs.menu_layer.clip_contents = true
+	ui.dialogs.menu_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	views.canvas_layer.add_child(ui.dialogs.menu_layer)
 
 	var fallback_bg := ColorRect.new()
 	fallback_bg.color = Color(0.05, 0.035, 0.02, 1.0)
 	fallback_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_menu_layer.add_child(fallback_bg)
+	ui.dialogs.menu_layer.add_child(fallback_bg)
 
 	# 1. Interactive 2.5D Parallax Startscreen (used in 0 A.D. / HQ / Pixel themes)
 	_menu_parallax = StartScreenParallaxScript.new()
 	_menu_parallax.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_menu_layer.add_child(_menu_parallax)
+	ui.dialogs.menu_layer.add_child(_menu_parallax)
 
 	# 2. Seamless Original 1997 Backdrop (ambient stretched dark backing + fitted 4:3 center + soft edge fades)
 	_menu_bg_ambient = TextureRect.new()
@@ -336,28 +309,28 @@ func _build_main_menu_screen() -> void:
 	_menu_bg_ambient.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	_menu_bg_ambient.modulate = Color(0.28, 0.22, 0.16, 1.0)
 	_menu_bg_ambient.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_menu_layer.add_child(_menu_bg_ambient)
+	ui.dialogs.menu_layer.add_child(_menu_bg_ambient)
 
 	_menu_bg = TextureRect.new()
 	_menu_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_menu_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_menu_bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_menu_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_menu_layer.add_child(_menu_bg)
+	ui.dialogs.menu_layer.add_child(_menu_bg)
 
 	_menu_edge_left = _make_edge_fade_rect(true)
 	_menu_edge_left.anchor_left = 0.0
 	_menu_edge_left.anchor_right = 0.24
 	_menu_edge_left.anchor_top = 0.0
 	_menu_edge_left.anchor_bottom = 1.0
-	_menu_layer.add_child(_menu_edge_left)
+	ui.dialogs.menu_layer.add_child(_menu_edge_left)
 
 	_menu_edge_right = _make_edge_fade_rect(false)
 	_menu_edge_right.anchor_left = 0.76
 	_menu_edge_right.anchor_right = 1.0
 	_menu_edge_right.anchor_top = 0.0
 	_menu_edge_right.anchor_bottom = 1.0
-	_menu_layer.add_child(_menu_edge_right)
+	ui.dialogs.menu_layer.add_child(_menu_edge_right)
 
 	# Soft lower gradient scrim so hero title & CTAs pop with crisp readability
 	var scrim := TextureRect.new()
@@ -380,7 +353,7 @@ func _build_main_menu_screen() -> void:
 	sgt.fill_from = Vector2(0.5, 0.0)
 	sgt.fill_to = Vector2(0.5, 1.0)
 	scrim.texture = sgt
-	_menu_layer.add_child(scrim)
+	ui.dialogs.menu_layer.add_child(scrim)
 
 	# 3. Clean Inviting Center Hero Layout (Title + 2 Large Animated CTAs + Compact Save/Load)
 	var hero := VBoxContainer.new()
@@ -396,7 +369,7 @@ func _build_main_menu_screen() -> void:
 	hero.offset_bottom = 175.0
 	hero.alignment = BoxContainer.ALIGNMENT_CENTER
 	hero.add_theme_constant_override("separation", 14)
-	_menu_layer.add_child(hero)
+	ui.dialogs.menu_layer.add_child(hero)
 
 	_menu_hero_title = Label.new()
 	_menu_hero_title.text = "AGE OF EMPIRES"
@@ -489,7 +462,7 @@ func _build_main_menu_screen() -> void:
 
 	# 4. Unobtrusive Top-Right Corner Utility Icons (Theme, History, Intro, Settings, Quit — ~30% larger to match Load/Replay!)
 	var corner := HBoxContainer.new()
-	_menu_corner_top_right = corner
+	ui.dialogs.menu_corner_top_right = corner
 	corner.anchor_left = 1.0
 	corner.anchor_right = 1.0
 	corner.anchor_top = 0.0
@@ -501,16 +474,16 @@ func _build_main_menu_screen() -> void:
 	corner.offset_bottom = 62.0
 	corner.alignment = BoxContainer.ALIGNMENT_END
 	corner.add_theme_constant_override("separation", 10)
-	_menu_layer.add_child(corner)
+	ui.dialogs.menu_layer.add_child(corner)
 
-	_menu_theme_btn = Button.new()
-	_menu_theme_btn.text = ui.layout.compact_theme_btn_label()
-	_menu_theme_btn.tooltip_text = "Grafik-Theme wechseln"
-	_menu_theme_btn.pressed.connect(func() -> void:
+	ui.dialogs.menu_theme_btn = Button.new()
+	ui.dialogs.menu_theme_btn.text = ui.layout.compact_theme_btn_label()
+	ui.dialogs.menu_theme_btn.tooltip_text = "Grafik-Theme wechseln"
+	ui.dialogs.menu_theme_btn.pressed.connect(func() -> void:
 		views.audio_mgr.play_sfx("UiClick")
 		ui.events.theme_toggle_requested.emit()
 	)
-	corner.add_child(_menu_theme_btn)
+	corner.add_child(ui.dialogs.menu_theme_btn)
 
 	var hist_btn := Button.new()
 	hist_btn.text = "Verlauf"
@@ -521,15 +494,15 @@ func _build_main_menu_screen() -> void:
 	)
 	corner.add_child(hist_btn)
 
-	_menu_intro_btn = Button.new()
-	_menu_intro_btn.text = "▶ Intro"
-	_menu_intro_btn.tooltip_text = "Intro-Video abspielen"
-	_menu_intro_btn.visible = _has_intro_video()
-	_menu_intro_btn.pressed.connect(func() -> void:
+	ui.dialogs.menu_intro_btn = Button.new()
+	ui.dialogs.menu_intro_btn.text = "▶ Intro"
+	ui.dialogs.menu_intro_btn.tooltip_text = "Intro-Video abspielen"
+	ui.dialogs.menu_intro_btn.visible = ui.layout.has_intro_video()
+	ui.dialogs.menu_intro_btn.pressed.connect(func() -> void:
 		views.audio_mgr.play_sfx("UiClick")
 		_enter_intro_video(true)
 	)
-	corner.add_child(_menu_intro_btn)
+	corner.add_child(ui.dialogs.menu_intro_btn)
 
 	var opt_btn := Button.new()
 	opt_btn.text = "⚙ Optionen"
@@ -552,7 +525,7 @@ func _build_main_menu_screen() -> void:
 
 	# 5. Subtle Bottom-Left Asset Badge + In-App 1997-Assets Importer CTA
 	var bot_left := HBoxContainer.new()
-	_menu_bot_left = bot_left
+	ui.dialogs.menu_bot_left = bot_left
 	bot_left.anchor_left = 0.0
 	bot_left.anchor_right = 0.65
 	bot_left.anchor_top = 1.0
@@ -562,19 +535,19 @@ func _build_main_menu_screen() -> void:
 	bot_left.offset_top = -54.0
 	bot_left.offset_bottom = -12.0
 	bot_left.add_theme_constant_override("separation", 10)
-	_menu_layer.add_child(bot_left)
+	ui.dialogs.menu_layer.add_child(bot_left)
 
-	_menu_badge_lbl = Label.new()
+	ui.dialogs.menu_badge_lbl = Label.new()
 	var init_src_hint := ""
 	if views.theme_loader.is_original():
 		init_src_hint = " [Extern]" if views.theme_loader.original_assets_is_external else ""
-	_menu_badge_lbl.text = "Paket: %s%s" % [views.theme_loader.theme_display_label().replace("Theme: ", ""), init_src_hint]
-	_menu_badge_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	ui_theme_provider.bind_label(_menu_badge_lbl, UiThemeProviderScript.ROLE_OVERLAY_BADGE)
-	_menu_badge_lbl.add_theme_constant_override("outline_size", 3)
-	_menu_badge_lbl.add_theme_color_override("font_outline_color", Color(0.08, 0.05, 0.02, 0.95))
-	_menu_badge_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.9))
-	bot_left.add_child(_menu_badge_lbl)
+	ui.dialogs.menu_badge_lbl.text = "Paket: %s%s" % [views.theme_loader.theme_display_label().replace("Theme: ", ""), init_src_hint]
+	ui.dialogs.menu_badge_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	ui_theme_provider.bind_label(ui.dialogs.menu_badge_lbl, UiThemeProviderScript.ROLE_OVERLAY_BADGE)
+	ui.dialogs.menu_badge_lbl.add_theme_constant_override("outline_size", 3)
+	ui.dialogs.menu_badge_lbl.add_theme_color_override("font_outline_color", Color(0.08, 0.05, 0.02, 0.95))
+	ui.dialogs.menu_badge_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.9))
+	bot_left.add_child(ui.dialogs.menu_badge_lbl)
 
 	_menu_assets_import_btn = Button.new()
 	_menu_assets_import_btn.text = "1997-Assets importieren"
@@ -585,17 +558,17 @@ func _build_main_menu_screen() -> void:
 	)
 	bot_left.add_child(_menu_assets_import_btn)
 
-	_menu_update_btn = Button.new()
-	_menu_update_btn.text = "⬇ Update verfügbar!"
-	_menu_update_btn.visible = false
-	_menu_update_btn.pressed.connect(func() -> void:
+	ui.dialogs.menu_update_btn = Button.new()
+	ui.dialogs.menu_update_btn.text = "⬇ Update verfügbar!"
+	ui.dialogs.menu_update_btn.visible = false
+	ui.dialogs.menu_update_btn.pressed.connect(func() -> void:
 		views.audio_mgr.play_sfx("UiClick")
 		navigation.close_requested.emit()
 		ui.events.open_settings_requested.emit()
 		if ui.preferences.settings_tabs != null and ui.preferences.settings_tabs.get_tab_count() >= 3:
 			ui.preferences.settings_tabs.current_tab = 2
 	)
-	bot_left.add_child(_menu_update_btn)
+	bot_left.add_child(ui.dialogs.menu_update_btn)
 
 	_refresh_menu_backdrops()
 
@@ -674,10 +647,6 @@ func _refresh_menu_backdrops() -> void:
 		ui.dialogs.summary_bg.texture = views.theme_loader.get_menu_backdrop("summary")
 
 
-# ---------------------------------------------------------------------------
-# Chat, Original 1997 & Modern Cheats + Taunts Modal ([Enter])
-# ---------------------------------------------------------------------------
-
 func _apply_startscreen_zoom(z: float) -> void:
 	var vp = views.renderer.get_viewport_rect().size if views.canvas_layer.get_viewport() != null else Vector2(1280.0, 720.0)
 	var safe_w := maxf(vp.x - 40.0, 480.0)
@@ -703,16 +672,16 @@ func _apply_startscreen_zoom(z: float) -> void:
 		if ub != null:
 			ub.custom_minimum_size = Vector2(btn_w, util_h)
 			ub.add_theme_font_size_override("font_size", util_fs)
-	if _menu_corner_top_right != null:
+	if ui.dialogs.menu_corner_top_right != null:
 		var ch := roundf(48.0 * z)
-		_menu_corner_top_right.offset_top = 14.0
-		_menu_corner_top_right.offset_bottom = 14.0 + ch
-		_menu_corner_top_right.offset_right = -18.0
-		_menu_corner_top_right.offset_left = -(minf(roundf(680.0 * z), safe_w))
-		_menu_corner_top_right.add_theme_constant_override("separation", int(round(10.0 * z)))
+		ui.dialogs.menu_corner_top_right.offset_top = 14.0
+		ui.dialogs.menu_corner_top_right.offset_bottom = 14.0 + ch
+		ui.dialogs.menu_corner_top_right.offset_right = -18.0
+		ui.dialogs.menu_corner_top_right.offset_left = -(minf(roundf(680.0 * z), safe_w))
+		ui.dialogs.menu_corner_top_right.add_theme_constant_override("separation", int(round(10.0 * z)))
 		if _menu_quit_btn != null:
 			_menu_quit_btn.custom_minimum_size = Vector2(roundf(44.0 * z), 0.0)
-	if _menu_bot_left != null:
+	if ui.dialogs.menu_bot_left != null:
 		var bh := roundf(44.0 * z)
-		_menu_bot_left.offset_top = -(12.0 + bh)
-		_menu_bot_left.offset_bottom = -12.0
+		ui.dialogs.menu_bot_left.offset_top = -(12.0 + bh)
+		ui.dialogs.menu_bot_left.offset_bottom = -12.0

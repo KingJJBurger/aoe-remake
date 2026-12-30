@@ -434,7 +434,7 @@ func _ready() -> void:
 			_paused = true
 			hud._sync_pause_ui()
 	else:
-		if menu_screens._has_intro_video():
+		if ui.layout.has_intro_video():
 			menu_screens._enter_intro_video(false)
 		else:
 			menu_screens._enter_loading_screen(AppScreen.MAIN_MENU, 1.15, false, "AGE OF EMPIRES — WIRD GELADEN...")
