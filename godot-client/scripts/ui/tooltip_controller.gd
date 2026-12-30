@@ -1,22 +1,22 @@
 extends RefCounted
 
+const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
-const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
 
+var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
-var peers: UiPeers
 
 
-func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation) -> void:
+	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
-	peers = p_peers
 
 
 var _hover_rtl: RichTextLabel
@@ -43,7 +43,7 @@ func _ensure_hover_rich_label() -> void:
 func _format_hover_bbcode(raw_tip: String) -> String:
 	if raw_tip.is_empty():
 		return ""
-	var light: bool = peers.hud.light_hud_surface
+	var light: bool = ui.hud.light_hud_surface
 	var hdr_col := "#6b2b04" if light else "#f6d776"
 	var sep_col := "#8a6d43" if light else "#6b5a3a"
 	var cost_col := "#8a4200" if light else "#ffcb6b"
@@ -108,7 +108,7 @@ func _populate_hover_rich_text(raw_tip: String, z: float) -> void:
 	_hover_rtl.clear()
 	if raw_tip.is_empty():
 		return
-	var light: bool = peers.hud.light_hud_surface
+	var light: bool = ui.hud.light_hud_surface
 	var hdr_col := "#6b2b04" if light else "#f6d776"
 	var sep_col := "#8a6d43" if light else "#6b5a3a"
 	var cost_col := "#8a4200" if light else "#ffcb6b"
@@ -135,7 +135,7 @@ func _populate_hover_rich_text(raw_tip: String, z: float) -> void:
 				var ikey := sp[0]
 				var slbl := sp[1].replace("[", "[lb]").replace("]", "[rb]")
 				var sval := sp[2].replace("[", "[lb]").replace("]", "[rb]")
-				var tex = peers.action_panel._resolve_hud_icon(ikey) if not ikey.is_empty() else null
+				var tex = ui.production.resolve_hud_icon(ikey) if not ikey.is_empty() else null
 				if tex != null:
 					_hover_rtl.add_image(tex, ico_w, ico_h, Color.WHITE, INLINE_ALIGNMENT_CENTER)
 					_hover_rtl.append_text(" ")
@@ -188,14 +188,14 @@ func _update_hover_tooltip() -> void:
 	_last_hover_ms = now_ms
 	_last_hover_shift = shift_held
 	views.renderer.hovered_entity = {}
-	var z = peers.theme_ui._effective_hud_zoom()
+	var z = ui.layout.effective_hud_zoom()
 	var vp_h = views.renderer.get_viewport_rect().size.y
-	var top_h = views.top_bar_bg.offset_bottom if views.top_bar_bg != null else roundf(44.0 * peers.theme_ui._hud_bar_zoom())
-	var bot_h = -views.bottom_bar.offset_top if views.bottom_bar != null else roundf(188.0 * peers.theme_ui._hud_bar_zoom())
+	var top_h = views.top_bar_bg.offset_bottom if views.top_bar_bg != null else roundf(44.0 * ui.layout.hud_bar_zoom())
+	var bot_h = -views.bottom_bar.offset_top if views.bottom_bar != null else roundf(188.0 * ui.layout.hud_bar_zoom())
 	var tip := ""
 	if over_action_btn:
 		if hovered.has_meta("production"):
-			tip = peers.action_panel._production_tip(hovered.get_meta("production"))
+			tip = ui.production.production_tip(hovered.get_meta("production"))
 			if hovered.get_meta("cancel", false):
 				tip += "\nKlicken zum Abbrechen · volle Erstattung"
 		else:
@@ -280,17 +280,17 @@ static func _format_unit_stat_lines(hp_val: String, atk: int, armor: int, r_armo
 func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String:
 	var tile = views.renderer.iso_to_tile_elevated(world_pos)
 	# Never leak terrain, hills, units, resources, artifacts, or buildings inside unexplored black shroud!
-	if not peers.controls._is_tile_explored(tile):
+	if not ui.selection.is_tile_explored(tile):
 		var visible: Dictionary = views.renderer.find_nearest_static_resource(world_pos, 0.0, tile)
 		return _static_resource_tip(visible, touch_mode) if not visible.is_empty() else ""
 	var local_team = session.local_player_team()
-	var unit_r = peers.controls._touch_unit_hit_radius() if touch_mode else 26.0
-	var res_r = peers.controls._touch_resource_hit_radius() if touch_mode else 32.0
+	var unit_r = ui.selection.touch_unit_hit_radius() if touch_mode else 26.0
+	var res_r = ui.selection.touch_resource_hit_radius() if touch_mode else 32.0
 	for u in session.latest_snapshot.get("units", []):
 		var u_tx := int(floor(float(u["pos_x_milli"]) / 1000.0))
 		var u_ty := int(floor(float(u["pos_y_milli"]) / 1000.0))
 		var enemy = session.player_team(int(u["owner"])) != local_team
-		if enemy and not peers.controls._is_tile_visible(Vector2i(u_tx, u_ty)):
+		if enemy and not ui.selection.is_tile_visible(Vector2i(u_tx, u_ty)):
 			continue
 		var upos = views.renderer.tile_to_iso_elevated(float(u["pos_x_milli"]) / 1000.0, float(u["pos_y_milli"]) / 1000.0)
 		if upos.distance_to(world_pos) <= unit_r:
@@ -328,7 +328,7 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 		var r_tile := Vector2i(int(rt["x"]), int(rt["y"]))
 		var sp := str(r.get("sprite", ""))
 		var r_is_hunt := bool(r.get("is_huntable", false))
-		if (r_is_hunt and not peers.controls._is_tile_visible(r_tile)) or (not r_is_hunt and not peers.controls._is_tile_explored(r_tile)):
+		if (r_is_hunt and not ui.selection.is_tile_visible(r_tile)) or (not r_is_hunt and not ui.selection.is_tile_explored(r_tile)):
 			continue
 		var rx := float(r.get("pos_x_milli", int(rt["x"]) * 1000 + 500)) / 1000.0
 		var ry := float(r.get("pos_y_milli", int(rt["y"]) * 1000 + 500)) / 1000.0
@@ -353,7 +353,7 @@ func _describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String
 	for a in session.latest_snapshot.get("artifacts", []):
 		var ax := float(a.get("pos_x_milli", int(a["tile"]["x"]) * 1000 + 500)) / 1000.0
 		var ay := float(a.get("pos_y_milli", int(a["tile"]["y"]) * 1000 + 500)) / 1000.0
-		if not peers.controls._is_tile_explored(Vector2i(int(floor(ax)), int(floor(ay)))):
+		if not ui.selection.is_tile_explored(Vector2i(int(floor(ax)), int(floor(ay)))):
 			continue
 		var apos = views.renderer.tile_to_iso_elevated(ax, ay)
 		if apos.distance_to(world_pos) <= res_r:
