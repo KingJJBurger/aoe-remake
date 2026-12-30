@@ -4,7 +4,6 @@ const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
-const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
@@ -12,17 +11,15 @@ var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
-var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation) -> void:
 	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
-	peers = p_peers
 
 
 var _cheat_panel: PanelContainer:
@@ -198,7 +195,7 @@ func _submit_cheat_code(raw_code: String) -> void:
 			session.bridge.issue_send_taunt(tid)
 			views.audio_mgr.play_taunt(tid)
 			if _cheat_status_lbl != null:
-				_cheat_status_lbl.text = "Taunt #%d: %s" % [tid, str(peers.chat_ui.TAUNT_TEXTS.get(tid, ""))]
+				_cheat_status_lbl.text = "Taunt #%d: %s" % [tid, str(ui.hud.TAUNT_TEXTS.get(tid, ""))]
 			return
 	var upper := trimmed.to_upper()
 	var is_cheat := KNOWN_CHEATS.has(upper) or upper.begins_with("KILL ")
@@ -209,7 +206,7 @@ func _submit_cheat_code(raw_code: String) -> void:
 			_cheat_status_lbl.text = "Befehl ausgeführt."
 	else:
 		session.bridge.issue_chat_message(trimmed)
-		peers.chat_ui._chat_last_msg_ms = Time.get_ticks_msec()
+		ui.hud.chat_last_msg_ms = Time.get_ticks_msec()
 		if _cheat_status_lbl != null:
 			_cheat_status_lbl.text = "Nachricht gesendet."
 
