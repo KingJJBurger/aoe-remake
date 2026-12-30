@@ -134,7 +134,11 @@ func add_explosion(tile: Vector2i) -> void:
 	})
 
 
+var _resource_masks: Dictionary = {}
+
+
 func invalidate_chunks() -> void:
+	_resource_masks.clear()
 	_terrain_chunks.clear()
 	_fog_chunks.clear()
 	_static_res_by_chunk.clear()
@@ -295,6 +299,25 @@ func _sync_resource_spatial_cache() -> void:
 			_static_res_by_chunk[ckey] = arr_r
 
 
+# The canopy may project over a different tile. Cache one alpha mask per
+# texture, and test the same scaled rectangle as the entity renderer.
+func _resource_pixel_hit(item: Dictionary, point: Vector2) -> bool:
+	var rect: Rect2 = item.rect
+	if not rect.has_point(point):
+		return false
+	var tex: Texture2D = item.tex
+	var mask: BitMap = _resource_masks.get(tex)
+	if mask == null:
+		var image := tex.get_image()
+		if image == null or image.is_empty():
+			return false
+		mask = BitMap.new()
+		mask.create_from_image_alpha(image, 0.5)
+		_resource_masks[tex] = mask
+	var pixel := Vector2i((point - rect.position) / rect.size * Vector2(mask.get_size()))
+	return mask.get_bitv(pixel)
+
+
 ## O(1) spatial lookup for static resources (trees, berries, gold, stone, stumps) around `world_pos`.
 ## Replaces O(N) 5,000+ resource scans per frame -> 3,000x faster on huge classic maps like "Am Scheideweg"!
 func find_nearest_static_resource(world_pos: Vector2, max_radius: float, tile_hint: Vector2i = Vector2i(-1, -1)) -> Dictionary:
@@ -307,24 +330,32 @@ func find_nearest_static_resource(world_pos: Vector2, max_radius: float, tile_hi
 	var cy := clampi(t.y / CHUNK_SIZE, 0, maxi(0, (map_height - 1) / CHUNK_SIZE))
 	var best: Dictionary = {}
 	var best_d := max_radius
+	var front: Dictionary = {}
+	var over_shroud := _fog_at(t.x, t.y) == 0
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
 			var ckey := Vector2i(cx + dx, cy + dy)
 			for sr in _static_res_by_chunk.get(ckey, []):
-				if _fog_at(int(sr["tx"]), int(sr["ty"])) == 0:
+				var visibility := _fog_at(int(sr["tx"]), int(sr["ty"]))
+				if visibility == 0:
+					continue
+				if visibility == 2 and _resource_pixel_hit(sr, world_pos):
+					if front.is_empty() or sr.depth >= front.depth:
+						front = sr
+				if over_shroud:
 					continue
 				var wp: Vector2 = sr["world_p"]
 				var d := wp.distance_to(world_pos)
 				if d < best_d or (int(sr["tx"]) == t.x and int(sr["ty"]) == t.y and best.is_empty()):
 					best_d = d
 					best = sr
-			if best.is_empty():
+			if not over_shroud and best.is_empty():
 				for st in _stumps_by_chunk.get(ckey, []):
 					if _fog_at(int(st["tx"]), int(st["ty"])) == 0:
 						continue
 					if int(st["tx"]) == t.x and int(st["ty"]) == t.y:
 						best = st
-	return best
+	return best if front.is_empty() else front
 
 
 func _draw() -> void:
