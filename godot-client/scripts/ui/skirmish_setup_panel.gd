@@ -1,15 +1,26 @@
 extends RefCounted
 
+const GameSession := preload("res://scripts/ui/game_session.gd")
+const SceneViews := preload("res://scripts/ui/scene_views.gd")
+const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
+const UiPeers := preload("res://scripts/ui/ui_peers.gd")
+
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 signal start_skirmish_requested
 
-var app
+var session: GameSession
+var views: SceneViews
+var navigation: UiNavigation
+var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
-	get: return app.ui_theme_provider
+	get: return views.ui_theme_provider
 
 
-func _init(main: Node2D) -> void:
-	app = main
+func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	session = p_session
+	views = p_views
+	navigation = p_navigation
+	peers = p_peers
 
 
 # Dynamic Setup / Diplomacy / TechTree / Cheat / Settings / Summary Panels
@@ -31,8 +42,8 @@ var _setup_ror_techs_chk: CheckBox
 var _setup_custom_techs_chk: CheckBox
 func _local_config() -> Dictionary:
 	# Keep CD data out of persisted preferences and multiplayer setup messages.
-	var config = app._current_setup.duplicate()
-	var base = app.theme_loader.original_assets_root
+	var config = session.current_setup.duplicate()
+	var base = views.theme_loader.original_assets_root
 	var index := int(config.get("classic_map", 0)) - 1
 	if index >= 0 and index < _classic_maps.size():
 		var entry: Dictionary = _classic_maps[index]
@@ -59,7 +70,7 @@ func _local_config() -> Dictionary:
 func _template_path(entry: Dictionary) -> String:
 	if entry.has("local"):
 		return ScenarioEditor.DIR + str(entry.local).get_file()
-	return app.theme_loader.original_assets_root + "classic/" + str(entry.id).get_file() + ".json"
+	return views.theme_loader.original_assets_root + "classic/" + str(entry.id).get_file() + ".json"
 
 
 func _open_editor() -> void:
@@ -68,7 +79,7 @@ func _open_editor() -> void:
 	var index: int = _setup_opts.classic_map.selected - 1
 	var editor := ScenarioEditor.new()
 	_scenario_editor = editor
-	app.canvas_layer.add_child(editor)
+	views.canvas_layer.add_child(editor)
 	if index >= 0 and index < _classic_maps.size():
 		var info: Dictionary = _classic_maps[index]
 		var template = JSON.parse_string(FileAccess.get_file_as_string(_template_path(info)))
@@ -78,13 +89,13 @@ func _open_editor() -> void:
 			return
 		template.source = info.id
 		template.title = info.title
-		editor.open(template, app.theme_loader.original_assets_root, app.theme_ui._effective_hud_zoom(), app.theme_loader.is_sandstone_hud())
+		editor.open(template, views.theme_loader.original_assets_root, peers.theme_ui._effective_hud_zoom(), views.theme_loader.is_sandstone_hud())
 	else:
 		# Open brand-new blank custom map matching current setup size & player count!
 		var size_map := [72, 96, 120, 144, 200, 200, 200]
 		var sz_idx := clampi((_setup_opts.map_size as OptionButton).selected, 0, size_map.size() - 1)
 		var pcount := clampi((_setup_opts.player_count as OptionButton).selected + 2, 2, 8)
-		editor.open_new(size_map[sz_idx], pcount, app.theme_loader.original_assets_root, app.theme_ui._effective_hud_zoom(), app.theme_loader.is_sandstone_hud())
+		editor.open_new(size_map[sz_idx], pcount, views.theme_loader.original_assets_root, peers.theme_ui._effective_hud_zoom(), views.theme_loader.is_sandstone_hud())
 	editor.saved.connect(func(path: String) -> void:
 		var ai: int = _setup_opts.classic_ai.selected
 		var personality: int = _setup_opts.classic_profile.selected
@@ -129,7 +140,7 @@ func _set_profile_enabled(ai: int) -> void:
 
 
 func _refresh_classic_setup() -> void:
-	var base = app.theme_loader.original_assets_root
+	var base = views.theme_loader.original_assets_root
 	_classic_maps.clear()
 	var map_opt: OptionButton = _setup_opts.classic_map
 	var ai_opt: OptionButton = _setup_opts.classic_ai
@@ -152,11 +163,11 @@ func _refresh_classic_setup() -> void:
 			_classic_maps.append({"id": copy.get("source", ""), "local": filename, "title": name, "side": copy.side, "players": copy.players.size()})
 			map_opt.add_item("Eigene · " + name)
 	map_opt.disabled = _classic_maps.is_empty()
-	map_opt.selected = clampi(int(app._current_setup.get("classic_map", 0)), 0, _classic_maps.size())
+	map_opt.selected = clampi(int(session.current_setup.get("classic_map", 0)), 0, _classic_maps.size())
 	map_opt.tooltip_text = map_opt.text
 	_select_template(map_opt.selected)
 	ai_opt.disabled = base.is_empty() or not FileAccess.file_exists(base + "classic/orders.json")
-	ai_opt.selected = 0 if ai_opt.disabled else int(app._current_setup.get("classic_ai", int(app.theme_loader.is_original())))
+	ai_opt.selected = 0 if ai_opt.disabled else int(session.current_setup.get("classic_ai", int(views.theme_loader.is_original())))
 	ai_opt.tooltip_text = ai_opt.text
 	var profiles: OptionButton = _setup_opts.classic_profile
 	profiles.clear()
@@ -171,13 +182,13 @@ func _refresh_classic_setup() -> void:
 				if parsed.has(key):
 					profiles.add_item(PROFILE_LABELS[key])
 					profiles.set_item_metadata(profiles.item_count - 1, key)
-					if app._current_setup.get("classic_profile", "") == key:
+					if session.current_setup.get("classic_profile", "") == key:
 						profiles.selected = profiles.item_count - 1
 	_set_profile_enabled(ai_opt.selected)
 
 
 func _build_setup_panel() -> void:
-	_setup_panel = app._make_modal_panel(460.0, 305.0)
+	_setup_panel = navigation.make_modal_panel(460.0, 305.0)
 	_setup_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 
 	var margin := MarginContainer.new()
@@ -188,7 +199,7 @@ func _build_setup_panel() -> void:
 	_setup_panel.add_child(margin)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10 if app._is_touch_ui else 8)
+	vbox.add_theme_constant_override("separation", 10 if session.is_touch_ui else 8)
 	margin.add_child(vbox)
 
 	var title := Label.new()
@@ -200,15 +211,15 @@ func _build_setup_panel() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	if app._is_touch_ui:
+	if session.is_touch_ui:
 		scroll.scroll_deadzone = 16
 	vbox.add_child(scroll)
 
 	var grid := GridContainer.new()
-	grid.columns = 2 if app._is_touch_ui else 4
+	grid.columns = 2 if session.is_touch_ui else 4
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 12 if app._is_touch_ui else 10)
-	grid.add_theme_constant_override("v_separation", 10 if app._is_touch_ui else 6)
+	grid.add_theme_constant_override("h_separation", 12 if session.is_touch_ui else 10)
+	grid.add_theme_constant_override("v_separation", 10 if session.is_touch_ui else 6)
 	scroll.add_child(grid)
 
 	var civ_opt := OptionButton.new()
@@ -216,14 +227,14 @@ func _build_setup_panel() -> void:
 	civ_opt.clip_text = true
 	civ_opt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	civ_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if app._is_touch_ui:
+	if session.is_touch_ui:
 		civ_opt.custom_minimum_size = Vector2(0, 46)
 		civ_opt.mouse_filter = Control.MOUSE_FILTER_PASS
 		civ_opt.action_mode = BaseButton.ACTION_MODE_BUTTON_RELEASE
 	var civ_lbl := Label.new()
 	civ_lbl.text = "Zivilisation:"
 	grid.add_child(civ_lbl)
-	app.lobby_ui._populate_civ_option(civ_opt, bool(app._current_setup.get("ror_techs", true)), false)
+	peers.lobby_ui._populate_civ_option(civ_opt, bool(session.current_setup.get("ror_techs", true)), false)
 	civ_opt.tooltip_text = civ_opt.text
 	civ_opt.item_selected.connect(func(_idx: int) -> void: civ_opt.tooltip_text = civ_opt.text)
 	grid.add_child(civ_opt)
@@ -245,11 +256,11 @@ func _build_setup_panel() -> void:
 	_setup_ror_techs_chk = CheckBox.new()
 	_setup_ror_techs_chk.text = "RoR"
 	_setup_ror_techs_chk.tooltip_text = "The Rise of Rome (1998) Erweiterungs-Völker & -Technologien (Römer, Karthager, Palmyrer, Makedonier; Medizin, Logistik, Martyrium, Sichelwagen, Gepanzerter Elefant)"
-	_setup_ror_techs_chk.button_pressed = bool(app._current_setup.get("ror_techs", true))
+	_setup_ror_techs_chk.button_pressed = bool(session.current_setup.get("ror_techs", true))
 	_setup_ror_techs_chk.toggled.connect(func(enabled: bool) -> void:
 		if _setup_opts.has("player_civ"):
 			var co: OptionButton = _setup_opts["player_civ"]
-			app.lobby_ui._populate_civ_option(co, enabled, false)
+			peers.lobby_ui._populate_civ_option(co, enabled, false)
 			co.tooltip_text = co.text
 			_refresh_civ_bonus_label(co.selected)
 	)
@@ -257,20 +268,20 @@ func _build_setup_panel() -> void:
 	_setup_custom_techs_chk = CheckBox.new()
 	_setup_custom_techs_chk.text = "Eigene"
 	_setup_custom_techs_chk.tooltip_text = "Eigene Remake-Erweiterungen (z. B. Jagdhunde im Lagerhaus)"
-	_setup_custom_techs_chk.button_pressed = bool(app._current_setup.get("custom_techs", true))
+	_setup_custom_techs_chk.button_pressed = bool(session.current_setup.get("custom_techs", true))
 	ext_box.add_child(_setup_custom_techs_chk)
 	_add_setup_dropdown(grid, "Start-Zeitalter:", "starting_age", ["Altsteinzeit", "Jungsteinzeit", "Bronzezeit", "Eisenzeit", "Nach-Eisenzeit", "Nomade (Altsteinzeit, kein DZ)"], 0)
 	_add_setup_dropdown(grid, "Start-Rohstoffe:", "starting_resources", ["Standard (200N/200H)", "Mittel (500N/500H)", "Hoch (1000N/1000H)", "Deathmatch (20k!)", "Nomaden (kein DZ, 400H)"], 0)
-	_add_setup_dropdown(grid, "Kartentyp:", "map_type", ["Hochland", "Binnenland", "Küste", "Kontinental", "Mittelmeer", "Inseln (See)", "Flüsse (Furten)", "Hügelland", "Engpass"], int(app._current_setup.get("map_type", 1)))
-	_add_setup_dropdown(grid, "Kartengröße:", "map_size", ["Winzig (72x72)", "Klein (96x96)", "Mittel (120x120)", "Groß (144x144)", "Riesig (200x200)", "Gigantisch (240x240)", "XL Arena (256x256)"], int(app._current_setup.get("map_size", 1)))
+	_add_setup_dropdown(grid, "Kartentyp:", "map_type", ["Hochland", "Binnenland", "Küste", "Kontinental", "Mittelmeer", "Inseln (See)", "Flüsse (Furten)", "Hügelland", "Engpass"], int(session.current_setup.get("map_type", 1)))
+	_add_setup_dropdown(grid, "Kartengröße:", "map_size", ["Winzig (72x72)", "Klein (96x96)", "Mittel (120x120)", "Groß (144x144)", "Riesig (200x200)", "Gigantisch (240x240)", "XL Arena (256x256)"], int(session.current_setup.get("map_size", 1)))
 	_add_setup_dropdown(grid, "Siegbedingung:", "victory", ["Standard (Alle)", "Nur Eroberung", "Punkte (4000)", "Zeitlimit (30 Min)"], 0)
 	_add_setup_dropdown(grid, "Karte aufdecken:", "reveal_map", ["Normal (Nebel)", "Erkundet", "Alles sichtbar"], 0)
 	_add_setup_dropdown(grid, "Geschwindigkeit:", "game_speed", ["Langsam (1.0x)", "Normal (1.5x)", "Schnell (2.0x)"], 1)
 	_add_setup_dropdown(grid, "Bev.-Limit:", "pop_limit", ["25", "50", "75", "100", "150", "200"], 2)
 	_add_setup_dropdown(grid, "Teams:", "teams_mode", ["Jeder gegen Jeden", "2 Teams (Ausgeglichen)", "Du gegen KI-Allianz"], 0)
-	_add_setup_dropdown(grid, "Feste Positionen:", "fixed_positions", ["Zufällig (Standard)", "Fest (Slot-Reihenfolge)"], 1 if bool(app._current_setup.get("fixed_positions", false)) else 0)
+	_add_setup_dropdown(grid, "Feste Positionen:", "fixed_positions", ["Zufällig (Standard)", "Fest (Slot-Reihenfolge)"], 1 if bool(session.current_setup.get("fixed_positions", false)) else 0)
 	_add_setup_dropdown(grid, "Cheats erlauben:", "cheats_enabled", ["Ja (Original & Modern)", "Nein (Fair-Play)"], 0)
-	_add_setup_dropdown(grid, "Weltgenerator:", "map_generator", ["Original AoE (1997)", "Modern (Multi-Noise)"], 0 if app.theme_loader.is_original() else 1)
+	_add_setup_dropdown(grid, "Weltgenerator:", "map_generator", ["Original AoE (1997)", "Modern (Multi-Noise)"], 0 if views.theme_loader.is_original() else 1)
 	_add_setup_dropdown(grid, "Auto-Feld erlauben:", "auto_reseed_allowed", ["Ja (Modern QoL)", "Nein (Original / MP Fair)"], 0)
 
 	_setup_opts.classic_ai.item_selected.connect(_set_profile_enabled)
@@ -298,7 +309,7 @@ func _build_setup_panel() -> void:
 	var start_btn := Button.new()
 	start_btn.text = "Gefecht starten!"
 	start_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if app._is_touch_ui:
+	if session.is_touch_ui:
 		start_btn.custom_minimum_size = Vector2(0, 50)
 	start_btn.pressed.connect(_on_apply_setup_and_start)
 	btn_row.add_child(start_btn)
@@ -307,7 +318,7 @@ func _build_setup_panel() -> void:
 	_editor_button.text = "Karte bearbeiten" if _setup_opts.classic_map.selected > 0 else "Neue Karte (Editor)"
 	_editor_button.tooltip_text = "Karten-Editor öffnen (Vorlage bearbeiten oder neue Karte erstellen)"
 	_editor_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if app._is_touch_ui:
+	if session.is_touch_ui:
 		_editor_button.custom_minimum_size = Vector2(0, 50)
 	_editor_button.pressed.connect(_open_editor)
 	btn_row.add_child(_editor_button)
@@ -315,7 +326,7 @@ func _build_setup_panel() -> void:
 	var close_btn := Button.new()
 	close_btn.text = "Abbrechen"
 	close_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if app._is_touch_ui:
+	if session.is_touch_ui:
 		close_btn.custom_minimum_size = Vector2(0, 50)
 	close_btn.pressed.connect(func() -> void: _setup_panel.visible = false)
 	btn_row.add_child(close_btn)
@@ -335,7 +346,7 @@ func _add_setup_dropdown(grid: GridContainer, label_text: String, key: String, i
 	opt.selected = default_idx
 	opt.tooltip_text = opt.text
 	opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if app._is_touch_ui:
+	if session.is_touch_ui:
 		opt.custom_minimum_size = Vector2(0, 46)
 		opt.mouse_filter = Control.MOUSE_FILTER_PASS
 		opt.action_mode = BaseButton.ACTION_MODE_BUTTON_RELEASE
@@ -349,8 +360,8 @@ func _refresh_civ_bonus_label(idx: int) -> void:
 		var co: OptionButton = _setup_opts["player_civ"]
 		if idx >= 0 and idx < co.item_count:
 			civ_id = co.get_item_id(idx)
-	if civ_id >= 0 and civ_id < app._civ_catalog.size():
-		var c: Dictionary = app._civ_catalog[civ_id]
+	if civ_id >= 0 and civ_id < session.civ_catalog.size():
+		var c: Dictionary = session.civ_catalog[civ_id]
 		_setup_civ_bonus_lbl.text = "Volksbonus (%s): %s" % [str(c["name"]), str(c["bonus"])]
 	else:
 		_setup_civ_bonus_lbl.text = "Volksbonus aktiv!"
@@ -365,7 +376,7 @@ func _read_setup_from_ui() -> void:
 			raw_seed = 1997
 	var p_civ_opt: OptionButton = _setup_opts["player_civ"]
 	var p_civ_id := p_civ_opt.get_selected_id() if p_civ_opt.selected >= 0 else 0
-	app._current_setup = {
+	session.current_setup = {
 		"player_civ": p_civ_id,
 		"player_color": (_setup_opts["player_color"] as OptionButton).selected,
 		"ai_difficulty": (_setup_opts["ai_difficulty"] as OptionButton).selected,
@@ -406,6 +417,6 @@ func _on_apply_setup_and_start() -> void:
 
 func _on_new_skirmish_pressed() -> void:
 	var opening := not _setup_panel.visible
-	app._close_all_modals()
+	navigation.close_requested.emit()
 	_setup_panel.visible = opening
-	app._sync_modal_backdrop()
+	navigation.backdrop_requested.emit()
