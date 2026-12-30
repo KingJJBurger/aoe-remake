@@ -1,16 +1,27 @@
 extends RefCounted
 
+const GameSession := preload("res://scripts/ui/game_session.gd")
+const SceneViews := preload("res://scripts/ui/scene_views.gd")
+const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
+const UiPeers := preload("res://scripts/ui/ui_peers.gd")
+
 const StartScreenParallaxScript := preload("res://scripts/startscreen_parallax.gd")
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
-var app
+var session: GameSession
+var views: SceneViews
+var navigation: UiNavigation
+var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
-	get: return app.ui_theme_provider
+	get: return views.ui_theme_provider
 
 
-func _init(main: Node2D) -> void:
-	app = main
+func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	session = p_session
+	views = p_views
+	navigation = p_navigation
+	peers = p_peers
 
 
 var _intro_return_to_menu: bool = false
@@ -61,16 +72,16 @@ const LOADING_TIPS := [
 ]
 
 func _has_intro_video() -> bool:
-	return not app.theme_loader.get_intro_video_path().is_empty()
+	return not views.theme_loader.get_intro_video_path().is_empty()
 
 
 func _enter_intro_video(return_to_menu: bool) -> void:
 	_intro_return_to_menu = return_to_menu
-	app._close_all_modals()
-	app._set_app_screen(app.AppScreen.INTRO_VIDEO)
-	app.audio_mgr.pause_music_temporarily(true)
+	navigation.close_requested.emit()
+	navigation.screen_requested.emit(GameSession.AppScreen.INTRO_VIDEO)
+	views.audio_mgr.pause_music_temporarily(true)
 	if _intro_video != null:
-		var video_path = app.theme_loader.get_intro_video_path()
+		var video_path = views.theme_loader.get_intro_video_path()
 		var stream: VideoStream = null
 		if video_path.begins_with("res://") and ResourceLoader.exists(video_path):
 			var loaded = ResourceLoader.load(video_path)
@@ -86,71 +97,71 @@ func _enter_intro_video(return_to_menu: bool) -> void:
 
 
 func _finish_intro_video() -> void:
-	if app._app_screen != app.AppScreen.INTRO_VIDEO:
+	if session.app_screen != GameSession.AppScreen.INTRO_VIDEO:
 		return
-	if app.bridge != null and app.bridge.has_method("cancel_zip_extract"):
-		app.bridge.cancel_zip_extract()
+	if session.bridge != null and session.bridge.has_method("cancel_zip_extract"):
+		session.bridge.cancel_zip_extract()
 	DisplayServer.screen_set_keep_on(false)
-	if app.assets_importer._assets_import_thread != null and app.assets_importer._assets_import_thread.is_started():
-		app.assets_importer._assets_import_cancel = true
-		app.assets_importer._assets_import_thread.wait_to_finish()
-		app.assets_importer._assets_import_thread = null
-	if app.assets_importer._assets_stage_src != null:
-		app.assets_importer._assets_stage_src.close()
-		app.assets_importer._assets_stage_src = null
-	if app.assets_importer._assets_stage_dst != null:
-		app.assets_importer._assets_stage_dst.close()
-		app.assets_importer._assets_stage_dst = null
+	if peers.assets_importer._assets_import_thread != null and peers.assets_importer._assets_import_thread.is_started():
+		peers.assets_importer._assets_import_cancel = true
+		peers.assets_importer._assets_import_thread.wait_to_finish()
+		peers.assets_importer._assets_import_thread = null
+	if peers.assets_importer._assets_stage_src != null:
+		peers.assets_importer._assets_stage_src.close()
+		peers.assets_importer._assets_stage_src = null
+	if peers.assets_importer._assets_stage_dst != null:
+		peers.assets_importer._assets_stage_dst.close()
+		peers.assets_importer._assets_stage_dst = null
 	if _intro_video != null and _intro_video.is_playing():
 		_intro_video.stop()
-	app.audio_mgr.pause_music_temporarily(false)
+	views.audio_mgr.pause_music_temporarily(false)
 	if _intro_return_to_menu:
-		app._set_app_screen(app.AppScreen.MAIN_MENU)
+		navigation.screen_requested.emit(GameSession.AppScreen.MAIN_MENU)
 	else:
-		_enter_loading_screen(app.AppScreen.MAIN_MENU, 1.15, false, "AGE OF EMPIRES — WIRD GELADEN...")
+		_enter_loading_screen(GameSession.AppScreen.MAIN_MENU, 1.15, false, "AGE OF EMPIRES — WIRD GELADEN...")
 
 
 func _enter_loading_screen(target_screen: int, duration_secs: float, start_match: bool, title_txt: String) -> void:
-	app._loading_target_screen = target_screen
-	_loading_duration = maxf(duration_secs, 0.01) if app._cli_show_loading else 0.0
+	session.loading_target_screen = target_screen
+	_loading_duration = maxf(duration_secs, 0.01) if session.cli_show_loading else 0.0
 	_loading_elapsed = 0.0
 	_loading_start_match_after = start_match
-	app._close_all_modals()
+	navigation.close_requested.emit()
 	_refresh_menu_backdrops()
 	if _loading_title_lbl != null:
 		_loading_title_lbl.text = title_txt
 	if _loading_bar != null:
-		_loading_bar.value = 100.0 if not app._cli_show_loading else 0.0
+		_loading_bar.value = 100.0 if not session.cli_show_loading else 0.0
 	if _loading_tip_lbl != null and not LOADING_TIPS.is_empty():
 		var pool: Array[String] = []
 		for tip in LOADING_TIPS:
-			if app._is_touch_ui and (tip.contains("[Shift]") or tip.contains("Chat")):
+			if session.is_touch_ui and (tip.contains("[Shift]") or tip.contains("Chat")):
 				continue
 			pool.append(tip)
 		if pool.is_empty():
 			pool.append("Tipp: Nutze 2 Finger zum Zoomen und tippe doppelt auf eine Einheit, um alle gleichen Typs auszuwählen!")
 		_loading_tip_lbl.text = pool[randi() % pool.size()]
-	app._set_app_screen(app.AppScreen.LOADING)
-	if not app._cli_show_loading:
+	navigation.screen_requested.emit(GameSession.AppScreen.LOADING)
+	if not session.cli_show_loading:
 		# No artificial waiting delay: proceed directly on the next deferred step!
 		call_deferred("_complete_loading_screen")
 
 
 func _complete_loading_screen() -> void:
-	if app._app_screen != app.AppScreen.LOADING:
+	if session.app_screen != GameSession.AppScreen.LOADING:
 		return
 	if _loading_start_match_after:
 		_loading_start_match_after = false
-		app._start_skirmish_from_setup()
+		navigation.skirmish_requested.emit()
 	else:
-		app._set_app_screen(app._loading_target_screen)
+		navigation.screen_requested.emit(session.loading_target_screen)
 
 
 func _build_intro_video_screen() -> void:
 	_intro_layer = Control.new()
 	_intro_layer.visible = false
 	_intro_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	app.canvas_layer.add_child(_intro_layer)
+	views.canvas_layer.add_child(_intro_layer)
 
 	var black_bg := ColorRect.new()
 	black_bg.color = Color(0.0, 0.0, 0.0, 1.0)
@@ -169,7 +180,7 @@ func _build_loading_screen() -> void:
 	_loading_layer = Control.new()
 	_loading_layer.visible = false
 	_loading_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	app.canvas_layer.add_child(_loading_layer)
+	views.canvas_layer.add_child(_loading_layer)
 
 	var fallback_bg := ColorRect.new()
 	fallback_bg.color = Color(0.08, 0.06, 0.04, 1.0)
@@ -197,7 +208,7 @@ func _build_loading_screen() -> void:
 	card.offset_top = -188.0
 	card.offset_bottom = -28.0
 	card.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	card.add_theme_stylebox_override("panel", app.hud._make_card_style(Color(0.09, 0.07, 0.05, 0.90), Color(0.84, 0.68, 0.34, 1.0), 2, 10))
+	card.add_theme_stylebox_override("panel", peers.hud._make_card_style(Color(0.09, 0.07, 0.05, 0.90), Color(0.84, 0.68, 0.34, 1.0), 2, 10))
 	_loading_layer.add_child(card)
 
 	var m := MarginContainer.new()
@@ -226,8 +237,8 @@ func _build_loading_screen() -> void:
 	_loading_bar.max_value = 100.0
 	_loading_bar.value = 35.0
 	_loading_bar.custom_minimum_size = Vector2(0, 22)
-	var bar_bg = app.hud._make_card_style(Color(0.16, 0.13, 0.09, 1.0), Color(0.65, 0.52, 0.26, 1.0), 1, 4)
-	var bar_fill = app.hud._make_card_style(Color(0.84, 0.64, 0.22, 1.0), Color(1.0, 0.88, 0.48, 1.0), 1, 4)
+	var bar_bg = peers.hud._make_card_style(Color(0.16, 0.13, 0.09, 1.0), Color(0.65, 0.52, 0.26, 1.0), 1, 4)
+	var bar_fill = peers.hud._make_card_style(Color(0.84, 0.64, 0.22, 1.0), Color(1.0, 0.88, 0.48, 1.0), 1, 4)
 	_loading_bar.add_theme_stylebox_override("background", bar_bg)
 	_loading_bar.add_theme_stylebox_override("fill", bar_fill)
 	vbox.add_child(_loading_bar)
@@ -240,7 +251,7 @@ func _build_loading_screen() -> void:
 	vbox.add_child(_loading_tip_lbl)
 
 	var skip_lbl := Label.new()
-	skip_lbl.text = "Tippen zum sofortigen Überspringen" if app._is_touch_ui else "Beliebige Taste / Klick zum sofortigen Überspringen"
+	skip_lbl.text = "Tippen zum sofortigen Überspringen" if session.is_touch_ui else "Beliebige Taste / Klick zum sofortigen Überspringen"
 	skip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ui_theme_provider.bind_label(skip_lbl, UiThemeProviderScript.ROLE_OVERLAY_MUTED)
 	_loading_skip_lbl = skip_lbl
@@ -273,12 +284,12 @@ func _attach_cta_hover_anim(btn: Button) -> void:
 	btn.pivot_offset = btn.custom_minimum_size * 0.5
 	btn.resized.connect(func() -> void: btn.pivot_offset = btn.size * 0.5)
 	btn.mouse_entered.connect(func() -> void:
-		var tw = app.create_tween()
+		var tw = views.canvas_layer.create_tween()
 		tw.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		tw.tween_property(btn, "scale", Vector2(1.04, 1.04), 0.14)
 	)
 	btn.mouse_exited.connect(func() -> void:
-		var tw = app.create_tween()
+		var tw = views.canvas_layer.create_tween()
 		tw.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		tw.tween_property(btn, "scale", Vector2(1.0, 1.0), 0.14)
 	)
@@ -289,7 +300,7 @@ func _build_main_menu_screen() -> void:
 	_menu_layer.visible = false
 	_menu_layer.clip_contents = true
 	_menu_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	app.canvas_layer.add_child(_menu_layer)
+	views.canvas_layer.add_child(_menu_layer)
 
 	var fallback_bg := ColorRect.new()
 	fallback_bg.color = Color(0.05, 0.035, 0.02, 1.0)
@@ -373,7 +384,7 @@ func _build_main_menu_screen() -> void:
 	_menu_hero_title = Label.new()
 	_menu_hero_title.text = "AGE OF EMPIRES"
 	_menu_hero_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_menu_hero_title.add_theme_font_size_override("font_size", 54 if not app._is_touch_ui else 46)
+	_menu_hero_title.add_theme_font_size_override("font_size", 54 if not session.is_touch_ui else 46)
 	ui_theme_provider.bind_label(_menu_hero_title, UiThemeProviderScript.ROLE_OVERLAY_HEADING)
 	_menu_hero_title.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.92))
 	_menu_hero_title.add_theme_constant_override("shadow_offset_x", 3)
@@ -406,13 +417,13 @@ func _build_main_menu_screen() -> void:
 	_menu_sp_btn = Button.new()
 	_menu_sp_btn.text = "⚔  EINZELSPIELER"
 	_menu_sp_btn.set_meta("_keep_custom_style", true)
-	_menu_sp_btn.custom_minimum_size = Vector2(340, 76 if app._is_touch_ui else 74)
+	_menu_sp_btn.custom_minimum_size = Vector2(340, 76 if session.is_touch_ui else 74)
 	_menu_sp_btn.add_theme_font_size_override("font_size", 28)
 	_menu_sp_btn.pressed.connect(func() -> void:
-		app.audio_mgr.play_sfx("UiClick")
-		app._close_all_modals()
-		app.setup_dialog._setup_panel.visible = true
-		app._sync_modal_backdrop()
+		views.audio_mgr.play_sfx("UiClick")
+		navigation.close_requested.emit()
+		peers.setup_dialog._setup_panel.visible = true
+		navigation.backdrop_requested.emit()
 	)
 	_attach_cta_hover_anim(_menu_sp_btn)
 	cta_row.add_child(_menu_sp_btn)
@@ -420,16 +431,16 @@ func _build_main_menu_screen() -> void:
 	_menu_mp_btn = Button.new()
 	_menu_mp_btn.text = "★  MEHRSPIELER"
 	_menu_mp_btn.set_meta("_keep_custom_style", true)
-	_menu_mp_btn.custom_minimum_size = Vector2(340, 76 if app._is_touch_ui else 74)
+	_menu_mp_btn.custom_minimum_size = Vector2(340, 76 if session.is_touch_ui else 74)
 	_menu_mp_btn.add_theme_font_size_override("font_size", 28)
 	_menu_mp_btn.pressed.connect(func() -> void:
-		app.audio_mgr.play_sfx("UiClick")
-		app._close_all_modals()
-		app.mp_panel.visible = true
-		app.lobby_ui._refresh_mp_view_visibility()
-		if app.lobby_ui._mp_connected and app.lobby_ui._mp_local_user_id >= 0 and not app.lobby_ui._mp_in_lobby:
-			app.bridge.request_lobbies()
-		app._sync_modal_backdrop()
+		views.audio_mgr.play_sfx("UiClick")
+		navigation.close_requested.emit()
+		views.mp_panel.visible = true
+		peers.lobby_ui._refresh_mp_view_visibility()
+		if peers.lobby_ui._mp_connected and peers.lobby_ui._mp_local_user_id >= 0 and not peers.lobby_ui._mp_in_lobby:
+			session.bridge.request_lobbies()
+		navigation.backdrop_requested.emit()
 	)
 	_attach_cta_hover_anim(_menu_mp_btn)
 	cta_row.add_child(_menu_mp_btn)
@@ -442,20 +453,20 @@ func _build_main_menu_screen() -> void:
 	_menu_load_btn = Button.new()
 	_menu_load_btn.text = "Spielstand laden"
 	_menu_load_btn.set_meta("_keep_custom_style", true)
-	_menu_load_btn.custom_minimum_size = Vector2(340, 50 if app._is_touch_ui else 48)
+	_menu_load_btn.custom_minimum_size = Vector2(340, 50 if session.is_touch_ui else 48)
 	_menu_load_btn.pressed.connect(func() -> void:
-		app.audio_mgr.play_sfx("UiClick")
-		app.saves._open_save_load_panel(false)
+		views.audio_mgr.play_sfx("UiClick")
+		peers.saves._open_save_load_panel(false)
 	)
 	util_row.add_child(_menu_load_btn)
 
 	_menu_replay_btn = Button.new()
 	_menu_replay_btn.text = "▶ Letztes Replay"
 	_menu_replay_btn.set_meta("_keep_custom_style", true)
-	_menu_replay_btn.custom_minimum_size = Vector2(340, 50 if app._is_touch_ui else 48)
+	_menu_replay_btn.custom_minimum_size = Vector2(340, 50 if session.is_touch_ui else 48)
 	_menu_replay_btn.pressed.connect(func() -> void:
-		app.audio_mgr.play_sfx("UiClick")
-		app.results._start_latest_replay()
+		views.audio_mgr.play_sfx("UiClick")
+		peers.results._start_latest_replay()
 	)
 	util_row.add_child(_menu_replay_btn)
 
@@ -476,11 +487,11 @@ func _build_main_menu_screen() -> void:
 	_menu_layer.add_child(corner)
 
 	_menu_theme_btn = Button.new()
-	_menu_theme_btn.text = app.hud._compact_theme_btn_label()
+	_menu_theme_btn.text = peers.hud._compact_theme_btn_label()
 	_menu_theme_btn.tooltip_text = "Grafik-Theme wechseln"
 	_menu_theme_btn.pressed.connect(func() -> void:
-		app.audio_mgr.play_sfx("UiClick")
-		app.hud._on_theme_pressed()
+		views.audio_mgr.play_sfx("UiClick")
+		peers.hud._on_theme_pressed()
 	)
 	corner.add_child(_menu_theme_btn)
 
@@ -488,8 +499,8 @@ func _build_main_menu_screen() -> void:
 	hist_btn.text = "Verlauf"
 	hist_btn.tooltip_text = "Statistiken & Spielverlauf"
 	hist_btn.pressed.connect(func() -> void:
-		app.audio_mgr.play_sfx("UiClick")
-		app.history._open_history_panel()
+		views.audio_mgr.play_sfx("UiClick")
+		peers.history._open_history_panel()
 	)
 	corner.add_child(hist_btn)
 
@@ -498,7 +509,7 @@ func _build_main_menu_screen() -> void:
 	_menu_intro_btn.tooltip_text = "Intro-Video abspielen"
 	_menu_intro_btn.visible = _has_intro_video()
 	_menu_intro_btn.pressed.connect(func() -> void:
-		app.audio_mgr.play_sfx("UiClick")
+		views.audio_mgr.play_sfx("UiClick")
 		_enter_intro_video(true)
 	)
 	corner.add_child(_menu_intro_btn)
@@ -507,18 +518,18 @@ func _build_main_menu_screen() -> void:
 	opt_btn.text = "⚙ Optionen"
 	opt_btn.tooltip_text = "Audio, Theme, 1997-Assets & QoL"
 	opt_btn.pressed.connect(func() -> void:
-		app.audio_mgr.play_sfx("UiClick")
-		app._close_all_modals()
-		app.settings._on_settings_pressed()
+		views.audio_mgr.play_sfx("UiClick")
+		navigation.close_requested.emit()
+		peers.settings._on_settings_pressed()
 	)
 	corner.add_child(opt_btn)
 
-	if not app._is_touch_ui:
+	if not session.is_touch_ui:
 		var quit_btn := Button.new()
 		quit_btn.text = "✕"
 		quit_btn.tooltip_text = "Spiel beenden"
 		quit_btn.custom_minimum_size = Vector2(46, 0)
-		quit_btn.pressed.connect(func() -> void: app.get_tree().quit())
+		quit_btn.pressed.connect(func() -> void: views.canvas_layer.get_tree().quit())
 		_menu_quit_btn = quit_btn
 		corner.add_child(quit_btn)
 
@@ -538,9 +549,9 @@ func _build_main_menu_screen() -> void:
 
 	_menu_badge_lbl = Label.new()
 	var init_src_hint := ""
-	if app.theme_loader.is_original():
-		init_src_hint = " [Extern]" if app.theme_loader.original_assets_is_external else ""
-	_menu_badge_lbl.text = "Paket: %s%s" % [app.theme_loader.theme_display_label().replace("Theme: ", ""), init_src_hint]
+	if views.theme_loader.is_original():
+		init_src_hint = " [Extern]" if views.theme_loader.original_assets_is_external else ""
+	_menu_badge_lbl.text = "Paket: %s%s" % [views.theme_loader.theme_display_label().replace("Theme: ", ""), init_src_hint]
 	_menu_badge_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	ui_theme_provider.bind_label(_menu_badge_lbl, UiThemeProviderScript.ROLE_OVERLAY_BADGE)
 	_menu_badge_lbl.add_theme_constant_override("outline_size", 3)
@@ -550,10 +561,10 @@ func _build_main_menu_screen() -> void:
 
 	_menu_assets_import_btn = Button.new()
 	_menu_assets_import_btn.text = "1997-Assets importieren"
-	_menu_assets_import_btn.visible = not app.theme_loader.has_original_assets
+	_menu_assets_import_btn.visible = not views.theme_loader.has_original_assets
 	_menu_assets_import_btn.pressed.connect(func() -> void:
-		app.audio_mgr.play_sfx("UiClick")
-		app.assets_importer._open_assets_import_panel()
+		views.audio_mgr.play_sfx("UiClick")
+		peers.assets_importer._open_assets_import_panel()
 	)
 	bot_left.add_child(_menu_assets_import_btn)
 
@@ -561,11 +572,11 @@ func _build_main_menu_screen() -> void:
 	_menu_update_btn.text = "⬇ Update verfügbar!"
 	_menu_update_btn.visible = false
 	_menu_update_btn.pressed.connect(func() -> void:
-		app.audio_mgr.play_sfx("UiClick")
-		app._close_all_modals()
-		app.settings._on_settings_pressed()
-		if app.settings._settings_tabs != null and app.settings._settings_tabs.get_tab_count() >= 3:
-			app.settings._settings_tabs.current_tab = 2
+		views.audio_mgr.play_sfx("UiClick")
+		navigation.close_requested.emit()
+		peers.settings._on_settings_pressed()
+		if peers.settings._settings_tabs != null and peers.settings._settings_tabs.get_tab_count() >= 3:
+			peers.settings._settings_tabs.current_tab = 2
 	)
 	bot_left.add_child(_menu_update_btn)
 
@@ -574,9 +585,9 @@ func _build_main_menu_screen() -> void:
 
 func _refresh_menu_backdrops() -> void:
 	if _loading_bg != null:
-		_loading_bg.texture = app.theme_loader.get_menu_backdrop("loading")
-	if app.results._summary_bg != null:
-		app.results._summary_bg.texture = app.theme_loader.get_menu_backdrop("summary")
+		_loading_bg.texture = views.theme_loader.get_menu_backdrop("loading")
+	if peers.results._summary_bg != null:
+		peers.results._summary_bg.texture = views.theme_loader.get_menu_backdrop("summary")
 	# Always use the modern Parallax Startscreen (1997 flat startscreen removed per user preference!)
 	if _menu_parallax != null:
 		_menu_parallax.visible = true
@@ -598,7 +609,7 @@ func _refresh_menu_backdrops() -> void:
 		_menu_hero_box.offset_top = -175.0
 		_menu_hero_box.offset_bottom = 175.0
 	if _menu_assets_import_btn != null:
-		_menu_assets_import_btn.visible = not app.theme_loader.has_original_assets
+		_menu_assets_import_btn.visible = not views.theme_loader.has_original_assets
 	if _menu_sp_btn != null and _menu_mp_btn != null:
 		for b in [_menu_sp_btn, _menu_mp_btn, _menu_load_btn, _menu_replay_btn]:
 			if b != null:
@@ -641,9 +652,9 @@ func _refresh_menu_backdrops() -> void:
 				ub.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.88))
 				ub.add_theme_color_override("font_pressed_color", Color(1.0, 0.94, 0.78))
 	if _loading_bg != null:
-		_loading_bg.texture = app.theme_loader.get_menu_backdrop("loading")
-	if app.results._summary_bg != null:
-		app.results._summary_bg.texture = app.theme_loader.get_menu_backdrop("summary")
+		_loading_bg.texture = views.theme_loader.get_menu_backdrop("loading")
+	if peers.results._summary_bg != null:
+		peers.results._summary_bg.texture = views.theme_loader.get_menu_backdrop("summary")
 
 
 # ---------------------------------------------------------------------------
@@ -651,11 +662,11 @@ func _refresh_menu_backdrops() -> void:
 # ---------------------------------------------------------------------------
 
 func _apply_startscreen_zoom(z: float) -> void:
-	var vp = app.get_viewport_rect().size if app.get_viewport() != null else Vector2(1280.0, 720.0)
+	var vp = views.renderer.get_viewport_rect().size if views.canvas_layer.get_viewport() != null else Vector2(1280.0, 720.0)
 	var safe_w := maxf(vp.x - 40.0, 480.0)
 	var btn_w := clampf(roundf(340.0 * z), 210.0, (safe_w - 30.0) * 0.48)
-	var cta_h := roundf((76.0 if app._is_touch_ui else 74.0) * z)
-	var util_h := roundf((50.0 if app._is_touch_ui else 48.0) * z)
+	var cta_h := roundf((76.0 if session.is_touch_ui else 74.0) * z)
+	var util_h := roundf((50.0 if session.is_touch_ui else 48.0) * z)
 	var cta_fs := int(round(28.0 * minf(z, btn_w / 280.0)))
 	var util_fs := int(round(16.0 * z))
 
@@ -664,7 +675,7 @@ func _apply_startscreen_zoom(z: float) -> void:
 		_menu_hero_box.offset_left = -hero_hw
 		_menu_hero_box.offset_right = hero_hw
 	if _menu_hero_title != null:
-		_menu_hero_title.add_theme_font_size_override("font_size", int(round((44.0 if app._is_touch_ui else 54.0) * minf(z, safe_w / 900.0))))
+		_menu_hero_title.add_theme_font_size_override("font_size", int(round((44.0 if session.is_touch_ui else 54.0) * minf(z, safe_w / 900.0))))
 	if _menu_hero_sub != null:
 		_menu_hero_sub.add_theme_font_size_override("font_size", int(round(18.0 * z)))
 	for cta in [_menu_sp_btn, _menu_mp_btn]:
