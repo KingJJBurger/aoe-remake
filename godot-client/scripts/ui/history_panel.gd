@@ -1,15 +1,26 @@
 extends RefCounted
 
+const GameSession := preload("res://scripts/ui/game_session.gd")
+const SceneViews := preload("res://scripts/ui/scene_views.gd")
+const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
+const UiPeers := preload("res://scripts/ui/ui_peers.gd")
+
 const StatsChartScript := preload("res://scripts/stats_chart.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
-var app
+var session: GameSession
+var views: SceneViews
+var navigation: UiNavigation
+var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
-	get: return app.ui_theme_provider
+	get: return views.ui_theme_provider
 
 
-func _init(main: Node2D) -> void:
-	app = main
+func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	session = p_session
+	views = p_views
+	navigation = p_navigation
+	peers = p_peers
 
 
 var _history_panel: PanelContainer
@@ -19,7 +30,7 @@ var _history_chart: Control
 var _history_entries: Array = []
 var _history_offline_lbl: Label
 func _build_history_panel() -> void:
-	_history_panel = app._make_modal_panel(460.0, 290.0)
+	_history_panel = navigation.make_modal_panel(460.0, 290.0)
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 16)
 	m.add_theme_constant_override("margin_right", 16)
@@ -35,7 +46,7 @@ func _build_history_panel() -> void:
 	t.text = "Statistiken & Spielverlauf"
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t.set_meta("_modal_title", true)
-	t.add_theme_font_size_override("font_size", int(round(21.0 * app._hud_zoom)))
+	t.add_theme_font_size_override("font_size", int(round(21.0 * session.hud_zoom)))
 	ui_theme_provider.bind_label(t, UiThemeProviderScript.ROLE_TEXT_HEADING)
 	v.add_child(t)
 
@@ -82,7 +93,7 @@ func _build_history_panel() -> void:
 	close_b.text = "Schließen"
 	close_b.pressed.connect(func() -> void:
 		_history_panel.visible = false
-		app._sync_modal_backdrop()
+		navigation.backdrop_requested.emit()
 	)
 	v.add_child(close_b)
 
@@ -90,20 +101,20 @@ func _build_history_panel() -> void:
 func _open_history_panel() -> void:
 	if _history_panel == null:
 		return
-	app._close_all_modals()
-	var pt := int(app.profile_store._offline_profile.get("playtime_secs", 0))
+	navigation.close_requested.emit()
+	var pt := int(peers.profile_store._offline_profile.get("playtime_secs", 0))
 	_history_offline_lbl.text = "Offline-Profil: %d Spiele (%d Siege) | Spielzeit: %d min" % [
-		int(app.profile_store._offline_profile.get("matches_played", 0)),
-		int(app.profile_store._offline_profile.get("wins", 0)),
+		int(peers.profile_store._offline_profile.get("matches_played", 0)),
+		int(peers.profile_store._offline_profile.get("wins", 0)),
 		pt / 60,
 	]
-	if app.lobby_ui._mp_connected and app.lobby_ui._mp_local_user_id >= 0:
-		app.bridge.request_match_history(25)
+	if peers.lobby_ui._mp_connected and peers.lobby_ui._mp_local_user_id >= 0:
+		session.bridge.request_match_history(25)
 		_history_detail_rtl.text = "Lade Spielverlauf vom Server..."
 	else:
 		_history_detail_rtl.text = "Melde dich im Multiplayer an, um den Server-Spielverlauf abzurufen."
 	_history_panel.visible = true
-	app._sync_modal_backdrop()
+	navigation.backdrop_requested.emit()
 
 
 func _populate_history_panel(entries: Array) -> void:
