@@ -60,7 +60,7 @@ var mobile_hud := MobileHudControllerScript.new(ui, session, views, navigation, 
 var controls := InputControllerScript.new(ui, session, views, navigation, peers)
 var action_panel := ActionPanelScript.new(ui, session, views, peers)
 var tooltips := TooltipControllerScript.new(session, views, navigation, peers)
-var theme_ui := ThemeControllerScript.new(session, views, navigation, peers)
+var theme_ui := ThemeControllerScript.new(ui, session, views, navigation, peers)
 var profile_store := OfflineProfileScript.new(session)
 var chat_ui := ChatControllerScript.new(session, views, navigation, peers)
 
