@@ -66,37 +66,26 @@ var chat_ui := ChatControllerScript.new(session, views, navigation, peers)
 @onready var audio_mgr: AudioManager = $AudioManager
 @onready var canvas_layer: CanvasLayer = $CanvasLayer
 
-@onready var top_bar_bg: ColorRect = $CanvasLayer/TopBarBg
-@onready var top_bar: HBoxContainer = $CanvasLayer/TopBar
-@onready var hud_label: Label = $CanvasLayer/TopBar/HudLabel
-@onready var idle_btn: Button = $CanvasLayer/TopBar/IdleBtn
-@onready var speed_btn: Button = $CanvasLayer/TopBar/SpeedBtn
-@onready var pause_btn: Button = $CanvasLayer/TopBar/PauseBtn
-@onready var tech_btn: Button = $CanvasLayer/TopBar/TechBtn
-@onready var diplo_btn: Button = $CanvasLayer/TopBar/DiploBtn
-@onready var theme_btn: Button = $CanvasLayer/TopBar/ThemeBtn
-@onready var music_btn: Button = $CanvasLayer/TopBar/MusicBtn
-@onready var new_game_btn: Button = $CanvasLayer/TopBar/NewGameBtn
-@onready var mp_toggle_btn: Button = $CanvasLayer/TopBar/MpToggleBtn
-@onready var objective_label: Label = $CanvasLayer/ObjectiveLabel
-@onready var hover_panel: PanelContainer = $CanvasLayer/HoverTooltip
-@onready var hover_label: Label = $CanvasLayer/HoverTooltip/HoverLabel
+var idle_btn: Button:
+	get: return views.idle_btn
+var speed_btn: Button:
+	get: return views.speed_btn
+var pause_btn: Button:
+	get: return views.pause_btn
+var hover_panel: PanelContainer:
+	get: return views.hover_panel
+var hover_label: Label:
+	get: return views.hover_label
 
-@onready var bottom_bar: PanelContainer = $CanvasLayer/BottomBar
-@onready var left_info: VBoxContainer = $CanvasLayer/BottomBar/HBox/LeftInfo
-@onready var selection_label: Label = $CanvasLayer/BottomBar/HBox/LeftInfo/SelectionLabel
-@onready var hint_label: Label = $CanvasLayer/BottomBar/HBox/LeftInfo/HintLabel
-@onready var action_scroll: ScrollContainer = $CanvasLayer/BottomBar/HBox/ActionScroll
-@onready var action_grid: GridContainer = $CanvasLayer/BottomBar/HBox/ActionScroll/ActionGrid
-@onready var minimap: Minimap = $CanvasLayer/BottomBar/HBox/Minimap
+var bottom_bar: PanelContainer:
+	get: return views.bottom_bar
+var selection_label: Label:
+	get: return views.selection_label
+var hint_label: Label:
+	get: return views.hint_label
+var action_grid: GridContainer:
+	get: return views.action_grid
 
-@onready var status_label: Label = $CanvasLayer/MpPanel/VBox/StatusLabel
-@onready var server_input: LineEdit = $CanvasLayer/MpPanel/VBox/ServerUrl
-@onready var user_input: LineEdit = $CanvasLayer/MpPanel/VBox/Username
-@onready var pass_input: LineEdit = $CanvasLayer/MpPanel/VBox/Password
-@onready var lobby_list: ItemList = $CanvasLayer/MpPanel/VBox/LobbyList
-@onready var mp_panel: PanelContainer = $CanvasLayer/MpPanel
-@onready var banner_label: Label = $CanvasLayer/BannerLabel
 
 const AppScreen = GameSession.AppScreen
 
@@ -105,9 +94,6 @@ var ui_theme_provider = UiThemeProviderScript.new()
 var _app_screen: int:
 	get: return session.app_screen
 	set(value): session.app_screen = value
-var _loading_target_screen: int:
-	get: return session.loading_target_screen
-	set(value): session.loading_target_screen = value
 var _last_seen_taunt_turn: int = -1
 
 var _sandbox_accum: float = 0.0
@@ -116,34 +102,13 @@ var _latest_snapshot: Dictionary:
 	set(value): session.latest_snapshot = value
 var _cli_cam_zoom: float = -1.0
 var _cli_hud_zoom: float = -1.0
-var _last_fetched_tick: int:
-	get: return session.last_fetched_tick
-	set(value): session.last_fetched_tick = value
-var _force_snapshot_refresh: bool:
-	get: return session.force_snapshot_refresh
-	set(value): session.force_snapshot_refresh = value
-var _perf_parse_ms: float:
-	get: return session.perf_parse_ms
-	set(value): session.perf_parse_ms = value
 var _cli_show_mp: bool = false
-var _last_seen_turn: int:
-	get: return session.last_seen_turn
-	set(value): session.last_seen_turn = value
 var _paused: bool:
 	get: return session.paused
 	set(value): session.paused = value
 var _speed_idx: int:
 	get: return session.speed_idx
 	set(value): session.speed_idx = value
-var _last_alert_tile: Vector2i:
-	get: return session.last_alert_tile
-	set(value): session.last_alert_tile = value
-var _civ_catalog: Array:
-	get: return session.civ_catalog
-	set(value): session.civ_catalog = value
-var _screenshot_path: String:
-	get: return session.screenshot_path
-	set(value): session.screenshot_path = value
 var _screenshot_frames: int = 0
 var _screenshot_open_setup: bool = false
 var _cli_skip_intro: bool = false
@@ -184,19 +149,11 @@ var _scenario_editor: Control:
 	get: return setup_dialog._scenario_editor
 var _tech_tabs: TabContainer:
 	get: return tech_tree._tech_tabs
-var _hud_zoom: float:
-	get: return session.hud_zoom
-	set(value): session.hud_zoom = value
 var _current_setup: Dictionary:
 	get: return session.current_setup
 	set(value): session.current_setup = value
 
 
-const StatsChartScript := preload("res://scripts/stats_chart.gd")
-const StartScreenParallaxScript := preload("res://scripts/startscreen_parallax.gd")
-const ClassicSliderScript := preload("res://scripts/classic_slider.gd")
-const MarkdownBBCodeScript := preload("res://scripts/markdown_bbcode.gd")
-const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 const MUSIC_MODES = GameSession.MUSIC_MODES
 const SFX_MODES = GameSession.SFX_MODES
@@ -204,6 +161,8 @@ const ENC_KEY = GameSession.ENC_KEY
 const CREDS_ENC_PATH = GameSession.CREDS_ENC_PATH
 const SAVES_DIR = GameSession.SAVES_DIR
 const APP_VERSION = GameSession.APP_VERSION
+
+
 func _ready() -> void:
 	add_child(peers)
 	peers.assets_importer = assets_importer
@@ -242,7 +201,7 @@ func _ready() -> void:
 	# Wine and some Windows installations lack the UI symbol glyphs.
 	if OS.has_feature("windows"):
 		var symbols := load("res://assets/fonts/windows/DejaVuSans.ttf") as Font
-		var ui_font := top_bar.get_theme_default_font()
+		var ui_font := views.top_bar.get_theme_default_font()
 		if symbols != null and not ui_font.fallbacks.has(symbols):
 			var fonts := ui_font.fallbacks
 			fonts.append(symbols)
@@ -253,21 +212,21 @@ func _ready() -> void:
 	renderer.bridge = bridge
 	renderer.theme_loader = theme_loader
 	renderer.camera = camera
-	minimap.camera = camera
-	minimap.flare_requested.connect(func(ftile: Vector2i) -> void:
+	views.minimap.camera = camera
+	views.minimap.flare_requested.connect(func(ftile: Vector2i) -> void:
 		if _app_screen == AppScreen.IN_GAME and bridge.has_active_world() and not bridge.is_replay_active():
 			bridge.issue_send_flare(ftile.x, ftile.y)
-			minimap.add_ping(ftile, Color(1.0, 0.88, 0.22), 5.0)
+			views.minimap.add_ping(ftile, Color(1.0, 0.88, 0.22), 5.0)
 			audio_mgr.play_sfx("Flare")
 	)
 	hover_panel.visible = false
-	objective_label.visible = false
+	views.objective_label.visible = false
 
 	# Parse CLI arguments early (for automated testing, custom themes & quick launch)
 	var cli_theme_override := ""
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--screenshot="):
-			_screenshot_path = arg.substr("--screenshot=".length())
+			session.screenshot_path = arg.substr("--screenshot=".length())
 		elif arg == "--show-setup":
 			_screenshot_open_setup = true
 		elif arg == "--show-mp":
@@ -317,7 +276,7 @@ func _ready() -> void:
 	settings._reset_keybindings_to_defaults()
 	settings._load_encrypted_settings()
 	if _cli_hud_zoom > 0.0:
-		_hud_zoom = _cli_hud_zoom
+		session.hud_zoom = _cli_hud_zoom
 	if not cli_theme_override.is_empty():
 		theme_loader.hud_style = "auto"
 		match cli_theme_override:
@@ -328,13 +287,13 @@ func _ready() -> void:
 			"pixel": theme_loader.set_theme(ThemeLoader.THEME_PIXEL_CLASSIC)
 	profile_store._load_offline_profile()
 	ui_theme_provider.sync_from(theme_loader, settings._colorblind_mode)
-	theme_btn.text = hud._compact_theme_btn_label()
+	views.theme_btn.text = hud._compact_theme_btn_label()
 	audio_mgr.set_original_assets_root(theme_loader.original_assets_root)
 	audio_mgr.set_audio_theme(theme_loader.active_theme)
 
 	var parsed_civs = JSON.parse_string(bridge.get_civ_list_json())
 	if parsed_civs is Array:
-		_civ_catalog = parsed_civs
+		session.civ_catalog = parsed_civs
 
 	# Add Original-inspired Resource Icon TopBar, Portrait Card, Discreet Chat Bar & Debug Insights Overlay
 	hud._build_modern_topbar_controls()
@@ -379,10 +338,10 @@ func _ready() -> void:
 	hud._build_score_overlay()
 	tooltips._ensure_hover_rich_label()
 
-	# Keep mp_panel, pwd_panel & assets import above _menu_layer + _modal_scrim
-	_all_modals.append(mp_panel)
-	mp_panel.visibility_changed.connect(_sync_modal_backdrop)
-	canvas_layer.move_child(mp_panel, canvas_layer.get_child_count() - 1)
+	# Keep views.mp_panel, pwd_panel & assets import above _menu_layer + _modal_scrim
+	_all_modals.append(views.mp_panel)
+	views.mp_panel.visibility_changed.connect(_sync_modal_backdrop)
+	canvas_layer.move_child(views.mp_panel, canvas_layer.get_child_count() - 1)
 	canvas_layer.move_child(password_dialog._pwd_panel, canvas_layer.get_child_count() - 1)
 	if assets_importer._assets_import_panel != null:
 		canvas_layer.move_child(assets_importer._assets_import_panel, canvas_layer.get_child_count() - 1)
@@ -398,7 +357,7 @@ func _ready() -> void:
 	theme_ui._sync_music_play_icons()
 	lobby_ui._try_mp_auto_login()
 
-	if _screenshot_path.is_empty():
+	if session.screenshot_path.is_empty():
 		var fresh := int(Time.get_ticks_usec() ^ (int(Time.get_unix_time_from_system()) * 2654435761)) & 0x7FFFFFFF
 		_current_setup["seed"] = fresh if fresh > 0 else 1997
 
@@ -411,7 +370,7 @@ func _ready() -> void:
 			setup_dialog._setup_panel.visible = true
 			_sync_modal_backdrop()
 		elif _cli_show_mp:
-			mp_panel.visible = true
+			views.mp_panel.visible = true
 			lobby_ui._refresh_mp_view_visibility()
 			_sync_modal_backdrop()
 	elif _cli_skip_intro or _cli_show_summary or _cli_show_settings or _cli_show_tech or _cli_show_quick_hud or _cli_show_pause:
@@ -484,7 +443,7 @@ func _handle_android_back_button() -> void:
 	mobile_hud._handle_android_back_button()
 
 func _update_mouse_confinement() -> void:
-	if _is_touch_ui or not _screenshot_path.is_empty():
+	if _is_touch_ui or not session.screenshot_path.is_empty():
 		return
 	var win := get_window()
 	var os_focused := DisplayServer.window_is_focused() and (win != null and win.has_focus())
@@ -534,7 +493,7 @@ func _close_all_modals() -> void:
 		assets_importer._assets_import_panel.visible = false
 	if settings._resign_confirm_panel != null: settings._resign_confirm_panel.visible = false
 	if password_dialog._pwd_panel != null and not password_dialog._pwd_forced: password_dialog._pwd_panel.visible = false
-	if mp_panel != null: mp_panel.visible = false
+	if views.mp_panel != null: views.mp_panel.visible = false
 	if mobile_hud._mobile_menu_panel != null: mobile_hud._mobile_menu_panel.visible = false
 	chat_ui._sync_chat_feed_layout()
 	_sync_modal_backdrop()
@@ -551,7 +510,7 @@ func _sync_modal_backdrop() -> void:
 	if menu_screens._menu_corner_top_right != null:
 		menu_screens._menu_corner_top_right.visible = (_app_screen == AppScreen.MAIN_MENU and not open)
 	if hud._pause_overlay_panel != null:
-		hud._pause_overlay_panel.visible = (_app_screen == AppScreen.IN_GAME and _paused and not _is_match_ended() and not open)
+		hud._pause_overlay_panel.visible = (_app_screen == AppScreen.IN_GAME and _paused and not session.is_match_ended() and not open)
 	if mobile_hud._touch_rail != null:
 		mobile_hud._touch_rail.visible = (_app_screen == AppScreen.IN_GAME and _is_touch_ui and not open)
 	if mobile_hud._touch_confirm_bar != null and open:
@@ -564,15 +523,15 @@ func _start_skirmish_from_setup() -> void:
 	_paused = false
 	results._summary_shown_for_match = false
 	_cli_cheats_fired = false
-	_last_seen_turn = -1
+	session.last_seen_turn = -1
 	_last_seen_taunt_turn = -1
-	_last_fetched_tick = -1
-	_force_snapshot_refresh = true
+	session.last_fetched_tick = -1
+	session.force_snapshot_refresh = true
 	hud._sync_pause_ui()
 	controls._command_mode = ""
 	controls._touch_box_mode = false
 	controls._delete_confirm_until_ms = 0
-	banner_label.visible = false
+	views.banner_label.visible = false
 	_close_all_modals()
 	renderer.selected_unit_ids = []
 	renderer.selected_building_id = -1
@@ -607,18 +566,18 @@ func _sync_map_from_bridge() -> void:
 	var tiles := bridge.get_map_tiles()
 	var elev := bridge.get_map_elevation()
 	renderer.set_map_data(w, h, tiles, elev)
-	minimap.set_map(w, h, tiles, elev)
-	minimap.is_original_theme = theme_loader.is_sandstone_hud()
+	views.minimap.set_map(w, h, tiles, elev)
+	views.minimap.is_original_theme = theme_loader.is_sandstone_hud()
 	session.reset_static_cache()
 	if _cli_cam_zoom > 0.0 and camera != null:
 		camera.set_zoom_immediate(_cli_cam_zoom)
-	_last_fetched_tick = -1
-	_force_snapshot_refresh = true
+	session.last_fetched_tick = -1
+	session.force_snapshot_refresh = true
 	var snap := _fetch_snapshot()
 	var fog := bridge.get_fog_of_war()
 	if not snap.is_empty():
 		renderer.update_state(snap, fog)
-		minimap.update_minimap(snap, fog, 1.0)
+		views.minimap.update_minimap(snap, fog, 1.0)
 		hud._update_hud(snap)
 
 
@@ -706,7 +665,7 @@ func _process(delta: float) -> void:
 			for code in ["PEPPERONI PIZZA", "BIGDADDY", "PHOTON MAN", "AGEUP", "NO FOG"]:
 				bridge.issue_trigger_cheat(code)
 				bridge.step_local_sandbox()
-			_force_snapshot_refresh = true
+			session.force_snapshot_refresh = true
 
 		if bridge.is_replay_active():
 			if not results._replay_paused and not results._replay_scrubbing:
@@ -736,14 +695,14 @@ func _process(delta: float) -> void:
 
 		if bridge.has_active_world():
 			var cur_tick := bridge.get_sim_tick()
-			if _force_snapshot_refresh or cur_tick != _last_fetched_tick:
-				_force_snapshot_refresh = false
-				_last_fetched_tick = cur_tick
+			if session.force_snapshot_refresh or cur_tick != session.last_fetched_tick:
+				session.force_snapshot_refresh = false
+				session.last_fetched_tick = cur_tick
 				var snap := _fetch_snapshot()
 				var fog := bridge.get_fog_of_war()
 				if not snap.is_empty():
 					renderer.update_state(snap, fog)
-					minimap.update_minimap(snap, fog, delta)
+					views.minimap.update_minimap(snap, fog, delta)
 					hud._update_hud(snap)
 					_play_sim_events(snap)
 					if tech_tree._tech_panel.visible and Time.get_ticks_msec() >= tech_tree._tech_refresh_at:
@@ -755,7 +714,7 @@ func _process(delta: float) -> void:
 							tech_tree._tech_context = tech_context
 							tech_tree._refresh_tech_tree_panel()
 					action_panel._rebuild_action_panel(false)
-					var match_over := _is_match_ended()
+					var match_over := session.is_match_ended()
 					if match_over and not results._summary_shown_for_match and not bridge.is_replay_active():
 						results._summary_shown_for_match = true
 						_paused = false
@@ -770,7 +729,7 @@ func _process(delta: float) -> void:
 					if not bridge.is_replay_active():
 						results._sync_postgame_ui()
 			elif not _latest_snapshot.is_empty():
-				minimap.update_minimap(_latest_snapshot, renderer.fog_grid, delta)
+				views.minimap.update_minimap(_latest_snapshot, renderer.fog_grid, delta)
 			controls._update_build_ghost_hover()
 			tooltips._update_hover_tooltip()
 			controls._update_dynamic_cursor()
@@ -789,7 +748,7 @@ func _process(delta: float) -> void:
 		elif got_b > 0:
 			updater._update_progress.value = fmod(updater._update_progress.value + delta * 25.0, 95.0)
 
-	if not _screenshot_path.is_empty():
+	if not session.screenshot_path.is_empty():
 		_screenshot_frames += 1
 		if _app_screen == AppScreen.IN_GAME and _screenshot_frames == 10:
 			var vils: Array[int] = []
@@ -809,7 +768,7 @@ func _process(delta: float) -> void:
 		elif _screenshot_frames >= 22:
 			var img := get_viewport().get_texture().get_image()
 			if img != null:
-				img.save_png(_screenshot_path)
+				img.save_png(session.screenshot_path)
 			get_tree().quit()
 
 
@@ -854,9 +813,9 @@ func _is_tile_in_camera_view(tile: Vector2i, pad_tiles: float = 3.0) -> bool:
 
 func _play_sim_events(snap: Dictionary) -> void:
 	var cur_turn := int(snap.get("turn", 0))
-	if cur_turn == _last_seen_turn:
+	if cur_turn == session.last_seen_turn:
 		return
-	_last_seen_turn = cur_turn
+	session.last_seen_turn = cur_turn
 	if theme_loader.is_original():
 		for r in snap.get("resources", []):
 			if r.sprite != "ResourceWhale":
@@ -876,15 +835,15 @@ func _play_sim_events(snap: Dictionary) -> void:
 		# Record alert coordinates & Minimap pings for Spacebar camera jump!
 		if ev_tile.x >= 0 and not in_replay:
 			if sname == "UnderAttack" and (ev_owner == null or int(ev_owner) == local_pid):
-				_last_alert_tile = ev_tile
+				session.last_alert_tile = ev_tile
 				var alarm_col := Color(0.98, 0.54, 0.08) if settings._colorblind_mode else Color(1.0, 0.22, 0.18)
-				minimap.add_ping(ev_tile, alarm_col, 6.0)
+				views.minimap.add_ping(ev_tile, alarm_col, 6.0)
 				hud._show_toast("⚔ Du wirst angegriffen! [Leertaste = Kamera springen]")
 			elif sname == "Flare":
-				_last_alert_tile = ev_tile
-				minimap.add_ping(ev_tile, Color(1.0, 0.88, 0.20), 6.0)
+				session.last_alert_tile = ev_tile
+				views.minimap.add_ping(ev_tile, Color(1.0, 0.88, 0.20), 6.0)
 			elif sname in ["BuildingComplete", "UnitTrained", "MilitaryTrained", "AgeAdvance", "WonderStart", "ArtifactHeld"] and (ev_owner == null or int(ev_owner) == local_pid):
-				_last_alert_tile = ev_tile
+				session.last_alert_tile = ev_tile
 		# Contextual unit move voices are played immediately on local command; avoid generic duplicate.
 		if sname == "UnitMove":
 			continue
@@ -927,14 +886,6 @@ func _local_player_dict() -> Dictionary:
 	return session.local_player_dict()
 
 
-func _local_player_team() -> int:
-	return session.local_player_team()
-
-
-func _player_team(pid: int) -> int:
-	return session.player_team(pid)
-
-
 func _rebuild_action_panel(force: bool) -> void:
 	action_panel._rebuild_action_panel(force)
 
@@ -945,9 +896,6 @@ func _production_rows(bid: int) -> Array:
 
 func _production_tip(row: Dictionary) -> String:
 	return action_panel._production_tip(row)
-
-func _make_modal_panel(half_w: float, half_h: float) -> PanelContainer:
-	return navigation.make_modal_panel(half_w, half_h)
 
 
 func _local_config() -> Dictionary:
@@ -968,9 +916,6 @@ func _set_profile_enabled(ai: int) -> void:
 
 func _read_setup_from_ui() -> void:
 	setup_dialog._read_setup_from_ui()
-
-func _is_match_ended() -> bool:
-	return session.is_match_ended()
 
 
 # Main.tscn connects its buttons to the scene root, even after reparenting.
@@ -1036,10 +981,6 @@ func _on_join_lobby_pressed() -> void:
 
 func _on_start_match_pressed() -> void:
 	lobby_ui._on_start_match_pressed()
-
-
-func _app_version() -> String:
-	return session.app_version()
 
 
 func _on_assets_imported() -> void:
