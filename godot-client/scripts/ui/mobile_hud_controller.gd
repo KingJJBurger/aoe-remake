@@ -23,41 +23,14 @@ func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navig
 	navigation = p_navigation
 
 
-var _toast_hide_at_ms: int:
-	get: return ui.hud.toast_hide_at_ms
-	set(value): ui.hud.toast_hide_at_ms = value
 var _android_back_quit_until_ms: int = 0
 
 # Mobile HUD widgets
-var _mobile_base_btn: Button:
-	get: return ui.hud.mobile_base_btn
-	set(value): ui.hud.mobile_base_btn = value
-var _mobile_menu_btn: Button:
-	get: return ui.hud.mobile_menu_btn
-	set(value): ui.hud.mobile_menu_btn = value
 var _mobile_menu_panel: PanelContainer
-var _mobile_theme_btn: Button:
-	get: return ui.hud.mobile_theme_btn
-	set(value): ui.hud.mobile_theme_btn = value
-var _mobile_music_btn: Button:
-	get: return ui.hud.mobile_music_btn
-	set(value): ui.hud.mobile_music_btn = value
-var _mobile_autofarm_btn: Button:
-	get: return ui.hud.mobile_autofarm_btn
-	set(value): ui.hud.mobile_autofarm_btn = value
-var _touch_rail: VBoxContainer:
-	get: return ui.hud.touch_rail
-	set(value): ui.hud.touch_rail = value
 var _box_select_btn: Button
 var _deselect_btn: Button
-var _touch_confirm_bar: PanelContainer:
-	get: return ui.hud.touch_confirm_bar
-	set(value): ui.hud.touch_confirm_bar = value
 var _touch_confirm_lbl: Label
 var _touch_confirm_ok_btn: Button
-var _touch_toast_panel: PanelContainer:
-	get: return ui.hud.touch_toast_panel
-	set(value): ui.hud.touch_toast_panel = value
 var _touch_toast_lbl: Label
 var _mobile_btn_style_normal: StyleBoxFlat
 var _mobile_btn_style_active: StyleBoxFlat
@@ -118,11 +91,11 @@ func _handle_android_back_button() -> void:
 
 
 func _show_touch_toast(msg: String) -> void:
-	if _touch_toast_panel == null or _touch_toast_lbl == null or msg.is_empty():
+	if ui.hud.touch_toast_panel == null or _touch_toast_lbl == null or msg.is_empty():
 		return
 	_touch_toast_lbl.text = msg
-	_touch_toast_panel.visible = true
-	_toast_hide_at_ms = Time.get_ticks_msec() + (5500 if msg.count("\n") >= 2 else 2600)
+	ui.hud.touch_toast_panel.visible = true
+	ui.hud.toast_hide_at_ms = Time.get_ticks_msec() + (5500 if msg.count("\n") >= 2 else 2600)
 
 
 func _create_mobile_theme() -> Theme:
@@ -174,27 +147,27 @@ func _build_mobile_ui() -> void:
 	if ui.hud.autofarm_btn != null: ui.hud.autofarm_btn.visible = false
 	if ui.hud.settings_btn != null: ui.hud.settings_btn.visible = false
 
-	_mobile_base_btn = Button.new()
-	_mobile_base_btn.text = "Basis"
-	_mobile_base_btn.custom_minimum_size = Vector2(88, 50)
-	_mobile_base_btn.pressed.connect(func() -> void:
+	ui.hud.mobile_base_btn = Button.new()
+	ui.hud.mobile_base_btn.text = "Basis"
+	ui.hud.mobile_base_btn.custom_minimum_size = Vector2(88, 50)
+	ui.hud.mobile_base_btn.pressed.connect(func() -> void:
 		views.audio_mgr.play_sfx("UiClick")
 		navigation.center_requested.emit()
 	)
-	views.top_bar.add_child(_mobile_base_btn)
-	views.top_bar.move_child(_mobile_base_btn, views.idle_btn.get_index() + 1)
+	views.top_bar.add_child(ui.hud.mobile_base_btn)
+	views.top_bar.move_child(ui.hud.mobile_base_btn, views.idle_btn.get_index() + 1)
 
-	_mobile_menu_btn = Button.new()
-	_mobile_menu_btn.text = "Menü"
-	_mobile_menu_btn.custom_minimum_size = Vector2(96, 50)
-	_mobile_menu_btn.pressed.connect(_on_toggle_mobile_menu)
-	views.top_bar.add_child(_mobile_menu_btn)
+	ui.hud.mobile_menu_btn = Button.new()
+	ui.hud.mobile_menu_btn.text = "Menü"
+	ui.hud.mobile_menu_btn.custom_minimum_size = Vector2(96, 50)
+	ui.hud.mobile_menu_btn.pressed.connect(_on_toggle_mobile_menu)
+	views.top_bar.add_child(ui.hud.mobile_menu_btn)
 
-	for b in [views.idle_btn, _mobile_base_btn, views.speed_btn, views.pause_btn, _mobile_menu_btn]:
+	for b in [views.idle_btn, ui.hud.mobile_base_btn, views.speed_btn, views.pause_btn, ui.hud.mobile_menu_btn]:
 		b.custom_minimum_size = Vector2(92, 50)
 		b.add_theme_font_size_override("font_size", 18)
 	views.idle_btn.custom_minimum_size = Vector2(108, 50)
-	_mobile_menu_btn.custom_minimum_size = Vector2(96, 50)
+	ui.hud.mobile_menu_btn.custom_minimum_size = Vector2(96, 50)
 	for k in ui.hud.res_val_labels:
 		var rlbl := ui.hud.res_val_labels[k] as Label
 		if rlbl != null:
@@ -264,10 +237,10 @@ func _build_mobile_ui() -> void:
 		_mobile_menu_panel.visible = false
 		ui.events.multiplayer_toggle_requested.emit()
 	)
-	_mobile_theme_btn = add_menu_btn.call(views.theme_loader.theme_display_label(), func() -> void:
+	ui.hud.mobile_theme_btn = add_menu_btn.call(views.theme_loader.theme_display_label(), func() -> void:
 		ui.events.theme_toggle_requested.emit()
 	)
-	_mobile_music_btn = add_menu_btn.call("Musik: AN ||" if views.audio_mgr.music_enabled else "Musik: AUS ▶", func() -> void:
+	ui.hud.mobile_music_btn = add_menu_btn.call("Musik: AN ||" if views.audio_mgr.music_enabled else "Musik: AUS ▶", func() -> void:
 		ui.events.music_toggle_requested.emit()
 	)
 	add_menu_btn.call("Nächster Musiktitel", func() -> void:
@@ -291,7 +264,7 @@ func _build_mobile_ui() -> void:
 		_mobile_menu_panel.visible = false
 		ui.events.open_cheat_panel_requested.emit()
 	)
-	_mobile_autofarm_btn = add_menu_btn.call("Auto-Feld: AN", func() -> void:
+	ui.hud.mobile_autofarm_btn = add_menu_btn.call("Auto-Feld: AN", func() -> void:
 		ui.events.autofarm_toggle_requested.emit()
 	)
 	add_menu_btn.call("Einstellungen", func() -> void:
@@ -317,10 +290,10 @@ func _build_mobile_ui() -> void:
 
 	# 3. Right-side Touch Quick-Action Rail (Box Select, Zoom +/-, Deselect)
 	# Always grow inward (left) so toggling "Rahmen: AN" can never clip past the right screen edge.
-	_touch_rail = VBoxContainer.new()
-	_touch_rail.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_touch_rail.add_theme_constant_override("separation", 10)
-	views.canvas_layer.add_child(_touch_rail)
+	ui.hud.touch_rail = VBoxContainer.new()
+	ui.hud.touch_rail.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	ui.hud.touch_rail.add_theme_constant_override("separation", 10)
+	views.canvas_layer.add_child(ui.hud.touch_rail)
 
 	_box_select_btn = Button.new()
 	_box_select_btn.text = "Rahmen"
@@ -333,12 +306,12 @@ func _build_mobile_ui() -> void:
 			_show_touch_toast("Rahmen-Auswahl aktiv: Ziehe über Einheiten")
 		_update_touch_controls_ui()
 	)
-	_touch_rail.add_child(_box_select_btn)
+	ui.hud.touch_rail.add_child(_box_select_btn)
 
 	var zoom_row := HBoxContainer.new()
 	zoom_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	zoom_row.add_theme_constant_override("separation", 8)
-	_touch_rail.add_child(zoom_row)
+	ui.hud.touch_rail.add_child(zoom_row)
 
 	var zoom_in_btn := Button.new()
 	zoom_in_btn.text = "+"
@@ -370,16 +343,16 @@ func _build_mobile_ui() -> void:
 		ui.events.rebuild_action_panel_requested.emit(true)
 		_update_touch_controls_ui()
 	)
-	_touch_rail.add_child(_deselect_btn)
+	ui.hud.touch_rail.add_child(_deselect_btn)
 
 	# 4. Floating Build / Command Mode Confirm Bar (above BottomBar)
-	_touch_confirm_bar = PanelContainer.new()
-	_touch_confirm_bar.visible = false
-	views.canvas_layer.add_child(_touch_confirm_bar)
+	ui.hud.touch_confirm_bar = PanelContainer.new()
+	ui.hud.touch_confirm_bar.visible = false
+	views.canvas_layer.add_child(ui.hud.touch_confirm_bar)
 
 	var c_hbox := HBoxContainer.new()
 	c_hbox.add_theme_constant_override("separation", 12)
-	_touch_confirm_bar.add_child(c_hbox)
+	ui.hud.touch_confirm_bar.add_child(c_hbox)
 
 	_touch_confirm_lbl = Label.new()
 	_touch_confirm_lbl.text = "Bauplatz wählen"
@@ -409,15 +382,15 @@ func _build_mobile_ui() -> void:
 	c_hbox.add_child(c_cancel_btn)
 
 	# 5. Floating Touch Info Toast (non-blocking)
-	_touch_toast_panel = PanelContainer.new()
-	_touch_toast_panel.visible = false
-	_touch_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	views.canvas_layer.add_child(_touch_toast_panel)
+	ui.hud.touch_toast_panel = PanelContainer.new()
+	ui.hud.touch_toast_panel.visible = false
+	ui.hud.touch_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	views.canvas_layer.add_child(ui.hud.touch_toast_panel)
 
 	_touch_toast_lbl = Label.new()
 	_touch_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_touch_toast_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_touch_toast_panel.add_child(_touch_toast_lbl)
+	ui.hud.touch_toast_panel.add_child(_touch_toast_lbl)
 
 	# 6. Apply mobile theme cleanly across all HUD & Modal controls
 	for ctrl in [
@@ -435,9 +408,9 @@ func _build_mobile_ui() -> void:
 		ui.dialogs.menu_layer,
 		ui.dialogs.loading_layer,
 		_mobile_menu_panel,
-		_touch_rail,
-		_touch_confirm_bar,
-		_touch_toast_panel,
+		ui.hud.touch_rail,
+		ui.hud.touch_confirm_bar,
+		ui.hud.touch_toast_panel,
 	]:
 		if ctrl != null:
 			ctrl.theme = mobile_theme
@@ -520,12 +493,12 @@ func _apply_responsive_layout() -> void:
 	var m_btn_fs := int(round(14.5 * top_fit))
 	var m_btn_widths := {
 		views.idle_btn: roundf(88.0 * top_fit),
-		_mobile_base_btn: roundf(66.0 * top_fit),
+		ui.hud.mobile_base_btn: roundf(66.0 * top_fit),
 		views.speed_btn: roundf(58.0 * top_fit),
 		views.pause_btn: roundf(44.0 * top_fit),
-		_mobile_menu_btn: roundf(74.0 * top_fit),
+		ui.hud.mobile_menu_btn: roundf(74.0 * top_fit),
 	}
-	for b in [views.idle_btn, _mobile_base_btn, views.speed_btn, views.pause_btn, _mobile_menu_btn]:
+	for b in [views.idle_btn, ui.hud.mobile_base_btn, views.speed_btn, views.pause_btn, ui.hud.mobile_menu_btn]:
 		if b != null:
 			b.custom_minimum_size = Vector2(float(m_btn_widths.get(b, 64.0 * top_fit)), m_btn_h)
 			b.add_theme_font_size_override("font_size", m_btn_fs)
@@ -596,46 +569,46 @@ func _apply_responsive_layout() -> void:
 	# Right-side Touch Rail (above BottomBar, growing inward to the left, clear of rounded corners)
 	var rail_w := roundf(114.0 * top_fit)
 	var rail_h := roundf(148.0 * top_fit)
-	if _touch_rail != null:
-		_touch_rail.anchor_left = 1.0
-		_touch_rail.anchor_right = 1.0
-		_touch_rail.anchor_top = 1.0
-		_touch_rail.anchor_bottom = 1.0
-		_touch_rail.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-		_touch_rail.offset_left = -(ins_r + rail_w + 8.0)
-		_touch_rail.offset_right = -(ins_r + 6.0)
-		_touch_rail.offset_top = -(ins_b + bottom_h + rail_h + 10.0)
-		_touch_rail.offset_bottom = -(ins_b + bottom_h + 8.0)
+	if ui.hud.touch_rail != null:
+		ui.hud.touch_rail.anchor_left = 1.0
+		ui.hud.touch_rail.anchor_right = 1.0
+		ui.hud.touch_rail.anchor_top = 1.0
+		ui.hud.touch_rail.anchor_bottom = 1.0
+		ui.hud.touch_rail.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		ui.hud.touch_rail.offset_left = -(ins_r + rail_w + 8.0)
+		ui.hud.touch_rail.offset_right = -(ins_r + 6.0)
+		ui.hud.touch_rail.offset_top = -(ins_b + bottom_h + rail_h + 10.0)
+		ui.hud.touch_rail.offset_bottom = -(ins_b + bottom_h + 8.0)
 	if _box_select_btn != null:
 		_box_select_btn.custom_minimum_size = Vector2(rail_w, roundf(42.0 * top_fit))
 	if _deselect_btn != null:
 		_deselect_btn.custom_minimum_size = Vector2(rail_w, roundf(38.0 * top_fit))
 
 	# Floating Confirm Bar (centered above BottomBar)
-	if _touch_confirm_bar != null:
+	if ui.hud.touch_confirm_bar != null:
 		var bar_half_w := minf(safe_w * 0.38, roundf(270.0 * top_fit))
-		_touch_confirm_bar.anchor_left = 0.5
-		_touch_confirm_bar.anchor_right = 0.5
-		_touch_confirm_bar.anchor_top = 1.0
-		_touch_confirm_bar.anchor_bottom = 1.0
-		_touch_confirm_bar.offset_left = -bar_half_w
-		_touch_confirm_bar.offset_right = bar_half_w
-		_touch_confirm_bar.offset_top = -(ins_b + bottom_h + roundf(58.0 * top_fit))
-		_touch_confirm_bar.offset_bottom = -(ins_b + bottom_h + 8.0)
+		ui.hud.touch_confirm_bar.anchor_left = 0.5
+		ui.hud.touch_confirm_bar.anchor_right = 0.5
+		ui.hud.touch_confirm_bar.anchor_top = 1.0
+		ui.hud.touch_confirm_bar.anchor_bottom = 1.0
+		ui.hud.touch_confirm_bar.offset_left = -bar_half_w
+		ui.hud.touch_confirm_bar.offset_right = bar_half_w
+		ui.hud.touch_confirm_bar.offset_top = -(ins_b + bottom_h + roundf(58.0 * top_fit))
+		ui.hud.touch_confirm_bar.offset_bottom = -(ins_b + bottom_h + 8.0)
 
 	# Floating Toast & Objective Label (below TopBar)
 	views.objective_label.offset_top = ins_t + top_h + 6.0
 	views.objective_label.offset_bottom = ins_t + top_h + 32.0
-	if _touch_toast_panel != null:
+	if ui.hud.touch_toast_panel != null:
 		var toast_hw := minf(safe_w * 0.40, 320.0)
-		_touch_toast_panel.anchor_left = 0.5
-		_touch_toast_panel.anchor_right = 0.5
-		_touch_toast_panel.anchor_top = 0.0
-		_touch_toast_panel.anchor_bottom = 0.0
-		_touch_toast_panel.offset_left = -toast_hw
-		_touch_toast_panel.offset_right = toast_hw
-		_touch_toast_panel.offset_top = ins_t + top_h + 6.0
-		_touch_toast_panel.offset_bottom = ins_t + top_h + 42.0
+		ui.hud.touch_toast_panel.anchor_left = 0.5
+		ui.hud.touch_toast_panel.anchor_right = 0.5
+		ui.hud.touch_toast_panel.anchor_top = 0.0
+		ui.hud.touch_toast_panel.anchor_bottom = 0.0
+		ui.hud.touch_toast_panel.offset_left = -toast_hw
+		ui.hud.touch_toast_panel.offset_right = toast_hw
+		ui.hud.touch_toast_panel.offset_top = ins_t + top_h + 6.0
+		ui.hud.touch_toast_panel.offset_bottom = ins_t + top_h + 42.0
 
 	# Responsive Modals sized inside Safe Area
 	var mod_hw := minf(safe_w * 0.45, 480.0)
@@ -676,14 +649,14 @@ func _update_touch_controls_ui() -> void:
 	if _deselect_btn != null:
 		_deselect_btn.visible = has_active
 
-	if _touch_confirm_bar != null:
+	if ui.hud.touch_confirm_bar != null:
 		if views.renderer.build_ghost_kind >= 0:
-			_touch_confirm_bar.visible = true
+			ui.hud.touch_confirm_bar.visible = true
 			_touch_confirm_ok_btn.visible = true
 			_touch_confirm_ok_btn.disabled = not views.renderer.build_ghost_valid
 			_touch_confirm_lbl.text = "Bauplatz OK — Tippe Bauen" if views.renderer.build_ghost_valid else "Ungültig — Anderen Platz tippen"
 		elif not ui.hud.command_mode.is_empty():
-			_touch_confirm_bar.visible = true
+			ui.hud.touch_confirm_bar.visible = true
 			_touch_confirm_ok_btn.visible = false
 			var mode_txt = ui.hud.command_mode.to_upper()
 			match ui.hud.command_mode:
@@ -693,9 +666,4 @@ func _update_touch_controls_ui() -> void:
 				"rally": mode_txt = "SAMMELPUNKT"
 			_touch_confirm_lbl.text = "Ziel auf Karte tippen: %s" % mode_txt
 		else:
-			_touch_confirm_bar.visible = false
-
-
-# ---------------------------------------------------------------------------
-# Modern QoL TopBar, Live Chat/Cheat Feed & Full Game Lifecycle Screens
-# ---------------------------------------------------------------------------
+			ui.hud.touch_confirm_bar.visible = false
