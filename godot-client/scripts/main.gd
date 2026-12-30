@@ -395,7 +395,7 @@ func _ready() -> void:
 
 	if _is_touch_ui:
 		mobile_hud._build_mobile_ui()
-		camera.set_zoom_immediate(1.35 * theme_ui._display_scale_factor())
+		camera.set_zoom_immediate(1.35 * ui.layout.display_scale_factor())
 
 	settings._apply_video_settings()
 	theme_ui._apply_unified_ui_theme()

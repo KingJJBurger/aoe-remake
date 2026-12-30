@@ -23,11 +23,6 @@ func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navig
 	navigation = p_navigation
 
 
-var _last_built_theme_zoom: float:
-	get: return ui.preferences.last_built_theme_zoom
-	set(value): ui.preferences.last_built_theme_zoom = value
-
-
 func _sync_theme_everywhere() -> void:
 	ui_theme_provider.sync_from(views.theme_loader, ui.preferences.colorblind_mode)
 	var lbl = views.theme_loader.theme_display_label()
@@ -149,24 +144,11 @@ func _sync_music_play_icons() -> void:
 		ui.preferences.settings_play_btn.text = "||" if on else "▶"
 
 
-func _make_button_style(bg: Color, border: Color, border_w: int = 2, pad_x: int = 12, pad_y: int = 8) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(border_w)
-	sb.set_corner_radius_all(6)
-	sb.content_margin_left = pad_x
-	sb.content_margin_right = pad_x
-	sb.content_margin_top = pad_y
-	sb.content_margin_bottom = pad_y
-	return sb
-
-
 func _apply_unified_ui_theme() -> void:
 	ui_theme_provider.sync_from(views.theme_loader, ui.preferences.colorblind_mode)
 	var orig := ui_theme_provider.is_light()
-	var eff_z := _effective_hud_zoom()
-	_last_built_theme_zoom = eff_z
+	var eff_z := ui.layout.effective_hud_zoom()
+	ui.preferences.last_built_theme_zoom = eff_z
 	var built: Dictionary = UiThemeManagerScript.build_theme(orig, eff_z, session.is_touch_ui, views.theme_loader)
 	var th: Theme = built["theme"]
 	var panel_sb: StyleBox = built["panel_sb"]
@@ -228,7 +210,7 @@ func _apply_unified_ui_theme() -> void:
 		UiThemeManagerScript.wire_button_click_sfx(ui.hud.touch_confirm_bar, click_cb)
 	for sl in [ui.preferences.settings_music_slider, ui.preferences.settings_sfx_slider, ui.preferences.settings_hud_zoom_slider, ui.preferences.settings_chunk_budget_slider, ui.preferences.settings_edge_scroll_slider]:
 		if sl != null:
-			sl.set_theme_style(orig, _effective_hud_zoom())
+			sl.set_theme_style(orig, ui.layout.effective_hud_zoom())
 	ui.events.render_update_notes_markdown_requested.emit()
 
 
@@ -301,45 +283,3 @@ func _scale_modal_titles(node: Node, z: float) -> void:
 		(node as Label).add_theme_font_size_override("font_size", int(round(21.0 * z)))
 	for ch in node.get_children():
 		_scale_modal_titles(ch, z)
-
-
-## Automatic resolution / DPI display scale factor relative to Full HD (1920x1080 = 1.0x).
-## On 1440p -> ~1.33x, on 4K (3840x2160) -> 2.0x so UI & cursors stay crisp and never microscopic!
-
-
-func _display_scale_factor() -> float:
-	if session.is_touch_ui:
-		return 1.0
-	var scale_f := 1.0
-	if views.canvas_layer.get_viewport() != null:
-		var vp = views.canvas_layer.get_viewport().get_visible_rect().size
-		if vp.x > 100.0 and vp.y > 100.0:
-			scale_f = maxf(scale_f, minf(vp.x / 1920.0, vp.y / 1080.0))
-	if scale_f < 1.05:
-		var scr := DisplayServer.window_get_current_screen()
-		var os_s := DisplayServer.screen_get_scale(scr)
-		if os_s > 1.05 and views.canvas_layer.get_viewport() != null:
-			# On HiDPI platforms where viewport stays logical, check physical screen height
-			var scr_sz := DisplayServer.screen_get_size(scr)
-			var vp_h = views.canvas_layer.get_viewport().get_visible_rect().size.y
-			if float(scr_sz.y) > vp_h * 1.35:
-				scale_f = maxf(scale_f, 1.0)
-			else:
-				scale_f = maxf(scale_f, os_s)
-	return clampf(scale_f, 1.0, 2.5)
-
-
-func _effective_hud_zoom() -> float:
-	var ds := _display_scale_factor()
-	return clampf(session.hud_zoom * ds, ui.preferences.HUD_ZOOM_MIN, ui.preferences.HUD_ZOOM_MAX * ds)
-
-
-func _hud_bar_zoom() -> float:
-	var ds := _display_scale_factor()
-	var z := _effective_hud_zoom()
-	if views.canvas_layer.get_viewport() != null:
-		var vp_h = views.canvas_layer.get_viewport().get_visible_rect().size.y
-		if vp_h > 100.0:
-			# Allow full 200% on 1080p/4K+, while preserving map playability on smaller windows.
-			z = minf(z, clampf((vp_h * 0.76) / 232.0, ui.preferences.HUD_ZOOM_MIN, ui.preferences.HUD_ZOOM_MAX * ds))
-	return z
