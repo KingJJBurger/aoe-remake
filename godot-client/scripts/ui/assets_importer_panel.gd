@@ -1,15 +1,26 @@
 extends RefCounted
 
+const GameSession := preload("res://scripts/ui/game_session.gd")
+const SceneViews := preload("res://scripts/ui/scene_views.gd")
+const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
+const UiPeers := preload("res://scripts/ui/ui_peers.gd")
+
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 signal assets_imported
 
-var app
+var session: GameSession
+var views: SceneViews
+var navigation: UiNavigation
+var peers: UiPeers
 var ui_theme_provider: UiThemeProviderScript:
-	get: return app.ui_theme_provider
+	get: return views.ui_theme_provider
 
 
-func _init(main: Node2D) -> void:
-	app = main
+func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	session = p_session
+	views = p_views
+	navigation = p_navigation
+	peers = p_peers
 
 
 var _assets_import_panel: PanelContainer
@@ -48,7 +59,7 @@ var _assets_stage_dst: FileAccess
 var _assets_stage_out_path: String = ""
 
 func _build_assets_import_panel() -> void:
-	_assets_import_panel = app._make_modal_panel(380.0, 270.0)
+	_assets_import_panel = navigation.make_modal_panel(380.0, 270.0)
 	_assets_import_mutex = Mutex.new()
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 16)
@@ -72,7 +83,7 @@ func _build_assets_import_panel() -> void:
 	t.text = "Original 1997 Assets importieren"
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t.set_meta("_modal_title", true)
-	t.add_theme_font_size_override("font_size", int(round(20.0 * app.theme_ui._effective_hud_zoom())))
+	t.add_theme_font_size_override("font_size", int(round(20.0 * peers.theme_ui._effective_hud_zoom())))
 	v.add_child(t)
 
 	var info := Label.new()
@@ -175,7 +186,7 @@ func _build_assets_import_panel() -> void:
 	# Dedicated animated loading & progress card (visible during download, Android SAF copy, extract & reload!)
 	_assets_import_prog_panel = PanelContainer.new()
 	_assets_import_prog_panel.visible = false
-	_assets_import_prog_panel.add_theme_stylebox_override("panel", app.hud._make_card_style(Color(0.09, 0.08, 0.05, 0.96), Color(0.92, 0.76, 0.34, 0.95), 2, 8))
+	_assets_import_prog_panel.add_theme_stylebox_override("panel", peers.hud._make_card_style(Color(0.09, 0.08, 0.05, 0.96), Color(0.92, 0.76, 0.34, 0.95), 2, 8))
 	v.add_child(_assets_import_prog_panel)
 
 	var pm := MarginContainer.new()
@@ -231,7 +242,7 @@ func _build_assets_import_panel() -> void:
 		if _assets_import_active or _assets_import_downloading:
 			return
 		_assets_import_panel.visible = false
-		app._sync_modal_backdrop()
+		navigation.backdrop_requested.emit()
 	)
 	v.add_child(_assets_import_close_btn)
 
@@ -248,7 +259,7 @@ func _build_assets_import_panel() -> void:
 		_assets_import_cleanup_zip = dl_file
 		_import_original_assets_zip(dl_file)
 	)
-	app.add_child(_assets_import_http)
+	views.canvas_layer.add_child(_assets_import_http)
 
 	_assets_import_file_dlg = FileDialog.new()
 	_assets_import_file_dlg.file_mode = FileDialog.FILE_MODE_OPEN_FILE
@@ -258,7 +269,7 @@ func _build_assets_import_panel() -> void:
 	_assets_import_file_dlg.file_selected.connect(func(path: String) -> void:
 		call_deferred("_import_original_assets_zip", path)
 	)
-	app.canvas_layer.add_child(_assets_import_file_dlg)
+	views.canvas_layer.add_child(_assets_import_file_dlg)
 
 
 func _set_assets_import_busy(busy: bool) -> void:
@@ -350,12 +361,12 @@ func _scan_and_import_assets_zip() -> void:
 func _open_assets_import_panel() -> void:
 	if _assets_import_panel == null:
 		return
-	app._close_all_modals()
+	navigation.close_requested.emit()
 	if not _assets_import_active and not _assets_import_downloading:
 		_show_assets_import_progress(false)
-		_assets_import_status_lbl.text = "Bereit. (Aktuell: %s)" % app.theme_loader.original_assets_source_label()
+		_assets_import_status_lbl.text = "Bereit. (Aktuell: %s)" % views.theme_loader.original_assets_source_label()
 	_assets_import_panel.visible = true
-	app._sync_modal_backdrop()
+	navigation.backdrop_requested.emit()
 
 
 func _import_original_assets_zip(zip_path: String) -> void:
@@ -363,7 +374,7 @@ func _import_original_assets_zip(zip_path: String) -> void:
 		return
 	if _assets_import_panel != null:
 		_assets_import_panel.visible = true
-		app._sync_modal_backdrop()
+		navigation.backdrop_requested.emit()
 	_assets_import_active = true
 	_assets_import_cancel = false
 	_assets_import_started_ms = Time.get_ticks_msec()
@@ -426,8 +437,8 @@ func _launch_extract_thread(local_zip_path: String) -> void:
 	_show_assets_import_progress(true, "◐ Entpacke Original-1997-Assets…", _assets_import_pct, "Analysiere ZIP-Inhaltsverzeichnis…")
 
 	# Prefer native Rust single-pass O(N) buffered ZIP extractor (1000x faster than Godot ZIPReader on Android!)
-	if app.bridge != null and app.bridge.has_method("start_zip_extract"):
-		if app.bridge.start_zip_extract(local_zip_path, dest_orig, dest_hd):
+	if session.bridge != null and session.bridge.has_method("start_zip_extract"):
+		if session.bridge.start_zip_extract(local_zip_path, dest_orig, dest_hd):
 			_assets_import_use_rust = true
 			return
 
@@ -535,7 +546,7 @@ func _poll_assets_import(delta: float) -> void:
 		_assets_import_spin_idx = (_assets_import_spin_idx + 1) % SPIN_FRAMES.size()
 	var sp := SPIN_FRAMES[_assets_import_spin_idx]
 	var elapsed_s := int((Time.get_ticks_msec() - _assets_import_started_ms) / 1000)
-	var time_s = app.results._format_replay_time(elapsed_s)
+	var time_s = peers.results._format_replay_time(elapsed_s)
 
 	# 1. Live LAN-URL HTTP Download progress
 	if _assets_import_downloading and _assets_import_http != null:
@@ -591,8 +602,8 @@ func _poll_assets_import(delta: float) -> void:
 	var err_s := ""
 	var mb_s := ""
 
-	if _assets_import_use_rust and app.bridge != null and app.bridge.has_method("get_zip_extract_status_json"):
-		var raw_st := str(app.bridge.get_zip_extract_status_json())
+	if _assets_import_use_rust and session.bridge != null and session.bridge.has_method("get_zip_extract_status_json"):
+		var raw_st := str(session.bridge.get_zip_extract_status_json())
 		var parsed = JSON.parse_string(raw_st) if not raw_st.is_empty() else {}
 		if parsed is Dictionary:
 			st = str(parsed.get("stage", "extract"))
@@ -648,13 +659,13 @@ func _cleanup_temp_import_zip() -> void:
 func _finalize_assets_import(extracted: int) -> void:
 	_assets_import_finalizing = true
 	_show_assets_import_progress(true, "◐ Aktiviere Original-1997-Grafik & Audio…  97%", 97.0, "%d Dateien entpackt — lade Manifest & Sound-Katalog…" % extracted)
-	await app.get_tree().process_frame
-	await app.get_tree().process_frame
-	if app.theme_loader.reload_original_assets():
+	await views.canvas_layer.get_tree().process_frame
+	await views.canvas_layer.get_tree().process_frame
+	if views.theme_loader.reload_original_assets():
 		assets_imported.emit()
 		_show_assets_import_progress(true, "✓ Import abgeschlossen!  100%", 100.0, "%d Dateien geladen — Original-1997-Theme aktiv." % extracted)
 		_assets_import_status_lbl.text = "✓ %d Dateien importiert! Original-1997-Theme aktiv." % extracted
-		app.hud._show_toast("1997-Assets erfolgreich importiert (%d Dateien)!" % extracted)
+		peers.hud._show_toast("1997-Assets erfolgreich importiert (%d Dateien)!" % extracted)
 	else:
 		_show_assets_import_progress(false)
 		_assets_import_status_lbl.text = "Entpackt (%d Dateien), aber manifest.json fehlt im Archiv!" % extracted
