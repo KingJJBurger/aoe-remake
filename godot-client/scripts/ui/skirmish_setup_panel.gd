@@ -24,9 +24,6 @@ func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navig
 
 
 # Dynamic Setup / Diplomacy / TechTree / Cheat / Settings / Summary Panels
-var _setup_panel: PanelContainer:
-	get: return ui.dialogs.setup_panel
-	set(value): ui.dialogs.setup_panel = value
 var _setup_opts: Dictionary = {}
 var _classic_maps: Array = []
 var _classic_profiles: Dictionary = {}
@@ -36,9 +33,6 @@ const PROFILE_LABELS := {
 	"PASSIVE": "Passiv", "PASSIV_1": "Passiv (Variante)", "SUPERA_1": "Schnelle Angriffswellen"
 }
 const ScenarioEditor := preload("res://scripts/scenario_editor.gd")
-var _scenario_editor: Control:
-	get: return ui.dialogs.scenario_editor
-	set(value): ui.dialogs.scenario_editor = value
 var _editor_button: Button
 var _setup_civ_bonus_lbl: Label
 var _setup_seed_input: LineEdit
@@ -78,18 +72,18 @@ func _template_path(entry: Dictionary) -> String:
 
 
 func _open_editor() -> void:
-	if is_instance_valid(_scenario_editor):
+	if is_instance_valid(ui.dialogs.scenario_editor):
 		return
 	var index: int = _setup_opts.classic_map.selected - 1
 	var editor := ScenarioEditor.new()
-	_scenario_editor = editor
+	ui.dialogs.scenario_editor = editor
 	views.canvas_layer.add_child(editor)
 	if index >= 0 and index < _classic_maps.size():
 		var info: Dictionary = _classic_maps[index]
 		var template = JSON.parse_string(FileAccess.get_file_as_string(_template_path(info)))
 		if not template is Dictionary:
 			editor.queue_free()
-			_scenario_editor = null
+			ui.dialogs.scenario_editor = null
 			return
 		template.source = info.id
 		template.title = info.title
@@ -192,15 +186,15 @@ func _refresh_classic_setup() -> void:
 
 
 func _build_setup_panel() -> void:
-	_setup_panel = navigation.make_modal_panel(460.0, 305.0)
-	_setup_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	ui.dialogs.setup_panel = navigation.make_modal_panel(460.0, 305.0)
+	ui.dialogs.setup_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 16)
 	margin.add_theme_constant_override("margin_right", 16)
 	margin.add_theme_constant_override("margin_top", 12)
 	margin.add_theme_constant_override("margin_bottom", 12)
-	_setup_panel.add_child(margin)
+	ui.dialogs.setup_panel.add_child(margin)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 10 if session.is_touch_ui else 8)
@@ -332,7 +326,7 @@ func _build_setup_panel() -> void:
 	close_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if session.is_touch_ui:
 		close_btn.custom_minimum_size = Vector2(0, 50)
-	close_btn.pressed.connect(func() -> void: _setup_panel.visible = false)
+	close_btn.pressed.connect(func() -> void: ui.dialogs.setup_panel.visible = false)
 	btn_row.add_child(close_btn)
 
 
@@ -411,16 +405,12 @@ func _read_setup_from_ui() -> void:
 
 func _on_apply_setup_and_start() -> void:
 	_read_setup_from_ui()
-	_setup_panel.visible = false
+	ui.dialogs.setup_panel.visible = false
 	start_skirmish_requested.emit()
 
 
-# ---------------------------------------------------------------------------
-# Diplomacy & Tribute Dialog
-# ---------------------------------------------------------------------------
-
 func _on_new_skirmish_pressed() -> void:
-	var opening := not _setup_panel.visible
+	var opening := not ui.dialogs.setup_panel.visible
 	navigation.close_requested.emit()
-	_setup_panel.visible = opening
+	ui.dialogs.setup_panel.visible = opening
 	navigation.backdrop_requested.emit()
