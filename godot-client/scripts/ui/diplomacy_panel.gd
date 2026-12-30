@@ -1,5 +1,6 @@
 extends RefCounted
 
+const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
@@ -8,6 +9,7 @@ const UiPeers := preload("res://scripts/ui/ui_peers.gd")
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
+var ui: UiContext
 var session: GameSession
 var views: SceneViews
 var navigation: UiNavigation
@@ -16,7 +18,8 @@ var ui_theme_provider: UiThemeProviderScript:
 	get: return views.ui_theme_provider
 
 
-func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigation, p_peers: UiPeers) -> void:
+	ui = p_ui
 	session = p_session
 	views = p_views
 	navigation = p_navigation
@@ -24,7 +27,9 @@ func _init(p_session: GameSession, p_views: SceneViews, p_navigation: UiNavigati
 
 
 var _diplo_refresh_accum: float = 0.0
-var _diplo_panel: PanelContainer
+var _diplo_panel: PanelContainer:
+	get: return ui.dialogs.diplo_panel
+	set(value): ui.dialogs.diplo_panel = value
 var _diplo_list_vbox: VBoxContainer
 func _build_diplomacy_panel() -> void:
 	_diplo_panel = navigation.make_modal_panel(350.0, 220.0)

@@ -47,7 +47,7 @@ var password_dialog := PasswordPanelScript.new(ui, session, views, navigation)
 var saves := SaveLoadPanelScript.new(ui, session, views, navigation, peers)
 var history := HistoryPanelScript.new(ui, session, views, navigation, peers)
 var cheat_dialog := CheatPanelScript.new(ui, session, views, navigation, peers)
-var diplomacy := DiplomacyPanelScript.new(session, views, navigation, peers)
+var diplomacy := DiplomacyPanelScript.new(ui, session, views, navigation, peers)
 var tech_tree := TechTreePanelScript.new(session, views, navigation, peers)
 var results := SummaryReplayPanelScript.new(session, views, navigation, peers)
 var lobby_ui := MultiplayerLobbyPanelScript.new(session, views, navigation, peers)
@@ -550,7 +550,7 @@ func _set_app_screen(screen: int) -> void:
 
 func _close_all_modals() -> void:
 	if setup_dialog._setup_panel != null: setup_dialog._setup_panel.visible = false
-	if diplomacy._diplo_panel != null: diplomacy._diplo_panel.visible = false
+	if ui.dialogs.diplo_panel != null: ui.dialogs.diplo_panel.visible = false
 	if tech_tree._tech_panel != null: tech_tree._tech_panel.visible = false
 	if ui.dialogs.cheat_panel != null: ui.dialogs.cheat_panel.visible = false
 	if settings._settings_panel != null: settings._settings_panel.visible = false
@@ -719,7 +719,7 @@ func _process(delta: float) -> void:
 				profile_store._save_offline_profile()
 
 	# Periodically refresh Diplomacy panel while open so stance updates reflect immediately
-	if diplomacy._diplo_panel != null and diplomacy._diplo_panel.visible:
+	if ui.dialogs.diplo_panel != null and ui.dialogs.diplo_panel.visible:
 		diplomacy._diplo_refresh_accum += delta
 		if diplomacy._diplo_refresh_accum >= 0.45:
 			diplomacy._diplo_refresh_accum = 0.0
