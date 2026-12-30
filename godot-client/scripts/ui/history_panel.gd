@@ -23,24 +23,18 @@ func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navig
 	navigation = p_navigation
 
 
-var _history_panel: PanelContainer:
-	get: return ui.dialogs.history_panel
-	set(value): ui.dialogs.history_panel = value
 var _history_list: ItemList
 var _history_detail_rtl: RichTextLabel
-var _history_chart: Control:
-	get: return ui.dialogs.history_chart
-	set(value): ui.dialogs.history_chart = value
 var _history_entries: Array = []
 var _history_offline_lbl: Label
 func _build_history_panel() -> void:
-	_history_panel = navigation.make_modal_panel(460.0, 290.0)
+	ui.dialogs.history_panel = navigation.make_modal_panel(460.0, 290.0)
 	var m := MarginContainer.new()
 	m.add_theme_constant_override("margin_left", 16)
 	m.add_theme_constant_override("margin_right", 16)
 	m.add_theme_constant_override("margin_top", 12)
 	m.add_theme_constant_override("margin_bottom", 12)
-	_history_panel.add_child(m)
+	ui.dialogs.history_panel.add_child(m)
 
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
@@ -70,7 +64,7 @@ func _build_history_panel() -> void:
 			var e: Dictionary = _history_entries[idx]
 			var s_obj = JSON.parse_string(str(e.get("summary_json", "{}")))
 			if s_obj is Dictionary:
-				_history_chart.set_data(s_obj.get("timeline", []), s_obj.get("players", []), "score")
+				ui.dialogs.history_chart.set_data(s_obj.get("timeline", []), s_obj.get("players", []), "score")
 				var p_lines: Array[String] = ["[b]Match: %s[/b] (%s · %s · %ds)" % [str(e.get("match_id", "")), str(e.get("map_type", "")), str(e.get("map_size", "")), int(e.get("duration_secs", 0))]]
 				for p in s_obj.get("players", []):
 					p_lines.append("  • %s (%s): %d Pkt | K/D %d/%d | %s" % [str(p.get("username", "?")), str(p.get("civ", "?")), int(p.get("score", 0)), int(p.get("units_killed", 0)), int(p.get("units_lost", 0)), "SIEG" if bool(p.get("won", false)) else "-"])
@@ -83,10 +77,10 @@ func _build_history_panel() -> void:
 	right_v.add_theme_constant_override("separation", 6)
 	split.add_child(right_v)
 
-	_history_chart = StatsChartScript.new()
-	_history_chart.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_history_chart.custom_minimum_size = Vector2(0, 180)
-	right_v.add_child(_history_chart)
+	ui.dialogs.history_chart = StatsChartScript.new()
+	ui.dialogs.history_chart.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ui.dialogs.history_chart.custom_minimum_size = Vector2(0, 180)
+	right_v.add_child(ui.dialogs.history_chart)
 
 	_history_detail_rtl = RichTextLabel.new()
 	_history_detail_rtl.bbcode_enabled = true
@@ -96,14 +90,14 @@ func _build_history_panel() -> void:
 	var close_b := Button.new()
 	close_b.text = "Schließen"
 	close_b.pressed.connect(func() -> void:
-		_history_panel.visible = false
+		ui.dialogs.history_panel.visible = false
 		navigation.backdrop_requested.emit()
 	)
 	v.add_child(close_b)
 
 
 func _open_history_panel() -> void:
-	if _history_panel == null:
+	if ui.dialogs.history_panel == null:
 		return
 	navigation.close_requested.emit()
 	var pt := int(ui.dialogs.offline_profile.get("playtime_secs", 0))
@@ -117,7 +111,7 @@ func _open_history_panel() -> void:
 		_history_detail_rtl.text = "Lade Spielverlauf vom Server..."
 	else:
 		_history_detail_rtl.text = "Melde dich im Multiplayer an, um den Server-Spielverlauf abzurufen."
-	_history_panel.visible = true
+	ui.dialogs.history_panel.visible = true
 	navigation.backdrop_requested.emit()
 
 
