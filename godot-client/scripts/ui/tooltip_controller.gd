@@ -32,14 +32,14 @@ func _ensure_hover_rich_label() -> void:
 func _format_hover_bbcode(raw_tip: String) -> String:
 	if raw_tip.is_empty():
 		return ""
-	var orig = app.theme_loader.is_sandstone_hud()
-	var hdr_col := "#6b2b04" if orig else "#f6d776"
-	var sep_col := "#8a6d43" if orig else "#6b5a3a"
-	var cost_col := "#8a4200" if orig else "#ffcb6b"
-	var ok_col := "#0f5c1a" if orig else "#6ee787"
-	var warn_col := "#9c1c14" if orig else "#ff7a6b"
-	var hint_col := "#1d4f78" if orig else "#8fd3ff"
-	var body_col := "#2b1c0e" if orig else "#ede6d6"
+	var light: bool = app.hud.light_hud_surface
+	var hdr_col := "#6b2b04" if light else "#f6d776"
+	var sep_col := "#8a6d43" if light else "#6b5a3a"
+	var cost_col := "#8a4200" if light else "#ffcb6b"
+	var ok_col := "#0f5c1a" if light else "#6ee787"
+	var warn_col := "#9c1c14" if light else "#ff7a6b"
+	var hint_col := "#1d4f78" if light else "#8fd3ff"
+	var body_col := "#2b1c0e" if light else "#ede6d6"
 	var lines := raw_tip.split("\n")
 	var out: Array[String] = []
 	for i in range(lines.size()):
@@ -97,15 +97,15 @@ func _populate_hover_rich_text(raw_tip: String, z: float) -> void:
 	_hover_rtl.clear()
 	if raw_tip.is_empty():
 		return
-	var orig = app.theme_loader.is_sandstone_hud()
-	var hdr_col := "#6b2b04" if orig else "#f6d776"
-	var sep_col := "#8a6d43" if orig else "#6b5a3a"
-	var cost_col := "#8a4200" if orig else "#ffcb6b"
-	var ok_col := "#0f5c1a" if orig else "#6ee787"
-	var warn_col := "#9c1c14" if orig else "#ff7a6b"
-	var hint_col := "#1d4f78" if orig else "#8fd3ff"
-	var body_col := "#2b1c0e" if orig else "#ede6d6"
-	var stat_val_col := "#4a2204" if orig else "#fff2c6"
+	var light: bool = app.hud.light_hud_surface
+	var hdr_col := "#6b2b04" if light else "#f6d776"
+	var sep_col := "#8a6d43" if light else "#6b5a3a"
+	var cost_col := "#8a4200" if light else "#ffcb6b"
+	var ok_col := "#0f5c1a" if light else "#6ee787"
+	var warn_col := "#9c1c14" if light else "#ff7a6b"
+	var hint_col := "#1d4f78" if light else "#8fd3ff"
+	var body_col := "#2b1c0e" if light else "#ede6d6"
+	var stat_val_col := "#4a2204" if light else "#fff2c6"
 	var ico_w := int(round(20.0 * z))
 	var ico_h := int(round(14.0 * z))
 
