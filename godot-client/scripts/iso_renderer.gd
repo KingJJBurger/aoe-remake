@@ -303,7 +303,7 @@ func _sync_resource_spatial_cache() -> void:
 # texture, and test the same scaled rectangle as the entity renderer.
 func _resource_pixel_hit(item: Dictionary, point: Vector2) -> bool:
 	var rect: Rect2 = item.rect
-	if not rect.has_point(point):
+	if rect.size.x <= 0.0 or rect.size.y <= 0.0 or not rect.has_point(point):
 		return false
 	var tex: Texture2D = item.tex
 	var mask: BitMap = _resource_masks.get(tex)
@@ -314,7 +314,14 @@ func _resource_pixel_hit(item: Dictionary, point: Vector2) -> bool:
 		mask = BitMap.new()
 		mask.create_from_image_alpha(image, 0.5)
 		_resource_masks[tex] = mask
-	var pixel := Vector2i((point - rect.position) / rect.size * Vector2(mask.get_size()))
+	var mask_size := mask.get_size()
+	if mask_size.x <= 0 or mask_size.y <= 0:
+		return false
+	var uv := (point - rect.position) / rect.size
+	var pixel := Vector2i(
+		clampi(int(uv.x * float(mask_size.x)), 0, mask_size.x - 1),
+		clampi(int(uv.y * float(mask_size.y)), 0, mask_size.y - 1),
+	)
 	return mask.get_bitv(pixel)
 
 

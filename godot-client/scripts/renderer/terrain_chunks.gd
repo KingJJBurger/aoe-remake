@@ -528,13 +528,21 @@ func draw_terrain(min_x: int, max_x: int, min_y: int, max_y: int, vis_rect: Rect
 			for ckey in (b_arr as Array):
 				visible_chunks.append(ckey)
 
+	# Pass 0: Draw fully unexplored ("solid") shroud polygons first so an elevated unexplored chunk
+	# can never overdraw explored terrain in northern neighbor chunks.
+	var terrain_draw_queue: Array = []
 	for ckey in visible_chunks:
-		var fog_entry = canvas.fog_pass._get_or_update_fog_chunk(ckey.x, ckey.y)
+		var fog_entry: Dictionary = canvas.fog_pass._get_or_update_fog_chunk(ckey.x, ckey.y)
 		if fog_entry["mode"] == "solid":
 			canvas.draw_colored_polygon(fog_entry["poly"], Color(0.02, 0.03, 0.05, 1.0))
 			canvas.perf_chunks_drawn += 1
-			continue
+		else:
+			terrain_draw_queue.append([ckey, fog_entry])
 
+	# Pass 1: Draw explored/mixed terrain chunks and per-tile fog overlays back-to-front.
+	for item in terrain_draw_queue:
+		var ckey: Vector2i = item[0]
+		var fog_entry: Dictionary = item[1]
 		var tchunk: Dictionary = canvas._terrain_chunks.get(ckey, {})
 		if tchunk.is_empty():
 			if canvas.perf_chunks_baked_last < maxi(1, canvas.video_chunk_budget):

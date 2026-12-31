@@ -167,18 +167,38 @@ func _get_or_update_fog_chunk(cx: int, cy: int) -> Dictionary:
 
 	var origin: Vector2i = b["origin"]
 	if unexp_cnt == total:
-		# 6-point extruded bounding hull covering EVERY possible hill height (0..8) with ZERO sliver leaks!
-		var top_lift := canvas.ELEV_STEP * (canvas.MAX_ELEV_LEVEL + 0.5) + 8.0
+		# Tight convex hull for the chunk's actual corner elevation range (never extrude flat chunks by MAX_ELEV_LEVEL!).
+		var min_elev := 999.0
+		var max_elev := 0.0
+		if not canvas.map_elevation.is_empty():
+			for vy in range(y0, y0 + ch + 1):
+				for vx in range(x0, x0 + cw + 1):
+					var ce := canvas.corner_elev(vx, vy)
+					if ce < min_elev:
+						min_elev = ce
+					if ce > max_elev:
+						max_elev = ce
+		if min_elev > max_elev:
+			min_elev = 0.0
+		var top_lift := max_elev * canvas.ELEV_STEP + 2.0
+		var bot_lift := min_elev * canvas.ELEV_STEP
 		var p_top := canvas.tile_to_iso(float(x0), float(y0)) + Vector2(0.0, -canvas.HALF_H - top_lift)
-		var p_right_top := canvas.tile_to_iso(float(x0 + cw - 1), float(y0)) + Vector2(canvas.HALF_W + 4.0, -top_lift)
-		var p_right_bot := canvas.tile_to_iso(float(x0 + cw - 1), float(y0)) + Vector2(canvas.HALF_W + 4.0, 4.0)
-		var p_bot := canvas.tile_to_iso(float(x0 + cw - 1), float(y0 + ch - 1)) + Vector2(0.0, canvas.HALF_H + 8.0)
-		var p_left_bot := canvas.tile_to_iso(float(x0), float(y0 + ch - 1)) + Vector2(-canvas.HALF_W - 4.0, 4.0)
-		var p_left_top := canvas.tile_to_iso(float(x0), float(y0 + ch - 1)) + Vector2(-canvas.HALF_W - 4.0, -top_lift)
+		var p_bot := canvas.tile_to_iso(float(x0 + cw - 1), float(y0 + ch - 1)) + Vector2(0.0, canvas.HALF_H + 2.0 - bot_lift)
+		var poly: PackedVector2Array
+		if max_elev - min_elev <= 0.01:
+			var p_right := canvas.tile_to_iso(float(x0 + cw - 1), float(y0)) + Vector2(canvas.HALF_W + 2.0, -bot_lift)
+			var p_left := canvas.tile_to_iso(float(x0), float(y0 + ch - 1)) + Vector2(-canvas.HALF_W - 2.0, -bot_lift)
+			poly = PackedVector2Array([p_top, p_right, p_bot, p_left])
+		else:
+			var p_right_top := canvas.tile_to_iso(float(x0 + cw - 1), float(y0)) + Vector2(canvas.HALF_W + 2.0, -top_lift)
+			var p_right_bot := canvas.tile_to_iso(float(x0 + cw - 1), float(y0)) + Vector2(canvas.HALF_W + 2.0, 2.0 - bot_lift)
+			var p_left_bot := canvas.tile_to_iso(float(x0), float(y0 + ch - 1)) + Vector2(-canvas.HALF_W - 2.0, 2.0 - bot_lift)
+			var p_left_top := canvas.tile_to_iso(float(x0), float(y0 + ch - 1)) + Vector2(-canvas.HALF_W - 2.0, -top_lift)
+			poly = PackedVector2Array([p_top, p_right_top, p_right_bot, p_bot, p_left_bot, p_left_top])
 		var solid_entry := {
 			"hash": h,
 			"mode": "solid",
-			"poly": PackedVector2Array([p_top, p_right_top, p_right_bot, p_bot, p_left_bot, p_left_top]),
+			"poly": poly,
 		}
 		canvas._fog_chunks[key] = solid_entry
 		return solid_entry

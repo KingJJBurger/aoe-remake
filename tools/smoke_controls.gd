@@ -55,8 +55,31 @@ func run() -> void:
 	root.add_child(game)
 	await process_frame
 	game.audio_mgr.sfx_enabled = false
-	game._current_setup.seed = 1997
-	game._current_setup.player_count = 2
+	game._current_setup = {
+		"map_size": 1,
+		"map_type": 1,
+		"player_count": 2,
+		"player_civ": 0,
+		"player_color": 0,
+		"ai_difficulty": 2,
+		"starting_age": 0,
+		"starting_resources": 0,
+		"victory": 0,
+		"reveal_map": 0,
+		"game_speed": 1,
+		"pop_limit": 75,
+		"teams_mode": 0,
+		"seed": 1997,
+		"full_tech_tree": false,
+		"cheats_enabled": true,
+		"auto_reseed_allowed": true,
+		"map_generator": 0,
+		"fixed_positions": false,
+		"extended_techs": true,
+		"ror_techs": true,
+		"custom_techs": true,
+		"classic_map": 0,
+	}
 	game._start_skirmish_from_setup()
 	game._paused = false
 	game._sandbox_accum = -1000.0
@@ -154,6 +177,32 @@ func run() -> void:
 		game._fetch_snapshot()
 		check(game.bridge.get_resource_remaining(resource.id) < before,
 			"Worker gathers %s at %s" % [resource.kind, target])
+
+	# Regression: a solid unexplored chunk must tightly bound its actual elevation,
+	# never extruding by MAX_ELEV_LEVEL (144 px) over flat explored chunks to its north.
+	var saved_fog: PackedByteArray = r.fog_grid
+	var saved_elev: PackedByteArray = r.map_elevation
+	var flat_elev := PackedByteArray()
+	flat_elev.resize(r.map_width * r.map_height)
+	flat_elev.fill(0)
+	var test_fog := PackedByteArray()
+	test_fog.resize(r.map_width * r.map_height)
+	test_fog.fill(0)
+	test_fog[15 * r.map_width + 15] = 2
+	r.map_elevation = flat_elev
+	r.fog_grid = test_fog
+	r._fog_chunks.clear()
+	var solid_chunk: Dictionary = r.fog_pass._get_or_update_fog_chunk(1, 1)
+	check(solid_chunk.get("mode", "") == "solid", "Unexplored chunk (1,1) uses solid mode")
+	var solid_poly: PackedVector2Array = solid_chunk.get("poly", PackedVector2Array())
+	var expected_top_y: float = r.tile_to_iso(16.0, 16.0).y - r.HALF_H
+	check(not solid_poly.is_empty() and solid_poly[0].y >= expected_top_y - 4.0,
+		"Flat solid chunk must not overhang north (top_y=%s, expected>=%s)" % [
+			solid_poly[0].y if not solid_poly.is_empty() else 0.0, expected_top_y - 4.0
+		])
+	r.map_elevation = saved_elev
+	r.fog_grid = saved_fog
+	r._fog_chunks.clear()
 
 	game.queue_free()
 	await process_frame
