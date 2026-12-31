@@ -26,6 +26,7 @@ func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navig
 
 
 var _intro_return_to_menu: bool = false
+var _loading_target_screen: int = GameSession.AppScreen.MAIN_MENU
 var _loading_elapsed: float = 0.0
 var _loading_duration: float = 1.25
 var _loading_start_match_after: bool = false
@@ -112,7 +113,7 @@ func _finish_intro_video() -> void:
 
 
 func _enter_loading_screen(target_screen: int, duration_secs: float, start_match: bool, title_txt: String) -> void:
-	session.loading_target_screen = target_screen
+	_loading_target_screen = target_screen
 	_loading_duration = maxf(duration_secs, 0.01) if session.cli_show_loading else 0.0
 	_loading_elapsed = 0.0
 	_loading_start_match_after = start_match
@@ -144,7 +145,7 @@ func _complete_loading_screen() -> void:
 		_loading_start_match_after = false
 		navigation.skirmish_requested.emit()
 	else:
-		navigation.screen_requested.emit(session.loading_target_screen)
+		navigation.screen_requested.emit(_loading_target_screen)
 
 
 func _build_intro_video_screen() -> void:

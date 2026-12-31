@@ -55,7 +55,6 @@ var latest_release_url: String = ""
 var update_check_btn: Button
 var update_dl_btn: Button
 var update_notes_rtl: RichTextLabel
-var update_open_btn: Button
 var update_progress: ProgressBar
 var update_status_lbl: Label
 

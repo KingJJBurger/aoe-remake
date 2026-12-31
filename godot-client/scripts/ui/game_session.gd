@@ -24,7 +24,6 @@ const APP_VERSION := "0.6.5"
 
 var bridge: AoeGameBridge
 var app_screen: int = AppScreen.MAIN_MENU
-var loading_target_screen: int = AppScreen.MAIN_MENU
 var last_seen_turn: int = -1
 var latest_snapshot: Dictionary = {}
 var last_fetched_tick: int = -1

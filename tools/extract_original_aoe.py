@@ -18,69 +18,33 @@ import sys
 from typing import Any
 
 if __package__:
-    from .aoe_extract import ROOT, ISO_DIR, EXTRACT_DIR, OUT_THEME, OUT_AUDIO, OUT_VIDEO
+    from .aoe_extract import EXTRACT_DIR, OUT_THEME, OUT_AUDIO
     from .aoe_extract.drs import DrsArchive
-    from .aoe_extract.slp import (
-        parse_jasc_pal,
-        WATER_CYCLE_DEFAULT_RGB,
-        GOLD_GLINT_RGB,
-        decode_slp_frames,
-        composite_preserve_pcol,
-        slp_frame_count,
-        pick_angle_frames,
-        save_slp_atlas,
-        save_fx_strip,
-        tint_image,
-        save_single_slp,
-    )
-    from .aoe_extract.dat import read_animation_timings
-    from .aoe_extract.buildings import save_building_slp, extract_buildings
+    from .aoe_extract.slp import parse_jasc_pal
+    from .aoe_extract.buildings import extract_buildings
     from .aoe_extract.sprites import (
-        build_unit_sheet,
         extract_sheets,
-        build_5dir_strip_sheet,
         extract_extra_visuals,
         extract_map_sprites,
     )
-    from .aoe_extract.icons_ui import extract_hud_icons, extract_interface
+    from .aoe_extract.icons_ui import extract_interface
     from .aoe_extract.audio_video import (
-        convert_wav_bytes_to_ogg,
-        extract_cdda_tracks,
-        convert_intro_video,
         extract_all_original_sfx,
         extract_audio_video,
     )
     from .aoe_extract.terrain import extract_terrain
 else:
-    from aoe_extract import ROOT, ISO_DIR, EXTRACT_DIR, OUT_THEME, OUT_AUDIO, OUT_VIDEO
+    from aoe_extract import EXTRACT_DIR, OUT_THEME, OUT_AUDIO
     from aoe_extract.drs import DrsArchive
-    from aoe_extract.slp import (
-        parse_jasc_pal,
-        WATER_CYCLE_DEFAULT_RGB,
-        GOLD_GLINT_RGB,
-        decode_slp_frames,
-        composite_preserve_pcol,
-        slp_frame_count,
-        pick_angle_frames,
-        save_slp_atlas,
-        save_fx_strip,
-        tint_image,
-        save_single_slp,
-    )
-    from aoe_extract.dat import read_animation_timings
-    from aoe_extract.buildings import save_building_slp, extract_buildings
+    from aoe_extract.slp import parse_jasc_pal
+    from aoe_extract.buildings import extract_buildings
     from aoe_extract.sprites import (
-        build_unit_sheet,
         extract_sheets,
-        build_5dir_strip_sheet,
         extract_extra_visuals,
         extract_map_sprites,
     )
-    from aoe_extract.icons_ui import extract_hud_icons, extract_interface
+    from aoe_extract.icons_ui import extract_interface
     from aoe_extract.audio_video import (
-        convert_wav_bytes_to_ogg,
-        extract_cdda_tracks,
-        convert_intro_video,
         extract_all_original_sfx,
         extract_audio_video,
     )

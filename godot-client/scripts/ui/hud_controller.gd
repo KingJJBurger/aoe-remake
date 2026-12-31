@@ -43,6 +43,7 @@ var _debug_lbl: Label
 var _desktop_toast_panel: PanelContainer
 var _desktop_toast_lbl: Label
 var _desktop_toast_until_ms: int = 0
+var _chat_last_count: int = 0
 
 var _score_panel: PanelContainer
 var _score_lbl: RichTextLabel
@@ -192,11 +193,11 @@ func _update_hud(snap: Dictionary) -> void:
 	if ui.hud.chat_feed_panel != null and ui.hud.chat_feed_lbl != null:
 		var feed: Array = snap.get("chat_feed", [])
 		var got_new_msg := false
-		if feed.size() != ui.hud.chat_last_count:
-			if feed.size() > ui.hud.chat_last_count:
+		if feed.size() != _chat_last_count:
+			if feed.size() > _chat_last_count:
 				ui.hud.chat_last_msg_ms = Time.get_ticks_msec()
 				got_new_msg = true
-			ui.hud.chat_last_count = feed.size()
+			_chat_last_count = feed.size()
 		var show_full = ui.hud.is_chat_bar_open()
 		if feed.is_empty():
 			ui.hud.chat_feed_panel.visible = show_full

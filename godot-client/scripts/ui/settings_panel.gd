@@ -566,13 +566,13 @@ func _build_settings_panel() -> void:
 	ui.preferences.update_dl_btn.pressed.connect(func() -> void: ui.events.start_github_update_download_requested.emit())
 	upd_row.add_child(ui.preferences.update_dl_btn)
 
-	ui.preferences.update_open_btn = Button.new()
-	ui.preferences.update_open_btn.text = "GitHub öffnen"
-	ui.preferences.update_open_btn.pressed.connect(func() -> void:
+	var update_open_btn := Button.new()
+	update_open_btn.text = "GitHub öffnen"
+	update_open_btn.pressed.connect(func() -> void:
 		var u = ui.preferences.latest_release_url if not ui.preferences.latest_release_url.is_empty() else ("https://github.com/%s/releases" % ui.preferences.GITHUB_REPO)
 		OS.shell_open(u)
 	)
-	upd_row.add_child(ui.preferences.update_open_btn)
+	upd_row.add_child(update_open_btn)
 
 	# --- Clean, Uncluttered In-Game Actions Bar (NO Load, NO Hauptmenü, Resign with Confirmation!) ---
 	_settings_ingame_box = VBoxContainer.new()

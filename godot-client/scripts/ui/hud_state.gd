@@ -94,7 +94,6 @@ var chat_cmds_btn: Button
 var chat_cmds_panel: PanelContainer
 var chat_feed_lbl: RichTextLabel
 var chat_feed_panel: PanelContainer
-var chat_last_count: int = 0
 var chat_last_msg_ms: int = 0
 
 
