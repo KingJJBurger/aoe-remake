@@ -455,7 +455,7 @@ func _build_multiplayer_panel() -> void:
 	_mp_create_full_tech_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chk_row.add_child(_mp_create_full_tech_chk)
 
-	_mp_create_ror_chk = UiThemeManagerScript.create_toggle_button("RoR", true, Callable(), "Rise of Rome Erweiterungs-Völker & -Technologien aktivieren (Römer, Karthager, Palmyrer, Makedonier)")
+	_mp_create_ror_chk = UiThemeManagerScript.create_toggle_button("RoR", true, Callable(), "RoR-Völker, Einheiten und Technologien aktivieren. Die Bedienung bleibt immer gleich.")
 	_mp_create_ror_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chk_row.add_child(_mp_create_ror_chk)
 

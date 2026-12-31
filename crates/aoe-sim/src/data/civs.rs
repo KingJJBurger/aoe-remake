@@ -7,7 +7,8 @@ use super::{
 pub const fn civ_unit_cost(civ: CivilizationId, kind: UnitKind) -> ResourceCost {
     let base = unit_stats(kind).cost;
     match (civ, kind) {
-        (CivilizationId::Shang, UnitKind::Villager) => base.scaled_pct(70),
+        (CivilizationId::Shang, UnitKind::Villager) => base.scaled_pct(80),
+        (CivilizationId::Palmyran, UnitKind::Villager) => base.scaled_pct(150),
         (CivilizationId::Choson, UnitKind::Priest) => base.scaled_pct(68),
         (CivilizationId::Phoenician, UnitKind::WarElephant | UnitKind::ElephantArcher)
         | (CivilizationId::Yamato, UnitKind::Scout | UnitKind::Cavalry | UnitKind::HorseArcher) => {
@@ -25,10 +26,11 @@ pub const fn civ_unit_cost(civ: CivilizationId, kind: UnitKind) -> ResourceCost 
 #[must_use]
 pub const fn civ_building_cost(civ: CivilizationId, kind: BuildingKind) -> ResourceCost {
     let base = building_stats(kind).cost;
-    if matches!(civ, CivilizationId::Roman) && !matches!(kind, BuildingKind::Wonder) {
-        base.scaled_pct(85)
-    } else {
-        base
+    match (civ, kind) {
+        (CivilizationId::Roman, BuildingKind::WatchTower) => base.scaled_pct(50),
+        (CivilizationId::Roman, BuildingKind::Wonder | BuildingKind::StoneWall) => base,
+        (CivilizationId::Roman, _) => base.scaled_pct(85),
+        _ => base,
     }
 }
 
@@ -43,9 +45,10 @@ pub const fn civ_unit_max_hp(civ: CivilizationId, kind: UnitKind, base_hp: i32) 
         (CivilizationId::Yamato, UnitKind::FishingBoat) => base_hp * 133 / 100,
         (CivilizationId::Yamato, u) if u.is_naval() => base_hp * 130 / 100,
         (CivilizationId::Hittite, UnitKind::Catapult | UnitKind::Ballista) => base_hp * 2,
-        (CivilizationId::Carthaginian, UnitKind::WarElephant | UnitKind::Hoplite) => {
-            (base_hp * 125) / 100
-        }
+        (
+            CivilizationId::Carthaginian,
+            UnitKind::WarElephant | UnitKind::ElephantArcher | UnitKind::Hoplite,
+        ) => (base_hp * 125) / 100,
         _ => base_hp,
     }
 }
@@ -60,6 +63,7 @@ pub const fn civ_unit_speed(civ: CivilizationId, kind: UnitKind, base_speed: Fix
         ) => 15,
         (CivilizationId::Yamato | CivilizationId::Assyrian, UnitKind::Villager) => 20,
         (CivilizationId::Persian, UnitKind::WarElephant | UnitKind::ElephantArcher) => 25,
+        (CivilizationId::Palmyran, UnitKind::CamelRider) => base_speed.raw() / 4,
         (CivilizationId::Carthaginian, UnitKind::TransportShip) => base_speed.raw() * 30 / 100,
         _ => 0,
     };
@@ -104,8 +108,10 @@ pub const fn civ_allows_unit(civ: CivilizationId, unit: UnitKind) -> bool {
         return true;
     }
     match (civ, unit) {
+        (CivilizationId::Assyrian | CivilizationId::Hittite, UnitKind::Slinger)
+        | (CivilizationId::Carthaginian | CivilizationId::Palmyran, UnitKind::CatapultTrireme)
         // Greeks, Minoans, Yamato, Choson: no Chariots, no Elephants, no CamelRider (Minoans/Choson also no HorseArcher)
-        (
+        | (
             CivilizationId::Greek | CivilizationId::Yamato,
             UnitKind::Chariot
             | UnitKind::ChariotArcher
@@ -152,10 +158,11 @@ pub const fn civ_allows_unit(civ: CivilizationId, unit: UnitKind) -> bool {
             CivilizationId::Persian,
             UnitKind::Chariot | UnitKind::ChariotArcher | UnitKind::Ballista | UnitKind::Hoplite,
         )
-        // Romans: no Elephants, no HorseArcher, no CamelRider
         | (
             CivilizationId::Roman,
-            UnitKind::WarElephant
+            UnitKind::CompositeBowman
+            | UnitKind::ChariotArcher
+            | UnitKind::WarElephant
             | UnitKind::ElephantArcher
             | UnitKind::HorseArcher
             | UnitKind::CamelRider,
@@ -165,7 +172,6 @@ pub const fn civ_allows_unit(civ: CivilizationId, unit: UnitKind) -> bool {
             CivilizationId::Carthaginian,
             UnitKind::Chariot | UnitKind::ChariotArcher | UnitKind::HorseArcher,
         )
-        // Macedonians: famously NO Priests (and no Chariots / Elephants)
         | (
             CivilizationId::Macedonian,
             UnitKind::Priest
@@ -187,7 +193,7 @@ pub const fn civ_allows_tech(civ: CivilizationId, tech: TechId) -> bool {
         return tree.0 & bit == 0;
     }
     match (civ, tech) {
-        // Macedonians: no Temple technologies!
+        // Macedonians: no Temple technologies, Wheel or advanced catapults.
         (
             CivilizationId::Macedonian,
             TechId::Medicine
@@ -198,8 +204,18 @@ pub const fn civ_allows_tech(civ: CivilizationId, tech: TechId) -> bool {
             | TechId::Afterlife
             | TechId::Fanaticism
             | TechId::Jihad
-            | TechId::Martyrdom,
+            | TechId::Martyrdom
+            | TechId::Wheel | TechId::ScytheChariot | TechId::Juggernaut
+            | TechId::FortifiedWall | TechId::CatapultUpgrade | TechId::HeavyCatapult
+            | TechId::Helepolis | TechId::Legion,
         )
+        | (CivilizationId::Carthaginian, TechId::CatapultTriremeUpgrade | TechId::Juggernaut
+            | TechId::FortifiedWall | TechId::ChainMail | TechId::Metallurgy | TechId::Cataphract
+            | TechId::ScytheChariot | TechId::Legion | TechId::HeavyCatapult | TechId::HeavyHorseArcher)
+        | (CivilizationId::Palmyran, TechId::Plow | TechId::Irrigation | TechId::Logistics
+            | TechId::TowerShield | TechId::Centurion | TechId::Cataphract | TechId::Legion
+            | TechId::Helepolis | TechId::CatapultTriremeUpgrade | TechId::Juggernaut
+            | TechId::Monotheism | TechId::Medicine | TechId::Martyrdom | TechId::ArmoredElephant)
         // Greeks: no Scythe Chariot, Armored Elephant, Monotheism
         | (
             CivilizationId::Greek,
@@ -239,10 +255,10 @@ pub const fn civ_allows_tech(civ: CivilizationId, tech: TechId) -> bool {
             CivilizationId::Assyrian,
             TechId::Centurion | TechId::Cataphract | TechId::HeavyCatapult | TechId::ArmoredElephant,
         )
-        // Romans: no Cataphract, ArmoredElephant, HeavyHorseArcher, Juggernaut
         | (
             CivilizationId::Roman,
-            TechId::Cataphract
+            TechId::GuardTower | TechId::BallistaTower | TechId::Alchemy | TechId::Irrigation
+            | TechId::CompositeBow | TechId::HeavyCavalry | TechId::Cataphract
             | TechId::ArmoredElephant
             | TechId::HeavyHorseArcher
             | TechId::Juggernaut,

@@ -29,15 +29,14 @@ impl SimWorld {
         if kind == UnitKind::Villager {
             cap += match resource {
                 ResourceKind::Wood => {
-                    3 * u16::from(p.civ == CivilizationId::Phoenician)
-                        + 2 * [
-                            TechId::Woodworking,
-                            TechId::Artisanship,
-                            TechId::Craftsmanship,
-                        ]
-                        .iter()
-                        .filter(|&&id| p.has_tech(id))
-                        .count() as u16
+                    2 * [
+                        TechId::Woodworking,
+                        TechId::Artisanship,
+                        TechId::Craftsmanship,
+                    ]
+                    .iter()
+                    .filter(|&&id| p.has_tech(id))
+                    .count() as u16
                 }
                 ResourceKind::Gold => {
                     3 * u16::from(p.has_tech(TechId::GoldMining))
@@ -132,13 +131,13 @@ impl SimWorld {
         }
     }
 
-    pub(super) fn gather_ticks_for(
+    pub(crate) fn gather_ticks_for(
         &self,
-        owner: PlayerId,
+        worker: &mut Unit,
         kind: ResourceKind,
         is_huntable: bool,
     ) -> u16 {
-        let Some(p) = self.players.get(&owner) else {
+        let Some(p) = self.players.get(&worker.owner) else {
             return BASE_GATHER_TICKS;
         };
         let bonus = match kind {
@@ -151,7 +150,6 @@ impl SimWorld {
                 .iter()
                 .filter(|&&id| p.has_tech(id))
                 .count() as u16
-                    + 3 * u16::from(p.civ == CivilizationId::Phoenician)
             }
             ResourceKind::Gold => {
                 3 * u16::from(p.has_tech(TechId::GoldMining))
@@ -168,8 +166,16 @@ impl SimWorld {
             ResourceKind::Food => 0,
         };
         let mut ticks = (10 * BASE_GATHER_TICKS + u16::midpoint(10, bonus)) / (10 + bonus);
-        if p.civ == CivilizationId::Palmyran {
-            ticks = ticks.saturating_sub(2);
+        // Divide by 1.15 or 1.20 without rounding every individual harvest.
+        let rate = match (worker.kind, p.civ, kind) {
+            (UnitKind::Villager, CivilizationId::Phoenician, ResourceKind::Wood) => 23,
+            (UnitKind::Villager, CivilizationId::Palmyran, _) => 24,
+            _ => 20,
+        };
+        if rate != 20 {
+            let duration = ticks * 20 + worker.gather_remainder % rate;
+            worker.gather_remainder = duration % rate;
+            ticks = duration / rate;
         }
         if p.is_ai && p.ai_difficulty == AiDifficulty::Hardest {
             ticks = ticks.saturating_sub(1);
@@ -297,7 +303,7 @@ impl SimWorld {
                     next_unit.anim_state = UnitAnimState::Walk;
                 } else if going_to_target {
                     // Authentic AoE 1 Dock-to-Dock trade: exchange loaded cargo (20 Wood/Food/Stone)
-                    // for distance-scaled Gold (MerchantShip +20%, Palmyran +20%)!
+                    // for distance-scaled Gold (MerchantShip +20%, Palmyran +100%)!
                     let home_pos = self
                         .buildings
                         .get(&home_dock_id)
@@ -327,7 +333,7 @@ impl SimWorld {
                             gold_yield = (gold_yield * 120) / 100;
                         }
                         if p.civ == CivilizationId::Palmyran {
-                            gold_yield = (gold_yield * 120) / 100;
+                            gold_yield *= 2;
                         }
                     }
                     next_unit.order = UnitOrder::TradeDock {
@@ -626,7 +632,7 @@ impl SimWorld {
                     Self::face_toward(&mut next_unit, res_pos);
                     next_unit.anim_state = UnitAnimState::Gather;
                     if next_unit.action_timer == 0 {
-                        let gt = self.gather_ticks_for(next_unit.owner, res_kind, res_huntable);
+                        let gt = self.gather_ticks_for(&mut next_unit, res_kind, res_huntable);
                         let gathered_kind = if let Some(res) = self.resources.get_mut(&resource_id)
                         {
                             if res.remaining > 0 {

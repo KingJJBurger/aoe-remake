@@ -253,7 +253,7 @@ func _build_setup_panel() -> void:
 	grid.add_child(ext_box)
 	_setup_ror_techs_chk = CheckBox.new()
 	_setup_ror_techs_chk.text = "RoR"
-	_setup_ror_techs_chk.tooltip_text = "The Rise of Rome (1998) Erweiterungs-Völker & -Technologien (Römer, Karthager, Palmyrer, Makedonier; Medizin, Logistik, Martyrium, Sichelwagen, Gepanzerter Elefant)"
+	_setup_ror_techs_chk.tooltip_text = "RoR-Völker, Einheiten und Technologien aktivieren. Die Bedienung bleibt immer gleich."
 	_setup_ror_techs_chk.button_pressed = bool(session.current_setup.get("ror_techs", true))
 	_setup_ror_techs_chk.toggled.connect(func(enabled: bool) -> void:
 		if _setup_opts.has("player_civ"):

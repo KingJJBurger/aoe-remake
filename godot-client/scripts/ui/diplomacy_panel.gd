@@ -42,7 +42,7 @@ func _build_diplomacy_panel() -> void:
 
 	var title := Label.new()
 	ui_theme_provider.bind_label(title, UiThemeProviderScript.ROLE_TEXT_HEADING)
-	title.text = "Diplomatie & Tribut (Münzwesen senkt Tribut-Gebühr auf 10%)"
+	title.text = "Diplomatie & Tribut"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)
 
@@ -74,6 +74,7 @@ func _refresh_diplomacy_panel() -> void:
 	var local_pid = session.bridge.get_local_player_id()
 	var me = session.local_player_dict()
 	var my_diplo: Dictionary = me.get("diplomacy", {})
+	var fee := int(me.get("tribute_fee_pct", 25))
 
 	for p in session.latest_snapshot.get("players", []):
 		var pid := int(p["player_id"])
@@ -130,6 +131,11 @@ func _refresh_diplomacy_panel() -> void:
 				var ridx: int = int(res_pair[0])
 				var tbtn := Button.new()
 				tbtn.text = str(res_pair[1])
+				tbtn.disabled = not me.get("has_market", false)
+				if tbtn.disabled:
+					tbtn.tooltip_text = "Tribut erfordert einen fertiggestellten Marktplatz"
+				else:
+					tbtn.tooltip_text = "100 senden · gebührenfrei" if fee == 0 else "100 senden · %d Gebühr · %d insgesamt" % [fee, 100 + fee]
 				if session.is_touch_ui:
 					tbtn.custom_minimum_size = Vector2(72, 42)
 				tbtn.pressed.connect(func() -> void:

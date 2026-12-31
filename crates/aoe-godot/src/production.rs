@@ -4,8 +4,7 @@ impl AoeGameBridge {
     pub(super) fn get_production_json_impl(&self, building_id: i32) -> GString {
         use aoe_protocol::sim_types::Age;
         use aoe_sim::data::{
-            age_buildings, can_train, civ_allows_unit, civ_unit_cost, tech_stats,
-            unit_display_name, unit_stats,
+            age_buildings, can_train, civ_unit_cost, tech_stats, unit_display_name, unit_stats,
         };
         use aoe_sim::research::Research;
         use serde_json::json;
@@ -36,23 +35,17 @@ impl AoeGameBridge {
                     .required_tech
                     .filter(|&t| !p.has_tech(t))
                     .map(|t| tech_stats(t).name);
-                let status = if !w.full_tech_tree && !civ_allows_unit(p.civ, unit) {
-                    "Unavailable"
-                } else if p.age < stats.required_age {
-                    "MissingAge"
-                } else if required.is_some() {
-                    "MissingTech"
-                } else if b.research.is_some() {
-                    "Busy"
-                } else if w.player_population(pid) >= w.player_pop_capacity(pid) {
-                    "Population"
-                } else if !p.can_afford(cost) {
-                    "Unaffordable"
-                } else {
-                    "Ready"
-                };
+                let status = w.training_status(pid, b.id, unit);
+                let queued = b
+                    .train_queue
+                    .iter()
+                    .filter(|item| {
+                        aoe_sim::data::replaced_unit(item.kind, &p.techs).unwrap_or(item.kind)
+                            == unit
+                    })
+                    .count();
                 rows.push(json!({
-                    "unit": unit, "index": index, "name": unit_display_name(unit, &p.techs),
+                    "unit": unit, "queued": queued, "index": index, "name": unit_display_name(unit, &p.techs),
                     "cost": cost, "age": stats.required_age, "status": status,
                     "seconds": if p.steroids_mode { 0.05 } else { f64::from(stats.train_ticks) / 20.0 },
                     "missing": required.into_iter().collect::<Vec<_>>(),
@@ -110,7 +103,6 @@ impl AoeGameBridge {
                 "original": tech.is_none_or(aoe_sim::data::is_original_cd_tech),
                 "ror": tech.is_some_and(aoe_sim::data::is_ror_tech),
                 "custom": tech.is_some_and(aoe_sim::data::is_custom_tech),
-                "removed": tech.is_some_and(aoe_sim::data::is_removed_redundant_tech),
             }));
         }
         GString::from(&json!(rows).to_string())

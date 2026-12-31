@@ -91,7 +91,7 @@ pub const fn unit_attack_classes(
             (CLASS_NONE, 0),
         ],
         UnitKind::Slinger => [
-            (CLASS_ANTI_ARCHER, 4),
+            (CLASS_ANTI_ARCHER, 2),
             (CLASS_PIERCE, primary_atk),
             (CLASS_NONE, 0),
         ],
@@ -100,7 +100,7 @@ pub const fn unit_attack_classes(
             (CLASS_MELEE, primary_atk),
             (CLASS_NONE, 0),
         ],
-        UnitKind::Villager if siegecraft => [
+        UnitKind::Villager | UnitKind::WarElephant if siegecraft => [
             (CLASS_MELEE, primary_atk),
             (CLASS_VILLAGER_SIEGE, 0),
             (CLASS_NONE, 0),
@@ -137,17 +137,14 @@ pub const fn unit_armor_for_class(
         CLASS_ANTI_ARCHER => match defender {
             UnitKind::Bowman
             | UnitKind::CompositeBowman
-            | UnitKind::Slinger
+            | UnitKind::ElephantArcher
             | UnitKind::ChariotArcher
             | UnitKind::HorseArcher => 0,
             _ => 100,
         },
         CLASS_ANTI_CAVALRY => match defender {
-            UnitKind::Scout
-            | UnitKind::Cavalry
-            | UnitKind::Chariot
-            | UnitKind::ChariotArcher
-            | UnitKind::HorseArcher => 0,
+            UnitKind::Scout | UnitKind::Cavalry | UnitKind::HorseArcher => 0,
+            UnitKind::Chariot | UnitKind::ChariotArcher => 4,
             _ => 100,
         },
         _ => base,
@@ -221,18 +218,12 @@ pub const fn bonus_damage_vs_unit(attacker: UnitKind, defender: UnitKind) -> i32
             UnitKind::Slinger,
             UnitKind::Bowman
             | UnitKind::CompositeBowman
-            | UnitKind::Slinger
+            | UnitKind::ElephantArcher
             | UnitKind::ChariotArcher
             | UnitKind::HorseArcher,
-        ) => 4,
-        (
-            UnitKind::CamelRider,
-            UnitKind::Scout
-            | UnitKind::Cavalry
-            | UnitKind::Chariot
-            | UnitKind::ChariotArcher
-            | UnitKind::HorseArcher,
-        ) => 8,
+        ) => 2,
+        (UnitKind::CamelRider, UnitKind::Scout | UnitKind::Cavalry | UnitKind::HorseArcher) => 8,
+        (UnitKind::CamelRider, UnitKind::Chariot | UnitKind::ChariotArcher) => 4,
         _ => 0,
     }
 }
@@ -246,6 +237,14 @@ pub fn damage_vs_building(
     siegecraft: bool,
     upgraded: bool,
 ) -> i32 {
+    // Apply the RoR attack bonus before subtracting the structure's pierce armor.
+    let raw = if attacker == UnitKind::Slinger
+        && matches!(kind, BuildingKind::WatchTower | BuildingKind::StoneWall)
+    {
+        raw + 7
+    } else {
+        raw
+    };
     let attacks = unit_attack_classes(attacker, raw, siegecraft);
     resolve_class_damage(
         attacks,

@@ -15,11 +15,12 @@ func check(ok: bool, message: String) -> void:
 		failed = true
 
 
-func click(pos: Vector2, button: MouseButton = MOUSE_BUTTON_LEFT) -> void:
+func click(pos: Vector2, button: MouseButton = MOUSE_BUTTON_LEFT, double := false) -> void:
 	# Deliberately omit mouse motion: use the coordinates carried by the click.
 	for down in [true, false]:
 		var event := InputEventMouseButton.new()
 		event.button_index = button
+		event.double_click = double and down
 		event.position = pos
 		event.global_position = pos
 		event.pressed = down
@@ -76,7 +77,7 @@ func run() -> void:
 		"map_generator": 0,
 		"fixed_positions": false,
 		"extended_techs": true,
-		"ror_techs": true,
+		"ror_techs": not OS.get_cmdline_user_args().has("--no-ror"),
 		"custom_techs": true,
 		"classic_map": 0,
 	}
@@ -134,6 +135,30 @@ func run() -> void:
 	check(r.selected_unit_ids.is_empty(), "Deselect worker")
 	click(villager)
 	check(r.selected_unit_ids == [int(worker.id)], "Mouse selects worker")
+	var own_workers: Array = snap.units.filter(func(u): return u.owner == worker.owner and u.kind == "Villager")
+	var expected: Array = own_workers.map(func(u): return int(u.id))
+	check(expected.size() == 3, "Three starting workers")
+	# Place extra units at the click point and outside the viewport.
+	var test_units: Array = snap.units.duplicate(true)
+	for i in 3:
+		var extra: Dictionary = worker.duplicate()
+		extra.id = 9000 + i
+		if i == 0:
+			extra.owner = 1
+		elif i == 1:
+			extra.kind = "FishingBoat"
+		else:
+			extra.pos_x_milli += 100000
+		test_units.append(extra)
+	game._latest_snapshot.units = test_units
+	click(villager, MOUSE_BUTTON_LEFT, true)
+	check(r.selected_unit_ids == expected and not r.drag_box_active, "Double click selects only visible owned workers")
+	tap(villager)
+	tap(villager)
+	check(r.selected_unit_ids == expected, "Double tap uses same visibility rules")
+	game._fetch_snapshot()
+	click(villager)
+	check(r.selected_unit_ids == [int(worker.id)], "Single click after double click")
 	press_key(KEY_1, true)
 	click(center)
 	check(r.selected_unit_ids.is_empty() and r.selected_building_id == int(tc.id), "Switch to building")
@@ -204,7 +229,58 @@ func run() -> void:
 	r.fog_grid = saved_fog
 	r._fog_chunks.clear()
 
+	await check_training(int(tc.id))
+	check_navigation(worker)
 	game.queue_free()
 	await process_frame
 	print("CONTROLS TEST FAILED" if failed else "CONTROLS TEST OK")
 	quit(1 if failed else 0)
+
+
+func check_training(bid: int) -> void:
+	game.bridge.issue_trigger_cheat("GIFTALL")
+	game.bridge.issue_trigger_cheat("MAXPOP")
+	var snap: Dictionary = game._fetch_snapshot()
+	check(snap.ror_techs == game._current_setup.ror_techs, "Expansion switch reached the simulation")
+	var initial_food := int(snap.players[0].food)
+	game.renderer.selected_unit_ids.clear()
+	game.renderer.selected_building_id = bid
+	game._rebuild_action_panel(true)
+	await process_frame
+	await process_frame
+	var pos: Vector2 = game.action_grid.get_child(0).get_global_rect().get_center()
+	for count in [1, 2]:
+		click(pos)
+		await process_frame
+		await process_frame
+		var button: Button = game.action_grid.get_child(0)
+		var row: Dictionary = button.get_meta("production", {})
+		check(row.get("unit") == "Villager" and int(row.get("queued", 0)) == count, "Repeated click adds order %d" % count)
+		check(button.get_children().any(func(n): return n.has_meta("_tile_badge") and n.text == str(count)), "Count on training button")
+		check(int(game._fetch_snapshot().players[0].food) == initial_food - 50 * count, "Charge each order")
+	for button in game.action_grid.get_children():
+		if "Ausbildungsauftrag" in button.get_meta("hud_tip", ""):
+			button.pressed.emit()
+			break
+	snap = game._fetch_snapshot()
+	check(snap.buildings[0].queue_len == 1 and int(snap.players[0].food) == initial_food - 50, "Cancel last and refund once")
+
+
+func check_navigation(worker: Dictionary) -> void:
+	var boat := worker.duplicate()
+	boat.kind = "FishingBoat"
+	boat.id = 9001
+	boat.is_idle = true
+	game._latest_snapshot.units = [boat]
+	press_key(KEY_PERIOD)
+	check(game.renderer.selected_unit_ids == [9001], "Period includes idle fishing boats")
+	game.session.record_alert(Vector2i(12, 14))
+	game.session.record_alert(Vector2i(24, 21))
+	var latest: Vector2 = game.renderer.tile_to_iso_elevated(24.5, 21.5)
+	var previous: Vector2 = game.renderer.tile_to_iso_elevated(12.5, 14.5)
+	press_key(KEY_HOME)
+	check(game.camera.position == latest, "Home jumps to latest alert")
+	press_key(KEY_HOME)
+	check(game.camera.position == previous, "Home cycles to earlier alert")
+	press_key(KEY_SPACE)
+	check(game.camera.position == latest, "Space always jumps to latest alert")

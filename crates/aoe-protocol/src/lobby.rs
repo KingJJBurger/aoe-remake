@@ -455,20 +455,24 @@ impl CivilizationId {
                 "Bogenschützen +1 Angriff, Belagerung 2× HP, Kriegsschiffe +4 Reichweite"
             }
             Self::Phoenician => {
-                "+30% Holzfällen, Elefanten -25% Kosten, Katapult-Triremen schießen alle 2,9 s"
+                "+15% Holzfällen, Elefanten -25% Kosten, Katapult-Triremen schießen alle 2,9 s"
             }
             Self::Sumerian => "Dorfbewohner +15 HP, Felder +250 Nahrung, Belagerung alle 3,5 s",
             Self::Persian => "+30% Jagd-Tempo, Elefanten +0,5 Felder/s, Felder −75 Nahrung",
-            Self::Shang => "Dorfbewohner -30% Kosten (35N), Mauern 2x HP",
+            Self::Shang => "Dorfbewohner 40 Nahrung, −40 Startnahrung, Mauern 2× LP",
             Self::Yamato => "Dorfbewohner +0,4 Felder/s, Reiter −25% Kosten, Schiffe +30–33% HP",
             Self::Choson => {
                 "Langschwertkämpfer und Legionäre +80 HP, Priester -32% Kosten, Türme +2 Reichweite"
             }
-            Self::Roman => "Gebäude -15% Kosten, Schwertkämpfer +33% Angriffsgeschwindigkeit",
-            Self::Carthaginian => "Kriegselefanten & Akademie +25% HP, Transportschiffe +30% Tempo",
-            Self::Palmyran => "Dorfbewohner +25% Sammeltempo & +1 Rüstung, Handel +20% Gold",
+            Self::Roman => {
+                "Gebäude −15% außer Mauern und Wundern, Türme −50%, Schwertkämpfer +33% Angriffstempo"
+            }
+            Self::Carthaginian => "Elefanten & Akademie +25% LP, Transportschiffe +30% Tempo",
+            Self::Palmyran => {
+                "Dorfbewohner 75 Nahrung, +20% Arbeitstempo und +1 Rüstung, Kamele +25% Tempo, Handel 2× Gold, freie Tribute bei Volksbaum"
+            }
             Self::Macedonian => {
-                "Einheiten +2 Sichtweite, Belagerung -50% Kosten, Bekehrungs-Resistenz"
+                "Nahkämpfer und Arbeiter +2 Sicht, Akademie +2 Geschossrüstung, Belagerung −50%, 4× Bekehrungswiderstand"
             }
         }
     }

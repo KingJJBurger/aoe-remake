@@ -47,7 +47,7 @@ const KEYBIND_LABELS := {
 	"pause": "Spiel pausieren / fortsetzen",
 	"menu_settings": "Menü / Einstellungen öffnen",
 	"center_base": "Kamera auf Basis zentrieren",
-	"idle_villager": "Freien Dorfbewohner wählen",
+	"idle_villager": "Freien Dorfbewohner oder Fischerboot wählen",
 	"tech_tree": "Technologiebaum öffnen",
 	"diplomacy": "Diplomatie öffnen",
 	"attack_move": "Angriffs-Marsch",

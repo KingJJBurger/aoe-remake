@@ -281,8 +281,6 @@ func _refresh_tech_tree_panel() -> void:
 	var custom_on := bool(session.latest_snapshot.get("custom_techs", true))
 	var tech_groups := {}
 	for row in ui.production.production_rows(-1):
-		if bool(row.get("removed", false)):
-			continue
 		if row.has("tech") and row.tech != null:
 			if bool(row.get("ror", false)) and not ror_on:
 				continue

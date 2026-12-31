@@ -120,11 +120,11 @@ func _update_speed_button_label() -> void:
 func _update_hud(snap: Dictionary) -> void:
 	var local_pid = session.bridge.get_local_player_id()
 
-	var idle_vils := 0
+	var idle_workers := 0
 	for u in snap.get("units", []):
-		if int(u["owner"]) == local_pid and str(u["kind"]) == "Villager" and bool(u.get("is_idle", false)):
-			idle_vils += 1
-	views.idle_btn.text = ("Frei: %d" % idle_vils) if session.is_touch_ui else ("Frei: %d [.]" % idle_vils)
+		if ui.selection.is_idle_worker(u, local_pid):
+			idle_workers += 1
+	views.idle_btn.text = ("Frei: %d" % idle_workers) if session.is_touch_ui else ("Frei: %d [.]" % idle_workers)
 
 	var is_mp_now = session.bridge.is_multiplayer_active()
 	var is_replay_now = session.bridge.is_replay_active()

@@ -44,8 +44,8 @@ pub const fn tech_stats(tech: TechId) -> TechStats {
         Legion => (BuildingKind::Barracks, Age::Iron, 1400, 0, 600, 0, 150, Some(80), &[LongSwordsman, Fanaticism], "Legionär"),
         HeavyCavalry => (BuildingKind::Stable, Age::Iron, 350, 0, 125, 0, 90, Some(57), &[], "Schwere Kavallerie"),
         Cataphract => (BuildingKind::Stable, Age::Iron, 2000, 0, 850, 0, 150, Some(85), &[HeavyCavalry, Metallurgy], "Kataphrakt"),
-        ScytheChariot => (BuildingKind::Stable, Age::Iron, 400, 0, 400, 0, 90, None, &[Wheel], "Sichelstreitwagen"),
-        ArmoredElephant => (BuildingKind::Stable, Age::Iron, 1000, 0, 1200, 0, 90, None, &[], "Gepanzerter Elefant"),
+        ScytheChariot => (BuildingKind::Stable, Age::Iron, 0, 1200, 800, 0, 90, None, &[Wheel, Nobility], "Sichelstreitwagen"),
+        ArmoredElephant => (BuildingKind::Stable, Age::Iron, 1000, 0, 1200, 0, 90, None, &[IronShield], "Gepanzerter Elefant"),
         Phalanx => (BuildingKind::Academy, Age::Iron, 300, 0, 100, 0, 90, Some(61), &[], "Phalanx"),
         Centurion => (BuildingKind::Academy, Age::Iron, 1800, 0, 700, 0, 150, Some(81), &[Phalanx, Aristocracy], "Zenturio"),
         HeavyCatapult => (BuildingKind::SiegeWorkshop, Age::Iron, 1800, 900, 0, 0, 150, Some(82), &[CatapultUpgrade, Siegecraft], "Schweres Katapult"),
@@ -69,7 +69,7 @@ pub const fn tech_stats(tech: TechId) -> TechStats {
         Logistics => (BuildingKind::GovernmentCenter, Age::Bronze, 180, 120, 0, 0, 60, None, &[], "Logistik"),
         Irrigation => (BuildingKind::Market, Age::Iron, 300, 100, 0, 0, 100, Some(91), &[Plow], "Bewässerung"),
         Craftsmanship => (BuildingKind::Market, Age::Iron, 240, 200, 0, 0, 100, Some(73), &[Artisanship], "Handwerkskunst"),
-        TowerShield => (BuildingKind::StoragePit, Age::Iron, 200, 0, 180, 0, 90, None, &[IronShield], "Turmschild"),
+        TowerShield => (BuildingKind::StoragePit, Age::Iron, 250, 0, 400, 0, 90, None, &[IronShield], "Turmschild"),
         SmallWall => (BuildingKind::Granary, Age::Tool, 50, 0, 0, 0, 10, Some(29), &[], "Kleiner Wall"),
         WatchTower => (BuildingKind::Granary, Age::Tool, 50, 0, 0, 0, 10, Some(34), &[], "Beobachtungsturm"),
         LeatherArcher => (BuildingKind::StoragePit, Age::Tool, 100, 0, 0, 0, 30, Some(38), &[], "Leder · Bogenschützen"),
@@ -119,6 +119,7 @@ pub const fn is_ror_tech(tech: TechId) -> bool {
             | TechId::ArmoredElephant
             | TechId::Martyrdom
             | TechId::Logistics
+            | TechId::TowerShield
     )
 }
 
@@ -126,13 +127,6 @@ pub const fn is_ror_tech(tech: TechId) -> bool {
 #[must_use]
 pub const fn is_custom_tech(tech: TechId) -> bool {
     matches!(tech, TechId::HuntingDogs)
-}
-
-/// Returns true for redundant non-original technologies permanently excluded because they
-/// duplicate existing original upgrade tiers (`TowerShield` duplicates `BronzeShield`/`IronShield`).
-#[must_use]
-pub const fn is_removed_redundant_tech(tech: TechId) -> bool {
-    matches!(tech, TechId::TowerShield)
 }
 
 /// Original AoE 1 Age advancement costs.

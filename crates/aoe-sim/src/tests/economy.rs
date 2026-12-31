@@ -580,3 +580,145 @@ fn tree_leaves_stump_and_villager_carry_distinguishes_return_vs_walk() {
         "Tree stump tile must be walkable (unblocked)"
     );
 }
+
+fn train(building_id: u32, unit_kind: UnitKind) -> TurnCommand {
+    TurnCommand {
+        player_id: 0,
+        command: PlayerCommand::TrainUnit {
+            building_id,
+            unit_kind,
+        },
+    }
+}
+
+#[test]
+fn training_queue_charges_once_preserves_progress_and_runs_serially() {
+    use crate::world::TrainingStatus;
+    for enabled in [false, true] {
+        let mut w = research_world();
+        w.ror_techs = enabled;
+        let tc = w.buildings.values().find(|b| b.owner == 0).unwrap().id;
+        add_host(&mut w, BuildingKind::House, 90001);
+        add_host(&mut w, BuildingKind::Granary, 90002);
+        add_host(&mut w, BuildingKind::Barracks, 90003);
+        w.players.get_mut(&0).unwrap().food = 150;
+        let order = train(tc, UnitKind::Villager);
+        w.apply_turn(&[order.clone(), order.clone(), order.clone(), order]);
+        assert_eq!(w.players[&0].food, 0);
+        assert_eq!(
+            w.training_status(0, tc, UnitKind::Villager),
+            TrainingStatus::Unaffordable
+        );
+        assert_eq!(w.player_population(0), 6);
+        let queue = &w.buildings[&tc].train_queue;
+        assert_eq!(queue.len(), 3);
+        let duration = queue[0].total_ticks;
+        assert_eq!(queue[0].remaining_ticks, duration - 1);
+        assert_eq!(queue[1].remaining_ticks, duration);
+
+        let cancel = TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::CancelTrain {
+                building_id: tc,
+                queue_index: 2,
+            },
+        };
+        w.apply_turn(&[
+            TurnCommand {
+                player_id: 1,
+                ..cancel.clone()
+            },
+            cancel.clone(),
+            cancel,
+        ]);
+        assert_eq!(w.players[&0].food, 50);
+        assert_eq!(w.player_population(0), 5);
+        assert_eq!(
+            w.buildings[&tc].train_queue[0].remaining_ticks,
+            duration - 2
+        );
+        w.players.get_mut(&0).unwrap().food = 500;
+        w.apply_turn(&[TurnCommand {
+            player_id: 0,
+            command: PlayerCommand::AdvanceAge { building_id: tc },
+        }]);
+        assert!(w.buildings[&tc].research.is_none());
+
+        let mut w: SimWorld = serde_json::from_slice(&serde_json::to_vec(&w).unwrap()).unwrap();
+        for _ in 3..duration {
+            w.apply_turn(&[]);
+        }
+        assert_eq!(w.buildings[&tc].train_queue.len(), 1);
+        assert_eq!(w.buildings[&tc].train_queue[0].remaining_ticks, duration);
+        assert_eq!(w.units.values().filter(|u| u.owner == 0).count(), 4);
+        for _ in 0..duration {
+            w.apply_turn(&[]);
+        }
+        assert_eq!(w.buildings[&tc].train_queue, Vec::new());
+        assert_eq!(w.units.values().filter(|u| u.owner == 0).count(), 5);
+        assert_eq!(w.players[&0].food, 500);
+    }
+}
+
+#[test]
+fn training_queue_is_per_building_and_respects_content_switch() {
+    use crate::world::TrainingStatus;
+    for enabled in [false, true] {
+        let mut w = research_world();
+        w.ror_techs = enabled;
+        w.players.get_mut(&0).unwrap().age = Age::Bronze;
+        add_host(&mut w, BuildingKind::House, 90000);
+        add_host(&mut w, BuildingKind::Barracks, 90001);
+        add_host(&mut w, BuildingKind::Barracks, 90002);
+        add_host(&mut w, BuildingKind::Stable, 90003);
+        w.apply_turn(&[
+            train(90001, UnitKind::Clubman),
+            train(90001, UnitKind::Slinger),
+            train(90002, UnitKind::Slinger),
+            train(90003, UnitKind::CamelRider),
+        ]);
+        assert_eq!(w.buildings[&90001].train_queue.len(), 1);
+        assert_eq!(
+            w.training_status(0, 90001, UnitKind::Slinger),
+            if enabled {
+                TrainingStatus::DifferentUnit
+            } else {
+                TrainingStatus::Unavailable
+            }
+        );
+        for id in [90002, 90003] {
+            assert_eq!(w.buildings[&id].train_queue.len(), usize::from(enabled));
+        }
+        assert_eq!(w.players[&0].food, if enabled { 4840 } else { 4950 });
+    }
+}
+
+#[test]
+fn logistics_can_reserve_both_halves_of_last_space() {
+    let mut w = research_world();
+    w.players
+        .get_mut(&0)
+        .unwrap()
+        .techs
+        .insert(TechId::Logistics);
+    add_host(&mut w, BuildingKind::Barracks, 90001);
+    let order = train(90001, UnitKind::Clubman);
+    w.apply_turn(&[order.clone(), order.clone(), order]);
+    assert_eq!(w.buildings[&90001].train_queue.len(), 2);
+    assert_eq!(w.player_population(0), 4);
+    assert_eq!(w.players[&0].food, 4900);
+}
+
+#[test]
+fn post_iron_respects_disabled_expansion_even_with_full_tree() {
+    let mut init = sample_8_player_init(1997, MapSize::Tiny);
+    init.starting_age = StartingAge::PostIron;
+    init.full_tech_tree = true;
+    init.ror_techs = false;
+    let w = SimWorld::new(&init);
+    let p = &w.players[&0];
+    assert!(p.has_tech(TechId::Axe));
+    assert!(p.has_tech(TechId::HuntingDogs));
+    assert!(!p.has_tech(TechId::TowerShield));
+    assert!(!p.techs.iter().copied().any(crate::data::is_ror_tech));
+}

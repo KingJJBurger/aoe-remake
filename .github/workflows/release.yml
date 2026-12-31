@@ -429,11 +429,11 @@ jobs:
           \`\`\`
 
           ### Highlights in ${TAG}
-          - **Persistentes Android-Release-Signing & Direkt-Updater**: Signierte APKs nutzen jetzt einen persistenten Release-Keystore aus GitHub Secrets (nach einmaliger Neuinstallation sind künftige Android-Updates direkt über den Browser-Download in-place möglich).
-          - **Originalgetreue \`.AI\`/\`.PER\`-KI & \`EMPIRES.DAT\`-Animationstimings**: Vollständige Auswertung klassischer KI-Persönlichkeits- und Build-Order-Parameter sowie authentisches Fernkampf-Aushol-Timing (\`frame_delay\`) und Lauf-Schrittfrequenz (\`F61\`).
-          - **Zentrales Light/Dark-Theme-System & Multiplayer-Sync**: Neuer \`UiThemeProvider\` mit sauberen Kontrasten für dunkle Overlays, HUD-Materialien und helle Sandstein-Dialoge sowie synchronisierte Völkerwahl & RoR-Filterung in der Lobby.
-          - **Grafik-, Steuerungs- & Stabilitäts-Fixes**: Behebung des Chunk-Überhang-Grafikbugs (unerkundete Chunks übermalen kein aufgedecktes Terrain mehr), präzises Pixel-Hit-Testing für sichtbare Ressourcen am Nebelrand, Szenario-Editor-Fix (\`elev_delta\`) und sauberer Audio-Shutdown.
-          - **Modulare Codebase-Architektur**: Vollständige Modularisierung von \`aoe-sim\`, \`aoe-godot\`, \`aoe-server\`, dem Godot-Client (UI, HUD, Renderer, ThemeLoader, Editor) und \`tools/aoe_extract/\` bei 100 % Determinismus und erweiterter Testabdeckung. Urheberrechtlich geschützte Original-CD-Dateien bleiben ausgeschlossen (BYOA).
+          - **Auswahl und Produktion** – Doppelklick oder Doppeltippen wählt gleichartige Einheiten im Bild. Die Produktionssymbole zeigen laufende und wartende Aufträge. Pos1 blättert durch Ereignisse, die Punkttaste findet auch freie Fischerboote.
+          - **Gefechtssetup** – Die Bedienung bleibt immer aktiv. Der RoR-Schalter steuert Völker, Einheiten und Technologien auch beim Start nach der Eisenzeit und mit vollem Technologiebaum.
+          - **Rise of Rome** – Aktive Priesteropferung, Turmschild, Logistik und Medizin sowie überarbeitete Einheiten und Volksboni. Schleuderer erhalten +7 Angriff gegen Mauern und Türme.
+          - **Mehrspieler** – Für Protokoll 4 bitte Server und Clients gemeinsam aktualisieren. Ältere Replays können abweichen.
+          - **Originalpaket** – Bereits importierte Grafiken und Audiodateien bleiben nutzbar. Originaldaten werden weiterhin lokal importiert und sind in den Downloads nicht enthalten.
           EOF
 
           if gh release view "$TAG" >/dev/null 2>&1; then

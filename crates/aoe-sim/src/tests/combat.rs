@@ -426,6 +426,7 @@ fn p1_cd_parity_catapult_min_range_coinage_wonder_and_ballistics_lead() {
         .unwrap()
         .techs
         .insert(TechId::Coinage);
+    add_host(&mut world, BuildingKind::Market, 90001);
     world.apply_turn(&[TurnCommand {
         player_id: 0,
         command: PlayerCommand::SendTribute {

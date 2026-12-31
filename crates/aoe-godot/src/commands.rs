@@ -149,6 +149,32 @@ impl AoeGameBridge {
         });
     }
 
+    pub(super) fn issue_sacrifice_priest_impl(
+        &mut self,
+        priest_ids: PackedInt32Array,
+        target_id: i32,
+    ) -> i32 {
+        let (Some(world), Ok(target_id)) = (&self.world, u32::try_from(target_id)) else {
+            return -1;
+        };
+        if self.replay_mode {
+            return -1;
+        }
+        let Some(priest_id) = priest_ids
+            .as_slice()
+            .iter()
+            .filter_map(|&id| u32::try_from(id).ok())
+            .find(|&id| world.can_sacrifice(self.local_player_id, id, target_id))
+        else {
+            return -1;
+        };
+        self.dispatch_command(PlayerCommand::SacrificePriest {
+            priest_id,
+            target_id,
+        });
+        priest_id as i32
+    }
+
     pub(super) fn issue_heal_or_convert_impl(
         &mut self,
         priest_ids: PackedInt32Array,

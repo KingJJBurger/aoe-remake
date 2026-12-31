@@ -1,9 +1,8 @@
 use super::{
-    Building, BuildingKind, CivilizationId, FOG_EXPLORED, FOG_VISIBLE, Fixed, FixedVec2,
-    PlayerCommand, PlayerId, RenderFlare, Research, ResourceKind, SimWorld, SoundId, SpriteId,
-    TAUNT_TEXTS, TechId, TileCoord, TrainQueueItem, UnitAnimState, UnitKind, UnitOrder,
-    VillagerRole, can_train, civ_allows_unit, civ_building_cost, civ_unit_cost, next_age,
-    unit_stats,
+    Building, BuildingKind, FOG_EXPLORED, FOG_VISIBLE, Fixed, FixedVec2, PlayerCommand, PlayerId,
+    RenderFlare, Research, ResourceKind, SimWorld, SoundId, SpriteId, TAUNT_TEXTS, TechId,
+    TileCoord, TrainQueueItem, TrainingStatus, UnitAnimState, UnitKind, UnitOrder, VillagerRole,
+    civ_building_cost, civ_unit_cost, next_age, unit_stats,
 };
 
 impl SimWorld {
@@ -413,6 +412,12 @@ impl SimWorld {
                     }
                 }
             }
+            PlayerCommand::SacrificePriest {
+                priest_id,
+                target_id,
+            } => {
+                self.sacrifice_priest(player_id, *priest_id, *target_id);
+            }
             PlayerCommand::HealOrConvert {
                 priest_ids,
                 target_id,
@@ -469,36 +474,14 @@ impl SimWorld {
                 building_id,
                 unit_kind,
             } => {
-                let Some(b) = self.buildings.get(building_id) else {
-                    return;
-                };
-                if b.owner != player_id
-                    || !b.is_complete()
-                    || b.research.is_some()
-                    || !can_train(b.kind, *unit_kind)
+                if self.training_status(player_id, *building_id, *unit_kind)
+                    != TrainingStatus::Ready
                 {
-                    return;
-                }
-                let u_stats = unit_stats(*unit_kind);
-                if self.player_population(player_id) >= self.player_pop_capacity(player_id) {
                     return;
                 }
                 let Some(player) = self.players.get_mut(&player_id) else {
                     return;
                 };
-                if player.age < u_stats.required_age
-                    || crate::data::replaced_unit(*unit_kind, &player.techs).is_some()
-                {
-                    return;
-                }
-                if !self.full_tech_tree && !civ_allows_unit(player.civ, *unit_kind) {
-                    return;
-                }
-                if let Some(req_tech) = u_stats.required_tech
-                    && !player.has_tech(req_tech)
-                {
-                    return;
-                }
                 let cost = civ_unit_cost(player.civ, *unit_kind);
                 if !player.deduct(cost) {
                     return;
@@ -506,7 +489,7 @@ impl SimWorld {
                 let t_ticks = if player.steroids_mode {
                     1
                 } else {
-                    u_stats.train_ticks
+                    unit_stats(*unit_kind).train_ticks
                 };
                 if let Some(b_mut) = self.buildings.get_mut(building_id) {
                     b_mut.train_queue.push(TrainQueueItem {
@@ -691,22 +674,18 @@ impl SimWorld {
                 resource,
                 amount,
             } => {
-                if *target_player == player_id || *amount == 0 {
+                if *target_player == player_id
+                    || *amount == 0
+                    || !self.completed(player_id, BuildingKind::Market)
+                {
                     return;
                 }
                 if self.players.get(target_player).is_none_or(|p| p.defeated) {
                     return;
                 }
                 let qty = (*amount).clamp(50, 2000);
-                let (fee_pct, paid) = if let Some(sender) = self.players.get_mut(&player_id) {
-                    // Authentic EMPIRES.DAT Coinage (eff=30 A=46 D=0): eliminates 25% tribute tax -> 0%!
-                    let fee = if sender.civ == CivilizationId::Palmyran
-                        || sender.has_tech(TechId::Coinage)
-                    {
-                        0
-                    } else {
-                        25
-                    };
+                let paid = if let Some(sender) = self.players.get_mut(&player_id) {
+                    let fee = sender.tribute_fee_pct(self.full_tech_tree);
                     let total_cost = qty + (qty * fee) / 100;
                     let avail = match resource {
                         ResourceKind::Food => &mut sender.food,
@@ -717,14 +696,13 @@ impl SimWorld {
                     if *avail >= total_cost {
                         *avail -= total_cost;
                         sender.tribute_sent = sender.tribute_sent.saturating_add(u64::from(qty));
-                        (fee, true)
+                        true
                     } else {
-                        (fee, false)
+                        false
                     }
                 } else {
-                    (25, false)
+                    false
                 };
-                let _ = fee_pct;
                 if paid && let Some(recv) = self.players.get_mut(target_player) {
                     match resource {
                         ResourceKind::Food => recv.food = recv.food.saturating_add(qty),

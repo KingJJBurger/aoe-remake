@@ -40,7 +40,7 @@ func _rebuild_action_panel(force: bool) -> void:
 					completed += 1
 			ctx = "villager:%s:%d:%s:%s:%d:%d:%d:%d:%d" % [str(views.renderer.selected_unit_ids), _build_page, str(me.get("age", "")), str(me.get("civ", "")), completed, my_techs.size(), int(me.get("wood", 0)), int(me.get("stone", 0)), int(me.get("gold", 0))]
 		elif not ui.selection.selected_unit_ids_of("Priest").is_empty():
-			ctx = "priest:%d" % views.renderer.selected_unit_ids.size()
+			ctx = "priest:%s:%s" % [str(views.renderer.selected_unit_ids), my_techs.has("Martyrdom")]
 		elif not ui.selection.selected_unit_ids_of("TransportShip").is_empty():
 			ctx = "transport:%d" % views.renderer.selected_unit_ids.size()
 		elif not ui.selection.selected_unit_ids_of("TradeBoat").is_empty():
@@ -170,6 +170,12 @@ func _rebuild_action_panel(force: bool) -> void:
 			_add_action_button(del_txt, func() -> void: ui.events.trigger_delete_selected_with_confirm_requested.emit(), "cmd_delete")
 	elif ctx.begins_with("priest:"):
 		views.selection_label.text = "Priester (%d)" % views.renderer.selected_unit_ids.size()
+		if my_techs.has("Martyrdom") and session.latest_snapshot.get("ror_techs", true):
+			_add_action_button("Priester\nopfern", func() -> void:
+				ui.hud.command_mode = "sacrifice"
+				ui.events.toast_requested.emit("Feindliche Einheit in Reichweite wählen. Ein Priester wird geopfert."),
+				"", "Märtyrertum · Einen Priester für eine sofortige Bekehrung opfern. Wirkt nicht auf Priester und Gebäude."
+			)
 		views.hint_label.text = "Tippe verwundeten Freund = Heilen | Feind = Bekehren" if session.is_touch_ui else "Rechtsklick Freund = Heilen | Feind = Bekehren (Wololo!)"
 		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
 		_add_action_button(_format_action_label("Patrouille [P]"), func() -> void: ui.hud.command_mode = "patrol", "cmd_patrol")
@@ -207,7 +213,7 @@ func _rebuild_action_panel(force: bool) -> void:
 		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
 	elif ctx.begins_with("military:"):
 		views.selection_label.text = "Militär / Flotte (%d)" % views.renderer.selected_unit_ids.size()
-		views.hint_label.text = "Tippe Boden = Marsch | Feind = Angriff | Doppel-Tippen = Alle" if session.is_touch_ui else "[A] Angriff-Marsch | [P] Patrouille | [S] Stopp | [Strg+1..9] Gruppe"
+		views.hint_label.text = "Tippe Boden = Marsch | Feind = Angriff | Doppeltippen = gleicher Typ" if session.is_touch_ui else "[A] Angriff-Marsch | [P] Patrouille | [S] Stopp | [Strg+1..9] Gruppe"
 		_add_action_button(_format_action_label("Angriff [A]"), func() -> void: ui.hud.command_mode = "attack_move", "cmd_attack", "Angriffs-Marsch: greift Gegner auf dem Weg automatisch an")
 		_add_action_button(_format_action_label("Patrouille [P]"), func() -> void: ui.hud.command_mode = "patrol", "cmd_patrol", "Patrouille zwischen Startpunkt und Zielpunkt")
 		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
@@ -234,33 +240,7 @@ func _rebuild_action_panel(force: bool) -> void:
 			_sync_action_grid_columns()
 			ui.events.refresh_selection_portrait_requested.emit()
 			return
-		views.hint_label.text = "Tippe 'Sammelpunkt' für Zielpunkt." if session.is_touch_ui else "Rechtsklick setzt Sammelpunkt | Queue: %d | [Del] Abreißen" % qlen
-		var tq: Array = selected_b.get("train_queue", [])
-		if not tq.is_empty():
-			var grp_start := 0
-			while grp_start < tq.size():
-				var qitem: Dictionary = tq[grp_start] if tq[grp_start] is Dictionary else {}
-				var qname := str(qitem.get("kind", str(tq[grp_start])))
-				var grp_end := grp_start
-				while grp_end + 1 < tq.size():
-					var nitem: Dictionary = tq[grp_end + 1] if tq[grp_end + 1] is Dictionary else {}
-					var nname := str(nitem.get("kind", str(tq[grp_end + 1])))
-					if nname != qname:
-						break
-					grp_end += 1
-				var gcnt := grp_end - grp_start + 1
-				var prog_txt := ""
-				if grp_start == 0:
-					var pct := int(selected_b.get("train_percent", qitem.get("percent", 0)))
-					if pct > 0:
-						prog_txt = " (%d%%)" % pct
-				var chip_lbl := ("%dx %s%s" % [gcnt, qname, prog_txt]) if gcnt > 1 else ("%s%s" % [qname, prog_txt])
-				var cancel_idx := grp_end
-				var q_badge := ("%d" % gcnt) if gcnt > 1 else ""
-				_add_action_button(chip_lbl, func() -> void: session.bridge.issue_cancel_train(bid, cancel_idx), UiFormat.unit_kind_to_icon(qname), "Klick bricht letzte Einheit dieser Gruppe ab (100% Erstattung)", q_badge)
-				grp_start = grp_end + 1
-		elif qlen > 0:
-			_add_action_button("Abbruch\n(100% Zur.)", func() -> void: session.bridge.issue_cancel_train(bid, 0), "cmd_delete", "Bricht aktuelles Training ab und erstattet Rohstoffe")
+		views.hint_label.text = "Tippe 'Sammelpunkt' für Zielpunkt." if session.is_touch_ui else "Rechtsklick setzt Sammelpunkt | Ausbildung: %d | [Del] Abreißen" % qlen
 		var rows: Array = JSON.parse_string(production_json)
 		for row in rows:
 			if row.status in ["Done", "Unavailable"]:
@@ -271,6 +251,14 @@ func _rebuild_action_panel(force: bool) -> void:
 				if same_line:
 					continue
 			_add_production_button(bid, row)
+		# Keep training buttons in place when the first order arrives.
+		if qlen > 0 and int(selected_b.owner) == session.bridge.get_local_player_id():
+			var last_index: int = selected_b.train_queue.size() - 1
+			_add_action_button(
+				"Auftrag\nabbrechen",
+				func() -> void: session.bridge.issue_cancel_train(bid, last_index),
+				"cmd_stop", "Letzten Ausbildungsauftrag abbrechen · volle Erstattung"
+			)
 		if bkind == "Market" and int(selected_b.owner) == session.bridge.get_local_player_id():
 			var sale := 85 if my_techs.has("Coinage") else 75
 			var purchase := 115 if my_techs.has("Coinage") else 125
@@ -317,8 +305,8 @@ func _sync_action_grid_columns() -> void:
 	views.action_grid.columns = maxi(5, int(ceil(float(cnt) / 2.0)))
 
 
-func _add_tile_corner_badge(btn: Button, badge_text: String, badge_col: Color) -> void:
-	if session.is_touch_ui or badge_text.is_empty():
+func _add_tile_corner_badge(btn: Button, badge_text: String, badge_col: Color, show_on_touch := false) -> void:
+	if badge_text.is_empty() or (session.is_touch_ui and not show_on_touch):
 		return
 	var z = ui.layout.effective_hud_zoom()
 	var b := Label.new()
@@ -430,6 +418,7 @@ func _bind_action_help(btn: Button, tip: String) -> void:
 
 
 func _add_production_button(bid: int, row: Dictionary) -> void:
+	var queued := int(row.get("queued", 0))
 	var running_here: bool = row.status == "Running" and int(row.active) == bid
 	var ready: bool = row.status == "Ready"
 	var btn := Button.new()
@@ -470,10 +459,14 @@ func _add_production_button(bid: int, row: Dictionary) -> void:
 					style.border_color = col
 					style.set_border_width_all(3)
 					btn.add_theme_stylebox_override(state, style)
-			_add_tile_corner_badge(btn, "!", UiThemeManagerScript.unaffordable_badge(ui.preferences.colorblind_mode))
+			if queued == 0:
+				_add_tile_corner_badge(btn, "!", UiThemeManagerScript.unaffordable_badge(ui.preferences.colorblind_mode))
 		else:
 			btn.self_modulate = Color(0.67, 0.67, 0.67, 0.88)
-			_add_tile_corner_badge(btn, "–", Color.WHITE)
+			if queued == 0:
+				_add_tile_corner_badge(btn, "–", Color.WHITE)
+	if queued > 0:
+		_add_tile_corner_badge(btn, str(queued), Color(1.0, 0.92, 0.55), true)
 	btn.pressed.connect(func() -> void:
 		if btn.get_meta("help_shown", false):
 			return
@@ -494,14 +487,12 @@ func _add_production_button(bid: int, row: Dictionary) -> void:
 	views.action_grid.add_child(btn)
 
 
-func _add_action_button(label: String, callback: Callable, icon_key: String = "", tooltip: String = "", badge: String = "") -> void:
+func _add_action_button(label: String, callback: Callable, icon_key: String = "", tooltip: String = "") -> void:
 	var btn := Button.new()
 	btn.text = label
 	btn.custom_minimum_size = ui.layout.action_tile_size()
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL if session.is_touch_ui else Control.SIZE_SHRINK_BEGIN
 	_style_hud_action_button(btn, icon_key, tooltip)
-	if not badge.is_empty():
-		_add_tile_corner_badge(btn, badge, Color(1.0, 0.92, 0.55))
 	if session.is_touch_ui:
 		btn.mouse_filter = Control.MOUSE_FILTER_PASS
 	btn.pressed.connect(func() -> void:

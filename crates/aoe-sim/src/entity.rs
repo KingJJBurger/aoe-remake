@@ -83,6 +83,9 @@ pub struct Unit {
     pub carry_kind: Option<ResourceKind>,
     pub carry_amount: u16,
     pub action_timer: u16,
+    /// Fractional tick credit carried across harvests and drop-offs.
+    #[serde(default)]
+    pub gather_remainder: u16,
     /// Remaining wind-up ticks before a ranged attack releases its projectile (`EMPIRES.DAT` `frame_delay`).
     #[serde(default)]
     pub attack_windup_ticks: u16,
@@ -359,6 +362,17 @@ impl PlayerState {
     #[must_use]
     pub fn has_tech(&self, tech: TechId) -> bool {
         self.techs.contains(&tech)
+    }
+
+    #[must_use]
+    pub fn tribute_fee_pct(&self, full_tech_tree: bool) -> u32 {
+        if self.has_tech(TechId::Coinage)
+            || (self.civ == CivilizationId::Palmyran && !full_tech_tree)
+        {
+            0
+        } else {
+            25
+        }
     }
 
     #[must_use]

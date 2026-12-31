@@ -2,6 +2,12 @@ use super::{
     Age, Fixed, ProjectileKind, ResourceCost, TechId, UnitKind, UnitStats, UnitUpgradeBonus,
 };
 
+/// Standalone expansion units. Upgraded units keep their base kind and use the technology filter.
+#[must_use]
+pub const fn is_ror_unit(kind: UnitKind) -> bool {
+    matches!(kind, UnitKind::Slinger | UnitKind::CamelRider)
+}
+
 /// Authentic `EMPIRES.DAT` (VER 3.7) ranged attack wind-up delay (`frame_delay * frame_ms`)
 /// quantized to 20 Hz simulation ticks (50 ms/tick).
 /// Projectiles launch and firing SFX play at the exact release frame of the attack sprite
@@ -83,11 +89,11 @@ pub const fn unit_stats(kind: UnitKind) -> UnitStats {
             line_of_sight: 4,
         },
         UnitKind::Slinger => UnitStats {
-            cost: ResourceCost::new(30, 30, 0, 0),
-            max_hp: 30,
-            attack: 3,
-            armor: 1,
-            range: Fixed::from_milli(4_500),
+            cost: ResourceCost::new(40, 0, 0, 10),
+            max_hp: 25,
+            attack: 2,
+            armor: 0,
+            range: Fixed::from_milli(4_000),
             splash_radius: Fixed::ZERO,
             projectile: Some(ProjectileKind::Stone),
             speed_per_tick: Fixed::from_milli(60), // RoR Slinger: 1.20 tiles/s
@@ -630,8 +636,7 @@ pub fn unit_upgrade_bonuses(
         }
         UnitKind::WarElephant => {
             if techs.contains(&TechId::ArmoredElephant) {
-                b.hp_bonus = 100;
-                b.attack_bonus = 2;
+                b.attack_bonus = 3;
                 b.armor_bonus = 2;
                 b.tier = 1;
             }

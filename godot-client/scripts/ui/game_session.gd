@@ -20,7 +20,7 @@ const SFX_MODES := [
 const ENC_KEY := "aoe-remake-local-v050-keystore"
 const CREDS_ENC_PATH := "user://credentials.enc"
 const SAVES_DIR := "user://saves"
-const APP_VERSION := "0.6.6"
+const APP_VERSION := "0.6.7"
 
 var bridge: AoeGameBridge
 var app_screen: int = AppScreen.MAIN_MENU
@@ -31,7 +31,8 @@ var force_snapshot_refresh: bool = true
 var perf_parse_ms: float = 0.0
 var paused: bool = false
 var speed_idx: int = 1  # 0=Slow(1.0x), 1=Normal(1.5x), 2=Fast(2.0x)
-var last_alert_tile: Vector2i = Vector2i(-1, -1)
+var _alert_tiles: Array[Vector2i] = []
+var _alert_index := 0
 var civ_catalog: Array = []
 var screenshot_path: String = ""
 var cli_show_loading: bool = false
@@ -94,7 +95,27 @@ func is_match_ended() -> bool:
 	return not lp.is_empty() and bool(lp.get("defeated", false))
 
 
+func record_alert(tile: Vector2i) -> void:
+	if _alert_tiles.is_empty() or _alert_tiles.front() != tile:
+		_alert_tiles.push_front(tile)
+		if _alert_tiles.size() > 8:
+			_alert_tiles.pop_back()
+	_alert_index = 0
+
+
+func alert_location(cycle: bool) -> Vector2i:
+	if _alert_tiles.is_empty():
+		return Vector2i(-1, -1)
+	if not cycle:
+		return _alert_tiles[0]
+	var tile := _alert_tiles[_alert_index]
+	_alert_index = (_alert_index + 1) % _alert_tiles.size()
+	return tile
+
+
 func reset_static_cache() -> void:
+	_alert_tiles.clear()
+	_alert_index = 0
 	cached_static_res_sig = -1
 	cached_static_resources = []
 	cached_cliffs = []

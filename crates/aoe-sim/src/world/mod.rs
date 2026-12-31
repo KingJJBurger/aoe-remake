@@ -26,11 +26,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::ai::compute_ai_commands;
 use crate::data::{
-    accepts_dropoff, building_stats, can_train, civ_allows_unit, civ_attack_cooldown,
-    civ_building_cost, civ_unit_cost, civ_unit_max_hp, civ_unit_speed, damage_vs_building,
-    next_age, resolve_class_damage, unit_accuracy_pct, unit_armor_for_class, unit_attack_classes,
-    unit_attack_frame_delay_ticks, unit_base_armor, unit_conversion_resistance, unit_display_name,
-    unit_stats, unit_upgrade_bonuses,
+    accepts_dropoff, building_stats, civ_attack_cooldown, civ_building_cost, civ_unit_cost,
+    civ_unit_max_hp, civ_unit_speed, damage_vs_building, next_age, resolve_class_damage,
+    unit_accuracy_pct, unit_armor_for_class, unit_attack_classes, unit_attack_frame_delay_ticks,
+    unit_base_armor, unit_conversion_resistance, unit_display_name, unit_stats,
+    unit_upgrade_bonuses,
 };
 use crate::entity::{
     Artifact, Building, Corpse, PlayerState, Projectile, ResourceNode, RubbleMarker, Ruin,
@@ -89,6 +89,7 @@ mod initialization;
 
 mod movement;
 mod production;
+pub use production::TrainingStatus;
 mod wildlife;
 
 /// Simulation ticks executed per second (20 Hz).
@@ -738,6 +739,7 @@ impl SimWorld {
             hasher.update(&u.pos.y.raw().to_le_bytes());
             hasher.update(&u.hp.to_le_bytes());
             hasher.update(&u.carry_amount.to_le_bytes());
+            hasher.update(&u.gather_remainder.to_le_bytes());
             hasher.update(&[u.passengers.len() as u8]);
         }
 

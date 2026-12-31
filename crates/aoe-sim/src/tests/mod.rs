@@ -4,6 +4,7 @@ mod combat;
 mod economy;
 mod fog_placement;
 mod research;
+mod ror;
 mod scenarios;
 use aoe_protocol::lobby::{
     AiDifficulty, CivilizationId, GameSpeed, MapGeneratorStyle, MapSize, MapType, PlayerColor,

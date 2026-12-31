@@ -5,40 +5,113 @@ use super::{
     building_stats,
 };
 
+use crate::data::{can_train, civ_allows_unit, civ_unit_cost, replaced_unit, unit_stats};
+
+fn population_cost(kind: UnitKind, logistics: bool) -> u32 {
+    if logistics && can_train(BuildingKind::Barracks, kind) {
+        1
+    } else {
+        2
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum TrainingStatus {
+    Unavailable,
+    MissingAge,
+    MissingTech,
+    Busy,
+    DifferentUnit,
+    QueueFull,
+    Population,
+    Unaffordable,
+    Ready,
+}
+
 impl SimWorld {
-    /// Population currently used by `player_id` (including units embarked inside transports).
-    /// With `TechId::Logistics`, Barracks units each occupy only 0.5 population (authentic RoR!).
+    #[must_use]
+    pub(crate) fn unit_enabled(&self, civ: super::CivilizationId, kind: UnitKind) -> bool {
+        (self.ror_techs || !crate::data::is_ror_unit(kind))
+            && (self.full_tech_tree || civ_allows_unit(civ, kind))
+    }
+
+    /// Shared by the HUD and authoritative command handling. Resolve upgrades researched
+    /// elsewhere without changing the original kind used for cancellation refunds.
+    #[must_use]
+    pub fn training_status(
+        &self,
+        owner: PlayerId,
+        host: EntityId,
+        kind: UnitKind,
+    ) -> TrainingStatus {
+        use TrainingStatus::{
+            Busy, DifferentUnit, MissingAge, MissingTech, Population, QueueFull, Ready,
+            Unaffordable, Unavailable,
+        };
+        let (Some(p), Some(b)) = (self.players.get(&owner), self.buildings.get(&host)) else {
+            return Unavailable;
+        };
+        if p.defeated
+            || b.owner != owner
+            || !b.is_complete()
+            || !can_train(b.kind, kind)
+            || replaced_unit(kind, &p.techs).is_some()
+            || !self.unit_enabled(p.civ, kind)
+        {
+            return Unavailable;
+        }
+        let stats = unit_stats(kind);
+        if p.age < stats.required_age {
+            MissingAge
+        } else if stats.required_tech.is_some_and(|t| !p.has_tech(t)) {
+            MissingTech
+        } else if b.research.is_some() {
+            Busy
+        } else if b
+            .train_queue
+            .iter()
+            .any(|item| replaced_unit(item.kind, &p.techs).unwrap_or(item.kind) != kind)
+        {
+            DifferentUnit
+        } else if b.train_queue.len() >= usize::from(u8::MAX) {
+            // Snapshot length and cancellation indices are bytes.
+            QueueFull
+        } else if self.population_halves(owner)
+            + population_cost(kind, p.has_tech(TechId::Logistics))
+            > 2 * u32::from(self.player_pop_capacity(owner))
+        {
+            Population
+        } else if p.can_afford(civ_unit_cost(p.civ, kind)) {
+            Ready
+        } else {
+            Unaffordable
+        }
+    }
+
+    /// Rounded for display only. Orders and embarked units also reserve housing.
     #[must_use]
     pub fn player_population(&self, player_id: PlayerId) -> u16 {
+        self.population_halves(player_id).div_ceil(2) as u16
+    }
+
+    fn population_halves(&self, player_id: PlayerId) -> u32 {
         let has_logistics = self
             .players
             .get(&player_id)
             .is_some_and(|p| p.has_tech(TechId::Logistics));
-        let pop_units = |k: UnitKind| -> u16 {
-            if has_logistics
-                && matches!(
-                    k,
-                    UnitKind::Clubman | UnitKind::Axeman | UnitKind::Slinger | UnitKind::Swordsman
-                )
-            {
-                1 // 0.5 pop in half-pop units
-            } else {
-                2 // 1.0 pop in half-pop units
-            }
-        };
         let mut half_pop: u32 = 0;
         for u in self.units.values().filter(|u| u.owner == player_id) {
-            half_pop += u32::from(pop_units(u.kind));
+            half_pop += population_cost(u.kind, has_logistics);
             for pass in &u.passengers {
-                half_pop += u32::from(pop_units(pass.kind));
+                half_pop += population_cost(pass.kind, has_logistics);
             }
         }
         for b in self.buildings.values().filter(|b| b.owner == player_id) {
             for item in &b.train_queue {
-                half_pop += u32::from(pop_units(item.kind));
+                half_pop += population_cost(item.kind, has_logistics);
             }
         }
-        half_pop.div_ceil(2) as u16
+        half_pop
     }
 
     /// Housing capacity currently provided by completed buildings for `player_id`, capped at `pop_limit`.
@@ -192,6 +265,14 @@ impl SimWorld {
         unit.anim_state = UnitAnimState::Idle;
     }
 
+    fn extra_work_tick(&self, owner: PlayerId) -> bool {
+        self.tick.is_multiple_of(5)
+            && self
+                .players
+                .get(&owner)
+                .is_some_and(|p| p.civ == super::CivilizationId::Palmyran)
+    }
+
     pub(super) fn advance_construction(
         &mut self,
         build_progress_events: Vec<(EntityId, PlayerId, TileCoord, EntityId)>,
@@ -233,6 +314,13 @@ impl SimWorld {
                 base_gain + u16::midpoint(base_gain, u16::from(self.tick.is_multiple_of(2)))
             } else {
                 base_gain
+            };
+            // Every fifth tick adds one extra tick of work, including any
+            // multi-builder/Architecture progress earned on that tick.
+            let speed_mult = if !steroids && self.extra_work_tick(owner) {
+                speed_mult.saturating_mul(2)
+            } else {
+                speed_mult
             };
             if let Some(b) = self.buildings.get_mut(&bid)
                 && !b.is_complete()
@@ -486,6 +574,9 @@ impl SimWorld {
                     Self::face_toward(&mut next_unit, b_center);
                     next_unit.anim_state = UnitAnimState::Build;
                     events.repair_events.push((building_id, b_center.to_tile()));
+                    if self.extra_work_tick(next_unit.owner) {
+                        events.repair_events.push((building_id, b_center.to_tile()));
+                    }
                     if self.tick.is_multiple_of(18) {
                         events.sound_events.push((
                             SoundId::BuildHammer,

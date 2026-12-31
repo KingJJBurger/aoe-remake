@@ -23,7 +23,9 @@ impl SimWorld {
         if kind == UnitKind::Villager && p.has_tech(TechId::Jihad) {
             hp += 40;
         }
+        // The scythe upgrade's 120 HP already include its required Nobility.
         if p.has_tech(TechId::Nobility)
+            && !(kind == UnitKind::Chariot && p.has_tech(TechId::ScytheChariot))
             && matches!(
                 kind,
                 UnitKind::Scout
@@ -112,7 +114,11 @@ impl SimWorld {
         base + upgrade.los_bonus
             + scout_age_los
             + (range_bonus.max(0) / 1000) as u8
-            + if p.civ == CivilizationId::Macedonian {
+            + if p.civ == CivilizationId::Macedonian
+                && !kind.is_naval()
+                && unit_stats(kind).projectile.is_none()
+                && kind != UnitKind::Priest
+            {
                 2
             } else {
                 0
@@ -253,6 +259,10 @@ impl SimWorld {
         };
         let upg = unit_upgrade_bonuses(kind, &p.techs);
         atk += upg.attack_bonus;
+        if kind == UnitKind::Slinger {
+            atk += i32::from(p.has_tech(TechId::StoneMining))
+                + i32::from(p.has_tech(TechId::Siegecraft));
+        }
         let is_melee = matches!(
             kind,
             UnitKind::Clubman
@@ -324,10 +334,18 @@ impl SimWorld {
             if ranged {
                 // Class 3 is independent from melee armor (class 4).
                 return match kind {
+                    WarElephant if p.has_tech(TechId::ArmoredElephant) => 1,
                     HorseArcher => 2,
                     Cavalry if upgrade.tier > 0 => 1,
                     Clubman | Axeman | Slinger | Swordsman | Hoplite => {
-                        i32::from(p.has_tech(TechId::BronzeShield))
+                        let base = if kind == Slinger
+                            || (kind == Hoplite && p.civ == CivilizationId::Macedonian)
+                        {
+                            2
+                        } else {
+                            0
+                        };
+                        base + i32::from(p.has_tech(TechId::BronzeShield))
                             + i32::from(p.has_tech(TechId::IronShield))
                             + i32::from(p.has_tech(TechId::TowerShield))
                     }
@@ -335,7 +353,7 @@ impl SimWorld {
                 };
             }
             let line = match kind {
-                Clubman | Axeman | Slinger | Swordsman | Hoplite => {
+                Clubman | Axeman | Swordsman | Hoplite => {
                     Some([TechId::LeatherArmor, TechId::ScaleArmor, TechId::ChainMail])
                 }
                 Bowman | CompositeBowman | HorseArcher | ChariotArcher | ElephantArcher => Some([
@@ -368,6 +386,13 @@ impl SimWorld {
         };
         let upg = unit_upgrade_bonuses(kind, &p.techs);
         r += Fixed::from_milli(upg.range_milli_bonus);
+        if kind == UnitKind::Slinger {
+            for tech in [TechId::StoneMining, TechId::Siegecraft] {
+                if p.has_tech(tech) {
+                    r += Fixed::ONE;
+                }
+            }
+        }
         let is_wood_range_unit = matches!(
             kind,
             UnitKind::Bowman
@@ -660,6 +685,62 @@ impl SimWorld {
         proj_hits
     }
 
+    fn convert_unit(&mut self, target: EntityId, owner: PlayerId) -> bool {
+        let Some(unit) = self.units.get_mut(&target) else {
+            return false;
+        };
+        unit.owner = owner;
+        unit.order = UnitOrder::Idle;
+        unit.queued_orders.clear();
+        unit.path.clear();
+        if let Some(p) = self.players.get_mut(&owner) {
+            p.units_converted = p.units_converted.saturating_add(1);
+        }
+        true
+    }
+
+    /// Check again at command execution, since targets may move or change sides
+    /// between the local click and its lockstep turn.
+    #[must_use]
+    pub fn can_sacrifice(&self, owner: PlayerId, priest: EntityId, target: EntityId) -> bool {
+        let (Some(p), Some(source), Some(victim)) = (
+            self.players.get(&owner),
+            self.units.get(&priest),
+            self.units.get(&target),
+        ) else {
+            return false;
+        };
+        self.ror_techs
+            && !p.defeated
+            && p.has_tech(TechId::Martyrdom)
+            && source.owner == owner
+            && source.kind == UnitKind::Priest
+            && victim.kind != UnitKind::Priest
+            && self.are_enemies(owner, victim.owner)
+            && self.fog.visibility_at(p.team, victim.pos.to_tile()) == super::FOG_VISIBLE
+            && source.pos.distance(victim.pos) <= self.effective_unit_range(owner, UnitKind::Priest)
+    }
+
+    pub(super) fn sacrifice_priest(&mut self, owner: PlayerId, priest: EntityId, target: EntityId) {
+        if !self.can_sacrifice(owner, priest, target) {
+            return;
+        }
+        let Some(source) = self.units.remove(&priest) else {
+            return;
+        };
+        self.spawn_corpse(&source);
+        self.emit_event(SoundId::UnitDeath, source.pos.to_tile(), Some(owner));
+        if let Some(p) = self.players.get_mut(&owner) {
+            p.units_lost = p.units_lost.saturating_add(1);
+        }
+        self.convert_unit(target, owner);
+        self.emit_event(
+            SoundId::ConvertDone,
+            self.units[&target].pos.to_tile(),
+            Some(owner),
+        );
+    }
+
     pub(super) fn resolve_combat(
         &mut self,
         heal_events: Vec<(EntityId, i32, TileCoord, PlayerId)>,
@@ -676,13 +757,7 @@ impl SimWorld {
             }
         }
         for (tid, new_owner, tile) in convert_events {
-            if let Some(u) = self.units.get_mut(&tid) {
-                u.owner = new_owner;
-                u.order = UnitOrder::Idle;
-                u.path.clear();
-                if let Some(p) = self.players.get_mut(&new_owner) {
-                    p.units_converted = p.units_converted.saturating_add(1);
-                }
+            if self.convert_unit(tid, new_owner) {
                 sound_events.push((SoundId::ConvertDone, tile, Some(new_owner)));
             } else if let Some(b) = self.buildings.get_mut(&tid) {
                 b.owner = new_owner;
@@ -792,26 +867,6 @@ impl SimWorld {
                     let dead_kind = dead_u.kind;
                     let dead_stage = dead_u.medusa_stage;
                     let dead_tile = dead_u.pos.to_tile();
-                    // Authentic RoR Martyrdom: Priest killed mid-conversion converts the target instantly!
-                    if dead_kind == UnitKind::Priest
-                        && let UnitOrder::Convert {
-                            target_id: ctid, ..
-                        } = dead_u.order
-                        && self
-                            .players
-                            .get(&dead_owner)
-                            .is_some_and(|p| p.has_tech(TechId::Martyrdom))
-                        && let Some(cu) = self.units.get_mut(&ctid)
-                    {
-                        cu.owner = dead_owner;
-                        cu.order = UnitOrder::Idle;
-                        cu.path.clear();
-                        sound_events.push((
-                            SoundId::ConvertDone,
-                            cu.pos.to_tile(),
-                            Some(dead_owner),
-                        ));
-                    }
                     self.spawn_corpse(&dead_u);
                     let die_sfx = if dead_kind.is_naval() {
                         SoundId::ShipSink
@@ -847,10 +902,14 @@ impl SimWorld {
                 if self.players.get(&b_owner).is_some_and(|p| p.god_mode) {
                     continue;
                 }
-                let siegecraft = self
-                    .players
-                    .get(&attacker_owner)
-                    .is_some_and(|p| p.has_tech(TechId::Siegecraft));
+                let siegecraft =
+                    self.players
+                        .get(&attacker_owner)
+                        .is_some_and(|p| match attacker_kind {
+                            UnitKind::WarElephant => p.has_tech(TechId::ArmoredElephant),
+                            UnitKind::Villager => p.has_tech(TechId::Siegecraft),
+                            _ => false,
+                        });
                 let razed = if let Some(target_b) = self.buildings.get_mut(&target_id) {
                     let upgraded =
                         self.players
@@ -1123,15 +1182,7 @@ impl SimWorld {
                         }
                         progress += 1;
                         // Authentic 1997 AoE 1 Priest Conversion: per-class resistance + min/max stochastic window (33% roll / 20 ticks)!
-                        let mut min_ticks: u32 = if self
-                            .players
-                            .get(&next_unit.owner)
-                            .is_some_and(|p| p.has_tech(TechId::Medicine))
-                        {
-                            56
-                        } else {
-                            80
-                        };
+                        let mut min_ticks: u32 = 80;
                         if self
                             .players
                             .get(&next_unit.owner)

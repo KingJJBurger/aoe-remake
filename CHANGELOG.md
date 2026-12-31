@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.6.7] - 2026-12-31
+
+### Added
+- Double-click or double-tap to select matching units on screen. Home cycles through recent events. The idle-worker shortcut includes fishing boats.
+- Production icons show the active and queued units. Repeated clicks queue more of the same type. Cancelling the last order refunds the full cost.
+- Priests can use Martyrdom to convert one visible enemy unit in range. Enemy priests and buildings are immune.
+
+### Changed
+- The RoR switch controls expansion content across training, research, AI and post-Iron starts. Controls stay available in every match.
+- Updated Slinger (+7 attack against walls and towers), Camel Rider, Scythe Chariot, Armored Elephant, Tower Shield, Logistics and Medicine.
+- Adjusted the four expansion civilizations, Shang starting food and villager cost, Phoenician woodcutting and tribute rules. Tribute requires a finished market.
+- Multiplayer uses protocol 4. Update server and clients together. Older replays may diverge.
+
 ## [0.6.0] - 2026-12-25
 
 ### Classic 1997 Gameplay Parity, Performance & UX Overhaul

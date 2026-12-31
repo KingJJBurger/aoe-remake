@@ -9,7 +9,7 @@ fn civ_bonuses_diplomacy_tribute_and_stances_work() {
     init.starting_resources = StartingResources::High;
     let mut world = SimWorld::new(&init);
 
-    // Shang villager discount: 35 Food instead of 50!
+    // Shang villager discount: 40 Food instead of 50!
     let tc_id = world
         .buildings
         .values()
@@ -24,9 +24,9 @@ fn civ_bonuses_diplomacy_tribute_and_stances_work() {
             unit_kind: UnitKind::Villager,
         },
     }]);
-    assert_eq!(food_before - world.players[&0].food, 35);
+    assert_eq!(food_before - world.players[&0].food, 40);
 
-    // Cancel training refunds 35 Food cleanly
+    // Cancel training refunds 40 Food cleanly
     world.apply_turn(&[TurnCommand {
         player_id: 0,
         command: PlayerCommand::CancelTrain {
@@ -37,6 +37,7 @@ fn civ_bonuses_diplomacy_tribute_and_stances_work() {
     assert_eq!(world.players[&0].food, food_before);
 
     // Diplomacy & Tribute
+    add_host(&mut world, BuildingKind::Market, 90001);
     assert!(world.are_enemies(0, 1));
     let p1_gold_before = world.players[&1].gold;
     world.apply_turn(&[

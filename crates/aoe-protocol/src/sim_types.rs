@@ -496,6 +496,11 @@ pub enum PlayerCommand {
     CancelResearch {
         building_id: EntityId,
     },
+    /// Spend one priest to immediately convert a visible enemy unit in range.
+    SacrificePriest {
+        priest_id: EntityId,
+        target_id: EntityId,
+    },
 }
 
 /// A player command tagged with its authoritative owner.
@@ -553,7 +558,7 @@ pub struct MatchInit {
     /// Legacy combined flag (true when either `ror_techs` or `custom_techs` is enabled).
     #[serde(default = "default_match_tech_ext")]
     pub extended_techs: bool,
-    /// Rise of Rome (1998) expansion technologies (Medicine, Logistics, Martyrdom, Scythe Chariot, Armored Elephant). Default ON.
+    /// Rise of Rome (1998) expansion technologies (Medicine, Logistics, Martyrdom, Tower Shield, Scythe Chariot, Armored Elephant). Default ON.
     #[serde(default = "default_match_tech_ext")]
     pub ror_techs: bool,
     /// Custom remake additions (Hunting Dogs). Default ON.

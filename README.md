@@ -30,6 +30,7 @@ Im lokalen Gefecht stehen mit dem Originalpaket 24 Kartenvorlagen, 20 Baupläne 
 
 | Dokument | Inhalt |
 |---|---|
+| [docs/ROR_GAP.md](docs/ROR_GAP.md) | Rise of Rome im Code, offene Unterschiede und Bedienung von Auswahl, Warteschlange und Ereignisnavigation |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Crate-Architektur, strikte Entkopplung (Rust-Core ↔ Godot-Frontend), Lockstep-Datenfluss & Server-Aufbau |
 | [docs/ORIGINAL_VS_REMAKE.md](docs/ORIGINAL_VS_REMAKE.md) | Vollständiger Vergleich **Original Age of Empires (1997 / RoR) vs. Remake** (Features, Modernisierungen & Vision) |
 | [docs/ORIGINAL_AOE_ANALYSIS.md](docs/ORIGINAL_AOE_ANALYSIS.md) | Technische Reverse-Engineering-Analyse von `EMPIRES.DAT`, `GRAPHICS.DRS`, `TERRAIN.DRS`, `BORDER.DRS`, `INTERFAC.DRS` & `SOUNDS.DRS` |

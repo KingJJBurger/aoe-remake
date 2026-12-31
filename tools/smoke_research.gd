@@ -134,9 +134,51 @@ func run() -> void:
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png("/tmp/aoe-tech-test.png")
 	await process_frame
+	await check_martyrdom()
 	game.queue_free()
 	# Let the audio mixer release active playbacks before shutting down Godot.
 	await create_timer(0.35).timeout
 	await process_frame
 	print("HUD TEST ", "FAIL" if failed else "OK")
 	quit(int(failed))
+
+
+func check_martyrdom() -> void:
+	var flat := []
+	flat.resize(48 * 48)
+	flat.fill(0)
+	var scenario := {
+		"side": 48, "terrain": flat, "height": flat, "gaia": [],
+		"players": [[[109, 20, 20], [125, 23, 20]], [[109, 36, 36], [83, 25, 20], [125, 25, 22]]],
+	}
+	game._current_setup.template_json = JSON.stringify(scenario)
+	game._current_setup.starting_age = 4
+	game._current_setup.full_tech_tree = true
+	for enabled in [false, true]:
+		game._current_setup.ror_techs = enabled
+		game._start_skirmish_from_setup()
+		game._sandbox_accum = -1000.0
+		var snap: Dictionary = game._fetch_snapshot()
+		var priests: Array = snap.units.filter(func(u): return u.kind == "Priest" and u.owner == 0)
+		var targets: Array = snap.units.filter(func(u): return u.kind == "Villager" and u.owner == 1)
+		if priests.is_empty() or targets.is_empty():
+			check(false, "Missing priest or visible enemy in test scenario")
+			return
+		game.renderer.selected_building_id = -1
+		game.renderer.selected_unit_ids.assign([int(priests[0].id)])
+		game._rebuild_action_panel(true)
+		await process_frame
+		await process_frame
+		var buttons: Array = game.action_grid.get_children().filter(func(btn): return "Märtyrertum" in btn.get_meta("hud_tip", ""))
+		check(buttons.size() == int(enabled), "Martyrdom button follows expansion switch")
+		if not enabled or buttons.is_empty():
+			continue
+		buttons[0].pressed.emit()
+		check(game.ui.hud.command_mode == "sacrifice", "Arm priest sacrifice")
+		var target: Dictionary = targets[0]
+		var point: Vector2 = game.renderer.tile_to_iso_elevated(target.pos_x_milli / 1000.0, target.pos_y_milli / 1000.0)
+		game.controls._execute_command_mode_at(point)
+		snap = game._fetch_snapshot()
+		check(snap.units.any(func(u): return u.id == target.id and u.owner == 0), "Enemy converted immediately")
+		check(not snap.units.any(func(u): return u.id == priests[0].id), "Priest consumed")
+		check(game.renderer.selected_unit_ids.is_empty(), "Priest removed from selection")

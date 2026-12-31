@@ -10,8 +10,8 @@ use aoe_protocol::sim_types::{
 };
 
 use crate::data::{
-    building_stats, civ_allows_tech, civ_allows_unit, civ_building_cost, civ_unit_cost, next_age,
-    tech_stats, unit_stats,
+    building_stats, civ_allows_tech, civ_building_cost, civ_unit_cost, next_age, tech_stats,
+    unit_stats,
 };
 use crate::entity::UnitOrder;
 use crate::research::{Research, ResearchStatus};

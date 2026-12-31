@@ -327,6 +327,11 @@ impl AoeGameBridge {
     }
 
     #[func]
+    fn issue_sacrifice_priest(&mut self, priest_ids: PackedInt32Array, target_id: i32) -> i32 {
+        self.issue_sacrifice_priest_impl(priest_ids, target_id)
+    }
+
+    #[func]
     fn issue_heal_or_convert(&mut self, priest_ids: PackedInt32Array, target_id: i32) {
         self.issue_heal_or_convert_impl(priest_ids, target_id)
     }

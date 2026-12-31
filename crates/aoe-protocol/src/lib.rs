@@ -9,7 +9,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use thiserror::Error;
 
 /// Current network wire protocol version.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 
 /// Wire encoding/decoding errors.
 #[derive(Debug, Error)]
@@ -73,13 +73,22 @@ mod tests {
     fn roundtrip_turn_bundle() {
         let bundle = ServerMessage::Turn(TurnBundle {
             turn: 17,
-            commands: vec![TurnCommand {
-                player_id: 2,
-                command: PlayerCommand::MoveUnits {
-                    unit_ids: vec![10, 11, 12],
-                    target: TileCoord::new(64, 92),
+            commands: vec![
+                TurnCommand {
+                    player_id: 2,
+                    command: PlayerCommand::MoveUnits {
+                        unit_ids: vec![10, 11, 12],
+                        target: TileCoord::new(64, 92),
+                    },
                 },
-            }],
+                TurnCommand {
+                    player_id: 1,
+                    command: PlayerCommand::SacrificePriest {
+                        priest_id: 13,
+                        target_id: 11,
+                    },
+                },
+            ],
             server_state_hash: [0xAB; 32],
         });
 

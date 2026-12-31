@@ -76,18 +76,18 @@ func play(snap: Dictionary, colorblind_mode: bool) -> void:
 		var ev_tile := Vector2i(int(ev_tile_raw["x"]), int(ev_tile_raw["y"])) if (ev_tile_raw is Dictionary) else Vector2i(-1, -1)
 		if sname == "CatapultHit" and ev_tile.x >= 0:
 			views.renderer.add_explosion(ev_tile)
-		# Record alert coordinates & Minimap pings for Spacebar camera jump!
+		# Record alert coordinates & Minimap pings for Space and Home.
 		if ev_tile.x >= 0 and not in_replay:
 			if sname == "UnderAttack" and (ev_owner == null or int(ev_owner) == local_pid):
-				session.last_alert_tile = ev_tile
+				session.record_alert(ev_tile)
 				var alarm_col := Color(0.98, 0.54, 0.08) if colorblind_mode else Color(1.0, 0.22, 0.18)
 				views.minimap.add_ping(ev_tile, alarm_col, 6.0)
-				alert_requested.emit("⚔ Du wirst angegriffen! [Leertaste = Kamera springen]")
+				alert_requested.emit("⚔ Du wirst angegriffen! [Leertaste: zuletzt · Pos1: durchschalten]")
 			elif sname == "Flare":
-				session.last_alert_tile = ev_tile
+				session.record_alert(ev_tile)
 				views.minimap.add_ping(ev_tile, Color(1.0, 0.88, 0.20), 6.0)
 			elif sname in ["BuildingComplete", "UnitTrained", "MilitaryTrained", "AgeAdvance", "WonderStart", "ArtifactHeld"] and (ev_owner == null or int(ev_owner) == local_pid):
-				session.last_alert_tile = ev_tile
+				session.record_alert(ev_tile)
 		# Contextual unit move voices are played immediately on local command; avoid generic duplicate.
 		if sname == "UnitMove":
 			continue

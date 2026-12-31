@@ -93,6 +93,12 @@ impl SimWorld {
             {
                 Some("Für dieses Volk nicht verfügbar")
             }
+            Temple
+                if !self.full_tech_tree
+                    && p.civ == aoe_protocol::lobby::CivilizationId::Macedonian =>
+            {
+                Some("Für dieses Volk nicht verfügbar")
+            }
             Market if !self.completed(player, Granary) => Some("Kornspeicher"),
             WatchTower if !p.has_tech(TechId::WatchTower) => {
                 Some("Beobachtungsturm im Kornspeicher")
@@ -138,8 +144,7 @@ impl SimWorld {
             Research::Advance(age) if age <= p.age => return Done,
             Research::Tech(id) if p.has_tech(id) => return Done,
             Research::Tech(id)
-                if crate::data::is_removed_redundant_tech(id)
-                    || (!self.ror_techs && crate::data::is_ror_tech(id))
+                if (!self.ror_techs && crate::data::is_ror_tech(id))
                     || (!self.custom_techs && crate::data::is_custom_tech(id))
                     || (!self.ror_techs
                         && !self.custom_techs

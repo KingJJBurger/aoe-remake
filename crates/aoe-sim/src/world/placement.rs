@@ -767,6 +767,7 @@ impl SimWorld {
                 carry_kind: None,
                 carry_amount: 0,
                 action_timer: 0,
+                gather_remainder: 0,
                 attack_windup_ticks: 0,
                 attack_windup_total_ticks: 0,
                 facing_left: false,

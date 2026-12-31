@@ -36,6 +36,10 @@ func selected_unit_ids_of(kind_name: String) -> Array[int]:
 	return out
 
 
+func is_idle_worker(unit: Dictionary, local_pid: int) -> bool:
+	return int(unit.owner) == local_pid and unit.kind in ["Villager", "FishingBoat"] and bool(unit.get("is_idle", false))
+
+
 func selected_villager_ids() -> Array[int]:
 	return selected_unit_ids_of("Villager")
 

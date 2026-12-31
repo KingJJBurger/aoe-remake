@@ -1,8 +1,8 @@
 use super::{
     Age, AiStrategy, BuildingKind, Decision, MapType, PlayerCommand, Research, ResearchStatus,
     ResourceKind, TechId, TurnCommand, UnitKind, UnitOrder, building_stats, civ_ai_strategy,
-    civ_allows_tech, civ_allows_unit, civ_building_cost, civ_unit_cost, find_build_spot_in_radius,
-    find_dock_spot, find_dropoff_spot, find_explore_tile, next_age, tech_stats, unit_stats,
+    civ_allows_tech, civ_building_cost, civ_unit_cost, find_build_spot_in_radius, find_dock_spot,
+    find_dropoff_spot, find_explore_tile, next_age, tech_stats, unit_stats,
 };
 
 pub(super) fn manage_economy(decision: &Decision, cmds: &mut Vec<TurnCommand>) {
@@ -454,7 +454,7 @@ pub(super) fn manage_economy(decision: &Decision, cmds: &mut Vec<TurnCommand>) {
         if pop_now >= pop_cap {
             return;
         }
-        if !world.full_tech_tree && !civ_allows_unit(civ, ukind) {
+        if !world.unit_enabled(civ, ukind) {
             return;
         }
         let ustats = unit_stats(ukind);
@@ -495,7 +495,7 @@ pub(super) fn manage_economy(decision: &Decision, cmds: &mut Vec<TurnCommand>) {
             if pop_now >= pop_cap {
                 return 0usize;
             }
-            if !world.full_tech_tree && !civ_allows_unit(civ, ukind) {
+            if !world.unit_enabled(civ, ukind) {
                 return 0;
             }
             let ustats = unit_stats(ukind);
@@ -608,8 +608,8 @@ pub(super) fn manage_economy(decision: &Decision, cmds: &mut Vec<TurnCommand>) {
                 ],
                 AiStrategy::ChariotRush => &[
                     TechId::Wheel,
-                    TechId::ScytheChariot,
                     TechId::Nobility,
+                    TechId::ScytheChariot,
                     TechId::Ballistics,
                 ],
                 AiStrategy::ArcherNaval => &[
@@ -681,6 +681,7 @@ pub(super) fn manage_economy(decision: &Decision, cmds: &mut Vec<TurnCommand>) {
             && player.age >= Age::Bronze
             && player.gold >= 60
             && world.turn.is_multiple_of(3)
+            && world.unit_enabled(civ, UnitKind::CamelRider)
         {
             UnitKind::CamelRider
         } else if player.age >= Age::Bronze && player.gold >= 80 {

@@ -461,6 +461,7 @@ impl AoeGameBridge {
         let mut locked_units: Vec<String> = Vec::new();
         let mut locked_techs: Vec<String> = Vec::new();
         if !full_tech_tree {
+            let ror = self.world.as_ref().is_none_or(|w| w.ror_techs);
             for u in [
                 UnitKind::Clubman,
                 UnitKind::Axeman,
@@ -484,12 +485,16 @@ impl AoeGameBridge {
                 UnitKind::Trireme,
                 UnitKind::CatapultTrireme,
             ] {
-                if !aoe_sim::data::civ_allows_unit(civ, u) {
+                if (ror || !aoe_sim::data::is_ror_unit(u))
+                    && !aoe_sim::data::civ_allows_unit(civ, u)
+                {
                     locked_units.push(format!("{u:?}"));
                 }
             }
             for t in TechId::ALL {
-                if !aoe_sim::data::civ_allows_tech(civ, t) {
+                if (ror || !aoe_sim::data::is_ror_tech(t))
+                    && !aoe_sim::data::civ_allows_tech(civ, t)
+                {
                     locked_techs.push(format!("{t:?}"));
                 }
             }

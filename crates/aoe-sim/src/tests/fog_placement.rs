@@ -408,7 +408,7 @@ fn explored_fog_remembers_only_scouted_buildings_and_bigdaddy_matches_cd() {
         );
     }
 
-    // 4. Granular RoR & Custom tech flags default to enabled, can be toggled independently, and redundant TowerShield stays excluded
+    // 4. Granular RoR & Custom tech flags default to enabled, can be toggled independently, including the third shield upgrade
     let mut t_world = research_world();
     assert!(
         t_world.ror_techs && t_world.custom_techs,
@@ -443,8 +443,8 @@ fn explored_fog_remembers_only_scouted_buildings_and_bigdaddy_matches_cd() {
             None,
             crate::research::Research::Tech(TechId::TowerShield)
         ),
-        crate::research::ResearchStatus::Unavailable,
-        "Redundant TowerShield must stay excluded even when RoR/Custom enabled"
+        crate::research::ResearchStatus::Ready,
+        "Tower Shield follows Iron Shield when RoR is enabled"
     );
     // Disable RoR only -> Medicine unavailable, HuntingDogs stays Ready
     t_world.ror_techs = false;

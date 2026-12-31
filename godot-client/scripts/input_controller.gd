@@ -21,6 +21,7 @@ func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navig
 
 var _drag_start_world: Vector2 = Vector2.ZERO
 var _dragging_select: bool = false
+var _double_click_select := false
 var _idle_cycle_idx: int = 0
 var _control_groups: Dictionary = {}  # key 1..9 -> {"units": Array[int], "building": int}
 var _last_group_key: int = -1
@@ -238,12 +239,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		if navigation.any_modal_open() or ui.hud.is_chat_bar_open():
 			return
 
-		# Spacebar: Jump camera to last alert/attack/event (authentic AoE 1 shortcut!)
-		if k.keycode == KEY_SPACE:
-			if session.last_alert_tile.x >= 0:
-				views.camera.position = views.renderer.tile_to_iso_elevated(float(session.last_alert_tile.x) + 0.5, float(session.last_alert_tile.y) + 0.5)
+		if k.keycode in [KEY_SPACE, KEY_HOME]:
+			var tile := session.alert_location(k.keycode == KEY_HOME)
+			if tile.x >= 0:
+				views.camera.position = views.renderer.tile_to_iso_elevated(tile.x + 0.5, tile.y + 0.5)
 				views.audio_mgr.play_sfx("UiClick")
-			else:
+			elif k.keycode == KEY_SPACE:
 				navigation.center_requested.emit()
 			return
 
@@ -412,13 +413,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
 				_dragging_select = true
+				_last_tap_unit_kind = ""
+				_double_click_select = mb.double_click
 				_drag_start_world = world_pos
 				views.renderer.drag_box_active = true
 				views.renderer.drag_box_rect = Rect2(world_pos, Vector2.ZERO)
 			elif _dragging_select:
 				_dragging_select = false
 				views.renderer.drag_box_active = false
-				_select_in_rect(Rect2(_drag_start_world, world_pos - _drag_start_world).abs())
+				_select_in_rect(Rect2(_drag_start_world, world_pos - _drag_start_world).abs(), false, _double_click_select)
 				ui.events.rebuild_action_panel_requested.emit(true)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
 			if not session.bridge.is_replay_active():
@@ -458,6 +461,25 @@ func _execute_command_mode_at(world_pos: Vector2) -> void:
 	var tile := _clamp_map_tile(raw_tile)
 	var marker_pos = world_pos if tile == raw_tile else views.renderer.tile_to_iso_elevated(float(tile.x) + 0.5, float(tile.y) + 0.5)
 	var packed := PackedInt32Array(views.renderer.selected_unit_ids)
+	if ui.hud.command_mode == "sacrifice":
+		ui.hud.command_mode = ""
+		var nearest_id := -1
+		var distance := ui.selection.touch_unit_hit_radius() if session.is_touch_ui else 28.0
+		for unit in session.latest_snapshot.get("units", []):
+			var point := views.renderer.tile_to_iso_elevated(float(unit.pos_x_milli) / 1000.0, float(unit.pos_y_milli) / 1000.0)
+			var d := point.distance_to(world_pos)
+			if d < distance:
+				distance = d
+				nearest_id = int(unit.id)
+		var priest := session.bridge.issue_sacrifice_priest(packed, nearest_id)
+		if priest < 0:
+			views.audio_mgr.play_sfx("UiError")
+			ui.events.toast_requested.emit("Nur sichtbare feindliche Einheiten in Reichweite. Priester sind immun.")
+		else:
+			views.renderer.selected_unit_ids.erase(priest)
+			views.renderer.add_target_flash("unit", nearest_id, Color(1.0, 0.84, 0.25))
+			ui.events.rebuild_action_panel_requested.emit(true)
+		return
 	if ui.hud.command_mode == "flare":
 		session.bridge.issue_send_flare(tile.x, tile.y)
 		views.minimap.add_ping(tile, Color(1.0, 0.88, 0.22), 5.0)
@@ -911,21 +933,27 @@ func _select_single_own_unit(u_id: int, kind_name: String, now_ms: int, screen_p
 	ui.events.rebuild_action_panel_requested.emit(true)
 
 
-func _select_all_visible_units_of_kind(kind_name: String) -> void:
-	var local_pid = session.bridge.get_local_player_id()
-	var vp_size = views.renderer.get_viewport_rect().size / maxf(views.camera.zoom.x, 0.01)
-	var vis := Rect2(views.camera.position - vp_size * 0.5, vp_size)
+func _visible_unit_ids(kind_name: String) -> Array[int]:
+	var local_pid := session.bridge.get_local_player_id()
+	var viewport := views.renderer.get_viewport_rect()
+	var to_screen := views.renderer.get_global_transform_with_canvas()
 	var picked: Array[int] = []
 	for u in session.latest_snapshot.get("units", []):
-		if int(u["owner"]) == local_pid and str(u["kind"]) == kind_name:
-			var upos = views.renderer.tile_to_iso_elevated(float(u["pos_x_milli"]) / 1000.0, float(u["pos_y_milli"]) / 1000.0)
-			if vis.has_point(upos):
-				picked.append(int(u["id"]))
+		if int(u.owner) != local_pid or str(u.kind) != kind_name:
+			continue
+		var point := to_screen * views.renderer.tile_to_iso_elevated(float(u.pos_x_milli) / 1000.0, float(u.pos_y_milli) / 1000.0)
+		if viewport.has_point(point) and not _is_screen_pos_over_hud(point):
+			picked.append(int(u.id))
+	return picked
+
+
+func _select_all_visible_units_of_kind(kind_name: String) -> void:
+	var picked := _visible_unit_ids(kind_name)
 	if not picked.is_empty():
 		views.renderer.selected_unit_ids = picked
 		views.renderer.selected_building_id = -1
 		ui.hud.delete_confirm_until_ms = 0
-		_last_tap_ms = 0
+		_last_tap_unit_kind = ""
 		views.audio_mgr.play_unit_select(kind_name)
 		ui.events.rebuild_action_panel_requested.emit(true)
 		ui.events.touch_toast_requested.emit("%d× %s ausgewählt" % [picked.size(), kind_name])
@@ -935,7 +963,7 @@ func _select_next_idle_villager() -> void:
 	var local_pid = session.bridge.get_local_player_id()
 	var idles: Array[Dictionary] = []
 	for u in session.latest_snapshot.get("units", []):
-		if int(u["owner"]) == local_pid and str(u["kind"]) == "Villager" and bool(u.get("is_idle", false)):
+		if ui.selection.is_idle_worker(u, local_pid):
 			idles.append(u)
 	if idles.is_empty():
 		return
@@ -945,26 +973,35 @@ func _select_next_idle_villager() -> void:
 	views.renderer.selected_unit_ids.assign([int(pick["id"])])
 	views.renderer.selected_building_id = -1
 	views.camera.position = views.renderer.tile_to_iso_elevated(float(pick["pos_x_milli"]) / 1000.0, float(pick["pos_y_milli"]) / 1000.0)
-	views.audio_mgr.play_unit_select("Villager")
+	views.audio_mgr.play_unit_select(str(pick.kind))
 	ui.events.rebuild_action_panel_requested.emit(true)
 
 
-func _select_in_rect(rect: Rect2, touch_mode: bool = false) -> void:
+func _select_in_rect(rect: Rect2, touch_mode: bool = false, double_click: bool = false) -> void:
 	var local_pid = session.bridge.get_local_player_id()
 	var picked: Array[int] = []
 	var click_mode := rect.size.length() < (18.0 if touch_mode else 10.0)
 	var unit_r := ui.selection.touch_unit_hit_radius() if touch_mode else 28.0
+	var nearest: Dictionary = {}
+	var nearest_distance := unit_r
 
 	for u in session.latest_snapshot.get("units", []):
 		if int(u["owner"]) != local_pid:
 			continue
 		var p = views.renderer.tile_to_iso_elevated(float(u["pos_x_milli"]) / 1000.0, float(u["pos_y_milli"]) / 1000.0)
 		if click_mode:
-			if p.distance_to(rect.position) <= unit_r:
-				picked.append(int(u["id"]))
-				break
+			var distance: float = p.distance_to(rect.position)
+			if distance < nearest_distance:
+				nearest = u
+				nearest_distance = distance
 		elif rect.has_point(p):
 			picked.append(int(u["id"]))
+
+	if not nearest.is_empty():
+		if double_click:
+			picked = _visible_unit_ids(str(nearest.kind))
+		if picked.is_empty():
+			picked.append(int(nearest.id))
 
 	# Controllable Ancient Artifacts owned by the local player can be selected just like normal units!
 	if picked.is_empty() or not click_mode:

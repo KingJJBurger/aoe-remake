@@ -10,15 +10,14 @@ use crate::ids::ProjectileKind;
 
 mod units;
 pub use units::{
-    replaced_unit, unit_attack_frame_delay_ticks, unit_display_name, unit_stats,
+    is_ror_unit, replaced_unit, unit_attack_frame_delay_ticks, unit_display_name, unit_stats,
     unit_upgrade_bonuses,
 };
 mod buildings;
 pub use buildings::{accepts_dropoff, building_stats, can_train};
 mod techs;
 pub use techs::{
-    age_buildings, is_custom_tech, is_original_cd_tech, is_removed_redundant_tech, is_ror_tech,
-    next_age, tech_stats,
+    age_buildings, is_custom_tech, is_original_cd_tech, is_ror_tech, next_age, tech_stats,
 };
 mod civs;
 pub use civs::{

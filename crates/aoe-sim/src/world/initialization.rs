@@ -104,7 +104,10 @@ impl SimWorld {
             let mut techs = BTreeSet::new();
             if unlock_all_techs {
                 for &t in &TechId::ALL {
-                    if init.full_tech_tree || crate::data::civ_allows_tech(cfg.civ, t) {
+                    if (init.ror_techs || !crate::data::is_ror_tech(t))
+                        && (init.custom_techs || !crate::data::is_custom_tech(t))
+                        && (init.full_tech_tree || crate::data::civ_allows_tech(cfg.civ, t))
+                    {
                         techs.insert(t);
                     }
                 }
@@ -128,7 +131,11 @@ impl SimWorld {
                 is_ai: cfg.is_ai,
                 ai_difficulty: cfg.ai_difficulty,
                 age: start_age,
-                food,
+                food: if cfg.civ == super::CivilizationId::Shang {
+                    food.saturating_sub(40)
+                } else {
+                    food
+                },
                 wood,
                 gold,
                 stone,
