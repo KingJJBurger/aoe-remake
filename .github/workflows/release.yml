@@ -429,10 +429,11 @@ jobs:
           \`\`\`
 
           ### Highlights in ${TAG}
-          - **Originalgetreue 1997-Hügel, Wachturm-Stufen & Technologie-Icons**: Authentischer 16-px-Höhenschritt mit den 16 originalen Hang-Schattierungen aus \`TERRAIN.DRS\`, Behebung des Scheideweg-4-Chunk-Rissbugs bis Höhe 8, zivilisations- und zeitaltergenaue Wachturm-Vorschauen & Baustufen (Wachturm → Ausguck → Kulturturm) sowie bereinigte 50×50-Forschungsicons (u. a. Astrologie, Belagerungskunst, Mauern).
-          - **Bau-, Farm- & Nebel-des-Krieges-Feinschliff**: Bauarbeiter stehen direkt am Fundamentrand; Bauen im unerkundeten Nebel oder auf blockierten Feldern wird verhindert; Baustellen decken die Karte erst nach Fertigstellung auf; Bauern kehren per Klick zuverlässig auf bestehende Felder zurück; Klicks in den Nebel verraten keine versteckten Bäume oder Artefakte mehr; stehende Träger-Arbeiter pausieren ihre Laufanimation.
-          - **Übersichtliche Einheitenwerte & Shift-Tooltips**: Karten-Tooltips erscheinen erst bei gedrückter \`Shift\`-Taste (HUD-Buttons bleiben sofort sichtbar); Einheitenwerte (LP, Angriff, Rüstung, Schild, Schlagfolge, Reichweite, Tempo) werden zeilenweise mit Icons im Tooltip sowie erweitert im unteren linken HUD angezeigt.
-          - **Asset-ZIP-Export & Android-ZIP-Importer**: Neues Skript \`tools/export_assets_zip.py\` zum Bauen lokaler Original-1997-Asset-ZIPs und nativer Rust-ZIP-Entpacker für Android. Urheberrechtlich geschützte Original-CD-Dateien sind aus diesem Release ausgeschlossen und können lokal eingebunden werden.
+          - **Persistentes Android-Release-Signing & Direkt-Updater**: Signierte APKs nutzen jetzt einen persistenten Release-Keystore aus GitHub Secrets (nach einmaliger Neuinstallation sind künftige Android-Updates direkt über den Browser-Download in-place möglich).
+          - **Originalgetreue \`.AI\`/\`.PER\`-KI & \`EMPIRES.DAT\`-Animationstimings**: Vollständige Auswertung klassischer KI-Persönlichkeits- und Build-Order-Parameter sowie authentisches Fernkampf-Aushol-Timing (\`frame_delay\`) und Lauf-Schrittfrequenz (\`F61\`).
+          - **Zentrales Light/Dark-Theme-System & Multiplayer-Sync**: Neuer \`UiThemeProvider\` mit sauberen Kontrasten für dunkle Overlays, HUD-Materialien und helle Sandstein-Dialoge sowie synchronisierte Völkerwahl & RoR-Filterung in der Lobby.
+          - **Grafik-, Steuerungs- & Stabilitäts-Fixes**: Behebung des Chunk-Überhang-Grafikbugs (unerkundete Chunks übermalen kein aufgedecktes Terrain mehr), präzises Pixel-Hit-Testing für sichtbare Ressourcen am Nebelrand, Szenario-Editor-Fix (\`elev_delta\`) und sauberer Audio-Shutdown.
+          - **Modulare Codebase-Architektur**: Vollständige Modularisierung von \`aoe-sim\`, \`aoe-godot\`, \`aoe-server\`, dem Godot-Client (UI, HUD, Renderer, ThemeLoader, Editor) und \`tools/aoe_extract/\` bei 100 % Determinismus und erweiterter Testabdeckung. Urheberrechtlich geschützte Original-CD-Dateien bleiben ausgeschlossen (BYOA).
           EOF
 
           if gh release view "$TAG" >/dev/null 2>&1; then

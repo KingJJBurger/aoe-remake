@@ -20,7 +20,7 @@ const SFX_MODES := [
 const ENC_KEY := "aoe-remake-local-v050-keystore"
 const CREDS_ENC_PATH := "user://credentials.enc"
 const SAVES_DIR := "user://saves"
-const APP_VERSION := "0.6.5"
+const APP_VERSION := "0.6.6"
 
 var bridge: AoeGameBridge
 var app_screen: int = AppScreen.MAIN_MENU
