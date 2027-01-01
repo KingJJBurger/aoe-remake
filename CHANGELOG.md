@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.9] - 2027-01-01
+
+### Added
+- Smooth entity movement interpolation and continuous sprite animation clock between deterministic 2-tick simulation turns, eliminating 5 FPS motion judder.
+- Full German & English localization (`TranslationServer` + `L10n`) across HUD, settings, skirmish setup, diplomacy, save/load, lobby, cheats, scenario editor, tooltips, and loading tips.
+- 80 authentic 1997 world decorations (grass clumps, desert shrubs, cacti, skeletons, ground cracks, rocks, dead trees, paths), 7 Gold & 7 Stone mine variants, Cliffs 5–10, Alligator (`OID 1`), and Scenario Editor decoration & Deep Water brushes.
+- Dedicated WASD / Arrow camera scroll speed slider (`200–2400 px/s`, persisted in `settings.enc`) and raised edge-scroll ceiling to `2400 px/s`.
+- Authentic `TileTypeId::DeepWater` (`TERRAIN.DRS 15003` + transparent `BORDER.DRS 20006` transitions), transparent `BORDER.DRS 20002` Sand-on-Grass overlays, and subtle GPU coastal surf animation on `BORDER.DRS 20000`.
+
+### Changed
+- Overhauled Android Touch HUD & UX: PC-style bottom action cards, double-tap+hold drag-box selection, contextual Deselect button, tappable attack-jump notification banner, dedicated touch Chat button, native finger scrolling in all menus, removed zoom buttons, and HUD-scaled score overlay.
+- Replaced per-pixel CPU fog rasterizer and slow minimap rebuilds with GPU `ArrayMesh` fog chunks + TILEEDGE regions, fast `PackedByteArray` minimap updates, lean singleplayer snapshots with incremental static resource deltas, and zero-churn HUD updates.
+- Moved `BORDER.DRS 20000` shoreline transitions onto Beach/Sand tiles so navigable Water stays 100% blue and ships never visually sail over sand; adjusted Dock placement to hug the Beach/Sand rim (`>= 2` water/shallows + beach contact, including Shallows bays).
+
+### Fixed
+- Fixed classic `.SCN` maps (e.g., *Halsabschneider*) mapping original Terrain `22` (`Water Dark` / Deep Water) to `ForestFloor` instead of `DeepWater`, eliminating jagged green-on-water ocean artifacts and 3/4-edge coastal cutoff half-moons.
+- Fixed ships sailing through Docks by blocking Dock footprints and routing Fishing Boats & Trade Boats to the nearest pier-adjacent water tile.
+- Fixed Transport Ship unloading so ships always sail to a reachable coastal shore and disembark passengers at the beach (walking inland afterward) instead of teleporting across the map.
+- Tightened Villager resource gathering and building drop-off distances so workers stand directly next to berry bushes and drop-off building edges.
+- Fixed white-on-light-tan `ItemList` hover contrast in Saved Games and Multiplayer Lobby across both themes (WCAG AA >= 7.27:1), fixed `video_fast_slopes` & `video_show_shadows` toggles, and eliminated English unit/building name leaks in production queues.
+
 ## [0.6.8] - 2027-01-01
 
 ### Added
