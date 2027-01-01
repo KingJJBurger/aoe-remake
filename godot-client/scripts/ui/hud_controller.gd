@@ -1,5 +1,6 @@
 extends RefCounted
 
+const L10n := preload("res://scripts/ui/l10n.gd")
 const UiContext := preload("res://scripts/ui/ui_context.gd")
 const UiFormat := preload("res://scripts/ui/ui_format.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
@@ -29,6 +30,7 @@ func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews, p_navig
 var _last_sel_pills_sig: String = ""
 var _top_bar_tex: Panel
 var _pause_overlay_lbl: Label
+var _pause_resume_btn: Button
 # TopBar Modern QoL controls, Resource Icon Bar, Discreet Chat Bar & Debug Insights Overlay
 var _res_bar: HBoxContainer
 var _top_zone_res: PanelContainer
@@ -123,9 +125,9 @@ func _update_speed_button_label() -> void:
 	var is_mp := session.bridge != null and session.bridge.is_multiplayer_active()
 	views.speed_btn.disabled = is_mp
 	if is_mp:
-		views.speed_btn.tooltip_text = "Spielgeschwindigkeit im Multiplayer durch die Lobby festgelegt (%s)." % views.speed_btn.text
+		views.speed_btn.tooltip_text = L10n.t("hud.speed_tip_mp", [views.speed_btn.text])
 	else:
-		views.speed_btn.tooltip_text = "Spielgeschwindigkeit: 1.0x (Langsam) / 1.5x (Normal) / 2.0x (Schnell)\nSteuert das Gesamttempo von Bewegung, Sammeln, Bauen & Kampf."
+		views.speed_btn.tooltip_text = L10n.t("hud.speed_tip_sp")
 
 
 func _update_hud(snap: Dictionary) -> void:
@@ -135,12 +137,12 @@ func _update_hud(snap: Dictionary) -> void:
 	for u in snap.get("units", []):
 		if ui.selection.is_idle_worker(u, local_pid):
 			idle_workers += 1
-	views.idle_btn.text = "Frei: %d" % idle_workers
+	views.idle_btn.text = L10n.t("hud.idle", [idle_workers])
 	if session.is_touch_ui:
-		views.idle_btn.tooltip_text = "Nächsten freien Dorfbewohner / Fischerboot wählen"
+		views.idle_btn.tooltip_text = L10n.t("hud.idle_tip_touch")
 	else:
 		var idle_key := OS.get_keycode_string(ui.preferences.get_keybind("idle_villager"))
-		views.idle_btn.tooltip_text = "Nächsten freien Dorfbewohner / Fischerboot wählen [%s]" % idle_key
+		views.idle_btn.tooltip_text = L10n.t("hud.idle_tip_pc", [idle_key])
 
 	var is_replay_now = session.bridge.is_replay_active()
 	var is_mp_now = session.bridge.is_multiplayer_active()
@@ -176,29 +178,29 @@ func _update_hud(snap: Dictionary) -> void:
 				obj_parts.append(ScenarioEditor.rule_label(rule))
 				break
 	if session.paused:
-		obj_parts.append("== PAUSIERT ==")
+		obj_parts.append(L10n.t("hud.paused"))
 	if not ui.hud.command_mode.is_empty() and not session.is_touch_ui:
-		obj_parts.append("MODUS: %s (Linksklick Ziel / Rechtsklick Abbruch)" % ui.hud.command_mode.to_upper())
+		obj_parts.append(L10n.t("hud.mode_banner", [L10n.command_mode_name(ui.hud.command_mode)]))
 	if int(snap.get("speed_cheat_mult", 1)) > 1:
-		obj_parts.append("⚡ SPEEDX%d AKTIV" % int(snap.get("speed_cheat_mult", 1)))
+		obj_parts.append("⚡ SPEEDX%d" % int(snap.get("speed_cheat_mult", 1)))
 	if snap.get("ruins_victory_team") != null:
 		var r_secs := int(snap.get("ruins_remaining_secs", 0))
 		var r_years := int(ceil(float(r_secs) * 2000.0 / 600.0))
-		obj_parts.append("RUINEN-SIEG (Team %d): %d Jahre (%02d:%02d)" % [int(snap["ruins_victory_team"]), r_years, r_secs / 60, r_secs % 60])
+		obj_parts.append(L10n.t("hud.ruins_victory", [int(snap["ruins_victory_team"]), r_years, r_secs / 60, r_secs % 60]))
 	if snap.get("wonder_countdown_team") != null:
 		var w_secs := int(snap.get("wonder_remaining_secs", 0))
 		var w_years := int(ceil(float(w_secs) * 2000.0 / 600.0))
-		obj_parts.append("WELTWUNDER-COUNTDOWN (Team %d): %d Jahre (%02d:%02d)" % [int(snap["wonder_countdown_team"]), w_years, w_secs / 60, w_secs % 60])
+		obj_parts.append(L10n.t("hud.wonder_victory", [int(snap["wonder_countdown_team"]), w_years, w_secs / 60, w_secs % 60]))
 	var art_total := int(snap.get("artifact_total", 0))
 	if snap.get("artifact_victory_team") != null and art_total > 0:
 		var a_team := int(snap["artifact_victory_team"])
 		var a_secs := int(snap.get("artifact_remaining_secs", 0))
 		var a_years := int(ceil(float(a_secs) * 2000.0 / 600.0))
-		obj_parts.append("ARTEFAKTE: Team %d hält %d/%d — Sieg in %d Jahren (%02d:%02d)!" % [a_team, art_total, art_total, a_years, a_secs / 60, a_secs % 60])
+		obj_parts.append(L10n.t("hud.artifact_victory", [a_team, art_total, art_total, a_years, a_secs / 60, a_secs % 60]))
 	elif snap.get("artifact_leader_team") != null and int(snap.get("artifact_held_by_leader", 0)) > 0 and art_total > 0:
 		var l_team := int(snap["artifact_leader_team"])
 		var l_cnt := int(snap.get("artifact_held_by_leader", 0))
-		obj_parts.append("ARTEFAKTE: Team %d hält %d/%d (Alle %d nötig)" % [l_team, l_cnt, art_total, art_total])
+		obj_parts.append(L10n.t("hud.artifact_leader", [l_team, l_cnt, art_total, art_total]))
 	views.objective_label.visible = not obj_parts.is_empty()
 	if views.objective_label.visible:
 		views.objective_label.text = "  |  ".join(obj_parts)
@@ -365,7 +367,9 @@ func _sync_pause_ui() -> void:
 	if ui.hud.pause_overlay_panel != null:
 		ui.hud.pause_overlay_panel.visible = (session.app_screen == GameSession.AppScreen.IN_GAME and session.paused and not ended and not navigation.any_modal_open())
 	if _pause_overlay_lbl != null:
-		_pause_overlay_lbl.text = "SPIEL PAUSIERT"
+		_pause_overlay_lbl.text = L10n.t("hud.paused_overlay")
+	if _pause_resume_btn != null:
+		_pause_resume_btn.text = L10n.t("hud.resume")
 
 
 func _build_pause_overlay() -> void:
@@ -394,13 +398,14 @@ func _build_pause_overlay() -> void:
 	m.add_child(v)
 
 	_pause_overlay_lbl = Label.new()
-	_pause_overlay_lbl.text = "SPIEL PAUSIERT"
+	_pause_overlay_lbl.text = L10n.t("hud.paused_overlay")
 	_pause_overlay_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pause_overlay_lbl.add_theme_font_size_override("font_size", 24)
 	v.add_child(_pause_overlay_lbl)
 
 	var resume_btn := Button.new()
-	resume_btn.text = "▶  Fortsetzen"
+	resume_btn.text = L10n.t("hud.resume")
+	_pause_resume_btn = resume_btn
 	resume_btn.custom_minimum_size = Vector2(210, 44 if session.is_touch_ui else 40)
 	resume_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	resume_btn.pressed.connect(func() -> void:
@@ -503,8 +508,8 @@ func _build_modern_topbar_controls() -> void:
 	views.top_bar.add_child(_top_btns_sep)
 	views.top_bar.move_child(_top_btns_sep, 1)
 
-	views.tech_btn.text = "Tech"
-	views.diplo_btn.text = "Diplo"
+	views.tech_btn.text = L10n.t("hud.tech")
+	views.diplo_btn.text = L10n.t("hud.diplo")
 	views.music_btn.text = "♪ || ▾"
 	views.music_btn.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton:
@@ -528,7 +533,7 @@ func _build_modern_topbar_controls() -> void:
 	ui.hud.settings_btn.icon = ProceduralIconsScript.make_menu_icon(24)
 	ui.hud.settings_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ui.hud.settings_btn.expand_icon = true
-	ui.hud.settings_btn.tooltip_text = "Menü & Einstellungen"
+	ui.hud.settings_btn.tooltip_text = L10n.t("hud.menu_tip")
 	ui.hud.settings_btn.pressed.connect(ui.events.open_settings_requested.emit)
 	views.top_bar.add_child(ui.hud.settings_btn)
 
@@ -697,36 +702,6 @@ func _carry_kind_to_icon(ckind: String) -> String:
 		_: return "res_food"
 
 
-func _unit_german_name(ukind: String) -> String:
-	match ukind:
-		"Villager": return "Dorfbewohner"
-		"Clubman": return "Keulenträger"
-		"Axeman": return "Axtkämpfer"
-		"Bowman": return "Bogenschütze"
-		"Scout": return "Späher"
-		"Swordsman": return "Schwertkämpfer"
-		"Cavalry": return "Kavallerie"
-		"Slinger": return "Schleuderer"
-		"Hoplite": return "Hoplit"
-		"Priest": return "Priester"
-		"Catapult": return "Katapult"
-		"Ballista": return "Ballista"
-		"CompositeBowman": return "Kompositbogen"
-		"Chariot": return "Streitwagen"
-		"ChariotArcher": return "Streitwagen-Bog."
-		"HorseArcher": return "Beritt. Bogensch."
-		"WarElephant": return "Kriegselefant"
-		"FishingBoat": return "Fischerboot"
-		"TradeBoat": return "Handelsboot"
-		"WarGalley": return "Kriegsgaleere"
-		"Trireme": return "Trireme"
-		"TransportShip": return "Transportschiff"
-		"CamelRider": return "Kamelreiter"
-		"ElephantArcher": return "Elefantenbogensch."
-		"CatapultTrireme": return "Katapult-Trireme"
-		_: return ukind
-
-
 func _refresh_selection_portrait() -> void:
 	if ui.hud.sel_portrait == null or _sel_portrait_row == null:
 		return
@@ -753,13 +728,11 @@ func _refresh_selection_portrait() -> void:
 				_sel_hp_bar.add_theme_stylebox_override("fill", UiFormat.make_card_style(hpc, hpc.lightened(0.18), 0, 3))
 				if ui.hud.sel_hp_lbl != null:
 					ui.hud.sel_hp_lbl.text = "%d / %d" % [hp, mhp]
-				var title_txt := str(u.get("display_name", ""))
-				if title_txt.is_empty():
-					title_txt = _unit_german_name(ukind)
+				var title_txt := L10n.unit_name(ukind, str(u.get("unit_tier_key", "")))
 				if ukind == "Villager":
-					var rlbl := _villager_role_label(str(u.get("villager_role", "Default")))
-					if rlbl != "Bewohner":
-						title_txt = rlbl
+					var vrole := str(u.get("villager_role", "Default"))
+					if vrole != "Default":
+						title_txt = _villager_role_label(vrole)
 				if sel_cnt > 1:
 					title_txt += "  (×%d)" % sel_cnt
 				if ui.hud.sel_title_lbl != null:
@@ -767,7 +740,7 @@ func _refresh_selection_portrait() -> void:
 				var pills: Array = []
 				if u.get("carrying") != null and int(u.get("carry_amount", 0)) > 0:
 					var ck := str(u["carrying"])
-					pills.append([_carry_kind_to_icon(ck), str(int(u["carry_amount"])), "Getragene Rohstoffe: %s" % ck])
+					pills.append([_carry_kind_to_icon(ck), str(int(u["carry_amount"])), L10n.t("hud.carrying_tip", [L10n.resource_name(ck)])])
 				var u_atk := int(u.get("attack", 0))
 				var u_arm := int(u.get("armor", 0))
 				var u_rarm := int(u.get("ranged_armor", 0))
@@ -776,35 +749,34 @@ func _refresh_selection_portrait() -> void:
 				var u_spd := int(u.get("speed_milli", 0))
 				var is_civilian := ukind in ["Villager", "FishingBoat", "TradeBoat", "TransportShip"]
 				if u_atk > 0:
-					pills.append(["stat_attack", str(u_atk), "Angriffskraft"])
+					pills.append(["stat_attack", str(u_atk), L10n.t("stat.attack")])
 				if u_arm > 0 or not is_civilian:
-					pills.append(["stat_armor", str(u_arm), "Abwehr (Nahkampfrüstung)"])
+					pills.append(["stat_armor", str(u_arm), L10n.t("stat.armor")])
 				if u_rarm > 0 or not is_civilian:
-					pills.append(["stat_shield", str(u_rarm), "Schild (Fernkampfrüstung)"])
+					pills.append(["stat_shield", str(u_rarm), L10n.t("stat.shield")])
 				if u_atk > 0 and u_rel > 0:
-					pills.append(["stat_time", "%ss" % UiFormat.fmt_de_num(float(u_rel) / 1000.0), "Schlagfolge (Angriffsintervall)"])
+					pills.append(["stat_time", "%ss" % UiFormat.fmt_de_num(float(u_rel) / 1000.0), L10n.t("stat.reload")])
 				if u_rng > 1500:
-					pills.append(["stat_range", UiFormat.fmt_de_num(float(u_rng) / 1000.0), "Reichweite (Felder)"])
+					pills.append(["stat_range", UiFormat.fmt_de_num(float(u_rng) / 1000.0), L10n.t("stat.range")])
 				if u_spd > 0:
-					pills.append(["stat_speed", UiFormat.fmt_de_num(float(u_spd) / 1000.0), "Bewegungstempo (Felder/s)"])
+					pills.append(["stat_speed", UiFormat.fmt_de_num(float(u_spd) / 1000.0), L10n.t("stat.speed")])
 				if ukind == "Priest":
 					var faith_pct := clampi(int(u.get("faith", 1000)) / 10, 0, 100)
-					pills.append(["unit_priest", "%d%%" % faith_pct, "Glaube (Bekehrungskraft)"])
+					pills.append(["unit_priest", "%d%%" % faith_pct, L10n.t("ent.faith", [faith_pct])])
 				if ukind == "TransportShip":
 					var me_d = session.local_player_dict()
 					var my_t: Array = me_d.get("techs", [])
 					var t_cap := 10 if my_t.has("HeavyTransport") else 5
-					pills.append(["res_pop", "%d/%d" % [int(u.get("passengers", 0)), t_cap], "Passagiere an Bord"])
+					pills.append(["res_pop", "%d/%d" % [int(u.get("passengers", 0)), t_cap], L10n.t("hud.passengers_tip")])
 				elif ukind == "TradeBoat":
 					var tr_r := str(u.get("trade_resource", "Wood"))
 					var tr_icon := "res_food" if tr_r == "Food" else ("res_stone" if tr_r == "Stone" else "res_wood")
-					var tr_de := "Nahrung" if tr_r == "Food" else ("Stein" if tr_r == "Stone" else "Holz")
-					pills.append([tr_icon, tr_de, "Ausgewählte Handelsfracht (20 Einheiten)"])
+					pills.append([tr_icon, L10n.resource_name(tr_r), L10n.t("hud.trade_cargo_tip")])
 					var tg := int(u.get("trade_gold", 0))
 					if tg > 0:
-						pills.append(["res_gold", "+%d" % tg, "Gold an Bord für Heimathafen"])
+						pills.append(["res_gold", "+%d" % tg, L10n.t("hud.trade_gold_tip")])
 				if sel_cnt > 1:
-					pills.append(["res_pop", "×%d" % sel_cnt, "Ausgewählte Einheiten"])
+					pills.append(["res_pop", "×%d" % sel_cnt, L10n.t("hud.selected_units_tip")])
 				_set_sel_stat_pills(pills)
 				return
 		for a in session.latest_snapshot.get("artifacts", []):
@@ -822,8 +794,8 @@ func _refresh_selection_portrait() -> void:
 				if ui.hud.sel_hp_lbl != null:
 					ui.hud.sel_hp_lbl.text = "∞"
 				if ui.hud.sel_title_lbl != null:
-					ui.hud.sel_title_lbl.text = "Antikes Artefakt"
-				_set_sel_stat_pills([["res_artifact", "Steuerbar", "Auf Rädern — Rechtsklick zum Bewegen oder Verschiffen"]])
+					ui.hud.sel_title_lbl.text = L10n.t("hud.artifact")
+				_set_sel_stat_pills([["res_artifact", L10n.t("hud.artifact_ctrl"), L10n.t("hud.artifact_tip")]])
 				return
 	elif views.renderer.selected_building_id >= 0:
 		for b in session.latest_snapshot.get("buildings", []):
@@ -845,46 +817,38 @@ func _refresh_selection_portrait() -> void:
 				if ui.hud.sel_hp_lbl != null:
 					ui.hud.sel_hp_lbl.text = "%d / %d" % [hp, mhp]
 				if ui.hud.sel_title_lbl != null:
-					ui.hud.sel_title_lbl.text = UiFormat.building_german_name(str(b["kind"]))
+					ui.hud.sel_title_lbl.text = L10n.building_name(str(b["kind"]))
 				var bpills: Array = []
 				if b.get("research") is Dictionary and int(b.owner) == session.bridge.get_local_player_id():
 					var order: Dictionary = b.research
-					bpills.append(["stat_time", UiFormat.progress_text(order), "Forschungsfortschritt und verbleibende Spielzeit"])
+					bpills.append(["stat_time", UiFormat.progress_text(order), L10n.t("hud.research_progress_tip")])
 					for tile in views.action_grid.get_children():
 						if tile.get_meta("cancel", false) and not tile.is_queued_for_deletion():
 							var row: Dictionary = tile.get_meta("production")
-							ui.hud.sel_title_lbl.text = str(row.name)
+							ui.hud.sel_title_lbl.text = L10n.production_row_name(row)
 							break
 				var bpct := int(b.get("build_percent", 100))
 				if bpct < 100:
-					bpills.append(["bldg_house", "%d%%" % bpct, "Baufortschritt"])
+					bpills.append(["bldg_house", "%d%%" % bpct, L10n.t("hud.build_progress_tip")])
 				var qlen := int(b.get("queue_len", 0))
 				if qlen > 0:
 					var tpct := int(b.get("train_percent", 0))
-					bpills.append(["res_pop", "%d (%d%%)" % [qlen, tpct], "Ausbildungswarteschlange"])
+					bpills.append(["res_pop", "%d (%d%%)" % [qlen, tpct], L10n.t("hud.train_queue_tip")])
 				_set_sel_stat_pills(bpills)
 				return
 	_set_sel_stat_pills([])
 	_sel_portrait_row.visible = false
 	if ui.hud.sel_title_lbl != null:
-		ui.hud.sel_title_lbl.text = "Bereit"
+		ui.hud.sel_title_lbl.text = L10n.t("hud.ready")
 	if views.selection_label != null:
 		views.selection_label.visible = false
 	if views.hint_label != null:
 		views.hint_label.visible = true
-		views.hint_label.text = "Einheit oder Gebäude anklicken" if not session.is_touch_ui else "Tippe Einheit oder Gebäude"
+		views.hint_label.text = L10n.t("hud.ready_hint_touch") if session.is_touch_ui else L10n.t("hud.ready_hint_pc")
 
 
 func _villager_role_label(role_name: String) -> String:
-	match role_name:
-		"Builder": return "Baumeister"
-		"Lumberjack": return "Holzfäller"
-		"Miner": return "Bergarbeiter"
-		"Forager": return "Sammler"
-		"Hunter": return "Jäger"
-		"Butcher": return "Schlachter"
-		"Farmer": return "Bauer"
-		_: return "Bewohner"
+	return L10n.villager_role_name(role_name)
 
 
 func _building_kind_to_icon(bkind: String) -> String:
@@ -1466,8 +1430,8 @@ func _update_score_overlay() -> void:
 	players.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return int(a.get("score", 0)) > int(b.get("score", 0))
 	)
-	var lines: Array[String] = ["[b][color=#f6d776]Punktestand[/color][/b]"]
-	var plain_lines: Array[String] = ["Punktestand"]
+	var lines: Array[String] = ["[b][color=#f6d776]%s[/color][/b]" % L10n.t("hud.scoreboard")]
+	var plain_lines: Array[String] = [L10n.t("hud.scoreboard")]
 	for p in players:
 		var rgb: Array = p.get("color_rgb", [220, 220, 220])
 		var col := Color(float(rgb[0]) / 255.0, float(rgb[1]) / 255.0, float(rgb[2]) / 255.0)
@@ -1962,3 +1926,18 @@ var _sel_title_lbl: Label:
 	get: return ui.hud.sel_title_lbl
 var _sel_hp_lbl: Label:
 	get: return ui.hud.sel_hp_lbl
+
+
+func _refresh_locale() -> void:
+	if views.tech_btn != null:
+		views.tech_btn.text = L10n.t("hud.tech")
+	if views.diplo_btn != null:
+		views.diplo_btn.text = L10n.t("hud.diplo")
+	if ui.hud.settings_btn != null:
+		ui.hud.settings_btn.tooltip_text = L10n.t("hud.menu_tip")
+	_sync_pause_ui()
+	_update_speed_button_label()
+	_last_sel_pills_sig = ""
+	_refresh_selection_portrait()
+	_score_last_layout_key = ""
+	_update_score_overlay()

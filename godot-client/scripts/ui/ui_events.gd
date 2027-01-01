@@ -34,6 +34,7 @@ signal open_skirmish_setup_requested
 signal read_setup_from_ui_requested
 
 signal autofarm_toggle_requested
+signal locale_changed_requested
 signal open_settings_requested
 signal open_resign_confirm_panel_requested(is_mp: bool)
 signal refresh_keybind_buttons_requested

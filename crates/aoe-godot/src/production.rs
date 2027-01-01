@@ -5,6 +5,7 @@ impl AoeGameBridge {
         use aoe_protocol::sim_types::Age;
         use aoe_sim::data::{
             age_buildings, can_train, civ_unit_cost, tech_stats, unit_display_name, unit_stats,
+            unit_tier_key,
         };
         use aoe_sim::research::Research;
         use serde_json::json;
@@ -35,6 +36,11 @@ impl AoeGameBridge {
                     .required_tech
                     .filter(|&t| !p.has_tech(t))
                     .map(|t| tech_stats(t).name);
+                let required_keys: Vec<_> = stats
+                    .required_tech
+                    .filter(|&t| !p.has_tech(t))
+                    .into_iter()
+                    .collect();
                 let status = w.training_status(pid, b.id, unit);
                 let queued = b
                     .train_queue
@@ -46,9 +52,11 @@ impl AoeGameBridge {
                     .count();
                 rows.push(json!({
                     "unit": unit, "queued": queued, "index": index, "name": unit_display_name(unit, &p.techs),
+                    "unit_tier_key": unit_tier_key(unit, &p.techs),
                     "cost": cost, "age": stats.required_age, "status": status,
                     "seconds": if p.steroids_mode { 0.05 } else { f64::from(stats.train_ticks) / 20.0 },
                     "missing": required.into_iter().collect::<Vec<_>>(),
+                    "missing_tech_keys": required_keys,
                     "hp": w.effective_unit_max_hp(pid, unit),
                     "attack": w.effective_unit_attack(pid, unit),
                     "armor": w.effective_unit_armor(pid, unit, false),
@@ -69,21 +77,22 @@ impl AoeGameBridge {
             if building.is_some_and(|b| b.kind != stats.building) {
                 continue;
             }
-            let (index, tech) = match target {
-                Research::Tech(t) => (t as i32, Some(t)),
-                Research::Advance(_) => {
+            let (index, tech, advance_age) = match target {
+                Research::Tech(t) => (t as i32, Some(t), None),
+                Research::Advance(a) => {
                     if building.is_some() && stats.required_age != p.age {
                         continue;
                     }
-                    (-1, None)
+                    (-1, None, Some(a))
                 }
             };
-            let missing: Vec<_> = stats
+            let missing_keys: Vec<_> = stats
                 .requires
                 .iter()
-                .filter(|&&id| !p.has_tech(id))
-                .map(|&id| tech_stats(id).name)
+                .copied()
+                .filter(|&id| !p.has_tech(id))
                 .collect();
+            let missing: Vec<_> = missing_keys.iter().map(|&id| tech_stats(id).name).collect();
             let choices = if tech.is_none() {
                 age_buildings(stats.required_age)
             } else {
@@ -95,10 +104,11 @@ impl AoeGameBridge {
                 .values()
                 .find(|b| b.owner == pid && b.research.is_some_and(|r| r.target == target));
             rows.push(json!({
-                "tech": tech, "index": index, "name": stats.name, "building": stats.building,
+                "tech": tech, "advance_age": advance_age, "index": index, "name": stats.name, "building": stats.building,
                 "cost": stats.cost, "seconds": if p.steroids_mode { 0.05 } else { f64::from(stats.seconds) },
                 "age": stats.required_age, "icon": stats.icon.map(|i| format!("tech_{i}")).unwrap_or_default(),
                 "status": w.research_status(pid, host, target), "missing": missing,
+                "missing_tech_keys": missing_keys,
                 "choices": choices, "built": built, "active": active.map(|b| b.id),
                 "original": tech.is_none_or(aoe_sim::data::is_original_cd_tech),
                 "ror": tech.is_some_and(aoe_sim::data::is_ror_tech),
@@ -145,19 +155,26 @@ impl AoeGameBridge {
         let missing_prereq = w
             .missing_build_requirement(self.local_player_id, kind)
             .unwrap_or("");
+        let missing_prereq_key = w
+            .missing_build_requirement_key(self.local_player_id, kind)
+            .unwrap_or("");
         let locked_prereq = !missing_prereq.is_empty();
         let mut missing_res: Vec<String> = Vec::new();
-        if p.food < cost.food {
-            missing_res.push(format!("{}N", cost.food - p.food));
+        let miss_food = cost.food.saturating_sub(p.food);
+        let miss_wood = cost.wood.saturating_sub(p.wood);
+        let miss_gold = cost.gold.saturating_sub(p.gold);
+        let miss_stone = cost.stone.saturating_sub(p.stone);
+        if miss_food > 0 {
+            missing_res.push(format!("{miss_food}N"));
         }
-        if p.wood < cost.wood {
-            missing_res.push(format!("{}H", cost.wood - p.wood));
+        if miss_wood > 0 {
+            missing_res.push(format!("{miss_wood}H"));
         }
-        if p.gold < cost.gold {
-            missing_res.push(format!("{}G", cost.gold - p.gold));
+        if miss_gold > 0 {
+            missing_res.push(format!("{miss_gold}G"));
         }
-        if p.stone < cost.stone {
-            missing_res.push(format!("{}S", cost.stone - p.stone));
+        if miss_stone > 0 {
+            missing_res.push(format!("{miss_stone}S"));
         }
         let affordable = missing_res.is_empty();
         let can_build = !p.defeated && !locked_age && !locked_prereq && affordable;
@@ -176,10 +193,19 @@ impl AoeGameBridge {
             "cost": cost,
             "locked_age": locked_age,
             "required_age": age_name(stats.required_age),
+            "required_age_key": stats.required_age,
             "locked_prereq": locked_prereq,
             "missing_prereq": missing_prereq,
+            "missing_prereq_key": missing_prereq_key,
+            "unavailable_for_civ": missing_prereq_key == "civ_unavailable",
             "affordable": affordable,
             "missing_resources": missing_res.join(" "),
+            "missing_resources_map": {
+                "food": miss_food,
+                "wood": miss_wood,
+                "gold": miss_gold,
+                "stone": miss_stone,
+            },
             "reason": reasons.join(" · "),
         });
         GString::from(&out.to_string())

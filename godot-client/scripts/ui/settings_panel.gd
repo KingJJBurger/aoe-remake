@@ -1,5 +1,6 @@
 extends RefCounted
 
+const L10n := preload("res://scripts/ui/l10n.gd")
 const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
@@ -40,6 +41,9 @@ var _settings_water_anim_btn: Button
 var _settings_birds_btn: Button
 var _settings_shadows_btn: Button
 var _settings_fast_slopes_btn: Button
+var _settings_title_lbl: Label
+var _settings_lang_lbl: Label
+var _settings_close_btn: Button
 var _keybind_buttons: Dictionary = {}
 var _resign_confirm_is_mp: bool = false
 const SETTINGS_ENC_PATH := "user://settings.enc"
@@ -78,11 +82,12 @@ func _build_settings_panel() -> void:
 	m.add_child(vbox)
 
 	var title := Label.new()
-	title.text = "Einstellungen & Spielmenü"
+	title.text = L10n.t("settings.title")
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.set_meta("_modal_title", true)
 	title.add_theme_font_size_override("font_size", int(round(21.0 * session.hud_zoom)))
 	ui_theme_provider.bind_label(title, UiThemeProviderScript.ROLE_TEXT_HEADING)
+	_settings_title_lbl = title
 	vbox.add_child(title)
 
 	ui.preferences.settings_tabs = TabContainer.new()
@@ -227,6 +232,32 @@ func _build_settings_panel() -> void:
 
 	# --- TAB 2: HUD & Oberfläche ---
 	var hud_v: VBoxContainer = make_settings_tab.call("HUD & Oberfläche")
+
+	var lang_grid := GridContainer.new()
+	lang_grid.columns = 2
+	lang_grid.add_theme_constant_override("h_separation", 12)
+	lang_grid.add_theme_constant_override("v_separation", 7)
+	hud_v.add_child(lang_grid)
+
+	_settings_lang_lbl = Label.new()
+	_settings_lang_lbl.text = L10n.t("settings.language")
+	lang_grid.add_child(_settings_lang_lbl)
+
+	ui.preferences.settings_language_opt = OptionButton.new()
+	ui.preferences.settings_language_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui.preferences.settings_language_opt.add_item(L10n.t("settings.lang_de"), 0)
+	ui.preferences.settings_language_opt.add_item(L10n.t("settings.lang_en"), 1)
+	ui.preferences.settings_language_opt.selected = 1 if L10n.is_english() else 0
+	ui.preferences.settings_language_opt.item_selected.connect(func(idx: int) -> void:
+		var new_loc := "en" if idx == 1 else "de"
+		ui.preferences.language = new_loc
+		L10n.set_locale(new_loc)
+		_save_encrypted_settings()
+		ui.events.locale_changed_requested.emit()
+		ui.events.toast_requested.emit(L10n.t("settings.lang_switched"))
+		views.audio_mgr.play_sfx("UiClick")
+	)
+	lang_grid.add_child(ui.preferences.settings_language_opt)
 
 	# HUD-Zoom slider: 60%..200% in exact 5% steps (0.60..2.00, step 0.05 around 1.00 = 100%)!
 	ui.preferences.settings_hud_zoom_slider = ClassicSliderScript.new()
@@ -699,8 +730,9 @@ func _build_settings_panel() -> void:
 	vbox.add_child(bottom_row)
 
 	var close := Button.new()
-	close.text = "Schließen"
+	close.text = L10n.t("settings.close")
 	close.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_settings_close_btn = close
 	close.pressed.connect(func() -> void:
 		ui.preferences.rebinding_action = ""
 		_refresh_keybind_buttons()
@@ -853,6 +885,9 @@ func _load_encrypted_settings() -> void:
 		ui.hud.debug_overlay_visible = bool(parsed["debug_overlay"])
 	if parsed.has("colorblind_mode"):
 		ui.preferences.colorblind_mode = bool(parsed["colorblind_mode"])
+	if parsed.has("language"):
+		ui.preferences.language = str(parsed["language"])
+		L10n.set_locale(ui.preferences.language)
 	if parsed.has("hud_zoom"):
 		session.hud_zoom = clampf(float(parsed["hud_zoom"]), ui.preferences.HUD_ZOOM_MIN, ui.preferences.HUD_ZOOM_MAX)
 	if parsed.has("edge_scroll_speed") and views.camera != null:
@@ -902,6 +937,7 @@ func _save_encrypted_settings() -> void:
 		"sfx_vol": views.audio_mgr.sfx_volume_linear,
 		"debug_overlay": ui.hud.debug_overlay_visible,
 		"colorblind_mode": ui.preferences.colorblind_mode,
+		"language": ui.preferences.language,
 		"hud_zoom": session.hud_zoom,
 		"edge_scroll_speed": views.camera.edge_scroll_speed if views.camera != null else 720.0,
 		"zoom_to_cursor": views.camera.zoom_to_cursor if views.camera != null else false,
@@ -964,3 +1000,16 @@ func _apply_video_settings() -> void:
 			ui.preferences.settings_edge_scroll_slider.set_value_no_signal(views.camera.edge_scroll_speed)
 		if _settings_zoom_cursor_btn != null:
 			UiThemeManagerScript.set_toggle_state(_settings_zoom_cursor_btn, views.camera.zoom_to_cursor)
+	if ui.preferences.settings_language_opt != null:
+		ui.preferences.settings_language_opt.selected = 1 if L10n.is_english() else 0
+
+
+func _refresh_locale() -> void:
+	if _settings_title_lbl != null:
+		_settings_title_lbl.text = L10n.t("settings.title")
+	if _settings_lang_lbl != null:
+		_settings_lang_lbl.text = L10n.t("settings.language")
+	if _settings_close_btn != null:
+		_settings_close_btn.text = L10n.t("settings.close")
+	if ui.preferences.settings_language_opt != null:
+		ui.preferences.settings_language_opt.selected = 1 if L10n.is_english() else 0

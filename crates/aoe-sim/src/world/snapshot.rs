@@ -5,7 +5,7 @@ use super::{
     ResourceKind, RevealMap, SIM_TICKS_PER_SECOND, Serialize, SimEvent, SimWorld, SoundId,
     SpriteId, TechId, TileCoord, TurnNumber, UnitAnimState, UnitKind, UnitOrder, UnitStance,
     VictoryCondition, VillagerRole, default_world_tech_ext, unit_display_name, unit_stats,
-    unit_upgrade_bonuses,
+    unit_tier_key, unit_upgrade_bonuses,
 };
 
 /// Read-only render record for a unit, consumed by `aoe-godot` or any future frontend.
@@ -35,6 +35,8 @@ pub struct RenderUnit {
     pub is_returning: bool,
     #[serde(default)]
     pub display_name: String,
+    #[serde(default)]
+    pub unit_tier_key: String,
     #[serde(default)]
     pub upgrade_tier: u8,
     #[serde(default)]
@@ -543,6 +545,10 @@ impl SimWorld {
                     display_name: self.players.get(&u.owner).map_or_else(
                         || format!("{:?}", u.kind),
                         |p| unit_display_name(u.kind, &p.techs).to_string(),
+                    ),
+                    unit_tier_key: self.players.get(&u.owner).map_or_else(
+                        || format!("unit.{:?}", u.kind).to_ascii_lowercase(),
+                        |p| unit_tier_key(u.kind, &p.techs).to_string(),
                     ),
                     upgrade_tier: self
                         .players

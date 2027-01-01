@@ -778,3 +778,133 @@ pub fn unit_display_name(
         UnitKind::LaserBear => "Tierkönig",
     }
 }
+
+/// Returns a locale-independent semantic translation key for a unit and its current upgrade tier.
+#[must_use]
+pub fn unit_tier_key(kind: UnitKind, techs: &std::collections::BTreeSet<TechId>) -> &'static str {
+    match kind {
+        UnitKind::Swordsman => {
+            if techs.contains(&TechId::Legion) {
+                "unit.swordsman.legion"
+            } else if techs.contains(&TechId::LongSwordsman) {
+                "unit.swordsman.long"
+            } else if techs.contains(&TechId::BroadSwordsman) {
+                "unit.swordsman.broad"
+            } else {
+                "unit.swordsman.short"
+            }
+        }
+        UnitKind::Bowman => {
+            if techs.contains(&TechId::ImprovedBowman) {
+                "unit.bowman.improved"
+            } else {
+                "unit.bowman"
+            }
+        }
+        UnitKind::Cavalry => {
+            if techs.contains(&TechId::Cataphract) {
+                "unit.cavalry.cataphract"
+            } else if techs.contains(&TechId::HeavyCavalry) {
+                "unit.cavalry.heavy"
+            } else {
+                "unit.cavalry"
+            }
+        }
+        UnitKind::Chariot => {
+            if techs.contains(&TechId::ScytheChariot) {
+                "unit.chariot.scythe"
+            } else {
+                "unit.chariot"
+            }
+        }
+        UnitKind::WarElephant => {
+            if techs.contains(&TechId::ArmoredElephant) {
+                "unit.war_elephant.armored"
+            } else {
+                "unit.war_elephant"
+            }
+        }
+        UnitKind::Hoplite => {
+            if techs.contains(&TechId::Centurion) {
+                "unit.hoplite.centurion"
+            } else if techs.contains(&TechId::Phalanx) {
+                "unit.hoplite.phalanx"
+            } else {
+                "unit.hoplite"
+            }
+        }
+        UnitKind::Catapult => {
+            if techs.contains(&TechId::HeavyCatapult) {
+                "unit.catapult.heavy"
+            } else if techs.contains(&TechId::CatapultUpgrade) {
+                "unit.catapult"
+            } else {
+                "unit.catapult.stone_thrower"
+            }
+        }
+        UnitKind::Ballista => {
+            if techs.contains(&TechId::Helepolis) {
+                "unit.ballista.helepolis"
+            } else {
+                "unit.ballista"
+            }
+        }
+        UnitKind::HorseArcher => {
+            if techs.contains(&TechId::HeavyHorseArcher) {
+                "unit.horse_archer.heavy"
+            } else {
+                "unit.horse_archer"
+            }
+        }
+        UnitKind::FishingBoat => {
+            if techs.contains(&TechId::FishingShip) {
+                "unit.fishing_boat.ship"
+            } else {
+                "unit.fishing_boat"
+            }
+        }
+        UnitKind::TradeBoat => {
+            if techs.contains(&TechId::MerchantShip) {
+                "unit.trade_boat.merchant"
+            } else {
+                "unit.trade_boat"
+            }
+        }
+        UnitKind::TransportShip => {
+            if techs.contains(&TechId::HeavyTransport) {
+                "unit.transport_ship.heavy"
+            } else {
+                "unit.transport_ship"
+            }
+        }
+        UnitKind::CatapultTrireme => {
+            if techs.contains(&TechId::Juggernaut) {
+                "unit.catapult_trireme.juggernaut"
+            } else {
+                "unit.catapult_trireme"
+            }
+        }
+        UnitKind::CamelRider => "unit.camel_rider",
+        UnitKind::ElephantArcher => "unit.elephant_archer",
+        UnitKind::Villager => "unit.villager",
+        UnitKind::Clubman => "unit.clubman",
+        UnitKind::Axeman => "unit.axeman",
+        UnitKind::Slinger => "unit.slinger",
+        UnitKind::CompositeBowman => "unit.composite_bowman",
+        UnitKind::Scout => "unit.scout",
+        UnitKind::ChariotArcher => "unit.chariot_archer",
+        UnitKind::Priest => "unit.priest",
+        UnitKind::WarGalley if techs.contains(&TechId::WarGalleyUpgrade) => "unit.war_galley",
+        UnitKind::WarGalley => "unit.war_galley.scout",
+        UnitKind::Trireme => "unit.trireme",
+        UnitKind::BigDaddy => "unit.big_daddy",
+        UnitKind::BigMomma => "unit.big_momma",
+        UnitKind::PhotonMan => "unit.photon_man",
+        UnitKind::NukeTrooper => "unit.nuke_trooper",
+        UnitKind::Stormbilly => "unit.stormbilly",
+        UnitKind::Pow => "unit.pow",
+        UnitKind::SaintFrancis => "unit.saint_francis",
+        UnitKind::DragonBird => "unit.dragon_bird",
+        UnitKind::LaserBear => "unit.laser_bear",
+    }
+}

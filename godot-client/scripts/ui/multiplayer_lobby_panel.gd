@@ -1,5 +1,6 @@
 extends RefCounted
 
+const L10n := preload("res://scripts/ui/l10n.gd")
 const UiContext := preload("res://scripts/ui/ui_context.gd")
 const UiFormat := preload("res://scripts/ui/ui_format.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
@@ -843,7 +844,12 @@ func _civ_enum_to_id(enum_name: String) -> int:
 
 
 func _civ_display_name(enum_name: String) -> String:
+	var loc := L10n.civ_name(enum_name)
+	if not loc.is_empty() and loc != enum_name:
+		return loc
 	var cid := _civ_enum_to_id(enum_name)
+	if cid >= 0 and cid < FALLBACK_CIV_ENUMS.size():
+		return L10n.civ_name(FALLBACK_CIV_ENUMS[cid])
 	if cid >= 0 and cid < session.civ_catalog.size():
 		return str(session.civ_catalog[cid].get("name", enum_name))
 	if cid >= 0 and cid < FALLBACK_CIV_LABELS.size():
@@ -870,7 +876,7 @@ func _populate_civ_option(opt: OptionButton, include_ror: bool, include_random: 
 	var prev_id := opt.get_selected_id() if opt.selected >= 0 and opt.item_count > 0 else (-1 if include_random else 0)
 	opt.clear()
 	if include_random:
-		opt.add_item("Zufall", -1)
+		opt.add_item(L10n.t("common.random"), -1)
 	if not session.civ_catalog.is_empty():
 		for i in range(session.civ_catalog.size()):
 			var c: Dictionary = session.civ_catalog[i]
@@ -878,11 +884,12 @@ func _populate_civ_option(opt: OptionButton, include_ror: bool, include_random: 
 			var is_ror := bool(c.get("is_ror", cid >= 12))
 			if is_ror and not include_ror:
 				continue
-			opt.add_item(str(c.get("name", "Volk")), cid)
+			var enum_k := str(c.get("enum_name", FALLBACK_CIV_ENUMS[cid] if cid >= 0 and cid < FALLBACK_CIV_ENUMS.size() else ""))
+			opt.add_item(L10n.civ_name(enum_k) if not enum_k.is_empty() else str(c.get("name", "Civ")), cid)
 	else:
-		var max_count := FALLBACK_CIV_LABELS.size() if include_ror else 12
+		var max_count := FALLBACK_CIV_ENUMS.size() if include_ror else 12
 		for cid in range(max_count):
-			opt.add_item(FALLBACK_CIV_LABELS[cid], cid)
+			opt.add_item(L10n.civ_name(FALLBACK_CIV_ENUMS[cid]), cid)
 	var restored := opt.get_item_index(prev_id)
 	if restored >= 0:
 		opt.selected = restored
@@ -1176,11 +1183,14 @@ func _handle_net_event_json(raw: String) -> void:
 			ui.events.open_summary_panel_requested.emit()
 	elif parsed.has("Error"):
 		var err_code := str(parsed["Error"].get("code", ""))
-		var err_msg := str(parsed["Error"].get("message", "Unbekannter Fehler"))
+		var err_msg := str(parsed["Error"].get("message", "Unknown error"))
+		var loc_msg := L10n.server_error(err_code, err_msg)
 		if err_code == "BANNED":
-			views.status_label.text = "Konto gesperrt: %s" % err_msg
-			ui.events.toast_requested.emit("Konto gesperrt: %s" % err_msg)
+			var ban_txt := L10n.t("err.BANNED", [err_msg])
+			views.status_label.text = ban_txt
+			ui.events.toast_requested.emit(ban_txt)
 		else:
-			views.status_label.text = "Fehler: %s" % err_msg
+			var err_txt := L10n.t("err.generic", [loc_msg])
+			views.status_label.text = err_txt
 			if ui.dialogs.pwd_panel != null and ui.dialogs.pwd_panel.visible and ui.dialogs.pwd_status_lbl != null:
-				ui.dialogs.pwd_status_lbl.text = "Fehler: %s" % err_msg
+				ui.dialogs.pwd_status_lbl.text = err_txt

@@ -1,5 +1,6 @@
 extends RefCounted
 
+const L10n := preload("res://scripts/ui/l10n.gd")
 const UiContext := preload("res://scripts/ui/ui_context.gd")
 const UiFormat := preload("res://scripts/ui/ui_format.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
@@ -708,19 +709,19 @@ func _refresh_summary_panel() -> void:
 	var c_warn := Color(0.64, 0.24, 0.02, 1.0) if orig_s else Color(1.0, 0.72, 0.32, 1.0)
 
 	var headers := [
-		["Spieler", HORIZONTAL_ALIGNMENT_LEFT],
-		["Volk", HORIZONTAL_ALIGNMENT_LEFT],
-		["Zeitalter", HORIZONTAL_ALIGNMENT_LEFT],
-		["Punkte", HORIZONTAL_ALIGNMENT_RIGHT],
-		["Wirtsch.", HORIZONTAL_ALIGNMENT_RIGHT],
-		["Militär", HORIZONTAL_ALIGNMENT_RIGHT],
-		["Tech", HORIZONTAL_ALIGNMENT_RIGHT],
-		["Rel.", HORIZONTAL_ALIGNMENT_RIGHT],
-		["Rohstoffe", HORIZONTAL_ALIGNMENT_RIGHT],
-		["K / D", HORIZONTAL_ALIGNMENT_RIGHT],
-		["Bekehrt", HORIZONTAL_ALIGNMENT_RIGHT],
-		["Geb. +/-", HORIZONTAL_ALIGNMENT_RIGHT],
-		["Status", HORIZONTAL_ALIGNMENT_CENTER],
+		[L10n.t("sum.col_player"), HORIZONTAL_ALIGNMENT_LEFT],
+		[L10n.t("sum.col_civ"), HORIZONTAL_ALIGNMENT_LEFT],
+		[L10n.t("sum.col_age"), HORIZONTAL_ALIGNMENT_LEFT],
+		[L10n.t("sum.col_score"), HORIZONTAL_ALIGNMENT_RIGHT],
+		[L10n.t("sum.col_eco"), HORIZONTAL_ALIGNMENT_RIGHT],
+		[L10n.t("sum.col_mil"), HORIZONTAL_ALIGNMENT_RIGHT],
+		[L10n.t("sum.col_tech"), HORIZONTAL_ALIGNMENT_RIGHT],
+		[L10n.t("sum.col_rel"), HORIZONTAL_ALIGNMENT_RIGHT],
+		[L10n.t("sum.col_res"), HORIZONTAL_ALIGNMENT_RIGHT],
+		[L10n.t("sum.col_kd"), HORIZONTAL_ALIGNMENT_RIGHT],
+		[L10n.t("sum.col_conv"), HORIZONTAL_ALIGNMENT_RIGHT],
+		[L10n.t("sum.col_bld"), HORIZONTAL_ALIGNMENT_RIGHT],
+		[L10n.t("sum.col_fair"), HORIZONTAL_ALIGNMENT_CENTER],
 	]
 	for hdef in headers:
 		_add_stats_table_cell(str(hdef[0]), hdr_bg, hdr_fg, int(hdef[1]), true)
@@ -736,7 +737,7 @@ func _refresh_summary_panel() -> void:
 		var rbg := row_a if (row_idx % 2 == 0) else row_b
 		row_idx += 1
 		var uname := str(p.get("username", "Spieler"))
-		var civ := str(p.get("civ", "Greek"))
+		var civ := L10n.civ_name(str(p.get("civ", "Greek")))
 		var won := bool(p.get("won", false))
 		var score := int(p.get("score", 0))
 		var ec_s := int(p.get("economy_score", 0))
@@ -770,7 +771,7 @@ func _refresh_summary_panel() -> void:
 		_add_stats_table_cell("%d / %d" % [kills, losses], rbg, row_fg, HORIZONTAL_ALIGNMENT_RIGHT)
 		_add_stats_table_cell(str(conv), rbg, row_fg, HORIZONTAL_ALIGNMENT_RIGHT)
 		_add_stats_table_cell("%d / %d" % [b_built, b_razed], rbg, row_fg, HORIZONTAL_ALIGNMENT_RIGHT)
-		var st_txt := ("⚠ %d Cheat" % ch) if ch > 0 else "✓ Fair"
+		var st_txt := L10n.t("sum.cheat", [ch]) if ch > 0 else L10n.t("sum.fair")
 		_add_stats_table_cell(st_txt, rbg, c_warn if ch > 0 else c_fair, HORIZONTAL_ALIGNMENT_CENTER, true)
 
 	var orig_c = views.theme_loader.is_sandstone_hud()

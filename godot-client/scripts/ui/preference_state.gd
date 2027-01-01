@@ -5,6 +5,7 @@ extends RefCounted
 const HUD_ZOOM_MAX := 2.00
 const HUD_ZOOM_MIN := 0.60
 var colorblind_mode: bool = false
+var language: String = "de"
 var keybindings: Dictionary = {}
 var rebinding_action: String = ""
 var resign_confirm_panel: PanelContainer
@@ -17,6 +18,7 @@ var settings_debug_btn: Button
 var settings_edge_scroll_slider: Control
 var settings_hud_opt: OptionButton
 var settings_hud_zoom_slider: Control
+var settings_language_opt: OptionButton
 var settings_music_opt: OptionButton
 var settings_music_slider: Control
 var settings_panel: PanelContainer

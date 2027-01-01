@@ -1,5 +1,6 @@
 extends RefCounted
 
+const L10n := preload("res://scripts/ui/l10n.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiFormat := preload("res://scripts/ui/ui_format.gd")
@@ -39,16 +40,17 @@ func describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String:
 					"id": int(u["id"]),
 					"color": Color(1.0, 0.28, 0.22, 0.95) if enemy else Color(0.95, 0.95, 0.45, 0.85),
 				}
-			var suffix := (" | Feind" if touch_mode else " | Rechtsklick: Angreifen / Bekehren") if enemy else ""
+			var suffix := (" | @enemy:" + L10n.t("ent.enemy") if touch_mode else " | @hint:" + L10n.t("ent.attack_convert_hint")) if enemy else ""
 			var extra := ""
 			if int(u.get("passengers", 0)) > 0:
-				extra += " | Passagiere: %d/5" % int(u["passengers"])
+				extra += " | " + L10n.t("ent.passengers", [int(u["passengers"])])
 			if u.get("carrying") != null and int(u.get("carry_amount", 0)) > 0:
-				extra += " | Trägt %d %s" % [int(u["carry_amount"]), str(u["carrying"])]
+				extra += " | " + L10n.t("ent.carrying", [int(u["carry_amount"]), L10n.resource_name(str(u["carrying"]))])
 			if str(u["kind"]) == "Priest":
-				extra += " | Glaube: %d%%" % int(round(float(u.get("faith", 1000)) / 10.0))
-			var uname := str(u.get("display_name", str(u["kind"])))
-			var u_lines: Array[String] = ["%s (%s)%s%s" % [uname, str(u.get("stance", "Aggressive")), extra, suffix]]
+				extra += " | " + L10n.t("ent.faith", [int(round(float(u.get("faith", 1000)) / 10.0))])
+			var uname := L10n.unit_name(str(u["kind"]), str(u.get("unit_tier_key", "")))
+			var stance_lbl := L10n.stance_name(str(u.get("stance", "Aggressive")))
+			var u_lines: Array[String] = ["%s (%s)%s%s" % [uname, stance_lbl, extra, suffix]]
 			u_lines.append_array(UiFormat.format_unit_stat_lines(
 				"%d / %d" % [int(u["hp"]), int(u["max_hp"])],
 				int(u.get("attack", 0)),
@@ -100,16 +102,16 @@ func describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String:
 				views.renderer.hovered_entity = {"kind": "artifact", "id": int(a["id"]), "color": Color(1.0, 0.88, 0.25, 0.95)}
 			var a_owner = a.get("owner", null)
 			if a_owner == null:
-				return "Antikes Artefakt (Neutral) — Schicke eine Einheit hin, um es zu übernehmen!"
+				return L10n.t("ent.artifact_neutral")
 			var owner_pid := int(a_owner)
-			var owner_name := "Spieler %d" % (owner_pid + 1)
+			var owner_name := L10n.t("ent.player_n", [owner_pid + 1])
 			for p in session.latest_snapshot.get("players", []):
 				if int(p["player_id"]) == owner_pid:
 					owner_name = str(p.get("username", owner_name))
 					break
 			if owner_pid == session.bridge.get_local_player_id():
-				return "Antikes Artefakt (%s) — Linksklick: Auswählen | Rechtsklick: Rollen / Auf Transportschiff verladen" % owner_name
-			return "Antikes Artefakt (Besitzer: %s) — Schicke eine Einheit hin zum Erobern!" % owner_name
+				return L10n.t("ent.artifact_own", [owner_name])
+			return L10n.t("ent.artifact_other", [owner_name])
 
 	for rn in session.latest_snapshot.get("ruins", []):
 		var rnt: Dictionary = rn["tile"]
@@ -119,14 +121,14 @@ func describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String:
 				views.renderer.hovered_entity = {"kind": "ruin", "id": int(rn["id"]), "color": Color(1.0, 0.88, 0.25, 0.95)}
 			var rn_owner = rn.get("owner", null)
 			if rn_owner == null:
-				return "Antike Ruine (Neutral) — Schicke eine Einheit hin zum Erobern!"
+				return L10n.t("ent.ruin_neutral")
 			var r_pid := int(rn_owner)
-			var r_name := "Spieler %d" % (r_pid + 1)
+			var r_name := L10n.t("ent.player_n", [r_pid + 1])
 			for p in session.latest_snapshot.get("players", []):
 				if int(p["player_id"]) == r_pid:
 					r_name = str(p.get("username", r_name))
 					break
-			return "Antike Ruine (Besitzer: %s) — Alle Ruinen halten startet den Sieg-Countdown!" % r_name
+			return L10n.t("ent.ruin_owner", [r_name])
 
 	for b in session.latest_snapshot.get("buildings", []):
 		var bt: Dictionary = b["tile"]
@@ -143,18 +145,19 @@ func describe_entity_at(world_pos: Vector2, touch_mode: bool = false) -> String:
 				}
 			var hint := ""
 			if not touch_mode:
-				hint = " | Rechtsklick: Angreifen" if enemy else (" | Rechtsklick mit Arbeiter: Reparieren" if int(b["hp"]) < int(b["max_hp"]) else "")
+				hint = " | @hint:" + L10n.t("ent.attack_hint") if enemy else (" | @hint:" + L10n.t("ent.repair_hint") if int(b["hp"]) < int(b["max_hp"]) else "")
 			elif enemy:
-				hint = " | Feind"
-			return "%s (HP %d/%d)%s" % [str(b["kind"]), int(b["hp"]), int(b["max_hp"]), hint]
+				hint = " | @enemy:" + L10n.t("ent.enemy")
+			var b_txt := "%s (HP %d/%d)%s" % [L10n.building_name(str(b["kind"])), int(b["hp"]), int(b["max_hp"]), hint]
+			return UiFormat.strip_stat_tags(b_txt) if touch_mode else b_txt
 
 	var ttype = views.renderer.tile_type_at(tile.x, tile.y)
 	if ttype == 5:
-		return "Wasserfurt (Flachwasser) — Begehbar für Landtruppen & befahrbar für Schiffe"
+		return L10n.t("ent.shallows")
 
 	var elev = views.renderer.elevation_at(tile.x, tile.y)
 	if elev > 0:
-		return "Hügel (Höhe +%d) — +50%% Bergab-Kampfbonus, langsamer bergauf" % elev
+		return L10n.t("ent.hill", [elev])
 
 	return ""
 
@@ -163,23 +166,23 @@ func format_resource_hover_desc(r_id: int, sp: String, r_kind: String, fallback_
 	var live_rem = session.bridge.get_resource_remaining(r_id)
 	var rem = live_rem if live_rem >= 0 else fallback_rem
 	match sp:
-		"ResourceBerryBush": return "Beerenstrauch (%d Nahrung)" % rem
+		"ResourceBerryBush": return L10n.t("ent.res.berry", [rem])
 		"ResourceGazelle":
-			return ("Wilde Gazelle (HP %d/%d | %d Nahrung — Speerjagd, flieht!)" % [r_hp, r_mhp, rem]) if r_alive else ("Gazellen-Kadaver (%d Nahrung — Schlachten!)" % rem)
+			return L10n.t("ent.res.gazelle_alive", [r_hp, r_mhp, rem]) if r_alive else L10n.t("ent.res.gazelle_dead", [rem])
 		"ResourceElephant":
-			return ("Wilder Elefant (HP %d/%d | %d Nahrung — Großwild, wehrt sich!)" % [r_hp, r_mhp, rem]) if r_alive else ("Elefanten-Kadaver (%d Nahrung — Schlachten!)" % rem)
+			return L10n.t("ent.res.elephant_alive", [r_hp, r_mhp, rem]) if r_alive else L10n.t("ent.res.elephant_dead", [rem])
 		"ResourceLion":
-			return ("Wilder Löwe (HP %d/%d | %d Nahrung — Raubtier!)" % [r_hp, r_mhp, rem]) if r_alive else ("Löwen-Kadaver (%d Nahrung — Schlachten!)" % rem)
+			return L10n.t("ent.res.lion_alive", [r_hp, r_mhp, rem]) if r_alive else L10n.t("ent.res.lion_dead", [rem])
 		"ResourceCrocodile":
-			return ("Wildes Krokodil (HP %d/%d | %d Nahrung — Küsten-Raubtier!)" % [r_hp, r_mhp, rem]) if r_alive else ("Krokodil-Kadaver (%d Nahrung — Schlachten!)" % rem)
-		"ResourceFish": return "Fischschwarm (%d Nahrung — Arbeiter oder Fischerboot!)" % rem
-		"ResourceWhale": return "Wal (%d Nahrung — Tiefsee, Fischerboot!)" % rem
-		"ResourceFarmPlot": return "Weizenfeld (%d Nahrung)" % rem
-		"ResourceTree": return "Wald / Baum (%d Holz)" % rem
-		"ResourceTreeStump": return "Baumstumpf — Begehbar & bebaubar"
-		"ResourceGoldMine": return "Goldmine (%d Gold)" % rem
-		"ResourceStoneMine": return "Steinbruch (%d Stein)" % rem
-		_: return "%s (%d)" % [r_kind, rem]
+			return L10n.t("ent.res.croc_alive", [r_hp, r_mhp, rem]) if r_alive else L10n.t("ent.res.croc_dead", [rem])
+		"ResourceFish": return L10n.t("ent.res.fish", [rem])
+		"ResourceWhale": return L10n.t("ent.res.whale", [rem])
+		"ResourceFarmPlot": return L10n.t("ent.res.farm", [rem])
+		"ResourceTree": return L10n.t("ent.res.tree", [rem])
+		"ResourceTreeStump": return L10n.t("ent.res.stump")
+		"ResourceGoldMine": return L10n.t("ent.res.gold", [rem])
+		"ResourceStoneMine": return L10n.t("ent.res.stone", [rem])
+		_: return "%s (%d)" % [L10n.resource_name(r_kind), rem]
 
 
 func static_resource_tip(sr: Dictionary, touch_mode: bool) -> String:

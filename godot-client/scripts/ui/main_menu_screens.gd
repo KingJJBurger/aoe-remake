@@ -1,5 +1,6 @@
 extends RefCounted
 
+const L10n := preload("res://scripts/ui/l10n.gd")
 const UiContext := preload("res://scripts/ui/ui_context.gd")
 const UiFormat := preload("res://scripts/ui/ui_format.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
@@ -50,6 +51,8 @@ var _menu_hero_sub: Label
 var _menu_sp_btn: Button
 var _menu_mp_btn: Button
 var _menu_load_btn: Button
+var _menu_hist_btn: Button
+var _menu_opt_btn: Button
 var _menu_quit_btn: Button
 var _menu_assets_import_btn: Button
 var _menu_cta_tweens: Array[Tween] = []
@@ -406,7 +409,7 @@ func _build_main_menu_screen() -> void:
 	hero.add_child(cta_row)
 
 	_menu_sp_btn = Button.new()
-	_menu_sp_btn.text = "⚔  EINZELSPIELER"
+	_menu_sp_btn.text = L10n.t("menu.sp_cta")
 	_menu_sp_btn.set_meta("_keep_custom_style", true)
 	_menu_sp_btn.custom_minimum_size = Vector2(340, 76 if session.is_touch_ui else 74)
 	_menu_sp_btn.add_theme_font_size_override("font_size", 28)
@@ -420,7 +423,7 @@ func _build_main_menu_screen() -> void:
 	cta_row.add_child(_menu_sp_btn)
 
 	_menu_mp_btn = Button.new()
-	_menu_mp_btn.text = "★  MEHRSPIELER"
+	_menu_mp_btn.text = L10n.t("menu.mp_cta")
 	_menu_mp_btn.set_meta("_keep_custom_style", true)
 	_menu_mp_btn.custom_minimum_size = Vector2(340, 76 if session.is_touch_ui else 74)
 	_menu_mp_btn.add_theme_font_size_override("font_size", 28)
@@ -442,7 +445,7 @@ func _build_main_menu_screen() -> void:
 	hero.add_child(util_row)
 
 	_menu_load_btn = Button.new()
-	_menu_load_btn.text = "Spielstand laden"
+	_menu_load_btn.text = L10n.t("menu.load_btn")
 	_menu_load_btn.set_meta("_keep_custom_style", true)
 	_menu_load_btn.custom_minimum_size = Vector2(340, 50 if session.is_touch_ui else 48)
 	_menu_load_btn.pressed.connect(func() -> void:
@@ -452,7 +455,7 @@ func _build_main_menu_screen() -> void:
 	util_row.add_child(_menu_load_btn)
 
 	_menu_replay_btn = Button.new()
-	_menu_replay_btn.text = "▶ Letztes Replay"
+	_menu_replay_btn.text = L10n.t("menu.replay")
 	_menu_replay_btn.set_meta("_keep_custom_style", true)
 	_menu_replay_btn.custom_minimum_size = Vector2(340, 50 if session.is_touch_ui else 48)
 	_menu_replay_btn.pressed.connect(func() -> void:
@@ -487,8 +490,9 @@ func _build_main_menu_screen() -> void:
 	corner.add_child(ui.dialogs.menu_theme_btn)
 
 	var hist_btn := Button.new()
-	hist_btn.text = "Verlauf"
-	hist_btn.tooltip_text = "Statistiken & Spielverlauf"
+	hist_btn.text = L10n.t("menu.history_short")
+	hist_btn.tooltip_text = L10n.t("menu.history")
+	_menu_hist_btn = hist_btn
 	hist_btn.pressed.connect(func() -> void:
 		views.audio_mgr.play_sfx("UiClick")
 		ui.events.open_history_panel_requested.emit()
@@ -506,8 +510,9 @@ func _build_main_menu_screen() -> void:
 	corner.add_child(ui.dialogs.menu_intro_btn)
 
 	var opt_btn := Button.new()
-	opt_btn.text = "⚙ Optionen"
-	opt_btn.tooltip_text = "Audio, Theme, 1997-Assets & QoL"
+	opt_btn.text = L10n.t("menu.options")
+	opt_btn.tooltip_text = L10n.t("menu.settings")
+	_menu_opt_btn = opt_btn
 	opt_btn.pressed.connect(func() -> void:
 		views.audio_mgr.play_sfx("UiClick")
 		navigation.close_requested.emit()
@@ -551,7 +556,7 @@ func _build_main_menu_screen() -> void:
 	bot_left.add_child(ui.dialogs.menu_badge_lbl)
 
 	_menu_assets_import_btn = Button.new()
-	_menu_assets_import_btn.text = "1997-Assets importieren"
+	_menu_assets_import_btn.text = L10n.t("menu.assets_import")
 	_menu_assets_import_btn.visible = not views.theme_loader.has_original_assets
 	_menu_assets_import_btn.pressed.connect(func() -> void:
 		views.audio_mgr.play_sfx("UiClick")
@@ -691,3 +696,24 @@ func _apply_startscreen_zoom(z: float) -> void:
 # Read-only access for the scene smoke tests.
 var _menu_badge_lbl: Label:
 	get: return ui.dialogs.menu_badge_lbl
+
+
+func _refresh_locale() -> void:
+	if _menu_sp_btn != null:
+		_menu_sp_btn.text = L10n.t("menu.sp_cta")
+	if _menu_mp_btn != null:
+		_menu_mp_btn.text = L10n.t("menu.mp_cta")
+	if _menu_load_btn != null:
+		_menu_load_btn.text = L10n.t("menu.load_btn")
+	if _menu_replay_btn != null:
+		_menu_replay_btn.text = L10n.t("menu.replay")
+	if _menu_hist_btn != null:
+		_menu_hist_btn.text = L10n.t("menu.history_short")
+		_menu_hist_btn.tooltip_text = L10n.t("menu.history")
+	if _menu_opt_btn != null:
+		_menu_opt_btn.text = L10n.t("menu.options")
+		_menu_opt_btn.tooltip_text = L10n.t("menu.settings")
+	if _menu_assets_import_btn != null:
+		_menu_assets_import_btn.text = L10n.t("menu.assets_import")
+	if _menu_quit_btn != null:
+		_menu_quit_btn.tooltip_text = L10n.t("menu.quit")

@@ -1,5 +1,6 @@
 extends RefCounted
 
+const L10n := preload("res://scripts/ui/l10n.gd")
 const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
@@ -67,7 +68,7 @@ func _build_history_panel() -> void:
 				ui.dialogs.history_chart.set_data(s_obj.get("timeline", []), s_obj.get("players", []), "score")
 				var p_lines: Array[String] = ["[b]Match: %s[/b] (%s · %s · %ds)" % [str(e.get("match_id", "")), str(e.get("map_type", "")), str(e.get("map_size", "")), int(e.get("duration_secs", 0))]]
 				for p in s_obj.get("players", []):
-					p_lines.append("  • %s (%s): %d Pkt | K/D %d/%d | %s" % [str(p.get("username", "?")), str(p.get("civ", "?")), int(p.get("score", 0)), int(p.get("units_killed", 0)), int(p.get("units_lost", 0)), "SIEG" if bool(p.get("won", false)) else "-"])
+					p_lines.append("  • %s (%s): %d | K/D %d/%d | %s" % [str(p.get("username", "?")), L10n.civ_name(str(p.get("civ", "?"))), int(p.get("score", 0)), int(p.get("units_killed", 0)), int(p.get("units_lost", 0)), L10n.t("hist.win") if bool(p.get("won", false)) else "-"])
 				_history_detail_rtl.text = "\n".join(p_lines)
 	)
 	split.add_child(_history_list)
@@ -101,11 +102,11 @@ func _open_history_panel() -> void:
 		return
 	navigation.close_requested.emit()
 	var pt := int(ui.dialogs.offline_profile.get("playtime_secs", 0))
-	_history_offline_lbl.text = "Offline-Profil: %d Spiele (%d Siege) | Spielzeit: %d min" % [
+	_history_offline_lbl.text = L10n.t("hist.offline", [
 		int(ui.dialogs.offline_profile.get("matches_played", 0)),
 		int(ui.dialogs.offline_profile.get("wins", 0)),
 		pt / 60,
-	]
+	])
 	if ui.dialogs.mp_connected and ui.dialogs.mp_local_user_id >= 0:
 		session.bridge.request_match_history(25)
 		_history_detail_rtl.text = "Lade Spielverlauf vom Server..."

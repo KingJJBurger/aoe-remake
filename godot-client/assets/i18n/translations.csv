@@ -1,0 +1,531 @@
+keys,de,en
+# --- Ages ---
+age.stone,Altsteinzeit,Stone Age
+age.tool,Jungsteinzeit,Tool Age
+age.bronze,Bronzezeit,Bronze Age
+age.iron,Eisenzeit,Iron Age
+age_short.stone,Stein,Stone
+age_short.tool,Werkz.,Tool
+age_short.bronze,Bronze,Bronze
+age_short.iron,Eisen,Iron
+# --- Resources ---
+res.food,Nahrung,Food
+res.wood,Holz,Wood
+res.gold,Gold,Gold
+res.stone,Stein,Stone
+res_short.food,N,F
+res_short.wood,H,W
+res_short.gold,G,G
+res_short.stone,S,S
+# --- Civilizations (16) ---
+civ.greek,Griechen,Greek
+civ.egyptian,Ägypter,Egyptian
+civ.babylonian,Babylonier,Babylonian
+civ.assyrian,Assyrer,Assyrian
+civ.minoan,Minoer,Minoan
+civ.hittite,Hethiter,Hittite
+civ.phoenician,Phönizier,Phoenician
+civ.sumerian,Sumerer,Sumerian
+civ.persian,Perser,Persian
+civ.shang,Shang,Shang
+civ.yamato,Yamato,Yamato
+civ.choson,Choson,Choson
+civ.roman,Römer,Roman
+civ.carthaginian,Karthager,Carthaginian
+civ.palmyran,Palmyrer,Palmyran
+civ.macedonian,Makedonier,Macedonian
+# --- Buildings (17) ---
+bldg.town_center,Dorfzentrum,Town Center
+bldg.house,Haus,House
+bldg.granary,Kornspeicher,Granary
+bldg.storage_pit,Lagergrube,Storage Pit
+bldg.barracks,Kaserne,Barracks
+bldg.archery_range,Schießanlage,Archery Range
+bldg.stable,Stall,Stable
+bldg.watch_tower,Wachturm,Watch Tower
+bldg.market,Marktplatz,Market
+bldg.farm,Weizenfeld,Farm
+bldg.stone_wall,Steinmauer,Stone Wall
+bldg.temple,Tempel,Temple
+bldg.academy,Akademie,Academy
+bldg.siege_workshop,Belagerungswerkstatt,Siege Workshop
+bldg.government_center,Regierungszentrum,Government Center
+bldg.wonder,Weltwunder,Wonder
+bldg.dock,Hafen,Dock
+# --- Units & Upgrade Tiers ---
+unit.villager,Dorfbewohner,Villager
+unit.clubman,Keulenträger,Clubman
+unit.axeman,Axtkämpfer,Axeman
+unit.slinger,Schleuderer,Slinger
+unit.swordsman,Schwertkämpfer,Swordsman
+unit.swordsman.short,Kurzschwertkämpfer,Short Swordsman
+unit.swordsman.broad,Breitschwertkämpfer,Broad Swordsman
+unit.swordsman.long,Langschwertkämpfer,Long Swordsman
+unit.swordsman.legion,Legionär,Legion
+unit.bowman,Bogenschütze,Bowman
+unit.bowman.improved,Verb. Bogenschütze,Improved Bowman
+unit.composite_bowman,Kompositbogenschütze,Composite Bowman
+unit.scout,Kundschafter,Scout
+unit.cavalry,Kavallerie,Cavalry
+unit.cavalry.heavy,Schwere Kavallerie,Heavy Cavalry
+unit.cavalry.cataphract,Kataphrakt,Cataphract
+unit.chariot,Streitwagen,Chariot
+unit.chariot.scythe,Sichelstreitwagen,Scythe Chariot
+unit.chariot_archer,Streitwagen-Bog.,Chariot Archer
+unit.horse_archer,Ber. Bogenschütze,Horse Archer
+unit.horse_archer.heavy,Schw. Ber. Bogenschütze,Heavy Horse Archer
+unit.camel_rider,Kamelreiter,Camel Rider
+unit.war_elephant,Kriegselefant,War Elephant
+unit.war_elephant.armored,Gepanzerter Elefant,Armored Elephant
+unit.elephant_archer,Elefantenbogenschütze,Elephant Archer
+unit.hoplite,Hoplit,Hoplite
+unit.hoplite.phalanx,Phalanx,Phalanx
+unit.hoplite.centurion,Zenturio,Centurion
+unit.priest,Priester,Priest
+unit.catapult.stone_thrower,Steinschleuder,Stone Thrower
+unit.catapult,Katapult,Catapult
+unit.catapult.heavy,Schweres Katapult,Heavy Catapult
+unit.ballista,Balliste,Ballista
+unit.ballista.helepolis,Helepolis,Helepolis
+unit.fishing_boat,Fischerboot,Fishing Boat
+unit.fishing_boat.ship,Fischereischiff,Fishing Ship
+unit.trade_boat,Handelsboot,Trade Boat
+unit.trade_boat.merchant,Handelsschiff,Merchant Ship
+unit.transport_ship,Transportschiff,Transport Ship
+unit.transport_ship.heavy,Schwerer Transporter,Heavy Transport
+unit.war_galley.scout,Spähschiff,Scout Ship
+unit.war_galley,Kriegsgaleere,War Galley
+unit.trireme,Trireme,Trireme
+unit.catapult_trireme,Katapult-Trireme,Catapult Trireme
+unit.catapult_trireme.juggernaut,Juggernaut,Juggernaut
+unit.big_daddy,Big Daddy,Big Daddy
+unit.big_momma,Big Momma,Big Momma
+unit.photon_man,Photon Man,Photon Man
+unit.nuke_trooper,E=MC2 Trooper,E=MC2 Trooper
+unit.stormbilly,Stormbilly,Stormbilly
+unit.pow,POW,POW
+unit.saint_francis,Saint Francis,Saint Francis
+unit.dragon_bird,Feuer-Drachenvogel,Fire Dragon Bird
+unit.laser_bear,Tierkönig,Laser Bear
+# --- Villager Roles ---
+role.default,Dorfbewohner,Villager
+role.lumberjack,Holzfäller,Lumberjack
+role.miner,Bergarbeiter,Miner
+role.forager,Sammler,Forager
+role.hunter,Jäger,Hunter
+role.farmer,Bauer,Farmer
+role.fisher,Fischer,Fisherman
+role.builder,Bauarbeiter,Builder
+role.repairer,Handwerker,Repairer
+# --- Unit Stances ---
+stance.aggressive,Aggressiv,Aggressive
+stance.defensive,Defensiv,Defensive
+stance.stand_ground,Standhaft,Stand Ground
+stance.no_attack,Kein Angriff,No Attack
+# --- Command Modes ---
+cmd.attack_move,Angriffs-Marsch,Attack-Move
+cmd.patrol,Patrouille,Patrol
+cmd.unload,Ausladen,Unload
+cmd.rally,Sammelpunkt,Rally Point
+cmd.flare,Signalfeuer,Flare
+cmd.sacrifice,Priester opfern,Sacrifice Priest
+# --- Technologies (72) ---
+tech.Toolworking,Werkzeugherstellung,Toolworking
+tech.LeatherArmor,Leder · Infanterie,Leather Armor (Infantry)
+tech.BronzeShield,Bronzeschild,Bronze Shield
+tech.HuntingDogs,Jagdhunde,Hunting Dogs
+tech.Woodworking,Holzverarbeitung,Woodworking
+tech.Domestication,Domestizierung,Domestication
+tech.GoldMining,Goldabbau,Gold Mining
+tech.StoneMining,Steinabbau,Stone Mining
+tech.GuardTower,Wachturm,Guard Tower
+tech.MediumWall,Mittlerer Wall,Medium Wall
+tech.Architecture,Architektur,Architecture
+tech.Medicine,Medizin,Medicine
+tech.Metalworking,Metallverarbeitung,Metalworking
+tech.Metallurgy,Metallurgie,Metallurgy
+tech.ScaleArmor,Schuppen · Infanterie,Scale Armor (Infantry)
+tech.ChainMail,Kette · Infanterie,Chain Mail (Infantry)
+tech.IronShield,Eisenschild,Iron Shield
+tech.Wheel,Rad,Wheel
+tech.Plow,Pflug,Plow
+tech.Artisanship,Handwerk,Artisanship
+tech.Coinage,Münzprägung,Coinage
+tech.BallistaTower,Geschützturm,Ballista Tower
+tech.FortifiedWall,Befestigungsanlage,Fortified Wall
+tech.Engineering,Technik,Engineering
+tech.Writing,Schrift,Writing
+tech.Mysticism,Mystik,Mysticism
+tech.Monotheism,Monotheismus,Monotheism
+tech.SentryTower,Abwehrturm,Sentry Tower
+tech.ImprovedBowman,Verbesserter Bogen,Improved Bowman
+tech.BroadSwordsman,Breitschwert,Broad Swordsman
+tech.LongSwordsman,Langschwert,Long Swordsman
+tech.Legion,Legionär,Legion
+tech.HeavyCavalry,Schwere Kavallerie,Heavy Cavalry
+tech.Cataphract,Kataphrakt,Cataphract
+tech.ScytheChariot,Sichelstreitwagen,Scythe Chariot
+tech.ArmoredElephant,Gepanzerter Elefant,Armored Elephant
+tech.Phalanx,Phalanx,Phalanx
+tech.Centurion,Zenturio,Centurion
+tech.HeavyCatapult,Schweres Katapult,Heavy Catapult
+tech.Helepolis,Helepolis,Helepolis
+tech.HeavyHorseArcher,Schwerer berittener Bogenschütze,Heavy Horse Archer
+tech.FishingShip,Fischereischiff,Fishing Ship
+tech.MerchantShip,Handelsschiff,Merchant Ship
+tech.HeavyTransport,Schwerer Transporter,Heavy Transport
+tech.Juggernaut,Juggernaut,Juggernaut
+tech.Astrology,Astrologie,Astrology
+tech.Polytheism,Polytheismus,Polytheism
+tech.Afterlife,Jenseits,Afterlife
+tech.Fanaticism,Fanatismus,Fanaticism
+tech.Jihad,Dschihad,Jihad
+tech.Martyrdom,Märtyrertum,Martyrdom
+tech.Nobility,Hochadel,Nobility
+tech.Alchemy,Alchemie,Alchemy
+tech.Ballistics,Ballistik,Ballistics
+tech.Aristocracy,Aristokratie,Aristocracy
+tech.Siegecraft,Belagerungskunst,Siegecraft
+tech.Logistics,Logistik,Logistics
+tech.Irrigation,Bewässerung,Irrigation
+tech.Craftsmanship,Handwerkskunst,Craftsmanship
+tech.TowerShield,Turmschild,Tower Shield
+tech.SmallWall,Kleiner Wall,Small Wall
+tech.WatchTower,Beobachtungsturm,Watch Tower
+tech.LeatherArcher,Leder · Bogenschützen,Leather Armor (Archers)
+tech.LeatherCavalry,Leder · Kavallerie,Leather Armor (Cavalry)
+tech.ScaleArcher,Schuppen · Bogenschützen,Scale Armor (Archers)
+tech.ScaleCavalry,Schuppen · Kavallerie,Scale Armor (Cavalry)
+tech.ChainArcher,Kette · Bogenschützen,Chain Mail (Archers)
+tech.ChainCavalry,Kette · Kavallerie,Chain Mail (Cavalry)
+tech.Axe,Axtkämpfer,Battle Axe
+tech.ShortSword,Kurzschwert,Short Sword
+tech.CompositeBow,Kompositbogen,Composite Bow
+tech.CatapultUpgrade,Katapult,Catapult
+tech.WarGalleyUpgrade,Kriegsgaleere,War Galley
+tech.TriremeUpgrade,Trireme,Trireme
+tech.CatapultTriremeUpgrade,Katapult-Trireme,Catapult Trireme
+# --- Tech Effects ---
+tech_fx.SmallWall,Schaltet den Mauerbau frei,Unlocks Wall construction
+tech_fx.WatchTower,Schaltet den Turmbau frei,Unlocks Tower construction
+tech_fx.MediumWall,+100 LP für Mauern,+100 HP for Walls
+tech_fx.FortifiedWall,+100 LP für Mauern,+100 HP for Walls
+tech_fx.SentryTower,"Türme +50 LP, +1 Angriff und +1 Reichweite","Towers +50 HP, +1 attack and +1 range"
+tech_fx.GuardTower,"Türme +50 LP, +2 Angriff und +1 Reichweite","Towers +50 HP, +2 attack and +1 range"
+tech_fx.BallistaTower,Türme schießen alle 3 s mit 20 Angriff,Towers fire every 3 s with 20 attack
+tech_fx.Toolworking,+2 Nahkampfangriff,+2 melee attack
+tech_fx.Metalworking,+2 Nahkampfangriff,+2 melee attack
+tech_fx.Metallurgy,+3 Nahkampfangriff,+3 melee attack
+tech_fx.BronzeShield,+1 Fernkampfrüstung für Infanterie,+1 pierce armor for Infantry
+tech_fx.IronShield,+1 Fernkampfrüstung für Infanterie,+1 pierce armor for Infantry
+tech_fx.TowerShield,"+1 Geschossrüstung für Infanterie, Schleuderer und Akademieeinheiten","+1 pierce armor for Infantry, Slingers and Academy units"
+tech_fx.HuntingDogs,Schnellere Jagd,Faster hunting
+tech_fx.Domestication,+75 Nahrung pro neuem Feld,+75 food per new Farm
+tech_fx.Plow,+75 Nahrung pro neuem Feld,+75 food per new Farm
+tech_fx.Irrigation,+75 Nahrung pro neuem Feld,+75 food per new Farm
+tech_fx.Woodworking,+2 Holz pro Gang und +1 Fernkampfreichweite,+2 wood carry capacity and +1 ranged range
+tech_fx.Artisanship,+2 Holz pro Gang und +1 Fernkampfreichweite,+2 wood carry capacity and +1 ranged range
+tech_fx.Craftsmanship,+2 Holz pro Gang und +1 Fernkampfreichweite,+2 wood carry capacity and +1 ranged range
+tech_fx.GoldMining,+3 Gold pro Gang,+3 gold carry capacity
+tech_fx.StoneMining,+3 Stein pro Gang,+3 stone carry capacity
+tech_fx.Wheel,"Dorfbewohner +0,7 Felder/s und Zugang zu Streitwagen",Villagers +0.7 tiles/s and unlocks Chariots
+tech_fx.Coinage,Bessere Marktpreise und steuerfreier Tribut,Better market prices and tax-free tribute
+tech_fx.Siegecraft,Dorfbewohner erhalten +3 Stein pro Gang und beschädigen Mauern und Türme stärker,Villagers +3 stone carry and deal extra damage vs walls & towers
+tech_fx.Architecture,Schnellerer Bau und mehr Gebäude-LP,Faster building construction and extra building HP
+tech_fx.Writing,Gemeinsame Sicht mit Verbündeten,Shared line of sight with allies
+tech_fx.Ballistics,Fernkämpfer halten auf bewegliche Ziele vor,Ranged units lead moving targets
+tech_fx.Logistics,Kaserneneinheiten benötigen nur einen halben Platz,Barracks units use only half a population slot
+tech_fx.Fanaticism,Schnellere Glaubensregeneration,Faster faith regeneration
+tech_fx.Monotheism,Priester können Gebäude bekehren,Priests can convert buildings
+tech_fx.Axe,Rüstet Keulenträger zu Axtkämpfern auf,Upgrades Clubmen to Axemen
+tech_fx.ShortSword,Schaltet Kurzschwertkämpfer frei,Unlocks Short Swordsmen
+tech_fx.CompositeBow,Rüstet Bogenschützen auf,Upgrades Bowmen
+tech_fx.HeavyTransport,Erhöht den Transportraum auf 10 Einheiten,Increases transport capacity to 10 units
+tech_fx.FishingShip,Schnellere Fischerboote mit Platz für 10 weitere Fische,Faster Fishing Boats with +10 fish capacity
+tech_fx.MerchantShip,Schnellere Handelsschiffe mit mehr Laderaum,Faster Trade Boats with larger cargo
+tech_fx.WarGalleyUpgrade,"Spähschiffe erhalten +40 LP, +3 Angriff und +1 Reichweite","Scout Ships +40 HP, +3 attack and +1 range"
+tech_fx.TriremeUpgrade,Rüstet Kriegsgaleeren zu Triremen auf,Upgrades War Galleys to Triremes
+tech_fx.CatapultTriremeUpgrade,Schaltet die Katapult-Trireme frei,Unlocks the Catapult Trireme
+tech_fx.Juggernaut,Vergrößert Reichweite und Explosionsradius der Katapult-Triremen,Increases range and blast radius of Catapult Triremes
+tech_fx.Mysticism,Verdoppelt die Lebenspunkte der Priester,Doubles Priest hit points
+tech_fx.Medicine,Verdoppelt die Heilung durch Priester,Doubles Priest healing speed
+tech_fx.Astrology,Priester bekehren ihre Ziele schneller,Priests convert targets faster
+tech_fx.Polytheism,Priester bewegen sich 40 % schneller,Priests move 40% faster
+tech_fx.Afterlife,+3 Reichweite für Priester,+3 range for Priests
+tech_fx.Jihad,"Dorfbewohner +40 LP, +7 Angriff, +0,3 Felder/s, −8 Traglast","Villagers +40 HP, +7 attack, +0.3 tiles/s, −8 carry"
+tech_fx.Martyrdom,"Einen Priester opfern, um eine feindliche Einheit in Reichweite sofort zu bekehren. Priester sind immun.","Sacrifice a Priest to instantly convert an enemy unit in range. Priests are immune."
+tech_fx.Nobility,+15 % LP für Reiterei und Streitwagen,+15% HP for Cavalry and Chariots
+tech_fx.Alchemy,+1 Angriff für Fernkämpfer,+1 attack for ranged units
+tech_fx.Aristocracy,"Hopliten bewegen sich 0,25 Felder/s schneller",Hoplites move 0.25 tiles/s faster
+tech_fx.Engineering,+2 Reichweite für Belagerungswaffen und Katapult-Triremen,+2 range for Siege weapons and Catapult Triremes
+tech_fx.ImprovedBowman,"+5 LP, +1 Angriff und +1 Reichweite für Bogenschützen","+5 HP, +1 attack and +1 range for Bowmen"
+tech_fx.BroadSwordsman,Schwertkämpfer erhalten +10 LP und +2 Angriff,Swordsmen gain +10 HP and +2 attack
+tech_fx.LongSwordsman,"Breitschwertkämpfer erhalten +10 LP, +2 Angriff und +1 Rüstung","Broad Swordsmen gain +10 HP, +2 attack and +1 armor"
+tech_fx.Legion,Rüstet Langschwertkämpfer zu Legionären auf,Upgrades Long Swordsmen to Legions
+tech_fx.HeavyCavalry,Reiter erhalten +2 Angriff und +1 Rüstung,Cavalry gains +2 attack and +1 armor
+tech_fx.Cataphract,Rüstet die schwere Kavallerie zu Kataphrakten auf,Upgrades Heavy Cavalry to Cataphracts
+tech_fx.ScytheChariot,Streitwagen verursachen Flächenschaden,Chariots deal splash damage
+tech_fx.ArmoredElephant,"18 Angriff, +2 Nahkampf- und +1 Geschossrüstung, Bonus gegen Mauern und Türme","18 attack, +2 melee and +1 pierce armor, bonus vs walls & towers"
+tech_fx.Phalanx,Hopliten erhalten +3 Angriff und +2 Rüstung,Hoplites gain +3 attack and +2 armor
+tech_fx.Centurion,Rüstet Phalanxen zu Zenturionen auf,Upgrades Phalanxes to Centurions
+tech_fx.CatapultUpgrade,"Steinschleudern erhalten +10 Angriff, +2 Reichweite und +1 Streuradius","Stone Throwers gain +10 attack, +2 range and +1 blast radius"
+tech_fx.HeavyCatapult,+75 LP und +1 Reichweite für Katapulte,+75 HP and +1 range for Catapults
+tech_fx.Helepolis,Ballisten erhalten +1 Reichweite und schießen doppelt so oft,Ballistas gain +1 range and fire twice as fast
+tech_fx.HeavyHorseArcher,"Berittene Bogenschützen erhalten +30 LP, +1 Angriff und +0,3 Felder/s","Horse Archers gain +30 HP, +1 attack and +0.3 tiles/s"
+tech_fx.armor_generic,+2 Rüstung für diese Truppengattung,+2 armor for this unit class
+# --- Taunts (1..25) ---
+taunt.1,Ja.,Yes.
+taunt.2,Nein.,No.
+taunt.3,"Nahrung, bitte.","Food, please."
+taunt.4,"Holz, bitte.","Wood, please."
+taunt.5,"Gold, bitte.","Gold, please."
+taunt.6,"Stein, bitte.","Stone, please."
+taunt.7,Aaaah!,Aaaah!
+taunt.8,Alle Heil dem König der Verlierer!,All hail king of the losers!
+taunt.9,Oooooh!,Oooooh!
+taunt.10,Ich komme wieder!,I'll beat you back to Age of Empires!
+taunt.11,Herb-Lachen (Hahaha!),Herb laugh (Hahaha!)
+taunt.12,Hilfe! Ich werde angegriffen!,Help! I'm being attacked!
+taunt.13,Schuld ist dein Internet!,Blame it on your ISP!
+taunt.14,Fang endlich an!,Start the game already!
+taunt.15,Nicht auf mich zeigen!,Don't point that thing at me!
+taunt.16,Feind in Sicht!,Enemy sighted!
+taunt.17,"Es ist gut, König zu sein.",It is good to be the king.
+taunt.18,Ein Mönch! Ich brauche einen Mönch!,Monk! I need a monk!
+taunt.19,Lange nicht gesehen.,Long time no see.
+taunt.20,Meine Oma könnte das besser!,My granny could scrap better than that!
+taunt.21,"Schöne Stadt, ich nehm sie mir.","Nice town, I'll take it."
+taunt.22,Hör auf zu stupsen!,Quit touching me!
+taunt.23,Überfall!,Raiding party!
+taunt.24,Verdammt nochmal!,Dadgum!
+taunt.25,Nieder mit den Feinden!,Smite me!
+# --- Unit Stat Labels ---
+stat.hp,Lebenspunkte,Hit Points
+stat.attack,Angriff,Attack
+stat.armor,Abwehr,Melee Armor
+stat.shield,Schild,Pierce Armor
+stat.reload,Schlagfolge,Reload Time
+stat.range,Reichweite,Range
+stat.speed,Tempo,Speed
+stat.los,Sichtweite,Line of Sight
+# --- HUD & TopBar ---
+hud.idle,Frei: %d,Idle: %d
+hud.idle_tip_touch,Nächsten freien Dorfbewohner / Fischerboot wählen,Select next idle Villager / Fishing Boat
+hud.idle_tip_pc,Nächsten freien Dorfbewohner / Fischerboot wählen [%s],Select next idle Villager / Fishing Boat [%s]
+hud.base,Basis,Base
+hud.tech,Techs,Techs
+hud.diplo,Diplo,Diplo
+hud.menu_tip,Menü & Einstellungen,Menu & Settings
+hud.mobile_menu_tip,Spiel-Menü,Game Menu
+hud.mobile_chat_tip,Chat öffnen,Open Chat
+hud.speed_tip_mp,Spielgeschwindigkeit im Multiplayer durch die Lobby festgelegt (%s).,Multiplayer game speed is fixed by the lobby (%s).
+hud.speed_tip_sp,"Spielgeschwindigkeit: 1.0x (Langsam) / 1.5x (Normal) / 2.0x (Schnell)\nSteuert das Gesamttempo von Bewegung, Sammeln, Bauen & Kampf.","Game Speed: 1.0x (Slow) / 1.5x (Normal) / 2.0x (Fast)\nControls movement, gathering, building & combat pace."
+hud.paused,== PAUSIERT ==,== PAUSED ==
+hud.paused_overlay,SPIEL PAUSIERT,GAME PAUSED
+hud.mode_banner,MODUS: %s (Linksklick Ziel / Rechtsklick Abbruch),MODE: %s (Left-click target / Right-click cancel)
+hud.scoreboard,Punktestand,Scoreboard
+hud.ready,Bereit,Ready
+hud.ready_hint_pc,Einheit oder Gebäude anklicken,Click a unit or building
+hud.ready_hint_touch,Tippe Einheit oder Gebäude,Tap a unit or building
+hud.carrying_tip,Getragene Rohstoffe: %s,Carried resources: %s
+hud.passengers_tip,Passagiere an Bord,Passengers aboard
+hud.trade_cargo_tip,Ausgewählte Handelsfracht (20 Einheiten),Selected trade cargo (20 units)
+hud.trade_gold_tip,Gold an Bord für Heimathafen,Gold aboard for home dock
+hud.selected_units_tip,Ausgewählte Einheiten,Selected units
+hud.artifact,Antikes Artefakt,Ancient Artifact
+hud.artifact_ctrl,Steuerbar,Controllable
+hud.artifact_tip,Auf Rädern — Rechtsklick zum Bewegen oder Verschiffen,On wheels — Right-click to move or board a transport
+hud.research_progress_tip,Forschungsfortschritt und verbleibende Spielzeit,Research progress and remaining game time
+hud.build_progress_tip,Baufortschritt,Construction progress
+hud.train_queue_tip,Ausbildungswarteschlange,Training queue
+hud.ruins_victory,RUINEN-SIEG (Team %d): %d Jahre (%02d:%02d),RUINS VICTORY (Team %d): %d years (%02d:%02d)
+hud.wonder_victory,WELTWUNDER-COUNTDOWN (Team %d): %d Jahre (%02d:%02d),WONDER COUNTDOWN (Team %d): %d years (%02d:%02d)
+hud.artifact_victory,ARTEFAKTE: Team %d hält %d/%d — Sieg in %d Jahren (%02d:%02d)!,ARTIFACTS: Team %d holds %d/%d — Victory in %d years (%02d:%02d)!
+hud.artifact_leader,ARTEFAKTE: Team %d hält %d/%d (Alle %d nötig),ARTIFACTS: Team %d holds %d/%d (All %d required)
+hud.deselect,Abwählen,Deselect
+hud.attack_jump_tip,Zum letzten Angriff springen,Jump to last attack
+hud.attack_alert_touch,⚔ Angriff! Tippen zum Hinspringen,⚔ Under attack! Tap to jump
+hud.attack_alert_pc,⚔ Du wirst angegriffen! [Leertaste: zuletzt · Pos1: durchschalten],⚔ You are under attack! [Space: latest · Home: cycle]
+# --- Production & Building Status ---
+prod.ready,Bereit,Ready
+prod.done,Erforscht,Researched
+prod.running,In Forschung,Researching
+prod.unavailable,Für dieses Volk gesperrt,Unavailable for this civilization
+prod.population,Bevölkerungsgrenze erreicht,Population limit reached
+prod.missing_age,Ab %s,Requires %s
+prod.missing_tech,Benötigt %s,Requires %s
+prod.missing_buildings_n,Noch %d Gebäudetypen nötig,%d more building types required
+prod.missing_buildings_1,Noch ein Gebäudetyp nötig,1 more building type required
+prod.busy,Gebäude belegt,Building busy
+prod.different_unit,Erst laufende Ausbildung abschließen oder abbrechen,Finish or cancel current training first
+prod.queue_full,Warteschlange voll,Training queue full
+prod.unaffordable,Es fehlen %s,Missing %s
+prod.locked,Gesperrt: %s,Locked: %s
+prod.too_expensive,Zu wenig Rohstoffe: %s,Insufficient resources: %s
+prod.too_expensive_short,Zu wenig Rohstoffe,Insufficient resources
+prod.cancel_research,Abbrechen,Cancel
+prod.cancel_research_tip,Klicken zum Abbrechen · volle Erstattung,Click to cancel · full refund
+prod.training_queue_detail,In Ausbildung: 1 · Wartend: %d,Training: 1 · Queued: %d
+prod.age_buildings_req,Zwei verschiedene Gebäude fertigstellen (%d/2),Complete two distinct buildings (%d/2)
+prod.ror_tag,Rise of Rome,Rise of Rome
+prod.custom_tag,Erweiterung des Remakes,Remake Extension
+prod.slinger_bonus,"+2 gegen Bogenschützen, +7 gegen Mauern und Türme. Steinabbau und Belagerungskunst erhöhen Angriff und Reichweite.","+2 vs Archers, +7 vs Walls and Towers. Stone Mining & Siegecraft boost attack and range."
+prod.camel_bonus,"+8 gegen Kundschafter, Kavallerie und berittene Bogenschützen, +4 gegen Streitwagen","+8 vs Scouts, Cavalry and Horse Archers, +4 vs Chariots"
+prod.prereq_tech_granary,%s im Kornspeicher,%s in Granary
+# --- Entity Hover Tooltips ---
+ent.enemy,Feind,Enemy
+ent.attack_convert_hint,Rechtsklick: Angreifen / Bekehren,Right-click: Attack / Convert
+ent.attack_hint,Rechtsklick: Angreifen,Right-click: Attack
+ent.repair_hint,Rechtsklick mit Arbeiter: Reparieren,Right-click with Villager: Repair
+ent.passengers,Passagiere: %d/5,Passengers: %d/5
+ent.carrying,Trägt %d %s,Carrying %d %s
+ent.faith,Glaube: %d%%,Faith: %d%%
+ent.artifact_neutral,"Antikes Artefakt (Neutral) — Schicke eine Einheit hin, um es zu übernehmen!",Ancient Artifact (Neutral) — Send a unit to capture it!
+ent.artifact_own,Antikes Artefakt (%s) — Linksklick: Auswählen | Rechtsklick: Rollen / Auf Transportschiff verladen,Ancient Artifact (%s) — Left-click: Select | Right-click: Roll / Board Transport
+ent.artifact_other,Antikes Artefakt (Besitzer: %s) — Schicke eine Einheit hin zum Erobern!,Ancient Artifact (Owner: %s) — Send a unit to capture it!
+ent.ruin_neutral,Antike Ruine (Neutral) — Schicke eine Einheit hin zum Erobern!,Ancient Ruin (Neutral) — Send a unit to capture it!
+ent.ruin_owner,Antike Ruine (Besitzer: %s) — Alle Ruinen halten startet den Sieg-Countdown!,Ancient Ruin (Owner: %s) — Hold all ruins to start the victory countdown!
+ent.shallows,Wasserfurt (Flachwasser) — Begehbar für Landtruppen & befahrbar für Schiffe,Shallows — Passable by land units & navigable by ships
+ent.hill,"Hügel (Höhe +%d) — +50%% Bergab-Kampfbonus, langsamer bergauf","Hill (Elevation +%d) — +50%% downhill attack bonus, slower uphill"
+ent.player_n,Spieler %d,Player %d
+ent.res.berry,Beerenstrauch (%d Nahrung),Berry Bush (%d Food)
+ent.res.gazelle_alive,"Wilde Gazelle (HP %d/%d | %d Nahrung — Speerjagd, flieht!)","Wild Gazelle (HP %d/%d | %d Food — Hunt with spears, flees!)"
+ent.res.gazelle_dead,Gazellen-Kadaver (%d Nahrung — Schlachten!),Gazelle Carcass (%d Food — Butcher!)
+ent.res.elephant_alive,"Wilder Elefant (HP %d/%d | %d Nahrung — Großwild, wehrt sich!)","Wild Elephant (HP %d/%d | %d Food — Big game, fights back!)"
+ent.res.elephant_dead,Elefanten-Kadaver (%d Nahrung — Schlachten!),Elephant Carcass (%d Food — Butcher!)
+ent.res.lion_alive,Wilder Löwe (HP %d/%d | %d Nahrung — Raubtier!),Wild Lion (HP %d/%d | %d Food — Predator!)
+ent.res.lion_dead,Löwen-Kadaver (%d Nahrung — Schlachten!),Lion Carcass (%d Food — Butcher!)
+ent.res.croc_alive,Wildes Krokodil (HP %d/%d | %d Nahrung — Küsten-Raubtier!),Wild Crocodile (HP %d/%d | %d Food — Coastal predator!)
+ent.res.croc_dead,Krokodil-Kadaver (%d Nahrung — Schlachten!),Crocodile Carcass (%d Food — Butcher!)
+ent.res.fish,Fischschwarm (%d Nahrung — Arbeiter oder Fischerboot!),Fish (%d Food — Villager or Fishing Boat!)
+ent.res.whale,"Wal (%d Nahrung — Tiefsee, Fischerboot!)","Whale (%d Food — Deep sea, Fishing Boat!)"
+ent.res.farm,Weizenfeld (%d Nahrung),Farm (%d Food)
+ent.res.tree,Wald / Baum (%d Holz),Forest / Tree (%d Wood)
+ent.res.stump,Baumstumpf — Begehbar & bebaubar,Tree Stump — Walkable & buildable
+ent.res.gold,Goldmine (%d Gold),Gold Mine (%d Gold)
+ent.res.stone,Steinbruch (%d Stein),Stone Mine (%d Stone)
+# --- Action Panel ---
+act.econ_page,<< Wirtschaft,<< Economy
+act.mil_page,>> Militär,>> Military
+act.toggle_build_page_tip,Wechselt zwischen Wirtschafts- und Militärgebäuden,Switch between Economic and Military buildings
+act.stop,Stopp,Stop
+act.attack_move,Angriff,Attack-Move
+act.patrol,Patrouille,Patrol
+act.unload,Truppen\nausladen,Unload\nTroops
+act.rally,Sammelpunkt,Rally Point
+act.delete,Löschen,Delete
+act.disband,Auflösen,Disband
+act.demolish,Abreißen,Demolish
+act.confirm_prefix,Sicher?\n%s,Sure?\n%s
+act.confirm_tip,Nochmals klicken zum Bestätigen · %s,Click again to confirm · %s
+act.cancel_order,Auftrag\nabbrechen,Cancel\nOrder
+act.cancel_order_tip,Letzten Ausbildungsauftrag abbrechen · volle Erstattung,Cancel last training order · full refund
+act.demolish_done_tip,Gebäude abreißen · 0 % Erstattung (laufende Aufträge werden erstattet) [Entf],Demolish building · 0% refund (queued orders refunded) [Del]
+act.demolish_wip_tip,Unfertige Baustelle abreißen · anteilige Rohstoff-Rückerstattung [Entf],Cancel foundation · proportional resource refund [Del]
+act.delete_vil_tip,Ausgewählte Dorfbewohner auflösen [Entf],Delete selected Villagers [Del]
+act.delete_units_tip,Ausgewählte Einheiten auflösen [Entf],Disband selected units [Del]
+act.build_tip.0,Dorfbewohner · Ressourcen-Abgabe & Zeitalter,Villagers · Resource drop-off & Age advances
+act.build_tip.1,+4 Bevölkerungskapazität,+4 Population capacity
+act.build_tip.2,Für Beeren & Felder · Türme und Mauern erforschen,For Berries & Farms · Research Towers and Walls
+act.build_tip.3,"Für Holz, Jagdbeute, Uferfisch, Gold und Stein","For Wood, Hunt, Shore Fish, Gold and Stone"
+act.build_tip.4,"Keulen, Axt, Schleuderer, Schwertkämpfer","Clubmen, Axemen, Slingers, Swordsmen"
+act.build_tip.5,Bogenschützen & Streitwagen-Bogenschützen,Bowmen & Chariot Archers
+act.build_tip.6,"Späher, Streitwagen, Kavallerie, Kriegselefant","Scouts, Chariots, Cavalry, War Elephants"
+act.build_tip.7,Automatische Verteidigung,Automated tower defense
+act.build_tip.8,Handeln & Wirtschafts-Techs,Trading & Economy technologies
+act.build_tip.9,Liefert Nahrung,Produces Food
+act.build_tip.10,Shift für Mauerzug,Hold Shift for wall segments
+act.build_tip.11,Priester (Heilen & Bekehrung),Priests (Healing & Conversion)
+act.build_tip.12,Hopliten-Phalanx,Hoplites & Phalanx
+act.build_tip.13,Katapulte & Ballisten,Catapults & Ballistas
+act.build_tip.14,"Architektur, Schrift, Ingenieurwesen","Architecture, Writing, Engineering"
+act.build_tip.15,Startet 2000-Jahre-Sieg-Countdown!,Starts 2000-year Wonder Victory countdown!
+act.build_tip.16,Schiffe · Fischerboote & Seehandel,Ships · Fishing Boats & Sea Trade
+# --- Tech Tree Panel ---
+tt.title,Technologiebaum,Tech Tree
+tt.header,Volk: %s   ·   Zeitalter: %s   ·   Erforscht: %d%s,Civilization: %s   ·   Age: %s   ·   Researched: %d%s
+tt.all_techs, · Alle Techs aktiv, · All Techs enabled
+tt.civ_locks, · %d Ziv-Sperren, · %d civ locks
+tt.group_econ,Wirtschaft & Hafen,Economy & Dock
+tt.group_mil,Militär & Verteidigung,Military & Defense
+tt.group_endgame,Bronze- & Eisenzeit (Endgame),Bronze & Iron Age (Endgame)
+tt.buildable,✓ Baubar,✓ Buildable
+tt.locked_units,Gesperrte Einheiten für %s,Unavailable Units for %s
+tt.close,Schließen,Close
+# --- Settings & Language ---
+settings.title,Einstellungen & Spielmenü,Settings & Game Menu
+settings.language,Sprache / Language:,Language / Sprache:
+settings.lang_de,Deutsch,Deutsch
+settings.lang_en,English,English
+settings.lang_switched,Sprache auf Deutsch umgestellt.,Language switched to English.
+settings.close,Schließen,Close
+# --- Summary & History ---
+sum.title_victory,SIEG!,VICTORY!
+sum.title_defeat,NIEDERLAGE,DEFEAT
+sum.tab_stats,Statistiken,Statistics
+sum.col_player,Spieler,Player
+sum.col_civ,Volk,Civilization
+sum.col_age,Zeitalter,Age
+sum.col_score,Punkte,Score
+sum.col_eco,Wirtschaft,Economy
+sum.col_mil,Militär,Military
+sum.col_tech,Tech,Tech
+sum.col_rel,Religion,Religion
+sum.col_res,Rohstoffe,Resources
+sum.col_kd,K / T,K / D
+sum.col_conv,Bekehrt,Converted
+sum.col_bld,Geb. (B/Z),Bld (B/R)
+sum.col_fair,Status,Status
+sum.fair,✓ Fair,✓ Fair
+sum.cheat,⚠ %d Cheat,⚠ %d Cheat
+hist.title,Statistiken & Spielverlauf,Statistics & Match History
+hist.offline,Offline-Profil: %d Spiele (%d Siege) | Spielzeit: %d min,Offline Profile: %d matches (%d wins) | Playtime: %d min
+hist.win,SIEG,WIN
+# --- Main Menu ---
+menu.skirmish,Einzelspieler-Gefecht,Singleplayer Skirmish
+menu.multiplayer,Mehrspieler (Online / LAN),Multiplayer (Online / LAN)
+menu.load_game,Spiel laden,Load Game
+menu.editor,Szenario-Editor,Scenario Editor
+menu.history,Statistiken & Verlauf,Statistics & History
+menu.assets,Original-1997-Assets,Original 1997 Assets
+menu.settings,Einstellungen,Settings
+menu.quit,Beenden,Quit
+# --- Chat ---
+chat.label,Chat:,Chat:
+chat.send,Senden,Send
+chat.commands,Befehle ▾,Commands ▾
+chat.commands_title,Chat-Befehle,Chat Commands
+chat.placeholder_touch,Nachricht oder Taunt (1–25) eingeben…,Enter message or taunt (1–25)…
+chat.placeholder_pc,Nachricht oder Taunt (1–25) eingeben… [Enter],Enter message or taunt (1–25)… [Enter]
+chat.tip_taunts,Tipp: 1–25 für Taunts,Tip: 1–25 for Taunts
+chat.taunt_preview,Taunt #%d: „%s“,Taunt #%d: "%s"
+chat.taunt_tip,Klicken zum Senden von Taunt #%d,Click to send Taunt #%d
+# --- Server Error Codes ---
+err.INVALID_CREDENTIALS,Ungültige Zugangsdaten.,Invalid credentials.
+err.USERNAME_TAKEN,Benutzername bereits vergeben.,Username is already taken.
+err.ROOM_NOT_FOUND,Spielraum nicht gefunden.,Match room not found.
+err.ROOM_FULL,Der Spielraum ist bereits voll.,The match room is full.
+err.NOT_HOST,Nur der Host kann diese Aktion ausführen.,Only the host can perform this action.
+err.INVALID_PASSWORD,Falsches Passwort.,Incorrect password.
+err.ALREADY_STARTED,Das Spiel hat bereits begonnen.,The match has already started.
+err.AUTH_REQUIRED,Bitte zuerst anmelden.,Please sign in first.
+err.BANNED,Konto gesperrt: %s,Account banned: %s
+err.generic,Fehler: %s,Error: %s
+common.random,Zufall,Random
+hud.resume,▶  Fortsetzen,▶  Resume
+menu.sp_cta,⚔  EINZELSPIELER,⚔  SINGLEPLAYER
+menu.mp_cta,★  MEHRSPIELER,★  MULTIPLAYER
+menu.load_btn,Spielstand laden,Load Savegame
+menu.replay,▶ Letztes Replay,▶ Latest Replay
+menu.history_short,Verlauf,History
+menu.options,⚙ Optionen,⚙ Options
+menu.assets_import,1997-Assets importieren,Import 1997 Assets
+act.priest_sacrifice,Priester\nopfern,Sacrifice\nPriest
+act.trade_res,%s\nhandeln,Trade\n%s
+act.stance_aggressive,Aggressiv,Aggressive
+act.stance_defensive,Defensiv,Defensive
+act.stance_stand,Standhaft,Stand Ground
+act.stance_no_attack,Kein Angr.,No Attack
+act.delete_priest_tip,Ausgewählte Priester auflösen [Entf],Disband selected Priests [Del]
+act.delete_transport_tip,Ausgewähltes Transportschiff versenken [Entf],Scuttle selected Transport Ship [Del]
+act.delete_trader_tip,Ausgewähltes Handelsboot versenken [Entf],Scuttle selected Trade Boat [Del]

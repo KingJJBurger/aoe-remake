@@ -1,5 +1,6 @@
 extends RefCounted
 
+const L10n := preload("res://scripts/ui/l10n.gd")
 const UiContext := preload("res://scripts/ui/ui_context.gd")
 const UiFormat := preload("res://scripts/ui/ui_format.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
@@ -65,7 +66,7 @@ func _refresh_villager_affordability_in_place(me: Dictionary) -> void:
 		btn.set_meta("_b_affordable", now_aff)
 		btn.set_meta("_b_can_build", now_aff)
 		var base_tip := str(btn.get_meta("_b_base_tip", ""))
-		btn.set_meta("hud_tip", base_tip if now_aff else ("%s\nZu wenig Rohstoffe" % base_tip))
+		btn.set_meta("hud_tip", base_tip if now_aff else ("%s\n@warn:%s" % [base_tip, L10n.t("prod.too_expensive_short")]))
 		_apply_villager_build_affordability(btn, now_aff)
 
 
@@ -134,19 +135,26 @@ func _rebuild_action_panel(force: bool) -> void:
 		views.selection_label.text = "Dorfbewohner (%d) — %s" % [views.renderer.selected_unit_ids.size(), "Wirtschaft & Hafen" if _build_page == 0 else "Militär & Verteidigung"]
 		views.hint_label.text = "Tippe Ressource zum Sammeln oder wähle Bauwerk." if session.is_touch_ui else "Rechtsklick: Sammeln/Jagen/Bauen | [Del] Auflösen"
 		_add_action_button(
-			">> Militär" if _build_page == 0 else "<< Wirtschaft",
+			L10n.t("act.mil_page") if _build_page == 0 else L10n.t("act.econ_page"),
 			func() -> void:
 				_build_page = 1 - _build_page
 				_rebuild_action_panel(true),
 			"cmd_next" if _build_page == 0 else "cmd_back",
-			"Wechselt zwischen Wirtschafts- und Militärgebäuden"
+			L10n.t("act.toggle_build_page_tip")
 		)
+		var bldg_kinds := [
+			"TownCenter", "House", "Granary", "StoragePit", "Barracks", "ArcheryRange",
+			"Stable", "WatchTower", "Market", "Farm", "StoneWall", "Temple", "Academy",
+			"SiegeWorkshop", "GovernmentCenter", "Wonder", "Dock",
+		]
 		var menu := ui.hud.BUILD_ECON if _build_page == 0 else ui.hud.BUILD_MIL
 		for binfo in menu:
 			var idx: int = int(binfo["idx"])
 			var fp: int = int(binfo["fp"])
-			var base_lbl := _format_action_label(str(binfo["label"]))
-			var base_tip := str(binfo.get("tip", ""))
+			var bname := L10n.building_name(bldg_kinds[idx]) if idx >= 0 and idx < bldg_kinds.size() else _format_action_label(str(binfo["label"]))
+			var hotkey_code := int(binfo.get("key", 0))
+			var base_lbl := ("%s [%s]" % [bname, OS.get_keycode_string(hotkey_code)]) if (hotkey_code > 0 and not session.is_touch_ui) else bname
+			var base_tip := L10n.t("act.build_tip.%d" % idx, [], str(binfo.get("tip", "")))
 			var status_raw = session.bridge.get_building_status_json(idx)
 			var status_obj = JSON.parse_string(status_raw) if not status_raw.is_empty() else {}
 			if not (status_obj is Dictionary):
@@ -157,32 +165,41 @@ func _rebuild_action_panel(force: bool) -> void:
 			var locked_age := bool(status_obj.get("locked_age", false))
 			var locked_prereq := bool(status_obj.get("locked_prereq", false))
 			var affordable := bool(status_obj.get("affordable", true))
-			var reason := str(status_obj.get("reason", ""))
-			var req_age := str(status_obj.get("required_age", ""))
-			var miss_pr := str(status_obj.get("missing_prereq", ""))
+			var req_age_key := str(status_obj.get("required_age_key", status_obj.get("required_age", "")))
+			var miss_pr_key := str(status_obj.get("missing_prereq_key", ""))
+			var miss_pr_disp := L10n.prereq_key_label(miss_pr_key, str(status_obj.get("missing_prereq", "")))
 			var btn := Button.new()
 			var tile_sz := ui.layout.action_tile_size()
 			btn.custom_minimum_size = tile_sz
 			btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 			var disp_lbl := base_lbl
-			var disp_tip := "%s\n%s\n%s" % [base_lbl.split("\n")[0], ui.production.cost_text(real_cost), base_tip]
+			var base_tip_full := "%s\n@cost:%s\n%s" % [base_lbl.split("\n")[0], ui.production.cost_text(real_cost), base_tip]
+			var disp_tip := base_tip_full
 			if locked_age or locked_prereq:
 				var req_parts: Array[String] = []
-				if locked_age and not req_age.is_empty():
-					req_parts.append(UiFormat.age_short_label(req_age))
-				if locked_prereq and not miss_pr.is_empty():
-					req_parts.append(UiFormat.building_german_name(miss_pr))
+				var lock_reasons: Array[String] = []
+				if locked_age and not req_age_key.is_empty():
+					req_parts.append(L10n.age_short(req_age_key))
+					lock_reasons.append(L10n.t("prod.missing_age", [L10n.age_name(req_age_key)]))
+				if locked_prereq and not miss_pr_disp.is_empty():
+					req_parts.append(miss_pr_disp)
+					if miss_pr_key == "civ_unavailable":
+						lock_reasons.append(L10n.t("prod.unavailable"))
+					else:
+						lock_reasons.append(L10n.t("prod.missing_tech", [miss_pr_disp]))
 				disp_lbl = "✕ " + base_lbl.split("\n")[0] + ("\n" + " + ".join(req_parts) if not req_parts.is_empty() else "")
-				disp_tip = "%s\nGesperrt: %s" % [disp_tip, reason if not reason.is_empty() else " + ".join(req_parts)]
+				disp_tip = "%s\n@warn:%s" % [disp_tip, L10n.t("prod.locked", [" · ".join(lock_reasons)])]
 			elif not affordable:
+				var m_map: Dictionary = status_obj.get("missing_resources_map", {})
+				var miss_txt := ui.production.cost_text(m_map, false, false) if not m_map.is_empty() else str(status_obj.get("missing_resources", ""))
 				disp_lbl = base_lbl
-				disp_tip = "%s\nZu wenig Rohstoffe: %s" % [disp_tip, reason]
+				disp_tip = "%s\n@warn:%s" % [disp_tip, L10n.t("prod.too_expensive", [miss_txt])]
 			btn.text = disp_lbl
 			btn.set_meta("_b_locked", locked_age or locked_prereq)
 			btn.set_meta("_b_cost", real_cost)
 			btn.set_meta("_b_affordable", affordable)
 			btn.set_meta("_b_can_build", can_build)
-			btn.set_meta("_b_base_tip", "%s\n%s\n%s" % [base_lbl.split("\n")[0], ui.production.cost_text(real_cost), base_tip])
+			btn.set_meta("_b_base_tip", base_tip_full)
 			_style_hud_action_button(btn, str(binfo.get("icon", "")), disp_tip)
 			var orig_hud = views.theme_loader.is_sandstone_hud()
 			if locked_age or locked_prereq:
@@ -214,56 +231,56 @@ func _rebuild_action_panel(force: bool) -> void:
 			)
 			views.action_grid.add_child(btn)
 		if session.is_touch_ui:
-			_add_action_button("Stopp", func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
-		_add_delete_button("Löschen", "Ausgewählte Dorfbewohner auflösen [Entf]")
+			_add_action_button(L10n.t("act.stop"), func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
+		_add_delete_button(L10n.t("act.delete"), L10n.t("act.delete_vil_tip"))
 	elif ctx.begins_with("priest:"):
-		views.selection_label.text = "Priester (%d)" % views.renderer.selected_unit_ids.size()
+		views.selection_label.text = "%s (%d)" % [L10n.unit_name("Priest"), views.renderer.selected_unit_ids.size()]
 		if my_techs.has("Martyrdom") and session.latest_snapshot.get("ror_techs", true):
-			_add_action_button("Priester\nopfern", func() -> void:
+			_add_action_button(L10n.t("act.priest_sacrifice"), func() -> void:
 				ui.hud.command_mode = "sacrifice"
 				ui.events.toast_requested.emit("Feindliche Einheit in Reichweite wählen. Ein Priester wird geopfert."),
 				"", "Märtyrertum · Einen Priester für eine sofortige Bekehrung opfern. Wirkt nicht auf Priester und Gebäude."
 			)
 		views.hint_label.text = "Tippe verwundeten Freund = Heilen | Feind = Bekehren" if session.is_touch_ui else "Rechtsklick Freund = Heilen | Feind = Bekehren (Wololo!)"
-		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
-		_add_action_button(_format_action_label("Patrouille [P]"), func() -> void: ui.hud.command_mode = "patrol", "cmd_patrol")
-		_add_delete_button("Löschen", "Ausgewählte Priester auflösen [Entf]")
+		_add_action_button(_format_action_label("%s [S]" % L10n.t("act.stop")), func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
+		_add_action_button(_format_action_label("%s [P]" % L10n.t("act.patrol")), func() -> void: ui.hud.command_mode = "patrol", "cmd_patrol")
+		_add_delete_button(L10n.t("act.delete"), L10n.t("act.delete_priest_tip"))
 	elif ctx.begins_with("transport:"):
-		views.selection_label.text = "Transportschiff (%d)" % views.renderer.selected_unit_ids.size()
+		views.selection_label.text = "%s (%d)" % [L10n.unit_name("TransportShip"), views.renderer.selected_unit_ids.size()]
 		views.hint_label.text = "Landeinheit wählen & Schiff antippen zum Einsteigen | 'Ausladen' für Küste" if session.is_touch_ui else "Landeinheiten rechtsklicken auf Schiff | 'Ausladen' für Küste"
-		_add_action_button("Truppen\nausladen", func() -> void: ui.hud.command_mode = "unload", "cmd_unload")
-		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
-		_add_delete_button("Löschen", "Ausgewähltes Transportschiff versenken [Entf]")
+		_add_action_button(L10n.t("act.unload"), func() -> void: ui.hud.command_mode = "unload", "cmd_unload")
+		_add_action_button(_format_action_label("%s [S]" % L10n.t("act.stop")), func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
+		_add_delete_button(L10n.t("act.delete"), L10n.t("act.delete_transport_tip"))
 	elif ctx.begins_with("trader:"):
 		var tr_cur := ctx.split(":")[2] if ctx.split(":").size() > 2 else "Wood"
-		views.selection_label.text = "Handelsboot (%d)" % views.renderer.selected_unit_ids.size()
+		views.selection_label.text = "%s (%d)" % [L10n.unit_name("TradeBoat"), views.renderer.selected_unit_ids.size()]
 		views.hint_label.text = "Tippe fremden/eigenen Hafen für Handelsroute | Fracht wählen" if session.is_touch_ui else "Rechtsklick auf fremden oder zweiten eigenen Hafen = Handelsroute | Fracht wählen"
-		_add_action_button(("✓ Holz" if tr_cur == "Wood" else "Holz") + "\nhandeln", func() -> void:
+		_add_action_button(L10n.t("act.trade_res", [("✓ " if tr_cur == "Wood" else "") + L10n.t("res.wood")]), func() -> void:
 			session.bridge.issue_set_trade_resource(packed_sel, 1)
-			_rebuild_action_panel(true), "res_wood", "20 Holz gegen Gold am Zielhafen tauschen (Original 1997)")
-		_add_action_button(("✓ Nahrung" if tr_cur == "Food" else "Nahrung") + "\nhandeln", func() -> void:
+			_rebuild_action_panel(true), "res_wood", "20 %s → %s" % [L10n.t("res.wood"), L10n.t("res.gold")])
+		_add_action_button(L10n.t("act.trade_res", [("✓ " if tr_cur == "Food" else "") + L10n.t("res.food")]), func() -> void:
 			session.bridge.issue_set_trade_resource(packed_sel, 0)
-			_rebuild_action_panel(true), "res_food", "20 Nahrung gegen Gold am Zielhafen tauschen (Original 1997)")
-		_add_action_button(("✓ Stein" if tr_cur == "Stone" else "Stein") + "\nhandeln", func() -> void:
+			_rebuild_action_panel(true), "res_food", "20 %s → %s" % [L10n.t("res.food"), L10n.t("res.gold")])
+		_add_action_button(L10n.t("act.trade_res", [("✓ " if tr_cur == "Stone" else "") + L10n.t("res.stone")]), func() -> void:
 			session.bridge.issue_set_trade_resource(packed_sel, 2)
-			_rebuild_action_panel(true), "res_stone", "20 Stein gegen Gold am Zielhafen tauschen (Original 1997)")
-		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
-		_add_delete_button("Löschen", "Ausgewähltes Handelsboot versenken [Entf]")
+			_rebuild_action_panel(true), "res_stone", "20 %s → %s" % [L10n.t("res.stone"), L10n.t("res.gold")])
+		_add_action_button(_format_action_label("%s [S]" % L10n.t("act.stop")), func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
+		_add_delete_button(L10n.t("act.delete"), L10n.t("act.delete_trader_tip"))
 	elif ctx.begins_with("artifact:"):
-		views.selection_label.text = "Antikes Artefakt (%d)" % views.renderer.selected_unit_ids.size()
-		views.hint_label.text = "Tippe Ziel zum Rollen | Tippe eigenes Transportschiff zum Verschiffen!" if session.is_touch_ui else "Rechtsklick: Rollen auf Rädern | Rechtsklick auf Transportschiff: Verschiffen"
-		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
+		views.selection_label.text = "%s (%d)" % [L10n.t("hud.artifact"), views.renderer.selected_unit_ids.size()]
+		views.hint_label.text = L10n.t("hud.artifact_tip")
+		_add_action_button(_format_action_label("%s [S]" % L10n.t("act.stop")), func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
 	elif ctx.begins_with("military:"):
-		views.selection_label.text = "Militär / Flotte (%d)" % views.renderer.selected_unit_ids.size()
+		views.selection_label.text = "%s (%d)" % [L10n.t("sum.col_mil"), views.renderer.selected_unit_ids.size()]
 		views.hint_label.text = "Tippe Boden = Marsch | Feind = Angriff | Doppeltippen = gleicher Typ" if session.is_touch_ui else "[A] Angriff-Marsch | [P] Patrouille | [S] Stopp | [Strg+1..9] Gruppe"
-		_add_action_button(_format_action_label("Angriff [A]"), func() -> void: ui.hud.command_mode = "attack_move", "cmd_attack", "Angriffs-Marsch: greift Gegner auf dem Weg automatisch an")
-		_add_action_button(_format_action_label("Patrouille [P]"), func() -> void: ui.hud.command_mode = "patrol", "cmd_patrol", "Patrouille zwischen Startpunkt und Zielpunkt")
-		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
-		_add_action_button("Aggressiv", func() -> void: session.bridge.issue_set_stance(packed_sel, 0), "stat_attack", "Haltung: Aggressiv (verfolgt Feinde in Sichtweite)")
-		_add_action_button("Defensiv", func() -> void: session.bridge.issue_set_stance(packed_sel, 1), "stat_shield", "Haltung: Defensiv (verteidigt nahe Umgebung)")
-		_add_action_button("Standhaft", func() -> void: session.bridge.issue_set_stance(packed_sel, 2), "stat_armor", "Haltung: Standhaft (hält Position)")
-		_add_action_button("Kein Angr.", func() -> void: session.bridge.issue_set_stance(packed_sel, 3), "cmd_stop", "Haltung: Kein automatischer Angriff")
-		_add_delete_button("Auflösen", "Ausgewählte Einheiten auflösen [Entf]")
+		_add_action_button(_format_action_label("%s [A]" % L10n.t("act.attack_move")), func() -> void: ui.hud.command_mode = "attack_move", "cmd_attack", L10n.t("act.attack_move"))
+		_add_action_button(_format_action_label("%s [P]" % L10n.t("act.patrol")), func() -> void: ui.hud.command_mode = "patrol", "cmd_patrol", L10n.t("act.patrol"))
+		_add_action_button(_format_action_label("%s [S]" % L10n.t("act.stop")), func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
+		_add_action_button(L10n.t("act.stance_aggressive"), func() -> void: session.bridge.issue_set_stance(packed_sel, 0), "stat_attack", L10n.stance_name("Aggressive"))
+		_add_action_button(L10n.t("act.stance_defensive"), func() -> void: session.bridge.issue_set_stance(packed_sel, 1), "stat_shield", L10n.stance_name("Defensive"))
+		_add_action_button(L10n.t("act.stance_stand"), func() -> void: session.bridge.issue_set_stance(packed_sel, 2), "stat_armor", L10n.stance_name("StandGround"))
+		_add_action_button(L10n.t("act.stance_no_attack"), func() -> void: session.bridge.issue_set_stance(packed_sel, 3), "cmd_stop", L10n.stance_name("NoAttack"))
+		_add_delete_button(L10n.t("act.disband"), L10n.t("act.delete_units_tip"))
 	elif ctx.begins_with("building:") and not selected_b.is_empty():
 		var bkind := str(selected_b["kind"])
 		var bid := int(selected_b["id"])
@@ -276,7 +293,7 @@ func _rebuild_action_panel(force: bool) -> void:
 		if bpct < 100:
 			views.hint_label.text = "Im Bau — weitere Dorfbewohner beschleunigen den Bau."
 			if is_own_bldg:
-				_add_delete_button("Abreißen", "Unfertige Baustelle abreißen · anteilige Rohstoff-Rückerstattung [Entf]")
+				_add_delete_button(L10n.t("act.demolish"), L10n.t("act.demolish_wip_tip"))
 			_sync_action_grid_columns()
 			ui.events.refresh_selection_portrait_requested.emit()
 			return
@@ -295,22 +312,22 @@ func _rebuild_action_panel(force: bool) -> void:
 		if qlen > 0 and is_own_bldg:
 			var last_index: int = selected_b.train_queue.size() - 1
 			_add_action_button(
-				"Auftrag\nabbrechen",
+				L10n.t("act.cancel_order"),
 				func() -> void: session.bridge.issue_cancel_train(bid, last_index),
-				"cmd_stop", "Letzten Ausbildungsauftrag abbrechen · volle Erstattung"
+				"cmd_stop", L10n.t("act.cancel_order_tip")
 			)
 		if bkind == "Market" and is_own_bldg:
 			var sale := 85 if my_techs.has("Coinage") else 75
 			var purchase := 115 if my_techs.has("Coinage") else 125
-			_add_action_button("100H→%dG" % sale, func() -> void: session.bridge.issue_market_trade(1, 2, 100), "trade_wood_gold", "100 Holz für %d Gold verkaufen" % sale)
-			_add_action_button("100N→%dG" % sale, func() -> void: session.bridge.issue_market_trade(0, 2, 100), "trade_food_gold", "100 Nahrung für %d Gold verkaufen" % sale)
-			_add_action_button("%dG→100N" % purchase, func() -> void: session.bridge.issue_market_trade(2, 0, 100), "trade_gold_food", "100 Nahrung für %d Gold kaufen" % purchase)
-			_add_action_button("%dG→100H" % purchase, func() -> void: session.bridge.issue_market_trade(2, 1, 100), "trade_gold_wood", "100 Holz für %d Gold kaufen" % purchase)
+			_add_action_button("100H→%dG" % sale, func() -> void: session.bridge.issue_market_trade(1, 2, 100), "trade_wood_gold", "100 %s → %d %s" % [L10n.t("res.wood"), sale, L10n.t("res.gold")])
+			_add_action_button("100N→%dG" % sale, func() -> void: session.bridge.issue_market_trade(0, 2, 100), "trade_food_gold", "100 %s → %d %s" % [L10n.t("res.food"), sale, L10n.t("res.gold")])
+			_add_action_button("%dG→100N" % purchase, func() -> void: session.bridge.issue_market_trade(2, 0, 100), "trade_gold_food", "%d %s → 100 %s" % [purchase, L10n.t("res.gold"), L10n.t("res.food")])
+			_add_action_button("%dG→100H" % purchase, func() -> void: session.bridge.issue_market_trade(2, 1, 100), "trade_gold_wood", "%d %s → 100 %s" % [purchase, L10n.t("res.gold"), L10n.t("res.wood")])
 		if session.is_touch_ui and is_own_bldg:
 			if bkind in ["TownCenter", "Barracks", "ArcheryRange", "Stable", "Dock", "Academy", "Temple", "SiegeWorkshop"]:
-				_add_action_button("Sammelpunkt", func() -> void: ui.hud.command_mode = "rally", "cmd_rally")
+				_add_action_button(L10n.t("act.rally"), func() -> void: ui.hud.command_mode = "rally", "cmd_rally")
 		if is_own_bldg:
-			_add_delete_button("Abreißen", "Gebäude abreißen · 0 % Erstattung (laufende Aufträge werden erstattet) [Entf]")
+			_add_delete_button(L10n.t("act.demolish"), L10n.t("act.demolish_done_tip"))
 	else:
 		if session.is_touch_ui:
 			views.selection_label.text = "Touch-Steuerung aktiv"
@@ -467,7 +484,7 @@ func _add_production_button(bid: int, row: Dictionary) -> void:
 	var btn := Button.new()
 	btn.custom_minimum_size = ui.layout.action_tile_size()
 	btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	btn.text = str(row.name) + "\n" + ("Abbrechen" if running_here else ui.production.cost_text(row.cost, false, true))
+	btn.text = L10n.production_row_name(row) + "\n" + (L10n.t("prod.cancel_research") if running_here else ui.production.cost_text(row.cost, false, true))
 	_style_hud_action_button(btn, ui.production.production_icon(row), "")
 	btn.set_meta("production", row)
 	btn.set_meta("cancel", running_here)
@@ -553,8 +570,8 @@ func _add_action_button(label: String, callback: Callable, icon_key: String = ""
 
 func _add_delete_button(noun: String, tooltip: String) -> void:
 	var confirming := Time.get_ticks_msec() <= ui.hud.delete_confirm_until_ms
-	var del_txt := ("Sicher?\n%s" % noun) if confirming else noun
-	var del_tip := ("Nochmals klicken zum Bestätigen · %s" % tooltip) if confirming else tooltip
+	var del_txt := L10n.t("act.confirm_prefix", [noun]) if confirming else noun
+	var del_tip := L10n.t("act.confirm_tip", [tooltip]) if confirming else tooltip
 	var btn := _add_action_button(del_txt, func() -> void: ui.events.trigger_delete_selected_with_confirm_requested.emit(), "cmd_delete", del_tip)
 	if confirming:
 		_add_tile_corner_badge(btn, "?", Color(1.0, 0.28, 0.22), true)

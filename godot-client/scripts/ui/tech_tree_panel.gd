@@ -1,5 +1,6 @@
 extends RefCounted
 
+const L10n := preload("res://scripts/ui/l10n.gd")
 const UiContext := preload("res://scripts/ui/ui_context.gd")
 const UiFormat := preload("res://scripts/ui/ui_format.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
@@ -167,7 +168,7 @@ func _refresh_tech_tree_panel() -> void:
 	var done: Array = me.get("techs", [])
 	var cur_age := str(me.get("age", "Stone"))
 	var age_order := ["Stone", "Tool", "Bronze", "Iron"]
-	var age_names := ["Altsteinzeit", "Jungsteinzeit", "Bronzezeit", "Eisenzeit"]
+	var age_names := [L10n.age_name("Stone"), L10n.age_name("Tool"), L10n.age_name("Bronze"), L10n.age_name("Iron")]
 	var cur_age_idx := maxi(age_order.find(cur_age), 0)
 	var orig = views.theme_loader.is_sandstone_hud()
 
@@ -180,18 +181,20 @@ func _refresh_tech_tree_panel() -> void:
 	var c_card_lock_bg := Color(0.84, 0.78, 0.66, 0.88) if orig else Color(0.09, 0.085, 0.075, 0.88)
 	var c_bd_norm := Color(0.48, 0.34, 0.16, 0.95) if orig else Color(0.56, 0.45, 0.24, 0.90)
 
-	var civ_name := str(me.get("civ", "Greek"))
+	var civ_id := str(me.get("civ", "Greek"))
+	var civ_disp := L10n.civ_name(civ_id)
 	var full_tt := bool(session.latest_snapshot.get("full_tech_tree", false))
-	var rest_raw = session.bridge.get_civ_restrictions_json(civ_name, full_tt)
+	var rest_raw = session.bridge.get_civ_restrictions_json(civ_id, full_tt)
 	var rest_parsed = JSON.parse_string(rest_raw) if not rest_raw.is_empty() else {}
 	var locked_techs: Array = rest_parsed.get("locked_techs", []) if (rest_parsed is Dictionary) else []
 	var locked_units: Array = rest_parsed.get("locked_units", []) if (rest_parsed is Dictionary) else []
 	var c_civ_lock: Color = ui_theme_provider.color(UiThemeProviderScript.ROLE_TEXT_DANGER)
-	var tt_mode_note := " · Alle Techs aktiv" if full_tt else (" · %d Ziv-Sperren" % (locked_techs.size() + locked_units.size()))
+	var tt_mode_note := L10n.t("tt.all_techs") if full_tt else L10n.t("tt.civ_locks", [locked_techs.size() + locked_units.size()])
 	var z = ui.layout.effective_hud_zoom()
 	if ui.dialogs.tech_title_lbl != null:
+		ui.dialogs.tech_title_lbl.text = L10n.t("tt.title")
 		ui.dialogs.tech_title_lbl.add_theme_font_size_override("font_size", int(round(22.0 * z)))
-	_tech_hdr_lbl.text = "Volk: %s   ·   Zeitalter: %s   ·   Erforscht: %d%s" % [civ_name, UiFormat.age_label(cur_age), done.size(), tt_mode_note]
+	_tech_hdr_lbl.text = L10n.t("tt.header", [civ_disp, L10n.age_name(cur_age), done.size(), tt_mode_note])
 	_tech_hdr_lbl.add_theme_font_size_override("font_size", int(round(16.0 * z)))
 	ui_theme_provider.bind_label(_tech_hdr_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 
@@ -217,33 +220,33 @@ func _refresh_tech_tree_panel() -> void:
 
 	var bldg_groups := [
 		{
-			"name": "Wirtschaft & Hafen",
+			"name": L10n.t("tt.group_econ"),
 			"items": [
-				[2, "Kornspeicher", "bldg_granary"],
-				[8, "Marktplatz", "bldg_market"],
-				[9, "Weizenfeld", "bldg_farm"],
-				[3, "Lagergrube", "bldg_storage_pit"],
-				[16, "Hafen", "bldg_dock"],
+				[2, "Granary", "bldg_granary"],
+				[8, "Market", "bldg_market"],
+				[9, "Farm", "bldg_farm"],
+				[3, "StoragePit", "bldg_storage_pit"],
+				[16, "Dock", "bldg_dock"],
 			],
 		},
 		{
-			"name": "Militär & Verteidigung",
+			"name": L10n.t("tt.group_mil"),
 			"items": [
-				[4, "Kaserne", "bldg_barracks"],
-				[5, "Schießanlage", "bldg_archery_range"],
-				[6, "Stall", "bldg_stable"],
-				[7, "Wachturm", "bldg_watch_tower"],
-				[10, "Steinmauer", "bldg_stone_wall"],
+				[4, "Barracks", "bldg_barracks"],
+				[5, "ArcheryRange", "bldg_archery_range"],
+				[6, "Stable", "bldg_stable"],
+				[7, "WatchTower", "bldg_watch_tower"],
+				[10, "StoneWall", "bldg_stone_wall"],
 			],
 		},
 		{
-			"name": "Bronze- & Eisenzeit (Endgame)",
+			"name": L10n.t("tt.group_endgame"),
 			"items": [
-				[11, "Tempel", "bldg_temple"],
-				[12, "Akademie", "bldg_academy"],
-				[13, "Belagerungswerkstatt", "bldg_siege_workshop"],
-				[14, "Regierungszentrum", "bldg_government_center"],
-				[15, "Weltwunder", "bldg_wonder"],
+				[11, "Temple", "bldg_temple"],
+				[12, "Academy", "bldg_academy"],
+				[13, "SiegeWorkshop", "bldg_siege_workshop"],
+				[14, "GovernmentCenter", "bldg_government_center"],
+				[15, "Wonder", "bldg_wonder"],
 			],
 		},
 	]
@@ -264,11 +267,29 @@ func _refresh_tech_tree_panel() -> void:
 			var raw = session.bridge.get_building_status_json(bidx)
 			var st = JSON.parse_string(raw) if not raw.is_empty() else {}
 			var locked := not bool(st.get("can_build", false))
+			var req_age_disp := L10n.age_name(str(st.get("required_age_key", st.get("required_age", ""))))
+			var b_reason := ""
+			if locked:
+				var r_parts: Array[String] = []
+				if bool(st.get("locked_age", false)):
+					r_parts.append(L10n.t("prod.missing_age", [req_age_disp]))
+				if bool(st.get("locked_prereq", false)):
+					var pkey := str(st.get("missing_prereq_key", ""))
+					if pkey == "civ_unavailable":
+						r_parts.append(L10n.t("prod.unavailable"))
+					else:
+						r_parts.append(L10n.t("prod.missing_tech", [L10n.prereq_key_label(pkey, str(st.get("missing_prereq", "")))]))
+				if not bool(st.get("affordable", true)):
+					var m_cost: Dictionary = st.get("missing_resources_map", {})
+					var miss_txt := ui.production.cost_text(m_cost, false, true) if not m_cost.is_empty() else str(st.get("missing_resources", ""))
+					if not miss_txt.is_empty():
+						r_parts.append(L10n.t("prod.unaffordable", [miss_txt]))
+				b_reason = " · ".join(r_parts) if not r_parts.is_empty() else str(st.get("reason", ""))
 			var card := _make_tech_visual_card(
 				str(it[2]),
-				str(it[1]),
-				str(st.get("required_age", "")) + " · " + ui.production.cost_text(st.get("cost", {}), false, true),
-				str(st.get("reason", "")) if locked else "✓ Baubar",
+				L10n.building_name(str(it[1])),
+				req_age_disp + " · " + ui.production.cost_text(st.get("cost", {}), false, true),
+				b_reason if locked else L10n.t("tt.buildable"),
 				c_card_lock_bg if locked else c_card_ok_bg,
 				c_bd_norm if locked else c_ok,
 				c_lock if locked else c_title,
@@ -294,14 +315,14 @@ func _refresh_tech_tree_panel() -> void:
 		tech_groups[group].append(row)
 	if not locked_units.is_empty():
 		var uh := Label.new()
-		uh.text = "Gesperrte Einheiten für %s" % civ_name
+		uh.text = L10n.t("tt.locked_units", [civ_disp])
 		uh.add_theme_font_size_override("font_size", int(round(18.0 * z)))
 		ui_theme_provider.bind_label(uh, UiThemeProviderScript.ROLE_TEXT_DANGER)
 		_tech_bldg_vbox.add_child(uh)
 		var ulbl := Label.new()
 		var u_names: PackedStringArray = PackedStringArray()
 		for lu in locked_units:
-			u_names.append("✕ " + str(lu))
+			u_names.append("✕ " + L10n.unit_name(str(lu)))
 		ulbl.text = "   ".join(u_names)
 		ulbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		ulbl.add_theme_font_size_override("font_size", int(round(16.0 * z)))
@@ -310,7 +331,7 @@ func _refresh_tech_tree_panel() -> void:
 
 	for tgrp in tech_groups:
 		var th := Label.new()
-		th.text = UiFormat.building_german_name(str(tgrp))
+		th.text = L10n.building_name(str(tgrp))
 		th.add_theme_font_size_override("font_size", int(round(18.0 * z)))
 		ui_theme_provider.bind_label(th, UiThemeProviderScript.ROLE_TEXT_HEADING)
 		_tech_list_vbox.add_child(th)
@@ -326,11 +347,11 @@ func _refresh_tech_tree_panel() -> void:
 			var blocked: bool = row.status in ["Unavailable", "Unaffordable"]
 			var accent := c_ok if ready or finished else (c_civ_lock if blocked else c_lock)
 			var details := "%s · %s s" % [ui.production.cost_text(row.cost, false, true), str(row.seconds).trim_suffix(".0")]
-			var extra = ui.production.production_detail(row)
+			var extra = UiFormat.strip_stat_tags(ui.production.production_detail(row))
 			if not extra.is_empty():
 				details += "\n" + extra
-			var card := _make_tech_visual_card(ui.production.production_icon(row), str(row.name), details,
-				ui.production.production_status(row), c_card_done_bg if finished else (c_card_ok_bg if ready else c_card_lock_bg),
+			var card := _make_tech_visual_card(ui.production.production_icon(row), L10n.production_row_name(row), details,
+				UiFormat.strip_stat_tags(ui.production.production_status(row)), c_card_done_bg if finished else (c_card_ok_bg if ready else c_card_lock_bg),
 				accent, c_title, c_sub, accent)
 			tgrid.add_child(card)
 

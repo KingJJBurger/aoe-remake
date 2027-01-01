@@ -11,7 +11,7 @@ use crate::ids::ProjectileKind;
 mod units;
 pub use units::{
     is_ror_unit, replaced_unit, unit_attack_frame_delay_ticks, unit_display_name, unit_stats,
-    unit_upgrade_bonuses,
+    unit_tier_key, unit_upgrade_bonuses,
 };
 mod buildings;
 pub use buildings::{accepts_dropoff, building_stats, can_train};

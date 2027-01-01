@@ -8,6 +8,7 @@ extends Node2D
 ## - 17 Buildings (incl. Dock), 22 Units (Land + Naval), 27 Technologies, Tech Tree & Diplomacy/Tribute UI
 ## - Control Groups (Ctrl+1..9), Attack-Move (A), Patrol (P), Unit Stances, Delete (Del), Pause (ESC)
 
+const L10n := preload("res://scripts/ui/l10n.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
@@ -185,6 +186,7 @@ func _connect_ui_requests() -> void:
 	ui.events.open_skirmish_setup_requested.connect(setup_dialog._on_new_skirmish_pressed)
 	ui.events.read_setup_from_ui_requested.connect(setup_dialog._read_setup_from_ui)
 	ui.events.autofarm_toggle_requested.connect(settings._on_autofarm_toggled)
+	ui.events.locale_changed_requested.connect(_on_locale_changed)
 	ui.events.open_settings_requested.connect(settings._on_settings_pressed)
 	ui.events.open_resign_confirm_panel_requested.connect(settings._open_resign_confirm_panel)
 	ui.events.refresh_keybind_buttons_requested.connect(settings._refresh_keybind_buttons)
@@ -231,6 +233,7 @@ func _connect_ui_requests() -> void:
 
 
 func _ready() -> void:
+	L10n.ensure_loaded()
 	_connect_ui_requests()
 	feedback.alert_requested.connect(hud._show_toast)
 	feedback.attack_alert_requested.connect(func(msg: String, tile: Vector2i) -> void:
@@ -966,3 +969,20 @@ func _on_assets_imported() -> void:
 
 func _on_skirmish_requested() -> void:
 	menu_screens._enter_loading_screen(AppScreen.IN_GAME, 0.55, true, "KARTE WIRD GENERIERT...")
+
+
+func _on_locale_changed() -> void:
+	hud._refresh_locale()
+	settings._refresh_locale()
+	menu_screens._refresh_locale()
+	mobile_hud._refresh_locale()
+	chat_ui._refresh_locale()
+	action_panel._rebuild_action_panel(true)
+	if ui.dialogs.tech_panel != null and ui.dialogs.tech_panel.visible:
+		tech_tree._refresh_tech_tree_panel()
+	if ui.dialogs.summary_panel != null and ui.dialogs.summary_panel.visible:
+		results._refresh_summary_panel()
+	if setup_dialog._setup_opts.has("player_civ"):
+		lobby_ui._populate_civ_option(setup_dialog._setup_opts["player_civ"], bool(session.current_setup.get("ror_techs", true)), false)
+	if not session.latest_snapshot.is_empty():
+		hud._update_hud(session.latest_snapshot)

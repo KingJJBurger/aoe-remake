@@ -29,7 +29,7 @@ use crate::data::{
     accepts_dropoff, building_stats, civ_attack_cooldown, civ_building_cost, civ_unit_cost,
     civ_unit_max_hp, civ_unit_speed, damage_vs_building, next_age, resolve_class_damage,
     unit_accuracy_pct, unit_armor_for_class, unit_attack_classes, unit_attack_frame_delay_ticks,
-    unit_base_armor, unit_conversion_resistance, unit_display_name, unit_stats,
+    unit_base_armor, unit_conversion_resistance, unit_display_name, unit_stats, unit_tier_key,
     unit_upgrade_bonuses,
 };
 use crate::entity::{

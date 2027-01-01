@@ -1,5 +1,7 @@
 extends RefCounted
 
+const L10n := preload("res://scripts/ui/l10n.gd")
+
 
 static func format_replay_time(total_secs: int) -> String:
 	var s := maxi(0, total_secs)
@@ -12,21 +14,11 @@ static func format_replay_time(total_secs: int) -> String:
 
 
 static func age_label(age_str: String) -> String:
-	match age_str:
-		"Stone": return "Altsteinzeit"
-		"Tool": return "Jungsteinzeit"
-		"Bronze": return "Bronzezeit"
-		"Iron": return "Eisenzeit"
-		_: return age_str
+	return L10n.age_name(age_str)
 
 
 static func age_short_label(age_str: String) -> String:
-	match age_str:
-		"Stone": return "Stein"
-		"Tool": return "Werkz."
-		"Bronze": return "Bronze"
-		"Iron": return "Eisen"
-		_: return age_str
+	return L10n.age_short(age_str)
 
 
 static func make_card_style(bg: Color, border: Color, border_w: int = 2, radius: int = 8) -> StyleBoxFlat:
@@ -78,25 +70,7 @@ static func unit_kind_to_icon(ukind: String) -> String:
 
 
 static func building_german_name(bkind: String) -> String:
-	match bkind:
-		"TownCenter": return "Dorfzentrum"
-		"House": return "Haus"
-		"Granary": return "Kornspeicher"
-		"StoragePit": return "Lagergrube"
-		"Barracks": return "Kaserne"
-		"ArcheryRange": return "Schießanlage"
-		"Stable": return "Stall"
-		"WatchTower": return "Wachturm"
-		"Market": return "Marktplatz"
-		"Farm": return "Weizenfeld"
-		"StoneWall": return "Steinmauer"
-		"Temple": return "Tempel"
-		"Academy": return "Akademie"
-		"SiegeWorkshop": return "Belagerungswerkstatt"
-		"GovernmentCenter": return "Regierungszentrum"
-		"Wonder": return "Weltwunder"
-		"Dock": return "Hafen"
-		_: return bkind
+	return L10n.building_name(bkind)
 
 
 static func progress_text(order: Dictionary) -> String:
@@ -108,25 +82,26 @@ static func fmt_de_num(val: float) -> String:
 	var rounded := snappedf(val, 0.1)
 	if absf(rounded - roundf(rounded)) < 0.05:
 		return str(int(roundf(rounded)))
-	return ("%.1f" % rounded).replace(".", ",")
+	var s := "%.1f" % rounded
+	return s if L10n.is_english() else s.replace(".", ",")
 
 
 static func format_unit_stat_lines(hp_val: String, atk: int, armor: int, r_armor: int, reload_ms: int, range_milli: int, speed_milli: int = 0, los_val: int = 0) -> Array[String]:
 	var lines: Array[String] = []
 	if not hp_val.is_empty():
-		lines.append("@stat:stat_hp|Lebenspunkte|%s" % hp_val)
+		lines.append("@stat:stat_hp|%s|%s" % [L10n.t("stat.hp"), hp_val])
 	if atk > 0:
-		lines.append("@stat:stat_attack|Angriff|%d" % atk)
-	lines.append("@stat:stat_armor|Abwehr|%d" % armor)
-	lines.append("@stat:stat_shield|Schild|%d" % r_armor)
+		lines.append("@stat:stat_attack|%s|%d" % [L10n.t("stat.attack"), atk])
+	lines.append("@stat:stat_armor|%s|%d" % [L10n.t("stat.armor"), armor])
+	lines.append("@stat:stat_shield|%s|%d" % [L10n.t("stat.shield"), r_armor])
 	if atk > 0 and reload_ms > 0:
-		lines.append("@stat:stat_time|Schlagfolge|%s s" % fmt_de_num(float(reload_ms) / 1000.0))
+		lines.append("@stat:stat_time|%s|%s s" % [L10n.t("stat.reload"), fmt_de_num(float(reload_ms) / 1000.0)])
 	if range_milli > 1500:
-		lines.append("@stat:stat_range|Reichweite|%s" % fmt_de_num(float(range_milli) / 1000.0))
+		lines.append("@stat:stat_range|%s|%s" % [L10n.t("stat.range"), fmt_de_num(float(range_milli) / 1000.0)])
 	if speed_milli > 0:
-		lines.append("@stat:stat_speed|Tempo|%s" % fmt_de_num(float(speed_milli) / 1000.0))
+		lines.append("@stat:stat_speed|%s|%s" % [L10n.t("stat.speed"), fmt_de_num(float(speed_milli) / 1000.0)])
 	if los_val > 0:
-		lines.append("@stat:stat_los|Sichtweite|%d" % los_val)
+		lines.append("@stat:stat_los|%s|%d" % [L10n.t("stat.los"), los_val])
 	return lines
 
 
@@ -138,6 +113,10 @@ static func strip_stat_tags(raw_tip: String) -> String:
 			if p.size() >= 3:
 				out.append("%s: %s" % [p[1], p[2]])
 			continue
+		for tag in ["@warn:", "@ok:", "@cost:", "@hint:", "@enemy:"]:
+			if ln.begins_with(tag):
+				ln = ln.substr(tag.length())
+				break
 		out.append(ln)
 	return "\n".join(out)
 

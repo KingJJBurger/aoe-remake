@@ -1,5 +1,6 @@
 extends RefCounted
 
+const L10n := preload("res://scripts/ui/l10n.gd")
 const UiContext := preload("res://scripts/ui/ui_context.gd")
 const UiFormat := preload("res://scripts/ui/ui_format.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
@@ -65,16 +66,17 @@ func _build_discreet_chat_bar() -> void:
 
 	_chat_bar_input = LineEdit.new()
 	_chat_bar_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_chat_bar_input.placeholder_text = "Nachricht oder Taunt (1–25) eingeben…" if session.is_touch_ui else "Nachricht oder Taunt (1–25) eingeben… [Enter]"
+	_chat_bar_input.placeholder_text = L10n.t("chat.placeholder_touch") if session.is_touch_ui else L10n.t("chat.placeholder_pc")
 	_chat_bar_input.text_changed.connect(func(txt: String) -> void:
 		var t := txt.strip_edges()
 		if t.is_valid_int():
 			var tid := int(t)
-			if ui.hud.TAUNT_TEXTS.has(tid):
-				_chat_preview_lbl.text = "Taunt #%d: „%s“" % [tid, str(ui.hud.TAUNT_TEXTS[tid])]
+			var t_msg := L10n.taunt_text(tid)
+			if not t_msg.is_empty():
+				_chat_preview_lbl.text = L10n.t("chat.taunt_preview", [tid, t_msg])
 				ui_theme_provider.bind_label(_chat_preview_lbl, UiThemeProviderScript.ROLE_OVERLAY_INFO)
 				return
-		_chat_preview_lbl.text = "Tipp: 1–25 für Taunts"
+		_chat_preview_lbl.text = L10n.t("chat.tip_taunts")
 		ui_theme_provider.bind_label(_chat_preview_lbl, UiThemeProviderScript.ROLE_OVERLAY_MUTED)
 	)
 	_chat_bar_input.text_submitted.connect(func(txt: String) -> void:
@@ -96,7 +98,7 @@ func _build_discreet_chat_bar() -> void:
 	h.add_child(_chat_bar_input)
 
 	_chat_send_btn = Button.new()
-	_chat_send_btn.text = "Senden"
+	_chat_send_btn.text = L10n.t("chat.send")
 	_chat_send_btn.pressed.connect(func() -> void:
 		ui.events.submit_cheat_code_requested.emit(_chat_bar_input.text)
 		_chat_bar_input.text = ""
@@ -129,7 +131,7 @@ func _build_discreet_chat_bar() -> void:
 	sub_row.add_child(_chat_preview_lbl)
 
 	ui.hud.chat_cmds_btn = Button.new()
-	ui.hud.chat_cmds_btn.text = "Befehle ▾"
+	ui.hud.chat_cmds_btn.text = L10n.t("chat.commands")
 	ui.hud.chat_cmds_btn.tooltip_text = "Verfügbare Chat-Befehle nach Kategorie anzeigen"
 	ui.hud.chat_cmds_btn.pressed.connect(func() -> void:
 		if ui.hud.chat_cmds_panel != null:
@@ -146,8 +148,27 @@ func _build_discreet_chat_bar() -> void:
 func _reset_chat_preview_label() -> void:
 	if _chat_preview_lbl == null:
 		return
-	_chat_preview_lbl.text = "Tipp: 1–25 für Taunts"
+	_chat_preview_lbl.text = L10n.t("chat.tip_taunts")
 	ui_theme_provider.bind_label(_chat_preview_lbl, UiThemeProviderScript.ROLE_OVERLAY_MUTED)
+
+
+func _refresh_locale() -> void:
+	if _chat_bar_input != null:
+		_chat_bar_input.placeholder_text = L10n.t("chat.placeholder_touch") if session.is_touch_ui else L10n.t("chat.placeholder_pc")
+	if _chat_send_btn != null:
+		_chat_send_btn.text = L10n.t("chat.send")
+	if ui.hud.chat_cmds_btn != null:
+		ui.hud.chat_cmds_btn.text = L10n.t("chat.commands")
+	_reset_chat_preview_label()
+	if _chat_cmds_tabs != null and _chat_cmds_tabs.get_child_count() > 0:
+		var t_scroll := _chat_cmds_tabs.get_child(0)
+		if t_scroll != null and t_scroll.get_child_count() > 0:
+			var t_list := t_scroll.get_child(0)
+			for ch in t_list.get_children():
+				if ch is Button and ch.has_meta("_taunt_id"):
+					var tid := int(ch.get_meta("_taunt_id"))
+					(ch as Button).text = "%2d — %s" % [tid, L10n.taunt_text(tid)]
+					(ch as Button).tooltip_text = L10n.t("chat.taunt_tip", [tid])
 
 
 func _build_chat_commands_popup() -> void:
@@ -200,17 +221,16 @@ func _build_chat_commands_popup() -> void:
 	t_list.add_theme_constant_override("separation", 3)
 	t_scroll.add_child(t_list)
 
-	var ids := ui.hud.TAUNT_TEXTS.keys()
-	ids.sort()
-	for tid in ids:
+	for tid in range(1, 26):
 		var tbtn := Button.new()
-		tbtn.text = "%2d — %s" % [int(tid), str(ui.hud.TAUNT_TEXTS[tid])]
+		tbtn.set_meta("_taunt_id", tid)
+		tbtn.text = "%2d — %s" % [tid, L10n.taunt_text(tid)]
 		tbtn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		tbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tbtn.clip_text = true
 		tbtn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		tbtn.tooltip_text = "Klicken zum Senden von Taunt #%d" % int(tid)
-		var captured_id := int(tid)
+		tbtn.tooltip_text = L10n.t("chat.taunt_tip", [tid])
+		var captured_id := tid
 		tbtn.pressed.connect(func() -> void:
 			ui.events.submit_cheat_code_requested.emit(str(captured_id))
 			ui.hud.chat_cmds_panel.visible = false

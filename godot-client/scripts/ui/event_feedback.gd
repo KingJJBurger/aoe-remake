@@ -1,6 +1,7 @@
 extends RefCounted
 
 ## Plays sound, pings and visual effects once per simulation turn.
+const L10n := preload("res://scripts/ui/l10n.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 
@@ -84,9 +85,9 @@ func play(snap: Dictionary, colorblind_mode: bool) -> void:
 				var alarm_col := Color(0.98, 0.54, 0.08) if colorblind_mode else Color(1.0, 0.22, 0.18)
 				views.minimap.add_ping(ev_tile, alarm_col, 6.0)
 				if session.is_touch_ui:
-					attack_alert_requested.emit("⚔ Angriff! Tippen zum Hinspringen", ev_tile)
+					attack_alert_requested.emit(L10n.t("hud.attack_alert_touch"), ev_tile)
 				else:
-					alert_requested.emit("⚔ Du wirst angegriffen! [Leertaste: zuletzt · Pos1: durchschalten]")
+					alert_requested.emit(L10n.t("hud.attack_alert_pc"))
 			elif sname == "Flare":
 				session.record_alert(ev_tile)
 				views.minimap.add_ping(ev_tile, Color(1.0, 0.88, 0.20), 6.0)

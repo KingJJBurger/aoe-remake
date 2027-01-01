@@ -1,6 +1,8 @@
 # Run with --skip-intro and either --desktop or --touch.
 extends SceneTree
 
+const L10n := preload("res://scripts/ui/l10n.gd")
+
 var failed := false
 
 
@@ -57,6 +59,26 @@ func run() -> void:
 	check(game.ui.hud.is_chat_bar_open(), "Show chat")
 	game.navigation.close_requested.emit()
 	check(not game.ui.hud.is_chat_bar_open(), "Hide chat")
+
+	# Phase 5: Live i18n provider (DE <-> EN) & semantic tooltip tag checks
+	var orig_locale := L10n.get_locale()
+	L10n.set_locale("de")
+	events.locale_changed_requested.emit()
+	check(L10n.unit_name("Swordsman", "unit.swordsman.legion") == "Legionär", "DE Legion unit_tier_key lookup")
+	check(L10n.building_name("TownCenter") == "Dorfzentrum", "DE TownCenter lookup")
+	check(L10n.civ_name("Greek") == "Griechen", "DE Greek civ lookup")
+	check(L10n.server_error("ROOM_FULL", "fallback") == "Der Spielraum ist bereits voll.", "DE server error lookup")
+	L10n.set_locale("en")
+	events.locale_changed_requested.emit()
+	check(L10n.unit_name("Swordsman", "unit.swordsman.legion") == "Legion", "EN Legion unit_tier_key lookup")
+	check(L10n.building_name("TownCenter") == "Town Center", "EN TownCenter lookup")
+	check(L10n.civ_name("Greek") == "Greek", "EN Greek civ lookup")
+	check(L10n.server_error("ROOM_FULL", "fallback") == "The match room is full.", "EN server error lookup")
+	check(game.idle_btn.text.begins_with("Idle:"), "Live EN HUD refresh on idle_btn: %s" % game.idle_btn.text)
+	var en_bb: String = game.tooltips._format_hover_bbcode("Clubman\n@cost:50 Food\n@ok:Ready\n@warn:Insufficient resources")
+	check(en_bb.contains("Ready") and not en_bb.contains("@ok:") and not en_bb.contains("@warn:") and not en_bb.contains("@cost:"), "Semantic tooltip tags stripped and formatted cleanly in EN")
+	L10n.set_locale(orig_locale)
+	events.locale_changed_requested.emit()
 
 	for request in [
 		events.open_assets_import_panel_requested.emit,

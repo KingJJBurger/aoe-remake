@@ -294,5 +294,20 @@ fn phase_p1_unit_upgrades_civ_tech_tree_logistics_ruins_and_rubble() {
     let snap = world.render_snapshot();
     let sw_snap = snap.units.iter().find(|u| u.id == sw_id).unwrap();
     assert_eq!(sw_snap.display_name, "Legionär");
+    assert_eq!(sw_snap.unit_tier_key, "unit.swordsman.legion");
     assert_eq!(sw_snap.upgrade_tier, 3);
+    // Semantic building prerequisite keys stay locale-independent.
+    let fresh = research_world();
+    assert_eq!(
+        fresh.missing_build_requirement_key(0, BuildingKind::WatchTower),
+        Some("tech:WatchTower")
+    );
+    assert_eq!(
+        fresh.missing_build_requirement_key(0, BuildingKind::StoneWall),
+        Some("tech:SmallWall")
+    );
+    assert_eq!(
+        fresh.missing_build_requirement_key(0, BuildingKind::Market),
+        Some("bldg:Granary")
+    );
 }

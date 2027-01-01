@@ -123,6 +123,56 @@ impl SimWorld {
         }
     }
 
+    /// Locale-independent semantic prerequisite key for building construction tooltips.
+    #[must_use]
+    pub fn missing_build_requirement_key(
+        &self,
+        player: PlayerId,
+        kind: BuildingKind,
+    ) -> Option<&'static str> {
+        use BuildingKind::{
+            Academy, ArcheryRange, Barracks, Farm, GovernmentCenter, Granary, Market,
+            SiegeWorkshop, Stable, StoneWall, Temple, TownCenter, WatchTower,
+        };
+        let p = self.players.get(&player)?;
+        match kind {
+            Academy
+                if !self.full_tech_tree
+                    && !crate::data::civ_allows_unit(
+                        p.civ,
+                        aoe_protocol::sim_types::UnitKind::Hoplite,
+                    ) =>
+            {
+                Some("civ_unavailable")
+            }
+            Temple
+                if !self.full_tech_tree
+                    && p.civ == aoe_protocol::lobby::CivilizationId::Macedonian =>
+            {
+                Some("civ_unavailable")
+            }
+            Market if !self.completed(player, Granary) => Some("bldg:Granary"),
+            WatchTower if !p.has_tech(TechId::WatchTower) => Some("tech:WatchTower"),
+            StoneWall if !p.has_tech(TechId::SmallWall) => Some("tech:SmallWall"),
+            Farm | Temple | GovernmentCenter if !self.completed(player, Market) => {
+                Some("bldg:Market")
+            }
+            ArcheryRange | Stable if !self.completed(player, Barracks) => Some("bldg:Barracks"),
+            Academy if !self.completed(player, Stable) => Some("bldg:Stable"),
+            SiegeWorkshop if !self.completed(player, ArcheryRange) => Some("bldg:ArcheryRange"),
+            TownCenter
+                if self
+                    .buildings
+                    .values()
+                    .any(|b| b.owner == player && b.kind == TownCenter)
+                    && !self.completed(player, GovernmentCenter) =>
+            {
+                Some("bldg:GovernmentCenter")
+            }
+            _ => None,
+        }
+    }
+
     #[must_use]
     pub fn research_status(
         &self,

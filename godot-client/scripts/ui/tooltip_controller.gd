@@ -1,5 +1,6 @@
 extends RefCounted
 
+const L10n := preload("res://scripts/ui/l10n.gd")
 const UiContext := preload("res://scripts/ui/ui_context.gd")
 const UiFormat := preload("res://scripts/ui/ui_format.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
@@ -41,6 +42,30 @@ func _ensure_hover_rich_label() -> void:
 	parent.add_child(_hover_rtl)
 
 
+static func _extract_semantic_tag(ln: String) -> Array:
+	for tag in ["@warn:", "@ok:", "@cost:", "@hint:", "@enemy:"]:
+		if ln.begins_with(tag):
+			return [tag, ln.substr(tag.length())]
+	return ["", ln]
+
+
+static func _pick_line_color(tag: String, ln: String, body_col: String, warn_col: String, ok_col: String, cost_col: String, hint_col: String) -> String:
+	match tag:
+		"@warn:", "@enemy:": return warn_col
+		"@ok:": return ok_col
+		"@cost:": return cost_col
+		"@hint:": return hint_col
+	if "Gesperrt" in ln or "Locked" in ln or "fehlen" in ln or "Missing" in ln or "Zu wenig" in ln or "Insufficient" in ln or "Benötigt" in ln or "Requires" in ln or "Noch " in ln:
+		return warn_col
+	if ln == "Bereit" or ln == "Ready" or ln.begins_with("✓"):
+		return ok_col
+	if "Nahrung" in ln or "Holz" in ln or "Gold" in ln or "Stein" in ln or "Food" in ln or "Wood" in ln or "Stone" in ln or " · " in ln:
+		return cost_col
+	if "Klicken" in ln or "Click" in ln or "Rechtsklick" in ln or "Right-click" in ln:
+		return hint_col
+	return body_col
+
+
 func _format_hover_bbcode(raw_tip: String) -> String:
 	if raw_tip.is_empty():
 		return ""
@@ -55,9 +80,12 @@ func _format_hover_bbcode(raw_tip: String) -> String:
 	var lines := raw_tip.split("\n")
 	var out: Array[String] = []
 	for i in range(lines.size()):
-		var ln := lines[i].strip_edges()
-		if ln.is_empty():
+		var raw_ln := lines[i].strip_edges()
+		if raw_ln.is_empty():
 			continue
+		var parsed_tag := _extract_semantic_tag(raw_ln)
+		var tag := str(parsed_tag[0])
+		var ln := str(parsed_tag[1])
 		var esc := ln.replace("[", "[lb]").replace("]", "[rb]")
 		if i == 0:
 			var pipe_parts := esc.split(" | ")
@@ -74,19 +102,18 @@ func _format_hover_bbcode(raw_tip: String) -> String:
 				if lines.size() > 1 or pipe_parts.size() > 1:
 					out.append("[color=%s]──────────[/color]" % sep_col)
 			for pi in range(1, pipe_parts.size()):
-				var pp := pipe_parts[pi]
-				var pcol := hint_col if ("Rechtsklick" in pp or "Linksklick" in pp or "Schicke" in pp) else (warn_col if "Feind" in pp else body_col)
+				var pp_parsed := _extract_semantic_tag(pipe_parts[pi])
+				var pp_tag := str(pp_parsed[0])
+				var pp := str(pp_parsed[1])
+				var pcol := _pick_line_color(pp_tag, pp, body_col, warn_col, ok_col, cost_col, hint_col)
+				if pp_tag.is_empty():
+					if "Rechtsklick" in pp or "Linksklick" in pp or "Schicke" in pp or "Right-click" in pp or "Left-click" in pp or "Send" in pp:
+						pcol = hint_col
+					elif "Feind" in pp or "Enemy" in pp:
+						pcol = warn_col
 				out.append("[color=%s]• %s[/color]" % [pcol, pp])
 		else:
-			var lcol := body_col
-			if "Gesperrt" in ln or "fehlen" in ln or "Zu wenig" in ln or "Benötigt" in ln or "Noch " in ln:
-				lcol = warn_col
-			elif ln == "Bereit" or ln.begins_with("✓"):
-				lcol = ok_col
-			elif "Nahrung" in ln or "Holz" in ln or "Gold" in ln or "Stein" in ln or " · " in ln:
-				lcol = cost_col
-			elif "Klicken" in ln or "Rechtsklick" in ln:
-				lcol = hint_col
+			var lcol := _pick_line_color(tag, ln, body_col, warn_col, ok_col, cost_col, hint_col)
 			out.append("[color=%s]%s[/color]" % [lcol, esc])
 	return "\n".join(out)
 
@@ -112,14 +139,14 @@ func _populate_hover_rich_text(raw_tip: String, z: float) -> void:
 	var lines := raw_tip.split("\n")
 	var first_out := true
 	for i in range(lines.size()):
-		var ln := lines[i].strip_edges()
-		if ln.is_empty():
+		var raw_ln := lines[i].strip_edges()
+		if raw_ln.is_empty():
 			continue
 		if not first_out:
 			_hover_rtl.append_text("\n")
 		first_out = false
-		if ln.begins_with("@stat:"):
-			var sp := ln.substr(6).split("|")
+		if raw_ln.begins_with("@stat:"):
+			var sp := raw_ln.substr(6).split("|")
 			if sp.size() >= 3:
 				var ikey := sp[0]
 				var slbl := sp[1].replace("[", "[lb]").replace("]", "[rb]")
@@ -130,6 +157,9 @@ func _populate_hover_rich_text(raw_tip: String, z: float) -> void:
 					_hover_rtl.append_text(" ")
 				_hover_rtl.append_text("[color=%s]%s:[/color] [b][color=%s]%s[/color][/b]" % [body_col, slbl, stat_val_col, sval])
 			continue
+		var parsed_tag := _extract_semantic_tag(raw_ln)
+		var tag := str(parsed_tag[0])
+		var ln := str(parsed_tag[1])
 		var esc := ln.replace("[", "[lb]").replace("]", "[rb]")
 		if i == 0:
 			var pipe_parts := esc.split(" | ")
@@ -144,19 +174,18 @@ func _populate_hover_rich_text(raw_tip: String, z: float) -> void:
 				if lines.size() > 1 or pipe_parts.size() > 1:
 					_hover_rtl.append_text("\n[color=%s]──────────[/color]" % sep_col)
 			for pi in range(1, pipe_parts.size()):
-				var pp := pipe_parts[pi]
-				var pcol := hint_col if ("Rechtsklick" in pp or "Linksklick" in pp or "Schicke" in pp) else (warn_col if "Feind" in pp else body_col)
+				var pp_parsed := _extract_semantic_tag(pipe_parts[pi])
+				var pp_tag := str(pp_parsed[0])
+				var pp := str(pp_parsed[1])
+				var pcol := _pick_line_color(pp_tag, pp, body_col, warn_col, ok_col, cost_col, hint_col)
+				if pp_tag.is_empty():
+					if "Rechtsklick" in pp or "Linksklick" in pp or "Schicke" in pp or "Right-click" in pp or "Left-click" in pp or "Send" in pp:
+						pcol = hint_col
+					elif "Feind" in pp or "Enemy" in pp:
+						pcol = warn_col
 				_hover_rtl.append_text("\n[color=%s]• %s[/color]" % [pcol, pp])
 		else:
-			var lcol := body_col
-			if "Gesperrt" in ln or "fehlen" in ln or "Zu wenig" in ln or "Benötigt" in ln or "Noch " in ln:
-				lcol = warn_col
-			elif ln == "Bereit" or ln.begins_with("✓"):
-				lcol = ok_col
-			elif "Nahrung" in ln or "Holz" in ln or "Gold" in ln or "Stein" in ln or " · " in ln:
-				lcol = cost_col
-			elif "Klicken" in ln or "Rechtsklick" in ln:
-				lcol = hint_col
+			var lcol := _pick_line_color(tag, ln, body_col, warn_col, ok_col, cost_col, hint_col)
 			_hover_rtl.append_text("[color=%s]%s[/color]" % [lcol, esc])
 
 
@@ -186,7 +215,7 @@ func _update_hover_tooltip() -> void:
 		if hovered.has_meta("production"):
 			tip = ui.production.production_tip(hovered.get_meta("production"))
 			if hovered.get_meta("cancel", false):
-				tip += "\nKlicken zum Abbrechen · volle Erstattung"
+				tip += "\n@hint:" + L10n.t("prod.cancel_research_tip")
 		else:
 			tip = str(hovered.get_meta("hud_tip", ""))
 	elif mouse_vp.y >= top_h and mouse_vp.y <= vp_h - bot_h:

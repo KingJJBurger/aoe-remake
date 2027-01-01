@@ -1,5 +1,6 @@
 extends RefCounted
 
+const L10n := preload("res://scripts/ui/l10n.gd")
 const UiContext := preload("res://scripts/ui/ui_context.gd")
 const UiFormat := preload("res://scripts/ui/ui_format.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
@@ -178,7 +179,7 @@ func _build_mobile_ui() -> void:
 	if ui.hud.settings_btn != null: ui.hud.settings_btn.visible = false
 
 	ui.hud.mobile_base_btn = Button.new()
-	ui.hud.mobile_base_btn.text = "Basis"
+	ui.hud.mobile_base_btn.text = L10n.t("hud.base")
 	ui.hud.mobile_base_btn.custom_minimum_size = Vector2(88, 50)
 	ui.hud.mobile_base_btn.pressed.connect(func() -> void:
 		views.audio_mgr.play_sfx("UiClick")
@@ -192,7 +193,7 @@ func _build_mobile_ui() -> void:
 	ui.hud.mobile_chat_btn.icon = ProceduralIconsScript.make_chat_icon(28)
 	ui.hud.mobile_chat_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ui.hud.mobile_chat_btn.expand_icon = true
-	ui.hud.mobile_chat_btn.tooltip_text = "Chat öffnen"
+	ui.hud.mobile_chat_btn.tooltip_text = L10n.t("hud.mobile_chat_tip")
 	ui.hud.mobile_chat_btn.custom_minimum_size = Vector2(54, 50)
 	ui.hud.mobile_chat_btn.pressed.connect(func() -> void:
 		views.audio_mgr.play_sfx("UiClick")
@@ -213,7 +214,7 @@ func _build_mobile_ui() -> void:
 	ui.hud.mobile_menu_btn.icon = ProceduralIconsScript.make_menu_icon(28)
 	ui.hud.mobile_menu_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ui.hud.mobile_menu_btn.expand_icon = true
-	ui.hud.mobile_menu_btn.tooltip_text = "Spiel-Menü"
+	ui.hud.mobile_menu_btn.tooltip_text = L10n.t("hud.mobile_menu_tip")
 	ui.hud.mobile_menu_btn.custom_minimum_size = Vector2(54, 50)
 	ui.hud.mobile_menu_btn.pressed.connect(_on_toggle_mobile_menu)
 	views.top_bar.add_child(ui.hud.mobile_menu_btn)
@@ -347,7 +348,7 @@ func _build_mobile_ui() -> void:
 
 	# 3. Conditional Left-Side Deselect Button (appears ONLY when an object/mode is active, leaves right side clear for Scoreboard!)
 	_deselect_btn = Button.new()
-	_deselect_btn.text = "Abwählen"
+	_deselect_btn.text = L10n.t("hud.deselect")
 	_deselect_btn.custom_minimum_size = Vector2(118, 44)
 	_deselect_btn.grow_horizontal = Control.GROW_DIRECTION_END
 	_deselect_btn.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -368,7 +369,7 @@ func _build_mobile_ui() -> void:
 	# 3b. Compact Pulsing Attack-Jump Button (top-right below TopBar, shown ~15s after UnderAttack)
 	_attack_jump_btn = Button.new()
 	_attack_jump_btn.text = "⚔"
-	_attack_jump_btn.tooltip_text = "Zum letzten Angriff springen"
+	_attack_jump_btn.tooltip_text = L10n.t("hud.attack_jump_tip")
 	_attack_jump_btn.custom_minimum_size = Vector2(52, 52)
 	_attack_jump_btn.visible = false
 	_attack_btn_style = UiFormat.make_button_style(Color(0.46, 0.10, 0.09, 0.96), Color(1.0, 0.36, 0.28, 1.0), 3, 10, 8)
@@ -775,3 +776,16 @@ func _update_touch_controls_ui() -> void:
 			_touch_confirm_lbl.text = "Ziel auf Karte tippen: %s" % mode_txt
 		else:
 			ui.hud.touch_confirm_bar.visible = false
+
+
+func _refresh_locale() -> void:
+	if ui.hud.mobile_base_btn != null:
+		ui.hud.mobile_base_btn.text = L10n.t("hud.base")
+	if ui.hud.mobile_chat_btn != null:
+		ui.hud.mobile_chat_btn.tooltip_text = L10n.t("hud.mobile_chat_tip")
+	if ui.hud.mobile_menu_btn != null:
+		ui.hud.mobile_menu_btn.tooltip_text = L10n.t("hud.mobile_menu_tip")
+	if _deselect_btn != null:
+		_deselect_btn.text = L10n.t("hud.deselect")
+	if _attack_jump_btn != null:
+		_attack_jump_btn.tooltip_text = L10n.t("hud.attack_jump_tip")
