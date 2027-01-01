@@ -94,7 +94,7 @@ func _handle_android_back_button() -> void:
 		views.canvas_layer.get_tree().quit()
 	else:
 		_android_back_quit_until_ms = now_ms + 2200
-		ui.events.toast_requested.emit("Erneut Zurück tippen zum Beenden")
+		ui.events.toast_requested.emit(L10n.t("mobile.back_quit"))
 
 
 func _show_touch_toast(msg: String) -> void:
@@ -249,7 +249,7 @@ func _build_mobile_ui() -> void:
 
 	var m_title := Label.new()
 	ui_theme_provider.bind_label(m_title, UiThemeProviderScript.ROLE_TEXT_HEADING)
-	m_title.text = "Spiel-Menü & Touch-Hilfe"
+	L10n.bind_text(m_title, "mobile.menu_title")
 	m_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	m_vbox.add_child(m_title)
 
@@ -266,9 +266,12 @@ func _build_mobile_ui() -> void:
 	m_grid.add_theme_constant_override("v_separation", 8)
 	m_scroll.add_child(m_grid)
 
-	var add_menu_btn := func(txt: String, cb: Callable) -> Button:
+	var add_menu_btn := func(txt: String, cb: Callable, l10n_key: String = "") -> Button:
 		var btn := Button.new()
-		btn.text = txt
+		if not l10n_key.is_empty():
+			L10n.bind_text(btn, l10n_key)
+		else:
+			btn.text = txt
 		btn.custom_minimum_size = Vector2(0, 48)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.pressed.connect(func() -> void:
@@ -278,66 +281,77 @@ func _build_mobile_ui() -> void:
 		m_grid.add_child(btn)
 		return btn
 
-	add_menu_btn.call("Gefecht Setup / Neu", func() -> void:
+	add_menu_btn.call("", func() -> void:
 		_mobile_menu_panel.visible = false
-		ui.events.open_skirmish_setup_requested.emit()
+		ui.events.open_skirmish_setup_requested.emit(),
+		"mobile.menu_skirmish"
 	)
-	add_menu_btn.call("Technologiebaum", func() -> void:
+	add_menu_btn.call("", func() -> void:
 		_mobile_menu_panel.visible = false
-		ui.events.open_tech_tree_requested.emit()
+		ui.events.open_tech_tree_requested.emit(),
+		"mobile.menu_tech"
 	)
-	add_menu_btn.call("Diplomatie & Tribut", func() -> void:
+	add_menu_btn.call("", func() -> void:
 		_mobile_menu_panel.visible = false
-		ui.events.open_diplomacy_requested.emit()
+		ui.events.open_diplomacy_requested.emit(),
+		"mobile.menu_diplo"
 	)
-	add_menu_btn.call("Multiplayer (LAN)", func() -> void:
+	add_menu_btn.call("", func() -> void:
 		_mobile_menu_panel.visible = false
-		ui.events.multiplayer_toggle_requested.emit()
+		ui.events.multiplayer_toggle_requested.emit(),
+		"mobile.menu_mp"
 	)
 	ui.hud.mobile_theme_btn = add_menu_btn.call(views.theme_loader.theme_display_label(), func() -> void:
 		ui.events.theme_toggle_requested.emit()
 	)
-	ui.hud.mobile_music_btn = add_menu_btn.call("Musik: AN ||" if views.audio_mgr.music_enabled else "Musik: AUS ▶", func() -> void:
+	ui.hud.mobile_music_btn = add_menu_btn.call("♪ ||" if views.audio_mgr.music_enabled else "♪ ▶", func() -> void:
 		ui.events.music_toggle_requested.emit()
 	)
-	add_menu_btn.call("Nächster Musiktitel", func() -> void:
+	add_menu_btn.call("", func() -> void:
 		views.audio_mgr.next_music_track()
 		ui.events.refresh_track_labels_requested.emit()
-		_show_touch_toast("Titel: " + views.audio_mgr.current_track_label())
+		_show_touch_toast("♪ " + views.audio_mgr.current_track_label()),
+		"mobile.menu_next_track"
 	)
-	add_menu_btn.call("Spiel speichern", func() -> void:
+	add_menu_btn.call("", func() -> void:
 		_mobile_menu_panel.visible = false
-		ui.events.open_save_load_panel_requested.emit(true)
+		ui.events.open_save_load_panel_requested.emit(true),
+		"mobile.menu_save"
 	)
-	add_menu_btn.call("Verlauf & Statistiken", func() -> void:
+	add_menu_btn.call("", func() -> void:
 		_mobile_menu_panel.visible = false
-		ui.events.open_history_panel_requested.emit()
+		ui.events.open_history_panel_requested.emit(),
+		"mobile.menu_history"
 	)
-	add_menu_btn.call("1997-Assets importieren", func() -> void:
+	add_menu_btn.call("", func() -> void:
 		_mobile_menu_panel.visible = false
-		ui.events.open_assets_import_panel_requested.emit()
+		ui.events.open_assets_import_panel_requested.emit(),
+		"mobile.menu_assets"
 	)
-	add_menu_btn.call("Cheats & Taunts", func() -> void:
+	add_menu_btn.call("", func() -> void:
 		_mobile_menu_panel.visible = false
-		ui.events.open_cheat_panel_requested.emit()
+		ui.events.open_cheat_panel_requested.emit(),
+		"mobile.menu_cheats"
 	)
-	add_menu_btn.call("Einstellungen", func() -> void:
+	add_menu_btn.call("", func() -> void:
 		_mobile_menu_panel.visible = false
-		ui.events.open_settings_requested.emit()
+		ui.events.open_settings_requested.emit(),
+		"mobile.menu_settings"
 	)
-	add_menu_btn.call("Aufgeben", func() -> void:
+	add_menu_btn.call("", func() -> void:
 		_mobile_menu_panel.visible = false
-		ui.events.open_resign_confirm_panel_requested.emit(session.bridge.is_multiplayer_active())
+		ui.events.open_resign_confirm_panel_requested.emit(session.bridge.is_multiplayer_active()),
+		"mobile.menu_resign"
 	)
 
 	var help_lbl := Label.new()
 	help_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD
 	help_lbl.add_theme_font_size_override("font_size", 14)
-	help_lbl.text = "Touch: 1 Finger = Kamera | 2 Finger = Zoom | Tippen = Wählen/Befehl | Doppeltippen = Alle gleichen Typs | Doppeltippen + Ziehen = Rahmen."
+	L10n.bind_text(help_lbl, "mobile.menu_help")
 	m_vbox.add_child(help_lbl)
 
 	var m_close := Button.new()
-	m_close.text = "Zurück zum Spiel"
+	L10n.bind_text(m_close, "mobile.menu_back")
 	m_close.custom_minimum_size = Vector2(0, 48)
 	m_close.pressed.connect(func() -> void:
 		_mobile_menu_panel.visible = false
@@ -402,7 +416,7 @@ func _build_mobile_ui() -> void:
 	c_hbox.add_child(_touch_confirm_lbl)
 
 	_touch_confirm_ok_btn = Button.new()
-	_touch_confirm_ok_btn.text = "✓ Bauen"
+	L10n.bind_text(_touch_confirm_ok_btn, "mobile.confirm_ok")
 	_touch_confirm_ok_btn.custom_minimum_size = Vector2(130, 52)
 	_touch_confirm_ok_btn.add_theme_stylebox_override("normal", _mobile_btn_style_ok)
 	_touch_confirm_ok_btn.pressed.connect(func() -> void:
@@ -412,7 +426,7 @@ func _build_mobile_ui() -> void:
 	c_hbox.add_child(_touch_confirm_ok_btn)
 
 	var c_cancel_btn := Button.new()
-	c_cancel_btn.text = "✕ Abbruch"
+	L10n.bind_text(c_cancel_btn, "mobile.confirm_cancel")
 	c_cancel_btn.custom_minimum_size = Vector2(130, 52)
 	c_cancel_btn.add_theme_stylebox_override("normal", _mobile_btn_style_danger)
 	c_cancel_btn.pressed.connect(func() -> void:
@@ -763,17 +777,11 @@ func _update_touch_controls_ui() -> void:
 			ui.hud.touch_confirm_bar.visible = true
 			_touch_confirm_ok_btn.visible = true
 			_touch_confirm_ok_btn.disabled = not views.renderer.build_ghost_valid
-			_touch_confirm_lbl.text = "Bauplatz OK — Tippe Bauen" if views.renderer.build_ghost_valid else "Ungültig — Anderen Platz tippen"
+			_touch_confirm_lbl.text = L10n.t("mobile.confirm_valid") if views.renderer.build_ghost_valid else L10n.t("mobile.confirm_invalid")
 		elif not ui.hud.command_mode.is_empty():
 			ui.hud.touch_confirm_bar.visible = true
 			_touch_confirm_ok_btn.visible = false
-			var mode_txt = ui.hud.command_mode.to_upper()
-			match ui.hud.command_mode:
-				"attack_move": mode_txt = "ANGRIFF-MARSCH"
-				"patrol": mode_txt = "PATROUILLE"
-				"unload": mode_txt = "AUSLADEN"
-				"rally": mode_txt = "SAMMELPUNKT"
-			_touch_confirm_lbl.text = "Ziel auf Karte tippen: %s" % mode_txt
+			_touch_confirm_lbl.text = L10n.t("mobile.confirm_target", [L10n.command_mode_name(ui.hud.command_mode)])
 		else:
 			ui.hud.touch_confirm_bar.visible = false
 

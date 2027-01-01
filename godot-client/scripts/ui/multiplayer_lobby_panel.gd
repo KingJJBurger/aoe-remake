@@ -143,7 +143,7 @@ func _build_multiplayer_panel() -> void:
 	root.add_child(hdr)
 
 	var title := Label.new()
-	title.text = "⚔  Multiplayer-Lobby"
+	L10n.bind_text(title, "mp.title")
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.add_theme_font_size_override("font_size", int(round(20.0 * session.hud_zoom)))
 	ui_theme_provider.bind_label(title, UiThemeProviderScript.ROLE_TEXT_HEADING)
@@ -151,7 +151,7 @@ func _build_multiplayer_panel() -> void:
 	hdr.add_child(title)
 
 	_mp_pill_lbl = Label.new()
-	_mp_pill_lbl.text = "● Nicht verbunden"
+	_mp_pill_lbl.text = L10n.t("mp.pill_offline")
 	ui_theme_provider.bind_label(_mp_pill_lbl, UiThemeProviderScript.ROLE_TEXT_DANGER)
 	hdr.add_child(_mp_pill_lbl)
 
@@ -176,7 +176,7 @@ func _build_multiplayer_panel() -> void:
 	body.add_child(_mp_auth_view)
 
 	var step1_hdr := Label.new()
-	step1_hdr.text = "Schritt 1: Mit Server verbinden & anmelden"
+	L10n.bind_text(step1_hdr, "mp.step1")
 	ui_theme_provider.bind_label(step1_hdr, UiThemeProviderScript.ROLE_TEXT_SUBHEADING)
 	_mp_auth_view.add_child(step1_hdr)
 
@@ -187,7 +187,7 @@ func _build_multiplayer_panel() -> void:
 	_mp_auth_view.add_child(auth_grid)
 
 	var lbl_srv := Label.new()
-	lbl_srv.text = "Server-Adresse:"
+	L10n.bind_text(lbl_srv, "mp.srv_addr")
 	auth_grid.add_child(lbl_srv)
 	views.server_input = LineEdit.new()
 	views.server_input.text = default_url
@@ -196,19 +196,19 @@ func _build_multiplayer_panel() -> void:
 	auth_grid.add_child(views.server_input)
 
 	var lbl_usr := Label.new()
-	lbl_usr.text = "Spielername:"
+	L10n.bind_text(lbl_usr, "mp.username")
 	auth_grid.add_child(lbl_usr)
 	views.user_input = LineEdit.new()
 	views.user_input.text = default_user
-	views.user_input.placeholder_text = "Dein Name (mind. 3 Zeichen)"
+	L10n.bind_placeholder(views.user_input, "mp.username_ph")
 	views.user_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	auth_grid.add_child(views.user_input)
 
 	var lbl_pwd := Label.new()
-	lbl_pwd.text = "Passwort:"
+	L10n.bind_text(lbl_pwd, "mp.password")
 	auth_grid.add_child(lbl_pwd)
 	views.pass_input = LineEdit.new()
-	views.pass_input.placeholder_text = "Passwort (mind. 6 Zeichen)"
+	L10n.bind_placeholder(views.pass_input, "mp.password_ph")
 	views.pass_input.text = str(prefs.get("password", ""))
 	views.pass_input.secret = true
 	views.pass_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -216,11 +216,13 @@ func _build_multiplayer_panel() -> void:
 	auth_grid.add_child(views.pass_input)
 
 	_mp_remember_chk = UiThemeManagerScript.create_toggle_button(
-		"Zugangsdaten verschlüsselt merken",
+		L10n.t("mp.remember"),
 		bool(prefs.get("remember", true)),
 		Callable(),
-		"Speichert Server, Spielername und Passwort lokal verschlüsselt"
+		L10n.t("mp.remember_tip")
 	)
+	L10n.bind_toggle(_mp_remember_chk, "mp.remember")
+	L10n.bind_tooltip(_mp_remember_chk, "mp.remember_tip")
 	_mp_auth_view.add_child(_mp_remember_chk)
 
 	var auth_btns := HBoxContainer.new()
@@ -228,21 +230,21 @@ func _build_multiplayer_panel() -> void:
 	_mp_auth_view.add_child(auth_btns)
 
 	var login_btn := Button.new()
-	login_btn.text = "▶  Verbinden & Einloggen"
+	L10n.bind_text(login_btn, "mp.login_btn")
 	login_btn.custom_minimum_size = Vector2(0, 40)
 	login_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	login_btn.pressed.connect(_on_login_pressed)
 	auth_btns.add_child(login_btn)
 
 	var reg_btn := Button.new()
-	reg_btn.text = "+  Neu registrieren & Verbinden"
+	L10n.bind_text(reg_btn, "mp.reg_btn")
 	reg_btn.custom_minimum_size = Vector2(0, 40)
 	reg_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	reg_btn.pressed.connect(_on_register_pressed)
 	auth_btns.add_child(reg_btn)
 
 	var auth_tip := Label.new()
-	auth_tip.text = "Tipp: Beim ersten Mal 'Neu registrieren & Verbinden' wählen — Name & Server werden automatisch gemerkt. Danach seht ihr eure offenen Lobbys live in Echtzeit!"
+	L10n.bind_text(auth_tip, "mp.auth_tip")
 	auth_tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ui_theme_provider.bind_label(auth_tip, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 	_mp_auth_view.add_child(auth_tip)
@@ -266,17 +268,17 @@ func _build_multiplayer_panel() -> void:
 	acct_row.add_child(_mp_account_lbl)
 
 	var hist_btn := Button.new()
-	hist_btn.text = "📊 Verlauf"
+	L10n.bind_text(hist_btn, "mp.hist_btn")
 	hist_btn.pressed.connect(func() -> void: ui.events.open_history_panel_requested.emit())
 	acct_row.add_child(hist_btn)
 
 	var pwd_btn := Button.new()
-	pwd_btn.text = "Passwort"
+	L10n.bind_text(pwd_btn, "mp.pwd_btn")
 	pwd_btn.pressed.connect(func() -> void: ui.events.open_password_panel_requested.emit(false))
 	acct_row.add_child(pwd_btn)
 
 	var logout_btn := Button.new()
-	logout_btn.text = "Abmelden"
+	L10n.bind_text(logout_btn, "mp.logout_btn")
 	logout_btn.pressed.connect(_on_mp_disconnect_pressed)
 	acct_row.add_child(logout_btn)
 
@@ -284,7 +286,7 @@ func _build_multiplayer_panel() -> void:
 	_mp_browser_view.add_child(list_hdr)
 
 	var list_lbl := Label.new()
-	list_lbl.text = "Offene Lobbys (aktualisiert automatisch live):"
+	L10n.bind_text(list_lbl, "mp.open_lobbies")
 	list_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ui_theme_provider.bind_label(list_lbl, UiThemeProviderScript.ROLE_TEXT_SUBHEADING)
 	list_hdr.add_child(list_lbl)
@@ -298,13 +300,13 @@ func _build_multiplayer_panel() -> void:
 	_mp_browser_view.add_child(views.lobby_list)
 
 	_mp_empty_lobbies_lbl = Label.new()
-	_mp_empty_lobbies_lbl.text = "Aktuell keine offenen Lobbys — erstelle unten eine neue Lobby."
+	L10n.bind_text(_mp_empty_lobbies_lbl, "mp.no_lobbies")
 	_mp_empty_lobbies_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ui_theme_provider.bind_label(_mp_empty_lobbies_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 	_mp_browser_view.add_child(_mp_empty_lobbies_lbl)
 
 	_mp_join_btn = Button.new()
-	_mp_join_btn.text = "➡  Ausgewählter Lobby beitreten (oder Doppelklick)"
+	L10n.bind_text(_mp_join_btn, "mp.join_btn")
 	_mp_join_btn.custom_minimum_size = Vector2(0, 38)
 	_mp_join_btn.pressed.connect(_on_join_lobby_pressed)
 	_mp_browser_view.add_child(_mp_join_btn)
@@ -312,7 +314,7 @@ func _build_multiplayer_panel() -> void:
 	_mp_browser_view.add_child(HSeparator.new())
 
 	var cr_lbl := Label.new()
-	cr_lbl.text = "+ Neue Lobby erstellen:"
+	L10n.bind_text(cr_lbl, "mp.create_hdr")
 	ui_theme_provider.bind_label(cr_lbl, UiThemeProviderScript.ROLE_TEXT_SUBHEADING)
 	_mp_browser_view.add_child(cr_lbl)
 
@@ -322,98 +324,115 @@ func _build_multiplayer_panel() -> void:
 	cr_grid.add_theme_constant_override("v_separation", 6)
 	_mp_browser_view.add_child(cr_grid)
 
-	var add_cr_lbl := func(t: String) -> void:
+	var add_cr_lbl := func(key: String) -> void:
 		var l := Label.new()
-		l.text = t
+		L10n.bind_text(l, key)
 		cr_grid.add_child(l)
 
-	add_cr_lbl.call("Name:")
+	add_cr_lbl.call("mp.name_lbl")
 	_mp_create_name_input = LineEdit.new()
-	_mp_create_name_input.placeholder_text = "Auto: Gefecht von ..."
+	L10n.bind_placeholder(_mp_create_name_input, "mp.name_ph")
 	_mp_create_name_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cr_grid.add_child(_mp_create_name_input)
 
-	add_cr_lbl.call("Plätze:")
+	add_cr_lbl.call("mp.slots_lbl")
 	_mp_create_players_opt = OptionButton.new()
 	for pc in [2, 3, 4, 6, 8]:
-		_mp_create_players_opt.add_item("%d Spieler" % pc, pc)
+		_mp_create_players_opt.add_item(L10n.t("common.players_n", [pc]), pc)
 	_mp_create_players_opt.selected = 2  # 4 Spieler
 	_mp_create_players_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cr_grid.add_child(_mp_create_players_opt)
 
-	add_cr_lbl.call("Größe:")
+	add_cr_lbl.call("mp.size_lbl")
 	_mp_create_size_opt = OptionButton.new()
-	for s in ["Winzig (72)", "Klein (96)", "Mittel (120)", "Groß (144)", "Riesig (200)", "Gigantisch (240)", "XL Arena (256)"]:
-		_mp_create_size_opt.add_item(s)
+	var mp_size_keys := ["map_size.0", "map_size.1", "map_size.2", "map_size.3", "map_size.4", "map_size.5", "map_size.6"]
+	for sk in mp_size_keys:
+		_mp_create_size_opt.add_item(L10n.t(sk))
+	L10n.bind_option_keys(_mp_create_size_opt, mp_size_keys)
 	_mp_create_size_opt.selected = 1
 	_mp_create_size_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cr_grid.add_child(_mp_create_size_opt)
 
-	add_cr_lbl.call("Karte:")
+	add_cr_lbl.call("mp.map_lbl")
 	_mp_create_type_opt = OptionButton.new()
-	for mt in ["Hochland", "Binnenland", "Küste", "Kontinental", "Mittelmeer", "Inseln", "Flüsse", "Hügelland", "Engpass"]:
-		_mp_create_type_opt.add_item(mt)
-	_mp_create_type_opt.selected = 1  # Binnenland
+	var mp_type_keys := ["map_type.0", "map_type.1", "map_type.2", "map_type.3", "map_type.4", "map_type.5", "map_type.6", "map_type.7", "map_type.8"]
+	for tk in mp_type_keys:
+		_mp_create_type_opt.add_item(L10n.t(tk))
+	L10n.bind_option_keys(_mp_create_type_opt, mp_type_keys)
+	_mp_create_type_opt.selected = 1
 	_mp_create_type_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cr_grid.add_child(_mp_create_type_opt)
 
-	add_cr_lbl.call("Weltgen:")
+	add_cr_lbl.call("mp.gen_lbl")
 	_mp_create_gen_opt = OptionButton.new()
-	_mp_create_gen_opt.add_item("Original AoE (1997)")
-	_mp_create_gen_opt.add_item("Modern (Multi-Noise)")
+	_mp_create_gen_opt.add_item(L10n.t("map_gen.0"))
+	_mp_create_gen_opt.add_item(L10n.t("map_gen.1"))
+	L10n.bind_option_keys(_mp_create_gen_opt, ["map_gen.0", "map_gen.1"])
 	_mp_create_gen_opt.selected = 0
 	_mp_create_gen_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cr_grid.add_child(_mp_create_gen_opt)
 
-	add_cr_lbl.call("KI-Stärke:")
+	add_cr_lbl.call("mp.ai_diff_lbl")
 	_mp_create_ai_diff_opt = OptionButton.new()
-	for d in ["Sehr Leicht", "Leicht", "Mittel", "Schwer", "Sehr Schwer"]:
-		_mp_create_ai_diff_opt.add_item(d)
+	var mp_diff_keys := ["diff.0", "diff.1", "diff.2", "diff.3", "diff.4"]
+	for dk in mp_diff_keys:
+		_mp_create_ai_diff_opt.add_item(L10n.t(dk))
+	L10n.bind_option_keys(_mp_create_ai_diff_opt, mp_diff_keys)
 	_mp_create_ai_diff_opt.selected = 1
 	_mp_create_ai_diff_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cr_grid.add_child(_mp_create_ai_diff_opt)
 
-	add_cr_lbl.call("Zeitalter:")
+	add_cr_lbl.call("mp.age_lbl")
 	_mp_create_age_opt = OptionButton.new()
-	for a_lbl in ["Altsteinzeit", "Jungsteinzeit", "Bronzezeit", "Eisenzeit", "Nach-Eisenzeit", "Nomade"]:
-		_mp_create_age_opt.add_item(a_lbl)
+	var mp_age_keys := ["start_age.0", "start_age.1", "start_age.2", "start_age.3", "start_age.4", "start_age.5"]
+	for ak in mp_age_keys:
+		_mp_create_age_opt.add_item(L10n.t(ak))
+	L10n.bind_option_keys(_mp_create_age_opt, mp_age_keys)
 	_mp_create_age_opt.selected = 0
 	_mp_create_age_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cr_grid.add_child(_mp_create_age_opt)
 
-	add_cr_lbl.call("Rohstoffe:")
+	add_cr_lbl.call("mp.res_lbl")
 	_mp_create_res_opt = OptionButton.new()
-	for r_lbl in ["Standard", "Mittel", "Hoch", "Deathmatch", "Nomaden (400H)"]:
-		_mp_create_res_opt.add_item(r_lbl)
+	var mp_res_keys := ["start_res.0", "start_res.1", "start_res.2", "start_res.3", "start_res.4"]
+	for rk in mp_res_keys:
+		_mp_create_res_opt.add_item(L10n.t(rk))
+	L10n.bind_option_keys(_mp_create_res_opt, mp_res_keys)
 	_mp_create_res_opt.selected = 0
 	_mp_create_res_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cr_grid.add_child(_mp_create_res_opt)
 
-	add_cr_lbl.call("Sieg:")
+	add_cr_lbl.call("mp.vic_lbl")
 	_mp_create_victory_opt = OptionButton.new()
-	for v_lbl in ["Standard", "Eroberung", "Punkte (4000)", "Zeitlimit"]:
-		_mp_create_victory_opt.add_item(v_lbl)
+	var mp_vic_keys := ["victory.0", "victory.1", "victory.2", "victory.3"]
+	for vk in mp_vic_keys:
+		_mp_create_victory_opt.add_item(L10n.t(vk))
+	L10n.bind_option_keys(_mp_create_victory_opt, mp_vic_keys)
 	_mp_create_victory_opt.selected = 0
 	_mp_create_victory_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cr_grid.add_child(_mp_create_victory_opt)
 
-	add_cr_lbl.call("Aufdecken:")
+	add_cr_lbl.call("mp.rev_lbl")
 	_mp_create_reveal_opt = OptionButton.new()
-	for rv_lbl in ["Normal", "Erkundet", "Alles sichtbar"]:
-		_mp_create_reveal_opt.add_item(rv_lbl)
+	var mp_rev_keys := ["reveal.0", "reveal.1", "reveal.2"]
+	for rvk in mp_rev_keys:
+		_mp_create_reveal_opt.add_item(L10n.t(rvk))
+	L10n.bind_option_keys(_mp_create_reveal_opt, mp_rev_keys)
 	_mp_create_reveal_opt.selected = 0
 	_mp_create_reveal_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cr_grid.add_child(_mp_create_reveal_opt)
 
-	add_cr_lbl.call("Tempo:")
+	add_cr_lbl.call("mp.spd_lbl")
 	_mp_create_speed_opt = OptionButton.new()
-	for sp_lbl in ["Langsam (1.0x)", "Normal (1.5x)", "Schnell (2.0x)"]:
-		_mp_create_speed_opt.add_item(sp_lbl)
+	var mp_spd_keys := ["speed.0", "speed.1", "speed.2"]
+	for spk in mp_spd_keys:
+		_mp_create_speed_opt.add_item(L10n.t(spk))
+	L10n.bind_option_keys(_mp_create_speed_opt, mp_spd_keys)
 	_mp_create_speed_opt.selected = 1
 	_mp_create_speed_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cr_grid.add_child(_mp_create_speed_opt)
 
-	add_cr_lbl.call("Bev.-Limit:")
+	add_cr_lbl.call("mp.pop_lbl")
 	_mp_create_pop_opt = OptionButton.new()
 	for pl in [25, 50, 75, 100, 150, 200]:
 		_mp_create_pop_opt.add_item("%d" % pl, pl)
@@ -421,9 +440,9 @@ func _build_multiplayer_panel() -> void:
 	_mp_create_pop_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cr_grid.add_child(_mp_create_pop_opt)
 
-	add_cr_lbl.call("Seed:")
+	add_cr_lbl.call("mp.seed_lbl")
 	_mp_create_seed_input = LineEdit.new()
-	_mp_create_seed_input.placeholder_text = "0 = Zufall"
+	L10n.bind_placeholder(_mp_create_seed_input, "mp.seed_ph")
 	_mp_create_seed_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cr_grid.add_child(_mp_create_seed_input)
 
@@ -431,41 +450,44 @@ func _build_multiplayer_panel() -> void:
 	chk_row.add_theme_constant_override("separation", 8)
 	_mp_browser_view.add_child(chk_row)
 
-	_mp_create_fill_ai_chk = UiThemeManagerScript.create_toggle_button(
-		"Mit KI",
-		false,
-		Callable(),
-		"Füllt freie Plätze beim Start mit KI-Gegnern (z.B. 2v2 Koop gegen KI!)"
-	)
+	_mp_create_fill_ai_chk = UiThemeManagerScript.create_toggle_button(L10n.t("mp.fill_ai"), false)
+	L10n.bind_toggle(_mp_create_fill_ai_chk, "mp.fill_ai")
 	_mp_create_fill_ai_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chk_row.add_child(_mp_create_fill_ai_chk)
 
-	_mp_create_autofarm_chk = UiThemeManagerScript.create_toggle_button("Auto-Feld", true)
+	_mp_create_autofarm_chk = UiThemeManagerScript.create_toggle_button(L10n.t("mp.autofarm"), true)
+	L10n.bind_toggle(_mp_create_autofarm_chk, "mp.autofarm")
 	_mp_create_autofarm_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chk_row.add_child(_mp_create_autofarm_chk)
 
-	_mp_create_cheats_chk = UiThemeManagerScript.create_toggle_button("Cheats", true)
+	_mp_create_cheats_chk = UiThemeManagerScript.create_toggle_button(L10n.t("mp.cheats"), true)
+	L10n.bind_toggle(_mp_create_cheats_chk, "mp.cheats")
 	_mp_create_cheats_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chk_row.add_child(_mp_create_cheats_chk)
 
-	_mp_create_fixed_pos_chk = UiThemeManagerScript.create_toggle_button("Feste Pos.", false, Callable(), "Feste Startpositionen (Slot-Reihenfolge statt zufällige Verteilung)")
+	_mp_create_fixed_pos_chk = UiThemeManagerScript.create_toggle_button(L10n.t("mp.fixed_pos"), false)
+	L10n.bind_toggle(_mp_create_fixed_pos_chk, "mp.fixed_pos")
 	_mp_create_fixed_pos_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chk_row.add_child(_mp_create_fixed_pos_chk)
 
-	_mp_create_full_tech_chk = UiThemeManagerScript.create_toggle_button("Alle Techs", false, Callable(), "Vollständiger Technologiebaum für alle Völker")
+	_mp_create_full_tech_chk = UiThemeManagerScript.create_toggle_button(L10n.t("mp.all_techs"), false)
+	L10n.bind_toggle(_mp_create_full_tech_chk, "mp.all_techs")
 	_mp_create_full_tech_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chk_row.add_child(_mp_create_full_tech_chk)
 
-	_mp_create_ror_chk = UiThemeManagerScript.create_toggle_button("RoR", true, Callable(), "RoR-Völker, Einheiten und Technologien aktivieren. Die Bedienung bleibt immer gleich.")
+	_mp_create_ror_chk = UiThemeManagerScript.create_toggle_button("RoR", true, Callable(), L10n.t("setup.ror_tip"))
+	L10n.bind_tooltip(_mp_create_ror_chk, "setup.ror_tip")
 	_mp_create_ror_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chk_row.add_child(_mp_create_ror_chk)
 
-	_mp_create_custom_chk = UiThemeManagerScript.create_toggle_button("Eigene", true, Callable(), "Eigene Remake-Erweiterungen aktivieren")
+	_mp_create_custom_chk = UiThemeManagerScript.create_toggle_button(L10n.t("setup.custom_ext"), true, Callable(), L10n.t("setup.custom_tip"))
+	L10n.bind_toggle(_mp_create_custom_chk, "setup.custom_ext")
+	L10n.bind_tooltip(_mp_create_custom_chk, "setup.custom_tip")
 	_mp_create_custom_chk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chk_row.add_child(_mp_create_custom_chk)
 
 	var create_btn := Button.new()
-	create_btn.text = "+  Neue Lobby erstellen"
+	L10n.bind_text(create_btn, "mp.create_btn")
 	create_btn.custom_minimum_size = Vector2(0, 38)
 	create_btn.pressed.connect(_on_create_lobby_pressed)
 	_mp_browser_view.add_child(create_btn)
@@ -479,7 +501,7 @@ func _build_multiplayer_panel() -> void:
 	body.add_child(_mp_room_view)
 
 	ui.dialogs.mp_room_title_lbl = Label.new()
-	ui.dialogs.mp_room_title_lbl.text = "★  Lobby-Warteraum"
+	L10n.bind_text(ui.dialogs.mp_room_title_lbl, "mp.room_title")
 	ui.dialogs.mp_room_title_lbl.add_theme_font_size_override("font_size", int(round(18.0 * session.hud_zoom)))
 	ui_theme_provider.bind_label(ui.dialogs.mp_room_title_lbl, UiThemeProviderScript.ROLE_TEXT_HEADING)
 	_mp_room_view.add_child(ui.dialogs.mp_room_title_lbl)
@@ -509,7 +531,7 @@ func _build_multiplayer_panel() -> void:
 	_mp_room_view.add_child(my_row)
 
 	var my_lbl := Label.new()
-	my_lbl.text = "Dein Platz:"
+	L10n.bind_text(my_lbl, "mp.your_slot")
 	my_row.add_child(my_lbl)
 
 	_mp_room_civ_opt = OptionButton.new()
@@ -519,8 +541,10 @@ func _build_multiplayer_panel() -> void:
 	my_row.add_child(_mp_room_civ_opt)
 
 	_mp_room_color_opt = OptionButton.new()
-	for cn in ["Blau", "Rot", "Gelb", "Braun", "Orange", "Grün", "Grau", "Türkis"]:
-		_mp_room_color_opt.add_item(cn)
+	var col_keys := ["color.0", "color.1", "color.2", "color.3", "color.4", "color.5", "color.6", "color.7"]
+	for ck in col_keys:
+		_mp_room_color_opt.add_item(L10n.t(ck))
+	L10n.bind_option_keys(_mp_room_color_opt, col_keys)
 	_mp_room_color_opt.item_selected.connect(func(_i: int) -> void: _send_my_lobby_slot_update())
 	my_row.add_child(_mp_room_color_opt)
 
@@ -536,12 +560,13 @@ func _build_multiplayer_panel() -> void:
 	_mp_room_view.add_child(_mp_bot_bar)
 
 	var bot_lbl := Label.new()
-	bot_lbl.text = "KI-Bot:"
+	L10n.bind_text(bot_lbl, "mp.bot_lbl")
 	_mp_bot_bar.add_child(bot_lbl)
 
 	_mp_bot_diff_opt = OptionButton.new()
-	for bd in ["Sehr Leicht", "Leicht", "Mittel", "Schwer", "Sehr Schwer"]:
-		_mp_bot_diff_opt.add_item(bd)
+	for dk in mp_diff_keys:
+		_mp_bot_diff_opt.add_item(L10n.t(dk))
+	L10n.bind_option_keys(_mp_bot_diff_opt, mp_diff_keys)
 	_mp_bot_diff_opt.selected = 1
 	_mp_bot_bar.add_child(_mp_bot_diff_opt)
 
@@ -557,7 +582,7 @@ func _build_multiplayer_panel() -> void:
 	_mp_bot_bar.add_child(_mp_bot_team_opt)
 
 	var add_bot_btn := Button.new()
-	add_bot_btn.text = "+ KI-Bot"
+	L10n.bind_text(add_bot_btn, "mp.add_bot")
 	add_bot_btn.pressed.connect(func() -> void:
 		var civ_arg := _mp_bot_civ_opt.get_selected_id() if _mp_bot_civ_opt.selected >= 0 else -1
 		session.bridge.add_lobby_bot(_mp_bot_diff_opt.selected, civ_arg, _mp_bot_team_opt.selected + 1)
@@ -576,20 +601,20 @@ func _build_multiplayer_panel() -> void:
 	_mp_room_view.add_child(room_btns)
 
 	var leave_btn := Button.new()
-	leave_btn.text = "← Lobby verlassen"
+	L10n.bind_text(leave_btn, "mp.leave_lobby")
 	leave_btn.custom_minimum_size = Vector2(0, 42)
 	leave_btn.pressed.connect(_on_leave_lobby_pressed)
 	room_btns.add_child(leave_btn)
 
 	_mp_room_ready_btn = Button.new()
-	_mp_room_ready_btn.text = "✓  Ich bin bereit!"
+	L10n.bind_text(_mp_room_ready_btn, "mp.ready_btn")
 	_mp_room_ready_btn.custom_minimum_size = Vector2(0, 42)
 	_mp_room_ready_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_mp_room_ready_btn.pressed.connect(_on_toggle_ready_pressed)
 	room_btns.add_child(_mp_room_ready_btn)
 
 	_mp_room_start_btn = Button.new()
-	_mp_room_start_btn.text = "▶  Match jetzt starten"
+	L10n.bind_text(_mp_room_start_btn, "mp.start_match")
 	_mp_room_start_btn.custom_minimum_size = Vector2(0, 42)
 	_mp_room_start_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_mp_room_start_btn.pressed.connect(_on_start_match_pressed)
@@ -602,14 +627,14 @@ func _build_multiplayer_panel() -> void:
 	root.add_child(bot)
 
 	views.status_label = Label.new()
-	views.status_label.text = "Bereit zum Verbinden."
+	views.status_label.text = L10n.t("mp.status_ready")
 	views.status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	views.status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ui_theme_provider.bind_label(views.status_label, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 	bot.add_child(views.status_label)
 
 	var close_btn := Button.new()
-	close_btn.text = "Schließen"
+	L10n.bind_text(close_btn, "common.close")
 	close_btn.pressed.connect(_on_toggle_mp_pressed)
 	bot.add_child(close_btn)
 
@@ -625,19 +650,19 @@ func _refresh_mp_view_visibility() -> void:
 	_mp_room_view.visible = logged_in and ui.dialogs.mp_in_lobby
 	if _mp_pill_lbl != null:
 		if not ui.dialogs.mp_connected:
-			_mp_pill_lbl.text = "● Nicht verbunden"
+			_mp_pill_lbl.text = L10n.t("mp.pill_offline")
 			ui_theme_provider.bind_label(_mp_pill_lbl, UiThemeProviderScript.ROLE_TEXT_DANGER)
 		elif ui.dialogs.mp_local_user_id < 0:
-			_mp_pill_lbl.text = "● Verbunden (Anmelden...)"
+			_mp_pill_lbl.text = L10n.t("mp.pill_connecting")
 			ui_theme_provider.bind_label(_mp_pill_lbl, UiThemeProviderScript.ROLE_TEXT_WARNING)
 		elif ui.dialogs.mp_in_lobby:
-			_mp_pill_lbl.text = "● In Lobby (%s)" % _mp_local_username
+			_mp_pill_lbl.text = L10n.t("mp.pill_in_lobby", [_mp_local_username])
 			ui_theme_provider.bind_label(_mp_pill_lbl, UiThemeProviderScript.ROLE_TEXT_SUCCESS)
 		else:
-			_mp_pill_lbl.text = "● Online: %s" % _mp_local_username
+			_mp_pill_lbl.text = L10n.t("mp.pill_online", [_mp_local_username])
 			ui_theme_provider.bind_label(_mp_pill_lbl, UiThemeProviderScript.ROLE_TEXT_SUCCESS)
 	if _mp_account_lbl != null and logged_in:
-		_mp_account_lbl.text = "Angemeldet als: %s %s" % [_mp_local_username, _mp_local_stats]
+		_mp_account_lbl.text = L10n.t("mp.logged_in_as", [_mp_local_username, _mp_local_stats])
 
 
 func _begin_mp_auth(mode: String) -> void:
@@ -866,7 +891,7 @@ func _color_enum_to_id(enum_name: String) -> int:
 func _color_display_name(enum_name: String) -> String:
 	var idx := _color_enum_to_id(enum_name)
 	if idx >= 0 and idx < COLOR_GERMAN_LABELS.size():
-		return COLOR_GERMAN_LABELS[idx]
+		return L10n.color_name(idx)
 	return enum_name
 
 

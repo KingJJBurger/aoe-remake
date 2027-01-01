@@ -529,3 +529,418 @@ act.stance_no_attack,Kein Angr.,No Attack
 act.delete_priest_tip,Ausgewählte Priester auflösen [Entf],Disband selected Priests [Del]
 act.delete_transport_tip,Ausgewähltes Transportschiff versenken [Entf],Scuttle selected Transport Ship [Del]
 act.delete_trader_tip,Ausgewähltes Handelsboot versenken [Entf],Scuttle selected Trade Boat [Del]
+act.empty_touch_title,Touch-Steuerung aktiv,Touch Controls Active
+act.empty_touch_hint,1 Finger: Karte | 2 Finger: Zoom | Tippen: Wählen & Befehle,1 Finger: Pan | 2 Fingers: Zoom | Tap: Select & Command
+act.empty_pc_title,Bereit — Einheit oder Gebäude anklicken,Ready — Click a unit or building
+act.empty_pc_hint,[.] Freier Arbeiter | [H] Basis | [Enter] Chat | [ESC] Pause,[.] Idle Villager | [H] Base | [Enter] Chat | [ESC] Pause
+act.bldg_wip_hint,Im Bau — weitere Dorfbewohner beschleunigen den Bau.,Under construction — assign more Villagers to build faster.
+act.bldg_ready_touch,Tippe 'Sammelpunkt' für Zielpunkt.,Tap 'Rally Point' to set destination.
+act.bldg_ready_pc,Rechtsklick setzt Sammelpunkt | Ausbildung: %d | [Entf] Abreißen,Right-click sets Rally Point | Training: %d | [Del] Demolish
+# --- Common & Shared Options ---
+common.on,AN,ON
+common.off,AUS,OFF
+common.close,Schließen,Close
+common.close_esc,Schließen [Esc],Close [Esc]
+common.cancel,Abbrechen,Cancel
+common.save,Speichern,Save
+common.load,Laden,Load
+common.yes,Ja,Yes
+common.no,Nein,No
+common.ready,Bereit.,Ready.
+common.standard,Standard,Standard
+common.players_n,%d Spieler,%d Players
+common.team_n,Team %d,Team %d
+color.0,Blau,Blue
+color.1,Rot,Red
+color.2,Gelb,Yellow
+color.3,Braun,Brown
+color.4,Orange,Orange
+color.5,Grün,Green
+color.6,Grau,Grey
+color.7,Türkis,Cyan
+diff.0,Sehr Leicht,Easiest
+diff.1,Leicht,Easy
+diff.2,Mittel,Moderate
+diff.3,Schwer,Hard
+diff.4,Sehr Schwer,Hardest
+map_type.0,Hochland,Highland
+map_type.1,Binnenland,Inland
+map_type.2,Küste,Coastal
+map_type.3,Kontinental,Continental
+map_type.4,Mittelmeer,Mediterranean
+map_type.5,Inseln (See),Islands
+map_type.6,Flüsse (Furten),Rivers
+map_type.7,Hügelland,Hill Country
+map_type.8,Engpass,Narrows
+map_size.0,Winzig (72×72),Tiny (72×72)
+map_size.1,Klein (96×96),Small (96×96)
+map_size.2,Mittel (120×120),Medium (120×120)
+map_size.3,Groß (144×144),Large (144×144)
+map_size.4,Riesig (200×200),Huge (200×200)
+map_size.5,Gigantisch (240×240),Gigantic (240×240)
+map_size.6,XL Arena (256×256),XL Arena (256×256)
+map_gen.0,Original AoE (1997),Original AoE (1997)
+map_gen.1,Modern (Multi-Noise),Modern (Multi-Noise)
+victory.0,Standard (Alle),Standard (All)
+victory.1,Nur Eroberung,Conquest Only
+victory.2,Punkte (4000),Score (4000)
+victory.3,Zeitlimit (30 Min),Time Limit (30 Min)
+reveal.0,Normal (Nebel),Normal (Fog)
+reveal.1,Erkundet,Explored
+reveal.2,Alles sichtbar,All Visible
+speed.0,Langsam (1.0x),Slow (1.0x)
+speed.1,Normal (1.5x),Normal (1.5x)
+speed.2,Schnell (2.0x),Fast (2.0x)
+start_age.0,Altsteinzeit,Stone Age
+start_age.1,Jungsteinzeit,Tool Age
+start_age.2,Bronzezeit,Bronze Age
+start_age.3,Eisenzeit,Iron Age
+start_age.4,Nach-Eisenzeit,Post-Iron Age
+start_age.5,"Nomade (Altsteinzeit, kein DZ)","Nomad (Stone Age, no TC)"
+start_res.0,Standard (200N/200H),Standard (200F/200W)
+start_res.1,Mittel (500N/500H),Medium (500F/500W)
+start_res.2,Hoch (1000N/1000H),High (1000F/1000W)
+start_res.3,Deathmatch (20k!),Deathmatch (20k!)
+start_res.4,"Nomaden (kein DZ, 400H)","Nomad (no TC, 400W)"
+teams.0,Jeder gegen Jeden,Free For All
+teams.1,2 Teams (Ausgeglichen),2 Teams (Balanced)
+teams.2,Du gegen KI-Allianz,You vs AI Alliance
+# --- Settings Dialog ---
+settings.tab_gfx,Grafik & Leistung,Graphics & Performance
+settings.tab_hud,HUD & Oberfläche,HUD & Interface
+settings.tab_ctrl,Steuerung & Kamera,Controls & Camera
+settings.tab_audio,Audio,Audio
+settings.tab_keys,Tastenbelegung,Keybindings
+settings.tab_updates,Updates,Updates
+settings.gfx_pack,Grafik-Paket:,Graphics Pack:
+settings.hud_style,HUD-Stil:,HUD Style:
+settings.hud_auto,Auto (Original 1997 Kulturkreis),Auto (Original 1997 Culture)
+settings.hud_1997,Original 1997 (Kulturkreis),Original 1997 (Culture)
+settings.hud_dark,Modern Dunkel,Modern Dark
+settings.fps_limit,FPS-Limit:,FPS Limit:
+settings.fps_unlim,Unbegrenzt,Unlimited
+settings.fps_30,30 FPS (Stromsparen),30 FPS (Power Saver)
+settings.vsync,V-Sync (Vertikale Synchronisation),V-Sync (Vertical Sync)
+settings.water_anim,Animiertes Wasser & Wellen,Animated Water & Waves
+settings.birds,Fliegende Adler / Himmels-Deko,Soaring Eagles / Sky Decor
+settings.shadows,Einheiten- & Projektil-Schatten,Unit & Projectile Shadows
+settings.fast_slopes,Schnelles Hügel-/Nebel-Rendering (Performance-Modus),Fast Hill/Fog Rendering (Performance Mode)
+settings.fast_slopes_tip,Deutlich schnelleres Chunk-Baken auf riesigen Hügelkarten wie 'Am Scheideweg',Much faster chunk baking on huge hill maps like 'Crossroads'
+settings.chunk_budget,Karten-Chunks pro Frame,Map Chunks per Frame
+settings.debug_insights,Performance- & Debug-Insights,Performance & Debug Insights
+settings.hud_zoom,HUD- & Cursor-Zoom,HUD & Cursor Zoom
+settings.colorblind,Rot-Grün-Schwäche-Modus,Colorblind Mode (Red-Green)
+settings.colorblind_tip,"Ersetzt Rot/Grün-Markierungen (z.B. fehlende Rohstoffe, HP-Balken, Baugeist) durch kontrastreiches Blau/Orange","Replaces red/green indicators (missing resources, HP bars, build ghost) with high-contrast blue/orange"
+settings.byoa_ok,Original-1997-Assets: %s,Original 1997 Assets: %s
+settings.byoa_missing,Original-1997-Assets nicht gefunden. Importiere das .zip-Paket.,Original 1997 Assets not found. Import the .zip package.
+settings.import,Import,Import
+settings.import_tip,Original 1997 Asset-Pack (.zip) importieren,Import Original 1997 Asset Pack (.zip)
+settings.edge_scroll,Kartenrand-Scrolltempo,Edge Scroll Speed
+settings.wasd_scroll,WASD- / Pfeiltasten-Tempo,WASD / Arrow Scroll Speed
+settings.zoom_cursor,Zoom auf Mauszeiger als Mittelpunkt,Zoom Toward Mouse Cursor
+settings.zoom_cursor_tip,Zoomt mit dem Mausrad direkt auf die Position unter dem Mauszeiger statt zur Bildschirmmitte,Zooms with mouse wheel toward the cursor instead of screen center
+settings.autofarm,Weizenfelder automatisch neu aussäen,Auto-Reseed Farms
+settings.autofarm_locked,Weizenfelder automatisch neu aussäen: Gesperrt,Auto-Reseed Farms: Locked
+settings.music_vol,Musik-Lautstärke,Music Volume
+settings.sfx_vol,Soundeffekte,Sound Effects
+settings.sfx_style,SFX-Stil:,SFX Style:
+settings.music_src,Musik-Quelle / Modus:,Music Source / Mode:
+settings.next_track,⏭ Weiter,⏭ Next
+settings.kb_hint,Klicke auf eine Taste und drücke danach die gewünschte neue Taste (ESC bricht ab).,Click a key and press the desired new key (ESC cancels).
+settings.kb_press,[ Taste drücken... ],[ Press a key... ]
+settings.kb_reset,Standard-Tasten wiederherstellen,Restore Default Keybindings
+kb.pause,Spiel pausieren / fortsetzen,Pause / Resume game
+kb.menu_settings,Menü / Einstellungen öffnen,Open Menu / Settings
+kb.center_base,Kamera auf Basis zentrieren,Center camera on base
+kb.idle_villager,Freien Dorfbewohner oder Fischerboot wählen,Select idle Villager or Fishing Boat
+kb.tech_tree,Technologiebaum öffnen,Open Tech Tree
+kb.diplomacy,Diplomatie öffnen,Open Diplomacy
+kb.attack_move,Angriffs-Marsch,Attack-Move
+kb.patrol,Patrouille,Patrol
+kb.stop,Einheiten stoppen,Stop units
+kb.delete,Einheit / Gebäude entfernen,Delete unit / building
+kb.train_villager,Dorfbewohner ausbilden,Train Villager
+kb.advance_age,Nächstes Zeitalter,Advance Age
+kb.speed_up,Geschwindigkeit erhöhen,Increase speed
+kb.speed_down,Geschwindigkeit verringern,Decrease speed
+kb.chat,Chat öffnen,Open chat
+kb.debug_insights,Performance-Insights umschalten,Toggle Performance Insights
+settings.upd_ver,Installierte Version: v%s  (GitHub: %s),Installed version: v%s  (GitHub: %s)
+settings.upd_ready,Bereit zum Prüfen auf neue Releases auf GitHub.,Ready to check for new releases on GitHub.
+settings.upd_check,Nach Updates suchen,Check for Updates
+settings.upd_dl,⬇ Update herunterladen,⬇ Download Update
+settings.upd_gh,GitHub öffnen,Open GitHub
+settings.sp_new,Neues Gefecht,New Skirmish
+settings.resign,Aufgeben,Resign
+settings.mp_back_lobby,Zurück zur Lobby,Return to Lobby
+settings.mp_leave,Match verlassen,Leave Match
+settings.replay_exit,⏹ Replay beenden (Hauptmenü),⏹ Exit Replay (Main Menu)
+settings.show_stats,Statistik anzeigen,Show Statistics
+settings.resign_title,Wirklich aufgeben?,Really Resign?
+settings.resign_msg,Dein aktuelles Gefecht wird sofort als Niederlage beendet.,Your current match will end immediately as a defeat.
+settings.resign_yes,Ja, aufgeben,Yes, Resign
+# --- Skirmish Setup Dialog ---
+setup.title,Gefecht einrichten,Skirmish Setup
+setup.civ,Zivilisation:,Civilization:
+setup.color,Farbe:,Color:
+setup.diff,Gegner-Stärke:,AI Difficulty:
+setup.players,Spieleranzahl:,Players:
+setup.ai_plan,KI-Bauplan:,AI Build Plan:
+setup.ai_builtin,Bisherige Steuerung,Built-in AI
+setup.ai_cd,CD-Baupläne (1997),CD Build Orders (1997)
+setup.ai_profile,CD-Verhalten:,CD Personality:
+setup.template,Kartenvorlage:,Map Template:
+setup.random_map,Zufallskarte,Random Map
+setup.custom_prefix,Eigene · ,Custom · 
+setup.map_up_to,%s · bis %d,%s · up to %d
+setup.tech_tree,Technologiebaum:,Tech Tree:
+setup.tt_civ,Nach Volk,By Civilization
+setup.tt_all,Alle Technologien,All Technologies
+setup.extensions,Erweiterungen:,Extensions:
+setup.ror_tip,"RoR-Völker, Einheiten und Technologien aktivieren. Die Bedienung bleibt immer gleich.","Enable Rise of Rome civs, units and technologies. Controls remain unchanged."
+setup.custom_ext,Eigene,Custom
+setup.custom_tip,Eigene Remake-Erweiterungen (z. B. Jagdhunde im Lagerhaus),Custom Remake extensions (e.g. Hunting Dogs in Storage Pit)
+setup.start_age,Start-Zeitalter:,Starting Age:
+setup.start_res,Start-Rohstoffe:,Starting Resources:
+setup.map_type,Kartentyp:,Map Type:
+setup.map_size,Kartengröße:,Map Size:
+setup.victory,Siegbedingung:,Victory Condition:
+setup.reveal,Karte aufdecken:,Reveal Map:
+setup.speed,Geschwindigkeit:,Game Speed:
+setup.pop_limit,Bev.-Limit:,Population Limit:
+setup.teams,Teams:,Teams:
+setup.fixed_pos,Feste Positionen:,Fixed Positions:
+setup.pos_rand,Zufällig (Standard),Random (Default)
+setup.pos_fixed,Fest (Slot-Reihenfolge),Fixed (Slot Order)
+setup.cheats,Cheats erlauben:,Allow Cheats:
+setup.cheats_yes,Ja (Original & Modern),Yes (Original & Modern)
+setup.cheats_no,Nein (Fair-Play),No (Fair Play)
+setup.map_gen,Weltgenerator:,Map Generator:
+setup.autofarm,Auto-Feld erlauben:,Allow Auto-Reseed:
+setup.autofarm_yes,Ja (Modern QoL),Yes (Modern QoL)
+setup.autofarm_no,Nein (Original / MP Fair),No (Original / MP Fair)
+setup.seed,Karten-Seed (0=Zufall):,Map Seed (0=Random):
+setup.seed_ph,0 = Neuer Zufall,0 = New Random
+setup.civ_bonus,Volksbonus (%s): %s,Civ Bonus (%s): %s
+setup.civ_bonus_active,Volksbonus aktiv!,Civilization bonus active!
+setup.start,Gefecht starten!,Start Skirmish!
+setup.edit_map,Karte bearbeiten,Edit Map
+setup.new_map,Neue Karte (Editor),New Map (Editor)
+setup.edit_map_tip,Ausgewählte Kartenvorlage im Karten-Editor bearbeiten,Edit selected map template in the Scenario Editor
+setup.new_map_tip,Neue benutzerdefinierte Karte im Karten-Editor erstellen,Create a new custom map in the Scenario Editor
+prof.AGGRES_1,Angriff ab 3 Einheiten,Attack at 3 units
+prof.AGGRES_2,Angriff ab 4 Einheiten,Attack at 4 units
+prof.AGGRES_3,Angriff mit Reserve,Attack with reserve
+prof.DEFENS_1,Defensiv,Defensive
+prof.PASSIVE,Passiv,Passive
+prof.PASSIV_1,Passiv (Variante),Passive (Variant)
+prof.SUPERA_1,Schnelle Angriffswellen,Fast attack waves
+# --- Diplomacy Dialog ---
+diplo.title,Diplomatie & Tribut,Diplomacy & Tribute
+diplo.defeated,BESIEGT,DEFEATED
+diplo.team_score,Team %d | Pkt %d,Team %d | Score %d
+diplo.ally,Verbündet,Allied
+diplo.neutral,Neutral,Neutral
+diplo.enemy,Feindlich,Enemy
+diplo.tribute_need_market,Tribut erfordert einen fertiggestellten Marktplatz,Tribute requires a completed Market
+diplo.tribute_free,100 senden · gebührenfrei,Send 100 · no fee
+diplo.tribute_fee,100 senden · %d Gebühr · %d insgesamt,Send 100 · %d fee · %d total
+# --- Save / Load Dialog ---
+save.title,Lokales Spiel speichern / laden,Save / Load Local Game
+save.name_ph,Spielstand-Name...,Savegame name...
+save.sp_only,Speichern ist nur im Einzelspieler möglich.,Saving is only available in Singleplayer.
+save.saved_ok,✓ Gespeichert als '%s'!,✓ Saved as '%s'!
+save.save_err,Fehler beim Speichern.,Error saving game.
+save.menu_only,Spielstände können nur über das Hauptmenü geladen werden.,Savegames can only be loaded from the Main Menu.
+save.loaded_toast,Spielstand '%s' geladen!,Savegame '%s' loaded!
+save.load_err,Spielstand konnte nicht geladen werden.,Could not load savegame.
+save.hint_save,Aktuelles Gefecht speichern (Laden über den Startscreen).,Save current match (load from the Main Menu).
+save.hint_load,Wähle einen Spielstand zum Laden.,Select a savegame to load.
+# --- Cheat Dialog ---
+cheat.title_touch,Chat, Original-1997 & Moderne Cheats + Taunts,Chat, Original 1997 & Modern Cheats + Taunts
+cheat.title_pc,Chat, Original-1997 & Moderne Cheats + Taunts [Enter],Chat, Original 1997 & Modern Cheats + Taunts [Enter]
+cheat.input_ph,"Code eingeben (z.B. BIGDADDY, PHOTON MAN, AGEUP, 11)...","Enter code (e.g. BIGDADDY, PHOTON MAN, AGEUP, 11)..."
+cheat.run,Ausführen,Execute
+cheat.audit_note,Alle eingesetzten Cheats werden mit Zeitstempel im Spiel-Protokoll gespeichert!,All used cheats are logged with timestamps in the match summary!
+cheat.sec_orig,Original AoE (1997) & Rise of Rome:,Original AoE (1997) & Rise of Rome:
+cheat.sec_modern,Moderne QoL- & Spaß-Cheats:,Modern QoL & Fun Cheats:
+cheat.sec_taunts,Originale Sprach-Taunts (1–25):,Original Voice Taunts (1–25):
+cheat.executed,Befehl ausgeführt.,Command executed.
+cheat.sent,Nachricht gesendet.,Message sent.
+# --- Password Dialog ---
+pwd.title,Passwort ändern,Change Password
+pwd.cur_ph,Aktuelles / temporäres Passwort,Current / temporary password
+pwd.new_ph,Neues Passwort (mind. 6 Zeichen),New password (min. 6 characters)
+pwd.change,Ändern,Change
+pwd.min_len,Mindestens 6 Zeichen erforderlich.,At least 6 characters required.
+pwd.sending,Wird gesendet...,Sending...
+pwd.forced_err,Bitte ändere zuerst dein zurückgesetztes Passwort.,Please change your reset password first.
+pwd.forced_notice,Dein Passwort wurde vom Admin zurückgesetzt — bitte jetzt neu festlegen!,Your password was reset by an admin — please set a new one now!
+# --- Assets Importer Dialog ---
+assets.title,Original 1997 Assets importieren,Import Original 1997 Assets
+assets.info_android,"Wähle 'AoE-Original-1997-Assets-Addon.zip' über die Android-System-Dateiauswahl (SAF — funktioniert auch auf GrapheneOS!), per Downloads-Suche oder per LAN-URL. Daten werden im Hintergrund nach user://original_assets/ entpackt.","Select 'AoE-Original-1997-Assets-Addon.zip' via Android file picker (SAF — works on GrapheneOS too!), Downloads scan, or LAN URL. Extracted in the background to user://original_assets/."
+assets.info_pc,"Wähle 'AoE-Original-1997-Assets-Addon.zip' aus Downloads, per Dateiauswahl oder direkt per LAN-URL. Die Daten werden im Hintergrund nach user://original_assets/ entpackt.","Select 'AoE-Original-1997-Assets-Addon.zip' from Downloads, file picker, or LAN URL. Extracted in the background to user://original_assets/."
+assets.pick_android,.zip Datei auswählen (Empfohlen / SAF)...,.zip file picker (Recommended / SAF)...
+assets.pick_pc,.zip Datei auswählen...,Select .zip file...
+assets.perm_android,Speicher-Berechtigung anfordern (Android / GrapheneOS),Request Storage Permission (Android / GrapheneOS)
+assets.scan,Downloads & App-Ordner durchsuchen,Scan Downloads & App Folders
+assets.bad_url,Bitte gültige http:// oder https:// URL eingeben.,Please enter a valid http:// or https:// URL.
+assets.dl_connecting,◐ Verbinde & lade Asset-Paket…,◐ Connecting & downloading asset pack…
+assets.dl_start_err,Download konnte nicht gestartet werden (Code %d).,Could not start download (Code %d).
+assets.dl_fail,Download fehlgeschlagen (HTTP %d, Result %d).,Download failed (HTTP %d, Result %d).
+# --- Multiplayer Lobby ---
+mp.title,⚔  Multiplayer-Lobby,⚔  Multiplayer Lobby
+mp.pill_offline,● Nicht verbunden,● Disconnected
+mp.pill_connecting,● Verbunden (Anmelden...),● Connected (Signing in...)
+mp.pill_in_lobby,● In Lobby (%s),● In Lobby (%s)
+mp.pill_online,● Online: %s,● Online: %s
+mp.step1,Schritt 1: Mit Server verbinden & anmelden,Step 1: Connect to server & sign in
+mp.srv_addr,Server-Adresse:,Server Address:
+mp.username,Spielername:,Username:
+mp.username_ph,Dein Name (mind. 3 Zeichen),Your name (min. 3 characters)
+mp.password,Passwort:,Password:
+mp.password_ph,Passwort (mind. 6 Zeichen),Password (min. 6 characters)
+mp.remember,Zugangsdaten verschlüsselt merken,Remember credentials (encrypted)
+mp.remember_tip,"Speichert Server, Spielername und Passwort lokal verschlüsselt","Saves server, username and password locally encrypted"
+mp.login_btn,▶  Verbinden & Einloggen,▶  Connect & Sign In
+mp.reg_btn,+  Neu registrieren & Verbinden,+  Register & Connect
+mp.auth_tip,Tipp: Beim ersten Mal 'Neu registrieren & Verbinden' wählen — Name & Server werden automatisch gemerkt. Danach seht ihr eure offenen Lobbys live in Echtzeit!,Tip: Choose 'Register & Connect' the first time — name & server are saved automatically. Then you'll see open lobbies live in real time!
+mp.logged_in_as,Angemeldet als: %s %s,Signed in as: %s %s
+mp.hist_btn,📊 Verlauf,📊 History
+mp.pwd_btn,Passwort,Password
+mp.logout_btn,Abmelden,Sign Out
+mp.open_lobbies,Offene Lobbys (aktualisiert automatisch live):,Open Lobbies (auto-updates live):
+mp.no_lobbies,Aktuell keine offenen Lobbys — erstelle unten eine neue Lobby.,Currently no open lobbies — create a new lobby below.
+mp.join_btn,➡  Ausgewählter Lobby beitreten (oder Doppelklick),➡  Join Selected Lobby (or double-click)
+mp.create_hdr,+ Neue Lobby erstellen:,+ Create New Lobby:
+mp.name_lbl,Name:,Name:
+mp.name_ph,Auto: Gefecht von ...,Auto: Match by ...
+mp.slots_lbl,Plätze:,Slots:
+mp.size_lbl,Größe:,Size:
+mp.map_lbl,Karte:,Map:
+mp.gen_lbl,Weltgen:,Generator:
+mp.ai_diff_lbl,KI-Stärke:,AI Difficulty:
+mp.age_lbl,Zeitalter:,Age:
+mp.res_lbl,Rohstoffe:,Resources:
+mp.vic_lbl,Sieg:,Victory:
+mp.rev_lbl,Aufdecken:,Reveal:
+mp.spd_lbl,Tempo:,Speed:
+mp.pop_lbl,Bev.-Limit:,Pop Limit:
+mp.seed_lbl,Seed:,Seed:
+mp.seed_ph,0 = Zufall,0 = Random
+mp.fill_ai,Mit KI,Fill AI
+mp.autofarm,Auto-Feld,Auto-Farm
+mp.cheats,Cheats,Cheats
+mp.fixed_pos,Feste Pos.,Fixed Pos.
+mp.all_techs,Alle Techs,All Techs
+mp.create_btn,+  Neue Lobby erstellen,+  Create New Lobby
+mp.room_title,★  Lobby-Warteraum,★  Lobby Waiting Room
+mp.your_slot,Dein Platz:,Your Slot:
+mp.bot_lbl,KI-Bot:,AI Bot:
+mp.add_bot,+ KI-Bot,+ AI Bot
+mp.leave_lobby,← Lobby verlassen,← Leave Lobby
+mp.ready_btn,✓  Ich bin bereit!,✓  I'm Ready!
+mp.start_match,▶  Match jetzt starten,▶  Start Match Now
+mp.status_ready,Bereit zum Verbinden.,Ready to connect.
+mp.disconnected,Verbindung getrennt.,Disconnected.
+mp.refreshing,Aktualisiere offene Lobbys...,Refreshing open lobbies...
+mp.match_active,Multiplayer-Match aktiv!,Multiplayer match active!
+# --- Mobile HUD & Menu ---
+mobile.back_quit,Erneut Zurück tippen zum Beenden,Tap Back again to quit
+mobile.menu_title,Spiel-Menü & Touch-Hilfe,Game Menu & Touch Help
+mobile.menu_skirmish,Gefecht Setup / Neu,Skirmish Setup / New
+mobile.menu_tech,Technologiebaum,Tech Tree
+mobile.menu_diplo,Diplomatie & Tribut,Diplomacy & Tribute
+mobile.menu_mp,Multiplayer (LAN),Multiplayer (LAN)
+mobile.menu_next_track,Nächster Musiktitel,Next Music Track
+mobile.menu_save,Spiel speichern,Save Game
+mobile.menu_history,Verlauf & Statistiken,History & Statistics
+mobile.menu_assets,1997-Assets importieren,Import 1997 Assets
+mobile.menu_cheats,Cheats & Taunts,Cheats & Taunts
+mobile.menu_settings,Einstellungen,Settings
+mobile.menu_resign,Aufgeben,Resign
+mobile.menu_help,Touch: 1 Finger = Kamera | 2 Finger = Zoom | Tippen = Wählen/Befehl | Doppeltippen = Alle gleichen Typs | Doppeltippen + Ziehen = Rahmen.,Touch: 1 Finger = Pan | 2 Fingers = Zoom | Tap = Select/Command | Double-tap = All of same type | Double-tap + Drag = Box select.
+mobile.menu_back,Zurück zum Spiel,Back to Game
+mobile.confirm_ok,✓ Bauen,✓ Build
+mobile.confirm_cancel,✕ Abbruch,✕ Cancel
+mobile.confirm_valid,Bauplatz OK — Tippe Bauen,Placement OK — Tap Build
+mobile.confirm_invalid,Ungültig — Anderen Platz tippen,Invalid — Tap another spot
+mobile.confirm_target,Ziel auf Karte tippen: %s,Tap target on map: %s
+# --- Loading Screen & Tips ---
+loading.title,AGE OF EMPIRES — WIRD GELADEN...,AGE OF EMPIRES — LOADING...
+loading.generating,KARTE WIRD GENERIERT...,GENERATING MAP...
+loading.skip_touch,Tippen zum sofortigen Überspringen,Tap to skip immediately
+loading.skip_pc,Beliebige Taste / Klick zum sofortigen Überspringen,Press any key / click to skip immediately
+loading.tip.0,Tipp: Einheiten auf Hügeln erhalten +50% Bergab-Kampfbonus und +1 Sichtweite — bergauf marschieren sie langsamer!,Tip: Units on hills gain +50% downhill attack bonus and +1 line of sight — marching uphill is slower!
+loading.tip.1,"Tipp: Halte [Shift] beim Bauen, um mehrere Gebäude als Arbeiterkette nacheinander in Auftrag zu geben!","Tip: Hold [Shift] while building to queue multiple buildings in sequence!"
+loading.tip.2,"Tipp: Im Gefecht führen Holzfäller ihre Arbeit selbstständig fort, bis der gesamte zusammenhängende Wald gefällt ist.","Tip: Woodcutters automatically continue chopping until the entire connected forest is cleared."
+loading.tip.3,Tipp: Mit 'Weizenfelder automatisch neu aussäen' in den Einstellungen säen Dorfbewohner erschöpfte Felder automatisch neu aus.,Tip: Enable 'Auto-Reseed Farms' in Settings so Villagers automatically replant exhausted farms.
+loading.tip.4,"Tipp: Alle 4 Zeitalter (Stein, Werkzeug, Bronze, Eisen) verändern die Architektur deiner Gebäude sichtbar!","Tip: All 4 Ages (Stone, Tool, Bronze, Iron) visibly transform your building architecture!"
+loading.tip.5,"Tipp: Tippe Zahlen 1 bis 25 im Chat ein, um originale AoE-Sprach-Taunts abzuspielen (z.B. 11 = Lachen, 14 = Fang an!).","Tip: Type numbers 1 to 25 in chat to play original AoE voice taunts (e.g. 11 = Laugh, 14 = Start the game!)."
+loading.tip.6,Tipp: Probier die Kartentypen 'Binnenland', 'Hügelland' und 'Engpass' im Gefechts-Setup aus!,Tip: Try the 'Inland', 'Hill Country' and 'Narrows' map types in Skirmish Setup!
+loading.tip.touch,"Tipp: Nutze 2 Finger zum Zoomen und tippe doppelt auf eine Einheit, um alle gleichen Typs auszuwählen!","Tip: Use 2 fingers to zoom and double-tap a unit to select all visible units of the same type!"
+# --- Scenario Editor ---
+editor.heading,KARTENEDITOR,SCENARIO EDITOR
+editor.title_ph,Kartentitel eingeben...,Enter map title...
+editor.hover_help,Rechtsklick/Mittelklick: Verschieben · Mausrad: Zoom · Strg+Z/Y: Rückgängig,Right/Middle-click: Pan · Mouse wheel: Zoom · Ctrl+Z/Y: Undo/Redo
+editor.new_toggle,Neue Karte / Import  ▾,New Map / Import  ▾
+editor.map_size,Kartengröße,Map Size
+editor.players,Spieleranzahl,Players
+editor.base_terrain,Grundgelände,Base Terrain
+editor.terr_grass,Grasland,Grassland
+editor.terr_sand,Wüste (Sand),Desert (Sand)
+editor.terr_water,Inseln (Wasser),Islands (Water)
+editor.create_new,Neu erzeugen,Create New
+editor.load_json,JSON laden,Load JSON
+editor.tools_hdr,Werkzeug & Pinsel,Tools & Brushes
+editor.terrain_res,Gelände und Rohstoffe,Terrain and Resources
+editor.rad_1,1 × 1 Feld,1 × 1 Tile
+editor.rad_3,3 × 3 Felder,3 × 3 Tiles
+editor.rad_5,5 × 5 Felder,5 × 5 Tiles
+editor.rad_7,7 × 7 Felder,7 × 7 Tiles
+editor.pan_btn,Ansicht verschieben (od. Rechtsklick),Pan View (or Right-click)
+editor.undo,↶ Rückgängig,↶ Undo
+editor.redo,↷ Wiederholen,↷ Redo
+editor.place_toggle,Spieler-Objekte platzieren  ▾,Place Player Objects  ▾
+editor.place_btn,Auf Karte setzen,Place on Map
+editor.delete_sel,Auswahl löschen,Delete Selected
+editor.stock_toggle,Start-Rohstoffe pro Spieler  ▾,Starting Resources per Player  ▾
+editor.extra_goal,Zusätzliches Siegesziel,Additional Victory Goal
+editor.validate,Prüfen,Validate
+editor.export_scn,SCN Export,SCN Export
+editor.save_copy,Kopie speichern & auswählen,Save Copy & Select
+editor.close_esc,Schließen (Esc),Close (Esc)
+editor.rules_toggle,Eigene Regeln (%d)  ▾,Custom Rules (%d)  ▾
+editor.rules_note,Jede Regel gilt einmal je Spieler im Remake. Beim SCN-Export entfällt sie.,Each rule fires once per player in Remake. Omitted on SCN export.
+editor.all_players,Alle Spieler einzeln,Each player individually
+editor.when_at_least,Wenn mindestens,When at least
+editor.then_grant,Dann gewähren,Then grant
+editor.add_rule,Regel hinzufügen,Add Rule
+brush.grass,Gras,Grass
+brush.water,Wasser,Water
+brush.sand,Sand,Sand
+brush.shallows,Furt,Shallows
+brush.forest,Wald,Forest
+brush.berries,Beeren,Berries
+brush.gold,Gold,Gold
+brush.stone,Stein,Stone
+brush.fish,Fisch,Fish
+brush.clear,Entfernen,Clear
+brush.dirt,Erde / Steppe,Dirt / Steppe
+brush.elev_up,Höhe +1 (Hügel),Height +1 (Hill)
+brush.elev_down,Höhe −1 (Tal),Height −1 (Valley)
+brush.elev_flat,Ebnen (Höhe 0),Flatten (Height 0)
+brush.gazelle,Gazelle,Gazelle
+brush.elephant,Elefant,Elephant
+brush.lion,Löwe,Lion
+brush.crocodile,Krokodil,Crocodile
+brush.ruin,Ruine,Ruin
+brush.artifact,Artefakt,Artifact
+brush.decor_grass,Deko: Grasbüschel,Decor: Grass Clump
+brush.decor_desert,Deko: Wüstenstrauch,Decor: Desert Shrub
+brush.decor_cactus,Deko: Kaktus,Decor: Cactus
+brush.decor_bones,Deko: Skelett / Knochen,Decor: Skeleton / Bones
+brush.decor_crack,Deko: Bodenriss,Decor: Ground Crack
+brush.decor_rock,Deko: Felsen,Decor: Rocks
+brush.decor_dead_tree,Deko: Toter Baum,Decor: Dead Tree
+brush.decor_path,Deko: Stein-/Erdpfad,Decor: Stone / Dirt Path

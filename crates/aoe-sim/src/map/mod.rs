@@ -515,6 +515,52 @@ impl IsoMap {
         self.nearest_traversable(target, max_radius, true)
     }
 
+    /// Finds the closest navigable water/shallows tile to `target` (within `max_radius`)
+    /// that borders at least one walkable land tile (Chebyshev distance <= 1),
+    /// i.e. a genuine shoreline landing spot for a TransportShip.
+    #[must_use]
+    pub fn nearest_coastal_water(&self, target: TileCoord, max_radius: i32) -> Option<TileCoord> {
+        let is_coastal_water = |t: TileCoord| -> bool {
+            if !self.is_navigable(t) {
+                return false;
+            }
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    if dx == 0 && dy == 0 {
+                        continue;
+                    }
+                    if self.is_walkable(TileCoord::new(t.x + dx, t.y + dy)) {
+                        return true;
+                    }
+                }
+            }
+            false
+        };
+        let mut best: Option<(i32, TileCoord)> = None;
+        for r in 0..=max_radius {
+            for dy in -r..=r {
+                for dx in -r..=r {
+                    if dx.abs() != r && dy.abs() != r {
+                        continue;
+                    }
+                    let cand = TileCoord::new(target.x + dx, target.y + dy);
+                    if is_coastal_water(cand) {
+                        let d2 = dx * dx + dy * dy;
+                        if best.is_none_or(|(bd, bt)| {
+                            d2 < bd || (d2 == bd && (cand.y, cand.x) < (bt.y, bt.x))
+                        }) {
+                            best = Some((d2, cand));
+                        }
+                    }
+                }
+            }
+            if best.is_some() {
+                break;
+            }
+        }
+        best.map(|(_, t)| t)
+    }
+
     /// 100% deterministic A* pathfinder for land (`naval = false`) or ships (`naval = true`).
     #[must_use]
     pub fn find_path_mode(

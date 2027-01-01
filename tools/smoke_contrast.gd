@@ -20,6 +20,29 @@ func check_text(label: Label, surface: Color) -> void:
 		push_error("Low contrast %.2f on %s (%s)" % [ratio, label.get_path(), label.text.left(30)])
 
 
+func check_color_pair(fg: Color, bg: Color, desc: String) -> void:
+	var ink := fg.srgb_to_linear().get_luminance()
+	var surf := bg.srgb_to_linear().get_luminance()
+	var ratio := (maxf(ink, surf) + 0.05) / (minf(ink, surf) + 0.05)
+	minimum = minf(minimum, ratio)
+	if ratio < 4.5:
+		failed = true
+		push_error("Low contrast %.2f on %s" % [ratio, desc])
+
+
+func check_item_list(list: ItemList, desc: String) -> void:
+	if list == null:
+		return
+	var panel_bg := (list.get_theme_stylebox("panel") as StyleBoxFlat).bg_color
+	var hover_bg := (list.get_theme_stylebox("hovered") as StyleBoxFlat).bg_color
+	var sel_bg := (list.get_theme_stylebox("selected") as StyleBoxFlat).bg_color
+	var hsel_bg := (list.get_theme_stylebox("hovered_selected") as StyleBoxFlat).bg_color
+	check_color_pair(list.get_theme_color("font_color"), panel_bg, desc + " normal")
+	check_color_pair(list.get_theme_color("font_hovered_color"), hover_bg, desc + " hovered")
+	check_color_pair(list.get_theme_color("font_selected_color"), sel_bg, desc + " selected")
+	check_color_pair(list.get_theme_color("font_hovered_selected_color"), hsel_bg, desc + " hovered_selected")
+
+
 func background(panel: Control) -> Color:
 	return (panel.get_theme_stylebox("panel") as StyleBoxFlat).bg_color
 
@@ -84,6 +107,8 @@ func run() -> void:
 		game.theme_loader.hud_style = style
 		game.theme_ui._sync_theme_everywhere()
 		check_overlays()
+		check_item_list(game.saves._save_list, "SaveList (%s)" % style)
+		check_item_list(game.views.lobby_list, "LobbyList (%s)" % style)
 		for civ in ["Egyptian", "Greek", "Babylonian", "Shang"]:
 			game._local_player_dict().civ = civ
 			game.hud._apply_hud_theme_styling()

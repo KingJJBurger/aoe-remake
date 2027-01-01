@@ -210,3 +210,111 @@ static func server_error(code: String, fallback: String = "") -> String:
 	if code.is_empty():
 		return fallback
 	return t("err.%s" % code, [], fallback if not fallback.is_empty() else code)
+
+
+static func color_name(idx: int) -> String:
+	return t("color.%d" % clampi(idx, 0, 7))
+
+
+static func bind_text(ctrl: Control, key: String, args: Array = []) -> void:
+	if ctrl == null:
+		return
+	ctrl.set_meta("_l10n_text", [key, args])
+	var txt := t(key, args)
+	if ctrl is Label:
+		(ctrl as Label).text = txt
+	elif ctrl is Button:
+		(ctrl as Button).text = txt
+
+
+static func bind_placeholder(le: LineEdit, key: String) -> void:
+	if le == null:
+		return
+	le.set_meta("_l10n_placeholder", key)
+	le.placeholder_text = t(key)
+
+
+static func bind_tooltip(ctrl: Control, key: String) -> void:
+	if ctrl == null:
+		return
+	ctrl.set_meta("_l10n_tooltip", key)
+	ctrl.tooltip_text = t(key)
+
+
+static func bind_toggle(btn: Button, key: String) -> void:
+	if btn == null:
+		return
+	btn.set_meta("_l10n_toggle", key)
+	btn.set_meta("_toggle_prefix", t(key))
+	btn.text = "%s: %s" % [t(key), t("common.on") if btn.button_pressed else t("common.off")]
+
+
+static func bind_option_keys(opt: OptionButton, keys: Array) -> void:
+	if opt == null:
+		return
+	opt.set_meta("_l10n_opt_keys", keys)
+	var prev := opt.selected
+	for i in range(mini(opt.item_count, keys.size())):
+		var k := str(keys[i])
+		if not k.is_empty():
+			opt.set_item_text(i, t(k))
+	if prev >= 0 and prev < opt.item_count:
+		opt.selected = prev
+	opt.tooltip_text = opt.text
+
+
+static func bind_tab_keys(tc: TabContainer, keys: Array) -> void:
+	if tc == null:
+		return
+	tc.set_meta("_l10n_tab_keys", keys)
+	for i in range(mini(tc.get_tab_count(), keys.size())):
+		tc.set_tab_title(i, t(str(keys[i])))
+
+
+static func bind_slider_prefix(slider: Control, key: String) -> void:
+	if slider == null:
+		return
+	slider.set_meta("_l10n_slider_prefix", key)
+	slider.set("label_prefix", t(key))
+	slider.queue_redraw()
+
+
+static func refresh_tree(root: Node) -> void:
+	if root == null:
+		return
+	if root is Control:
+		var c := root as Control
+		if c.has_meta("_l10n_toggle") and c is Button:
+			var b := c as Button
+			var base := t(str(c.get_meta("_l10n_toggle")))
+			b.set_meta("_toggle_prefix", base)
+			b.text = "%s: %s" % [base, t("common.on") if b.button_pressed else t("common.off")]
+		elif c.has_meta("_l10n_text"):
+			var spec: Array = c.get_meta("_l10n_text")
+			var txt := t(str(spec[0]), spec[1] as Array)
+			if c is Label:
+				(c as Label).text = txt
+			elif c is Button:
+				(c as Button).text = txt
+		if c.has_meta("_l10n_placeholder") and c is LineEdit:
+			(c as LineEdit).placeholder_text = t(str(c.get_meta("_l10n_placeholder")))
+		if c.has_meta("_l10n_tooltip"):
+			c.tooltip_text = t(str(c.get_meta("_l10n_tooltip")))
+		if c.has_meta("_l10n_opt_keys") and c is OptionButton:
+			var opt := c as OptionButton
+			var keys: Array = c.get_meta("_l10n_opt_keys")
+			for i in range(mini(opt.item_count, keys.size())):
+				var k := str(keys[i])
+				if not k.is_empty():
+					opt.set_item_text(i, t(k))
+			opt.tooltip_text = opt.text
+		if c.has_meta("_l10n_tab_keys") and c is TabContainer:
+			var tc := c as TabContainer
+			var tkeys: Array = c.get_meta("_l10n_tab_keys")
+			for i in range(mini(tc.get_tab_count(), tkeys.size())):
+				tc.set_tab_title(i, t(str(tkeys[i])))
+		if c.has_meta("_l10n_slider_prefix"):
+			c.set("label_prefix", t(str(c.get_meta("_l10n_slider_prefix"))))
+			c.queue_redraw()
+	for ch in root.get_children():
+		refresh_tree(ch)

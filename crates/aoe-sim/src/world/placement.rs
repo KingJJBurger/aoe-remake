@@ -1057,7 +1057,7 @@ impl SimWorld {
     }
 
     /// Euclidean distance from `pos` to the nearest point on a building's `[tile, tile+fp]` AABB.
-    pub(super) fn building_edge_distance(pos: FixedVec2, tile: TileCoord, footprint: u8) -> Fixed {
+    pub(crate) fn building_edge_distance(pos: FixedVec2, tile: TileCoord, footprint: u8) -> Fixed {
         let fp = i64::from(footprint.max(1));
         let min_x = i64::from(tile.x) * 1_000;
         let max_x = (i64::from(tile.x) + fp) * 1_000;

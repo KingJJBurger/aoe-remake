@@ -121,7 +121,7 @@ func _build_settings_panel() -> void:
 	gfx_v.add_child(gfx_grid)
 
 	var t_lbl := Label.new()
-	t_lbl.text = "Grafik-Paket:"
+	L10n.bind_text(t_lbl, "settings.gfx_pack")
 	gfx_grid.add_child(t_lbl)
 	ui.preferences.settings_theme_opt = OptionButton.new()
 	ui.preferences.settings_theme_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -142,13 +142,14 @@ func _build_settings_panel() -> void:
 	gfx_grid.add_child(ui.preferences.settings_theme_opt)
 
 	var hud_lbl := Label.new()
-	hud_lbl.text = "HUD-Stil:"
+	L10n.bind_text(hud_lbl, "settings.hud_style")
 	gfx_grid.add_child(hud_lbl)
 	ui.preferences.settings_hud_opt = OptionButton.new()
 	ui.preferences.settings_hud_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ui.preferences.settings_hud_opt.add_item("Auto (Original 1997 Kulturkreis)")
-	ui.preferences.settings_hud_opt.add_item("Original 1997 (Kulturkreis)")
-	ui.preferences.settings_hud_opt.add_item("Modern Dunkel")
+	ui.preferences.settings_hud_opt.add_item(L10n.t("settings.hud_auto"))
+	ui.preferences.settings_hud_opt.add_item(L10n.t("settings.hud_1997"))
+	ui.preferences.settings_hud_opt.add_item(L10n.t("settings.hud_dark"))
+	L10n.bind_option_keys(ui.preferences.settings_hud_opt, ["settings.hud_auto", "settings.hud_1997", "settings.hud_dark"])
 	ui.preferences.settings_hud_opt.item_selected.connect(func(idx: int) -> void:
 		views.theme_loader.hud_style = "auto" if idx == 0 else ("original_1997" if idx == 1 else "modern_dark")
 		ui.events.sync_theme_everywhere_requested.emit()
@@ -157,12 +158,13 @@ func _build_settings_panel() -> void:
 	gfx_grid.add_child(ui.preferences.settings_hud_opt)
 
 	var fps_lbl := Label.new()
-	fps_lbl.text = "FPS-Limit:"
+	L10n.bind_text(fps_lbl, "settings.fps_limit")
 	gfx_grid.add_child(fps_lbl)
 	_settings_fps_opt = OptionButton.new()
 	_settings_fps_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for fp_item in [[0, "Unbegrenzt"], [120, "120 FPS"], [60, "60 FPS"], [30, "30 FPS (Stromsparen)"]]:
+	for fp_item in [[0, L10n.t("settings.fps_unlim")], [120, "120 FPS"], [60, "60 FPS"], [30, L10n.t("settings.fps_30")]]:
 		_settings_fps_opt.add_item(str(fp_item[1]), int(fp_item[0]))
+	L10n.bind_option_keys(_settings_fps_opt, ["settings.fps_unlim", "", "", "settings.fps_30"])
 	_settings_fps_opt.item_selected.connect(func(idx: int) -> void:
 		_video_max_fps = _settings_fps_opt.get_item_id(idx)
 		_apply_video_settings()
@@ -170,51 +172,57 @@ func _build_settings_panel() -> void:
 	)
 	gfx_grid.add_child(_settings_fps_opt)
 
-	_settings_vsync_btn = UiThemeManagerScript.create_toggle_button("V-Sync (Vertikale Synchronisation)", _video_vsync, func(on: bool) -> void:
+	_settings_vsync_btn = UiThemeManagerScript.create_toggle_button(L10n.t("settings.vsync"), _video_vsync, func(on: bool) -> void:
 		_video_vsync = on
 		_apply_video_settings()
 		_save_encrypted_settings()
 	)
+	L10n.bind_toggle(_settings_vsync_btn, "settings.vsync")
 	gfx_v.add_child(_settings_vsync_btn)
 
-	_settings_water_anim_btn = UiThemeManagerScript.create_toggle_button("Animiertes Wasser & Wellen", views.renderer.video_water_anim if views.renderer != null else true, func(on: bool) -> void:
+	_settings_water_anim_btn = UiThemeManagerScript.create_toggle_button(L10n.t("settings.water_anim"), views.renderer.video_water_anim if views.renderer != null else true, func(on: bool) -> void:
 		if views.renderer != null:
 			views.renderer.video_water_anim = on
 		_save_encrypted_settings()
 	)
+	L10n.bind_toggle(_settings_water_anim_btn, "settings.water_anim")
 	gfx_v.add_child(_settings_water_anim_btn)
 
-	_settings_birds_btn = UiThemeManagerScript.create_toggle_button("Fliegende Adler / Himmels-Deko", views.renderer.video_soaring_birds if views.renderer != null else true, func(on: bool) -> void:
+	_settings_birds_btn = UiThemeManagerScript.create_toggle_button(L10n.t("settings.birds"), views.renderer.video_soaring_birds if views.renderer != null else true, func(on: bool) -> void:
 		if views.renderer != null:
 			views.renderer.video_soaring_birds = on
 		_save_encrypted_settings()
 	)
+	L10n.bind_toggle(_settings_birds_btn, "settings.birds")
 	gfx_v.add_child(_settings_birds_btn)
 
-	_settings_shadows_btn = UiThemeManagerScript.create_toggle_button("Einheiten- & Projektil-Schatten", views.renderer.video_show_shadows if views.renderer != null else true, func(on: bool) -> void:
+	_settings_shadows_btn = UiThemeManagerScript.create_toggle_button(L10n.t("settings.shadows"), views.renderer.video_show_shadows if views.renderer != null else true, func(on: bool) -> void:
 		if views.renderer != null:
 			views.renderer.video_show_shadows = on
 		_save_encrypted_settings()
 	)
+	L10n.bind_toggle(_settings_shadows_btn, "settings.shadows")
 	gfx_v.add_child(_settings_shadows_btn)
 
 	_settings_fast_slopes_btn = UiThemeManagerScript.create_toggle_button(
-		"Schnelles Hügel-/Nebel-Rendering (Performance-Modus)",
+		L10n.t("settings.fast_slopes"),
 		views.renderer.video_fast_slopes if views.renderer != null else false,
 		func(on: bool) -> void:
 			if views.renderer != null:
 				views.renderer.video_fast_slopes = on
 				views.renderer.invalidate_chunks()
 			_save_encrypted_settings(),
-		"Deutlich schnelleres Chunk-Baken auf riesigen Hügelkarten wie 'Am Scheideweg'"
+		L10n.t("settings.fast_slopes_tip")
 	)
+	L10n.bind_toggle(_settings_fast_slopes_btn, "settings.fast_slopes")
+	L10n.bind_tooltip(_settings_fast_slopes_btn, "settings.fast_slopes_tip")
 	gfx_v.add_child(_settings_fast_slopes_btn)
 
 	ui.preferences.settings_chunk_budget_slider = ClassicSliderScript.new()
 	ui.preferences.settings_chunk_budget_slider.min_value = 1.0
 	ui.preferences.settings_chunk_budget_slider.max_value = 6.0
 	ui.preferences.settings_chunk_budget_slider.step = 1.0
-	ui.preferences.settings_chunk_budget_slider.label_prefix = "Karten-Chunks pro Frame"
+	L10n.bind_slider_prefix(ui.preferences.settings_chunk_budget_slider, "settings.chunk_budget")
 	ui.preferences.settings_chunk_budget_slider.value_formatter = func(v: float) -> String: return "%d" % int(round(v))
 	ui.preferences.settings_chunk_budget_slider.set_value_no_signal(float(views.renderer.video_chunk_budget if views.renderer != null else 2))
 	ui.preferences.settings_chunk_budget_slider.drag_ended.connect(func(v: float) -> void:
@@ -224,10 +232,11 @@ func _build_settings_panel() -> void:
 	)
 	gfx_v.add_child(ui.preferences.settings_chunk_budget_slider)
 
-	ui.preferences.settings_debug_btn = UiThemeManagerScript.create_toggle_button("Performance- & Debug-Insights", ui.hud.debug_overlay_visible, func(on: bool) -> void:
+	ui.preferences.settings_debug_btn = UiThemeManagerScript.create_toggle_button(L10n.t("settings.debug_insights"), ui.hud.debug_overlay_visible, func(on: bool) -> void:
 		ui.events.set_debug_overlay_requested.emit(on)
 		_save_encrypted_settings()
 	)
+	L10n.bind_toggle(ui.preferences.settings_debug_btn, "settings.debug_insights")
 	gfx_v.add_child(ui.preferences.settings_debug_btn)
 
 	# --- TAB 2: HUD & Oberfläche ---
@@ -264,7 +273,7 @@ func _build_settings_panel() -> void:
 	ui.preferences.settings_hud_zoom_slider.min_value = ui.preferences.HUD_ZOOM_MIN
 	ui.preferences.settings_hud_zoom_slider.max_value = ui.preferences.HUD_ZOOM_MAX
 	ui.preferences.settings_hud_zoom_slider.step = 0.05
-	ui.preferences.settings_hud_zoom_slider.label_prefix = "HUD- & Cursor-Zoom"
+	L10n.bind_slider_prefix(ui.preferences.settings_hud_zoom_slider, "settings.hud_zoom")
 	ui.preferences.settings_hud_zoom_slider.value_formatter = func(v: float) -> String:
 		var pct := int(round((v / HUD_ZOOM_BASE) * 100.0))
 		var ds = ui.layout.display_scale_factor()
@@ -282,14 +291,16 @@ func _build_settings_panel() -> void:
 	hud_v.add_child(ui.preferences.settings_hud_zoom_slider)
 
 	ui.preferences.settings_colorblind_btn = UiThemeManagerScript.create_toggle_button(
-		"Rot-Grün-Schwäche-Modus",
+		L10n.t("settings.colorblind"),
 		ui.preferences.colorblind_mode,
 		func(on: bool) -> void:
 			ui.preferences.colorblind_mode = on
 			ui.events.sync_theme_everywhere_requested.emit()
 			_save_encrypted_settings(),
-		"Ersetzt Rot/Grün-Markierungen (z.B. fehlende Rohstoffe, HP-Balken, Baugeist) durch kontrastreiches Blau/Orange"
+		L10n.t("settings.colorblind_tip")
 	)
+	L10n.bind_toggle(ui.preferences.settings_colorblind_btn, "settings.colorblind")
+	L10n.bind_tooltip(ui.preferences.settings_colorblind_btn, "settings.colorblind_tip")
 	hud_v.add_child(ui.preferences.settings_colorblind_btn)
 
 	var byoa_row := HBoxContainer.new()
@@ -300,29 +311,43 @@ func _build_settings_panel() -> void:
 	byoa_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	byoa_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if views.theme_loader.has_original_assets:
-		byoa_lbl.text = "Original-1997-Assets: %s" % views.theme_loader.original_assets_source_label()
+		byoa_lbl.text = L10n.t("settings.byoa_ok", [views.theme_loader.original_assets_source_label()])
 		ui_theme_provider.bind_label(byoa_lbl, UiThemeProviderScript.ROLE_TEXT_SUCCESS)
 	else:
-		byoa_lbl.text = "Original-1997-Assets nicht gefunden. Importiere das .zip-Paket."
+		byoa_lbl.text = L10n.t("settings.byoa_missing")
 		ui_theme_provider.bind_label(byoa_lbl, UiThemeProviderScript.ROLE_TEXT_WARNING)
 	ui.preferences.settings_byoa_lbl = byoa_lbl
 	byoa_row.add_child(byoa_lbl)
 
 	var byoa_btn := Button.new()
-	byoa_btn.text = "Import"
-	byoa_btn.tooltip_text = "Original 1997 Asset-Pack (.zip) importieren"
+	L10n.bind_text(byoa_btn, "settings.import")
+	L10n.bind_tooltip(byoa_btn, "settings.import_tip")
 	byoa_btn.pressed.connect(func() -> void: ui.events.open_assets_import_panel_requested.emit())
 	byoa_row.add_child(byoa_btn)
 
 	# --- TAB 3: Steuerung & Kamera ---
 	var ctrl_v: VBoxContainer = make_settings_tab.call("Steuerung & Kamera")
 
+	ui.preferences.settings_wasd_scroll_slider = ClassicSliderScript.new()
+	ui.preferences.settings_wasd_scroll_slider.min_value = 200.0
+	ui.preferences.settings_wasd_scroll_slider.max_value = 2400.0
+	ui.preferences.settings_wasd_scroll_slider.step = 50.0
+	L10n.bind_slider_prefix(ui.preferences.settings_wasd_scroll_slider, "settings.wasd_scroll")
+	ui.preferences.settings_wasd_scroll_slider.value_formatter = func(v: float) -> String: return "%d px/s" % int(round(v))
+	ui.preferences.settings_wasd_scroll_slider.set_value_no_signal(views.camera.pan_speed if views.camera != null else 650.0)
+	ui.preferences.settings_wasd_scroll_slider.drag_ended.connect(func(v: float) -> void:
+		if views.camera != null:
+			views.camera.pan_speed = v
+		_save_encrypted_settings()
+	)
+	ctrl_v.add_child(ui.preferences.settings_wasd_scroll_slider)
+
 	ui.preferences.settings_edge_scroll_slider = ClassicSliderScript.new()
 	ui.preferences.settings_edge_scroll_slider.min_value = 0.0
-	ui.preferences.settings_edge_scroll_slider.max_value = 1600.0
+	ui.preferences.settings_edge_scroll_slider.max_value = 2400.0
 	ui.preferences.settings_edge_scroll_slider.step = 80.0
-	ui.preferences.settings_edge_scroll_slider.label_prefix = "Kartenrand-Scrolltempo"
-	ui.preferences.settings_edge_scroll_slider.value_formatter = func(v: float) -> String: return "AUS" if v < 10.0 else "%d px/s" % int(round(v))
+	L10n.bind_slider_prefix(ui.preferences.settings_edge_scroll_slider, "settings.edge_scroll")
+	ui.preferences.settings_edge_scroll_slider.value_formatter = func(v: float) -> String: return L10n.t("common.off") if v < 10.0 else "%d px/s" % int(round(v))
 	ui.preferences.settings_edge_scroll_slider.set_value_no_signal(views.camera.edge_scroll_speed if views.camera != null else 720.0)
 	ui.preferences.settings_edge_scroll_slider.drag_ended.connect(func(v: float) -> void:
 		if views.camera != null:
@@ -332,22 +357,25 @@ func _build_settings_panel() -> void:
 	ctrl_v.add_child(ui.preferences.settings_edge_scroll_slider)
 
 	_settings_zoom_cursor_btn = UiThemeManagerScript.create_toggle_button(
-		"Zoom auf Mauszeiger als Mittelpunkt",
+		L10n.t("settings.zoom_cursor"),
 		views.camera.zoom_to_cursor if views.camera != null else false,
 		func(on: bool) -> void:
 			if views.camera != null:
 				views.camera.zoom_to_cursor = on
 			_save_encrypted_settings(),
-		"Zoomt mit dem Mausrad direkt auf die Position unter dem Mauszeiger statt zur Bildschirmmitte"
+		L10n.t("settings.zoom_cursor_tip")
 	)
+	L10n.bind_toggle(_settings_zoom_cursor_btn, "settings.zoom_cursor")
+	L10n.bind_tooltip(_settings_zoom_cursor_btn, "settings.zoom_cursor_tip")
 	ctrl_v.add_child(_settings_zoom_cursor_btn)
 
-	ui.preferences.settings_autofarm_btn = UiThemeManagerScript.create_toggle_button("Weizenfelder automatisch neu aussäen", ui.preferences.settings_autofarm_on, func(on: bool) -> void:
+	ui.preferences.settings_autofarm_btn = UiThemeManagerScript.create_toggle_button(L10n.t("settings.autofarm"), ui.preferences.settings_autofarm_on, func(on: bool) -> void:
 		ui.preferences.settings_autofarm_on = on
 		if session.bridge.has_active_world():
 			session.bridge.issue_set_auto_reseed_farms(ui.preferences.settings_autofarm_on)
 		_save_encrypted_settings()
 	)
+	L10n.bind_toggle(ui.preferences.settings_autofarm_btn, "settings.autofarm")
 	ctrl_v.add_child(ui.preferences.settings_autofarm_btn)
 
 	# --- TAB 4: Audio ---
@@ -357,8 +385,8 @@ func _build_settings_panel() -> void:
 	ui.preferences.settings_music_slider.min_value = 0.0
 	ui.preferences.settings_music_slider.max_value = 1.0
 	ui.preferences.settings_music_slider.step = 0.05
-	ui.preferences.settings_music_slider.label_prefix = "Musik-Lautstärke"
-	ui.preferences.settings_music_slider.value_formatter = func(v: float) -> String: return "AUS" if v <= 0.01 else "%d%%" % int(round(v * 100.0))
+	L10n.bind_slider_prefix(ui.preferences.settings_music_slider, "settings.music_vol")
+	ui.preferences.settings_music_slider.value_formatter = func(v: float) -> String: return L10n.t("common.off") if v <= 0.01 else "%d%%" % int(round(v * 100.0))
 	ui.preferences.settings_music_slider.set_value_no_signal(views.audio_mgr.music_volume_linear)
 	ui.preferences.settings_music_slider.value_changed.connect(func(v: float) -> void:
 		views.audio_mgr.set_music_volume_linear(v)
@@ -373,8 +401,8 @@ func _build_settings_panel() -> void:
 	ui.preferences.settings_sfx_slider.min_value = 0.0
 	ui.preferences.settings_sfx_slider.max_value = 1.0
 	ui.preferences.settings_sfx_slider.step = 0.05
-	ui.preferences.settings_sfx_slider.label_prefix = "Soundeffekte"
-	ui.preferences.settings_sfx_slider.value_formatter = func(v: float) -> String: return "AUS" if v <= 0.01 else "%d%%" % int(round(v * 100.0))
+	L10n.bind_slider_prefix(ui.preferences.settings_sfx_slider, "settings.sfx_vol")
+	ui.preferences.settings_sfx_slider.value_formatter = func(v: float) -> String: return L10n.t("common.off") if v <= 0.01 else "%d%%" % int(round(v * 100.0))
 	ui.preferences.settings_sfx_slider.set_value_no_signal(views.audio_mgr.sfx_volume_linear)
 	ui.preferences.settings_sfx_slider.value_changed.connect(func(v: float) -> void:
 		views.audio_mgr.set_sfx_volume_linear(v)
@@ -392,7 +420,7 @@ func _build_settings_panel() -> void:
 	aud_v.add_child(aud_grid)
 
 	var sfx_lbl := Label.new()
-	sfx_lbl.text = "SFX-Stil:"
+	L10n.bind_text(sfx_lbl, "settings.sfx_style")
 	aud_grid.add_child(sfx_lbl)
 	ui.preferences.settings_sfx_opt = OptionButton.new()
 	ui.preferences.settings_sfx_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -407,7 +435,7 @@ func _build_settings_panel() -> void:
 	aud_grid.add_child(ui.preferences.settings_sfx_opt)
 
 	var mus_lbl := Label.new()
-	mus_lbl.text = "Musik-Quelle / Modus:"
+	L10n.bind_text(mus_lbl, "settings.music_src")
 	aud_grid.add_child(mus_lbl)
 	ui.preferences.settings_music_opt = OptionButton.new()
 	ui.preferences.settings_music_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -454,11 +482,12 @@ func _build_settings_panel() -> void:
 	)
 	ui.preferences.settings_pl_0ad_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_settings_pl_row.add_child(ui.preferences.settings_pl_0ad_btn)
-	ui.preferences.settings_pl_shuffle_btn = UiThemeManagerScript.create_toggle_button("Zufall", views.audio_mgr.music_shuffle, func(on: bool) -> void:
+	ui.preferences.settings_pl_shuffle_btn = UiThemeManagerScript.create_toggle_button(L10n.t("common.random"), views.audio_mgr.music_shuffle, func(on: bool) -> void:
 		views.audio_mgr.set_music_shuffle(on)
 		ui.events.sync_theme_everywhere_requested.emit()
 		_save_encrypted_settings()
 	)
+	L10n.bind_toggle(ui.preferences.settings_pl_shuffle_btn, "common.random")
 	ui.preferences.settings_pl_shuffle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_settings_pl_row.add_child(ui.preferences.settings_pl_shuffle_btn)
 
@@ -484,7 +513,7 @@ func _build_settings_panel() -> void:
 	ui.preferences.settings_play_btn = play_b
 	trk_row.add_child(play_b)
 	var next_b := Button.new()
-	next_b.text = "⏭ Weiter"
+	L10n.bind_text(next_b, "settings.next_track")
 	next_b.pressed.connect(func() -> void:
 		views.audio_mgr.next_music_track()
 		ui.events.refresh_track_labels_requested.emit()
@@ -511,7 +540,7 @@ func _build_settings_panel() -> void:
 	kb_m.add_child(kb_v)
 
 	var kb_hint := Label.new()
-	kb_hint.text = "Klicke auf eine Taste und drücke danach die gewünschte neue Taste (ESC bricht ab)."
+	L10n.bind_text(kb_hint, "settings.kb_hint")
 	kb_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	kb_v.add_child(kb_hint)
 
@@ -524,7 +553,7 @@ func _build_settings_panel() -> void:
 	_keybind_buttons.clear()
 	for act_key in KEYBIND_LABELS:
 		var albl := Label.new()
-		albl.text = str(KEYBIND_LABELS[act_key])
+		L10n.bind_text(albl, "kb." + str(act_key))
 		albl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		kb_grid.add_child(albl)
 
@@ -540,7 +569,7 @@ func _build_settings_panel() -> void:
 	_refresh_keybind_buttons()
 
 	var kb_reset := Button.new()
-	kb_reset.text = "Standard-Tasten wiederherstellen"
+	L10n.bind_text(kb_reset, "settings.kb_reset")
 	kb_reset.pressed.connect(func() -> void:
 		ui.preferences.rebinding_action = ""
 		_reset_keybindings_to_defaults()
@@ -564,11 +593,11 @@ func _build_settings_panel() -> void:
 	upd_m.add_child(upd_v)
 
 	var ver_lbl := Label.new()
-	ver_lbl.text = "Installierte Version: v%s  (GitHub: %s)" % [session.app_version(), ui.preferences.GITHUB_REPO]
+	L10n.bind_text(ver_lbl, "settings.upd_ver", [session.app_version(), ui.preferences.GITHUB_REPO])
 	upd_v.add_child(ver_lbl)
 
 	ui.preferences.update_status_lbl = Label.new()
-	ui.preferences.update_status_lbl.text = "Bereit zum Prüfen auf neue Releases auf GitHub."
+	L10n.bind_text(ui.preferences.update_status_lbl, "settings.upd_ready")
 	ui.preferences.update_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	upd_v.add_child(ui.preferences.update_status_lbl)
 
@@ -594,25 +623,29 @@ func _build_settings_panel() -> void:
 	upd_v.add_child(upd_row)
 
 	ui.preferences.update_check_btn = Button.new()
-	ui.preferences.update_check_btn.text = "Nach Updates suchen"
+	L10n.bind_text(ui.preferences.update_check_btn, "settings.upd_check")
 	ui.preferences.update_check_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ui.preferences.update_check_btn.pressed.connect(func() -> void: ui.events.check_for_github_updates_requested.emit(false))
 	upd_row.add_child(ui.preferences.update_check_btn)
 
 	ui.preferences.update_dl_btn = Button.new()
-	ui.preferences.update_dl_btn.text = "⬇ Update herunterladen"
+	L10n.bind_text(ui.preferences.update_dl_btn, "settings.upd_dl")
 	ui.preferences.update_dl_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ui.preferences.update_dl_btn.visible = false
 	ui.preferences.update_dl_btn.pressed.connect(func() -> void: ui.events.start_github_update_download_requested.emit())
 	upd_row.add_child(ui.preferences.update_dl_btn)
 
 	var update_open_btn := Button.new()
-	update_open_btn.text = "GitHub öffnen"
+	L10n.bind_text(update_open_btn, "settings.upd_gh")
 	update_open_btn.pressed.connect(func() -> void:
 		var u = ui.preferences.latest_release_url if not ui.preferences.latest_release_url.is_empty() else ("https://github.com/%s/releases" % ui.preferences.GITHUB_REPO)
 		OS.shell_open(u)
 	)
 	upd_row.add_child(update_open_btn)
+	L10n.bind_tab_keys(ui.preferences.settings_tabs, [
+		"settings.tab_gfx", "settings.tab_hud", "settings.tab_ctrl",
+		"settings.tab_audio", "settings.tab_keys", "settings.tab_updates",
+	])
 
 	# --- Clean, Uncluttered In-Game Actions Bar (NO Load, NO Hauptmenü, Resign with Confirmation!) ---
 	_settings_ingame_box = VBoxContainer.new()
@@ -624,12 +657,12 @@ func _build_settings_panel() -> void:
 	_settings_sp_box.add_theme_constant_override("separation", 8)
 	_settings_ingame_box.add_child(_settings_sp_box)
 	var sp_save_b := Button.new()
-	sp_save_b.text = "Speichern"
+	L10n.bind_text(sp_save_b, "common.save")
 	sp_save_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sp_save_b.pressed.connect(func() -> void: ui.events.open_save_load_panel_requested.emit(true))
 	_settings_sp_box.add_child(sp_save_b)
 	var sp_new_b := Button.new()
-	sp_new_b.text = "Neues Gefecht"
+	L10n.bind_text(sp_new_b, "settings.sp_new")
 	sp_new_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sp_new_b.pressed.connect(func() -> void:
 		navigation.close_requested.emit()
@@ -638,7 +671,7 @@ func _build_settings_panel() -> void:
 	)
 	_settings_sp_box.add_child(sp_new_b)
 	var sp_res_b := Button.new()
-	sp_res_b.text = "Aufgeben"
+	L10n.bind_text(sp_res_b, "settings.resign")
 	sp_res_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sp_res_b.pressed.connect(func() -> void: _open_resign_confirm_panel(false))
 	_settings_sp_box.add_child(sp_res_b)
@@ -648,7 +681,7 @@ func _build_settings_panel() -> void:
 	_settings_mp_box.add_theme_constant_override("separation", 8)
 	_settings_ingame_box.add_child(_settings_mp_box)
 	var mp_lob_b := Button.new()
-	mp_lob_b.text = "Zurück zur Lobby"
+	L10n.bind_text(mp_lob_b, "settings.mp_back_lobby")
 	mp_lob_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mp_lob_b.pressed.connect(func() -> void:
 		navigation.close_requested.emit()
@@ -660,12 +693,12 @@ func _build_settings_panel() -> void:
 	)
 	_settings_mp_box.add_child(mp_lob_b)
 	var mp_res_b := Button.new()
-	mp_res_b.text = "Aufgeben"
+	L10n.bind_text(mp_res_b, "settings.resign")
 	mp_res_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mp_res_b.pressed.connect(func() -> void: _open_resign_confirm_panel(true))
 	_settings_mp_box.add_child(mp_res_b)
 	var mp_leave_b := Button.new()
-	mp_leave_b.text = "Match verlassen"
+	L10n.bind_text(mp_leave_b, "settings.mp_leave")
 	mp_leave_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mp_leave_b.pressed.connect(func() -> void:
 		navigation.close_requested.emit()
@@ -689,7 +722,7 @@ func _build_settings_panel() -> void:
 	_settings_replay_box.visible = false
 	_settings_ingame_box.add_child(_settings_replay_box)
 	var rep_exit_b := Button.new()
-	rep_exit_b.text = "⏹ Replay beenden (Hauptmenü)"
+	L10n.bind_text(rep_exit_b, "settings.replay_exit")
 	rep_exit_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rep_exit_b.pressed.connect(func() -> void:
 		views.audio_mgr.play_sfx("UiClick")
@@ -701,12 +734,12 @@ func _build_settings_panel() -> void:
 	)
 	_settings_replay_box.add_child(rep_exit_b)
 	var pg_stats_b := Button.new()
-	pg_stats_b.text = "Statistik anzeigen"
+	L10n.bind_text(pg_stats_b, "settings.show_stats")
 	pg_stats_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pg_stats_b.pressed.connect(func() -> void: ui.events.open_summary_panel_requested.emit())
 	_settings_postgame_box.add_child(pg_stats_b)
 	var pg_new_b := Button.new()
-	pg_new_b.text = "Neues Gefecht"
+	L10n.bind_text(pg_new_b, "settings.sp_new")
 	pg_new_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pg_new_b.pressed.connect(func() -> void:
 		navigation.close_requested.emit()
@@ -764,7 +797,7 @@ func _build_resign_confirm_panel() -> void:
 	m.add_child(v)
 
 	var hdr := Label.new()
-	hdr.text = "Wirklich aufgeben?"
+	L10n.bind_text(hdr, "settings.resign_title")
 	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hdr.set_meta("_modal_title", true)
 	hdr.add_theme_font_size_override("font_size", int(round(20.0 * session.hud_zoom)))
@@ -772,7 +805,7 @@ func _build_resign_confirm_panel() -> void:
 	v.add_child(hdr)
 
 	var msg := Label.new()
-	msg.text = "Dein aktuelles Gefecht wird sofort als Niederlage beendet."
+	L10n.bind_text(msg, "settings.resign_msg")
 	msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(msg)
@@ -782,7 +815,7 @@ func _build_resign_confirm_panel() -> void:
 	v.add_child(row)
 
 	var yes_btn := Button.new()
-	yes_btn.text = "Ja, aufgeben"
+	L10n.bind_text(yes_btn, "settings.resign_yes")
 	yes_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	yes_btn.pressed.connect(func() -> void:
 		ui.preferences.resign_confirm_panel.visible = false
@@ -798,7 +831,7 @@ func _build_resign_confirm_panel() -> void:
 	row.add_child(yes_btn)
 
 	var no_btn := Button.new()
-	no_btn.text = "Abbrechen"
+	L10n.bind_text(no_btn, "common.cancel")
 	no_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	no_btn.pressed.connect(func() -> void:
 		ui.preferences.resign_confirm_panel.visible = false
@@ -890,8 +923,10 @@ func _load_encrypted_settings() -> void:
 		L10n.set_locale(ui.preferences.language)
 	if parsed.has("hud_zoom"):
 		session.hud_zoom = clampf(float(parsed["hud_zoom"]), ui.preferences.HUD_ZOOM_MIN, ui.preferences.HUD_ZOOM_MAX)
+	if parsed.has("pan_speed") and views.camera != null:
+		views.camera.pan_speed = clampf(float(parsed["pan_speed"]), 200.0, 2400.0)
 	if parsed.has("edge_scroll_speed") and views.camera != null:
-		views.camera.edge_scroll_speed = clampf(float(parsed["edge_scroll_speed"]), 0.0, 1600.0)
+		views.camera.edge_scroll_speed = clampf(float(parsed["edge_scroll_speed"]), 0.0, 2400.0)
 	if parsed.has("zoom_to_cursor") and views.camera != null:
 		views.camera.zoom_to_cursor = bool(parsed["zoom_to_cursor"])
 	if parsed.has("autofarm_on"):
@@ -919,7 +954,8 @@ func _load_encrypted_settings() -> void:
 				ui.preferences.keybindings[k] = int(parsed["keybindings"][k])
 	if parsed.has("setup") and parsed["setup"] is Dictionary:
 		for k in parsed["setup"]:
-			session.current_setup[k] = parsed["setup"][k]
+			var sv = parsed["setup"][k]
+			session.current_setup[k] = int(sv) if sv is float else sv
 
 
 func _save_encrypted_settings() -> void:
@@ -939,6 +975,7 @@ func _save_encrypted_settings() -> void:
 		"colorblind_mode": ui.preferences.colorblind_mode,
 		"language": ui.preferences.language,
 		"hud_zoom": session.hud_zoom,
+		"pan_speed": views.camera.pan_speed if views.camera != null else 650.0,
 		"edge_scroll_speed": views.camera.edge_scroll_speed if views.camera != null else 720.0,
 		"zoom_to_cursor": views.camera.zoom_to_cursor if views.camera != null else false,
 		"autofarm_on": ui.preferences.settings_autofarm_on,
@@ -964,7 +1001,7 @@ func _refresh_keybind_buttons() -> void:
 		if btn == null:
 			continue
 		if ui.preferences.rebinding_action == act_key:
-			btn.text = "[ Taste drücken... ]"
+			btn.text = L10n.t("settings.kb_press")
 		else:
 			var kc := ui.preferences.get_keybind(act_key)
 			var kname := OS.get_keycode_string(kc) if kc != 0 else "-"
@@ -996,6 +1033,8 @@ func _apply_video_settings() -> void:
 		if ui.preferences.settings_chunk_budget_slider != null:
 			ui.preferences.settings_chunk_budget_slider.set_value_no_signal(float(views.renderer.video_chunk_budget))
 	if views.camera != null:
+		if ui.preferences.settings_wasd_scroll_slider != null:
+			ui.preferences.settings_wasd_scroll_slider.set_value_no_signal(views.camera.pan_speed)
 		if ui.preferences.settings_edge_scroll_slider != null:
 			ui.preferences.settings_edge_scroll_slider.set_value_no_signal(views.camera.edge_scroll_speed)
 		if _settings_zoom_cursor_btn != null:

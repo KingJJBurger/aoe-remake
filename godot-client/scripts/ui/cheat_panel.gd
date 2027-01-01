@@ -1,5 +1,6 @@
 extends RefCounted
 
+const L10n := preload("res://scripts/ui/l10n.gd")
 const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
@@ -50,7 +51,7 @@ func _build_cheat_panel() -> void:
 	m.add_child(vbox)
 
 	var title := Label.new()
-	title.text = "Chat, Original-1997 & Moderne Cheats + Taunts" if session.is_touch_ui else "Chat, Original-1997 & Moderne Cheats + Taunts [Enter]"
+	L10n.bind_text(title, "cheat.title_touch" if session.is_touch_ui else "cheat.title_pc")
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ui_theme_provider.bind_label(title, UiThemeProviderScript.ROLE_TEXT_HEADING)
 	vbox.add_child(title)
@@ -61,21 +62,21 @@ func _build_cheat_panel() -> void:
 
 	_cheat_input = LineEdit.new()
 	_cheat_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_cheat_input.placeholder_text = "Code eingeben (z.B. BIGDADDY, PHOTON MAN, AGEUP, 11)..."
+	L10n.bind_placeholder(_cheat_input, "cheat.input_ph")
 	_cheat_input.text_submitted.connect(func(txt: String) -> void:
 		_submit_cheat_code(txt)
 	)
 	input_row.add_child(_cheat_input)
 
 	var send_btn := Button.new()
-	send_btn.text = "Ausführen"
+	L10n.bind_text(send_btn, "cheat.run")
 	send_btn.pressed.connect(func() -> void:
 		_submit_cheat_code(_cheat_input.text)
 	)
 	input_row.add_child(send_btn)
 
 	_cheat_status_lbl = Label.new()
-	_cheat_status_lbl.text = "Alle eingesetzten Cheats werden mit Zeitstempel im Spiel-Protokoll gespeichert!"
+	L10n.bind_text(_cheat_status_lbl, "cheat.audit_note")
 	ui_theme_provider.bind_label(_cheat_status_lbl, UiThemeProviderScript.ROLE_TEXT_SECONDARY)
 	vbox.add_child(_cheat_status_lbl)
 
@@ -89,9 +90,9 @@ func _build_cheat_panel() -> void:
 	inner.add_theme_constant_override("separation", 8)
 	scroll.add_child(inner)
 
-	var add_section := func(hdr: String, entries: Array) -> void:
+	var add_section := func(hdr_key: String, entries: Array) -> void:
 		var lbl := Label.new()
-		lbl.text = hdr
+		L10n.bind_text(lbl, hdr_key)
 		ui_theme_provider.bind_label(lbl, UiThemeProviderScript.ROLE_TEXT_SUBHEADING)
 		inner.add_child(lbl)
 		var g := GridContainer.new()
@@ -112,7 +113,7 @@ func _build_cheat_panel() -> void:
 			)
 			g.add_child(b)
 
-	add_section.call("Original AoE (1997) & Rise of Rome:", [
+	add_section.call("cheat.sec_orig", [
 		["PEPPERONI PIZZA", "+1000 Nahrung"],
 		["WOODSTOCK", "+1000 Holz"],
 		["COINAGE", "+1000 Gold"],
@@ -142,7 +143,7 @@ func _build_cheat_panel() -> void:
 		["DIEDIEDIE", "Sofort-Sieg"],
 	])
 
-	add_section.call("Moderne QoL- & Spaß-Cheats:", [
+	add_section.call("cheat.sec_modern", [
 		["AGEUP", "Zeitalter +"],
 		["GIFTALL", "+5000 Alles"],
 		["MAXPOP", "Bev. 200"],
@@ -152,19 +153,19 @@ func _build_cheat_panel() -> void:
 		["PEACE", "Frieden"],
 	])
 
-	add_section.call("Originale Sprach-Taunts (1–25):", [
-		["1", "Ja"],
-		["2", "Nein"],
-		["3", "Nahrung bitte!"],
-		["4", "Holz bitte!"],
-		["5", "Gold bitte!"],
-		["11", "Hahaha!"],
-		["14", "Los geht's!"],
-		["21", "Schöne Stadt!"],
+	add_section.call("cheat.sec_taunts", [
+		["1", L10n.taunt_text(1)],
+		["2", L10n.taunt_text(2)],
+		["3", L10n.taunt_text(3)],
+		["4", L10n.taunt_text(4)],
+		["5", L10n.taunt_text(5)],
+		["11", L10n.taunt_text(11)],
+		["14", L10n.taunt_text(14)],
+		["21", L10n.taunt_text(21)],
 	])
 
 	var close := Button.new()
-	close.text = "Schließen" if session.is_touch_ui else "Schließen [Esc]"
+	L10n.bind_text(close, "common.close" if session.is_touch_ui else "common.close_esc")
 	close.pressed.connect(func() -> void: ui.dialogs.cheat_panel.visible = false)
 	vbox.add_child(close)
 
@@ -192,7 +193,7 @@ func _submit_cheat_code(raw_code: String) -> void:
 			session.bridge.issue_send_taunt(tid)
 			views.audio_mgr.play_taunt(tid)
 			if _cheat_status_lbl != null:
-				_cheat_status_lbl.text = "Taunt #%d: %s" % [tid, str(ui.hud.TAUNT_TEXTS.get(tid, ""))]
+				_cheat_status_lbl.text = L10n.t("chat.taunt_preview", [tid, L10n.taunt_text(tid)])
 			return
 	var upper := trimmed.to_upper()
 	var is_cheat := KNOWN_CHEATS.has(upper) or upper.begins_with("KILL ")
@@ -200,9 +201,9 @@ func _submit_cheat_code(raw_code: String) -> void:
 		session.bridge.issue_trigger_cheat(trimmed)
 		views.audio_mgr.play_sfx("CheatActivated")
 		if _cheat_status_lbl != null:
-			_cheat_status_lbl.text = "Befehl ausgeführt."
+			_cheat_status_lbl.text = L10n.t("cheat.executed")
 	else:
 		session.bridge.issue_chat_message(trimmed)
 		ui.hud.chat_last_msg_ms = Time.get_ticks_msec()
 		if _cheat_status_lbl != null:
-			_cheat_status_lbl.text = "Nachricht gesendet."
+			_cheat_status_lbl.text = L10n.t("cheat.sent")

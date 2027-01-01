@@ -1,8 +1,9 @@
 use super::{
     AiDifficulty, BASE_GATHER_TICKS, Building, BuildingKind, CivilizationId, Corpse, EntityId,
     Fixed, FixedVec2, PlayerId, PlayerState, ProjectileKind, ResourceKind, RngCore, SimWorld,
-    SoundId, SpriteId, TechId, TickEvents, Unit, UnitAnimState, UnitKind, UnitOrder, VillagerRole,
-    accepts_dropoff, civ_building_cost, unit_accuracy_pct, unit_stats, unit_upgrade_bonuses,
+    SoundId, SpriteId, TechId, TickEvents, TileCoord, Unit, UnitAnimState, UnitKind, UnitOrder,
+    VillagerRole, accepts_dropoff, civ_building_cost, unit_accuracy_pct, unit_stats,
+    unit_upgrade_bonuses,
 };
 
 impl SimWorld {
@@ -116,6 +117,23 @@ impl SimWorld {
             })
             .min_by_key(|b| (from.distance(b.center()), b.id))
             .map(|b| b.id)
+    }
+
+    /// Computes a path to the closest perimeter tile of a drop-off building for land villagers,
+    /// or to the dock water approach for naval fishing boats.
+    fn dropoff_path_to(
+        &self,
+        from: TileCoord,
+        building_id: EntityId,
+        is_naval: bool,
+    ) -> Vec<TileCoord> {
+        if !is_naval && let Some(target) = self.building_walk_target_from(building_id, from) {
+            return self.map.find_path_mode(from, target, false);
+        }
+        self.buildings.get(&building_id).map_or_else(Vec::new, |b| {
+            self.map
+                .find_path_mode(from, b.center().to_tile(), is_naval)
+        })
     }
 
     pub(super) fn farm_yield(p: &PlayerState) -> u32 {
@@ -496,14 +514,10 @@ impl SimWorld {
                             next_unit.pos,
                             is_naval,
                         )
-                        && let Some(dcenter) = self
-                            .buildings
-                            .get(&dropoff_id)
-                            .map(|b| b.center().to_tile())
+                        && self.buildings.contains_key(&dropoff_id)
                     {
                         next_unit.path =
-                            self.map
-                                .find_path_mode(next_unit.pos.to_tile(), dcenter, is_naval);
+                            self.dropoff_path_to(next_unit.pos.to_tile(), dropoff_id, is_naval);
                         next_unit.order = UnitOrder::ReturnResource {
                             dropoff_building_id: dropoff_id,
                             last_resource_id: resource_id,
@@ -589,14 +603,10 @@ impl SimWorld {
                             next_unit.pos,
                             is_naval,
                         )
-                        && let Some(dcenter) = self
-                            .buildings
-                            .get(&dropoff_id)
-                            .map(|b| b.center().to_tile())
+                        && self.buildings.contains_key(&dropoff_id)
                     {
                         next_unit.path =
-                            self.map
-                                .find_path_mode(next_unit.pos.to_tile(), dcenter, is_naval);
+                            self.dropoff_path_to(next_unit.pos.to_tile(), dropoff_id, is_naval);
                         next_unit.order = UnitOrder::ReturnResource {
                             dropoff_building_id: dropoff_id,
                             last_resource_id: resource_id,
@@ -609,12 +619,21 @@ impl SimWorld {
                     return next_unit;
                 }
 
-                let reach =
-                    if matches!(res_sprite, SpriteId::ResourceFish | SpriteId::ResourceWhale) {
-                        Fixed::from_milli(2_400)
-                    } else {
-                        Fixed::from_milli(1_850)
-                    };
+                let reach = match res_sprite {
+                    SpriteId::ResourceFish | SpriteId::ResourceWhale => Fixed::from_milli(2_400),
+                    SpriteId::ResourceFarmPlot => Fixed::from_milli(750),
+                    _ if res_huntable && !res_alive => Fixed::from_milli(850),
+                    _ => {
+                        // Blocked 1x1 land resources (Berry Bush, Tree, Gold/Stone Mine):
+                        // walk right up to the adjacent tile (~1.0 cardinal) instead of stopping ~2 tiles away;
+                        // allow diagonal corner distance (1.414) once the villager reached the end of its path.
+                        if next_unit.path.is_empty() {
+                            Fixed::from_milli(1_520)
+                        } else {
+                            Fixed::from_milli(1_120)
+                        }
+                    }
+                };
                 if next_unit.pos.distance(res_pos) > reach {
                     if next_unit.path.is_empty() {
                         next_unit.path =
@@ -693,14 +712,10 @@ impl SimWorld {
                                 next_unit.pos,
                                 is_naval,
                             )
-                            && let Some(dcenter) = self
-                                .buildings
-                                .get(&dropoff_id)
-                                .map(|b| b.center().to_tile())
+                            && self.buildings.contains_key(&dropoff_id)
                         {
                             next_unit.path =
-                                self.map
-                                    .find_path_mode(next_unit.pos.to_tile(), dcenter, is_naval);
+                                self.dropoff_path_to(next_unit.pos.to_tile(), dropoff_id, is_naval);
                             next_unit.order = UnitOrder::ReturnResource {
                                 dropoff_building_id: dropoff_id,
                                 last_resource_id: resource_id,
@@ -713,21 +728,30 @@ impl SimWorld {
                 dropoff_building_id,
                 last_resource_id,
             } => {
-                let Some((b_center, b_footprint)) = self
+                let Some((b_tile, b_footprint)) = self
                     .buildings
                     .get(&dropoff_building_id)
-                    .map(|b| (b.center(), b.footprint))
+                    .map(|b| (b.tile, b.footprint))
                 else {
                     next_unit.order = UnitOrder::Idle;
                     next_unit.anim_state = UnitAnimState::Idle;
                     return next_unit;
                 };
-                let dropoff_reach = Fixed::from_milli(i64::from(b_footprint) * 750 + 1_600);
-                if next_unit.pos.distance(b_center) > dropoff_reach {
+                // Measure distance to the actual building perimeter (not center) so villagers
+                // walk right up to the Town Center / Granary / Storage Pit edge to drop off.
+                let edge_dist = Self::building_edge_distance(next_unit.pos, b_tile, b_footprint);
+                let dropoff_reach = if is_naval {
+                    Fixed::from_milli(1_350)
+                } else if next_unit.path.is_empty() {
+                    Fixed::from_milli(950)
+                } else {
+                    Fixed::from_milli(680)
+                };
+                if edge_dist > dropoff_reach {
                     if next_unit.path.is_empty() {
-                        next_unit.path = self.map.find_path_mode(
+                        next_unit.path = self.dropoff_path_to(
                             next_unit.pos.to_tile(),
-                            b_center.to_tile(),
+                            dropoff_building_id,
                             is_naval,
                         );
                     }

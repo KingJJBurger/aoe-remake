@@ -1,5 +1,6 @@
 extends RefCounted
 
+const L10n := preload("res://scripts/ui/l10n.gd")
 const UiContext := preload("res://scripts/ui/ui_context.gd")
 const UiFormat := preload("res://scripts/ui/ui_format.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
@@ -42,7 +43,7 @@ func _build_diplomacy_panel() -> void:
 
 	var title := Label.new()
 	ui_theme_provider.bind_label(title, UiThemeProviderScript.ROLE_TEXT_HEADING)
-	title.text = "Diplomatie & Tribut"
+	L10n.bind_text(title, "diplo.title")
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)
 
@@ -58,7 +59,7 @@ func _build_diplomacy_panel() -> void:
 	diplo_scroll.add_child(_diplo_list_vbox)
 
 	var close := Button.new()
-	close.text = "Schließen"
+	L10n.bind_text(close, "common.close")
 	if session.is_touch_ui:
 		close.custom_minimum_size = Vector2(0, 48)
 	close.pressed.connect(func() -> void:
@@ -84,7 +85,7 @@ func _refresh_diplomacy_panel() -> void:
 
 		var lbl := Label.new()
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var status_txt := "BESIEGT" if bool(p["defeated"]) else ("Team %d | Pkt %d" % [int(p["team"]), int(p["score"])])
+		var status_txt := L10n.t("diplo.defeated") if bool(p["defeated"]) else L10n.t("diplo.team_score", [int(p["team"]), int(p["score"])])
 		lbl.text = "%s (%s) — %s" % [str(p["username"]), UiFormat.age_label(str(p["age"])), status_txt]
 		row.add_child(lbl)
 
@@ -95,9 +96,9 @@ func _refresh_diplomacy_panel() -> void:
 			var enemy_bg := Color(0.64, 0.30, 0.04, 0.98) if ui.preferences.colorblind_mode else Color(0.50, 0.14, 0.14, 0.98)
 			var enemy_bd := Color(1.0, 0.68, 0.20, 1.0) if ui.preferences.colorblind_mode else Color(1.0, 0.42, 0.38, 1.0)
 			var st_defs := [
-				[0, "Verbündet", ally_bg, ally_bd],
-				[1, "Neutral", Color(0.46, 0.34, 0.10, 0.98), Color(0.98, 0.80, 0.34, 1.0)],
-				[2, "Feindlich", enemy_bg, enemy_bd],
+				[0, L10n.t("diplo.ally"), ally_bg, ally_bd],
+				[1, L10n.t("diplo.neutral"), Color(0.46, 0.34, 0.10, 0.98), Color(0.98, 0.80, 0.34, 1.0)],
+				[2, L10n.t("diplo.enemy"), enemy_bg, enemy_bd],
 			]
 			var cur_idx := 0 if cur_st == "Ally" else (1 if cur_st == "Neutral" else 2)
 			for sd in st_defs:
@@ -127,15 +128,17 @@ func _refresh_diplomacy_panel() -> void:
 				)
 				row.add_child(sb_btn)
 
-			for res_pair in [[0, "+100N"], [1, "+100H"], [2, "+100G"]]:
+			var trib_f := "+100F" if L10n.is_english() else "+100N"
+			var trib_w := "+100W" if L10n.is_english() else "+100H"
+			for res_pair in [[0, trib_f], [1, trib_w], [2, "+100G"]]:
 				var ridx: int = int(res_pair[0])
 				var tbtn := Button.new()
 				tbtn.text = str(res_pair[1])
 				tbtn.disabled = not me.get("has_market", false)
 				if tbtn.disabled:
-					tbtn.tooltip_text = "Tribut erfordert einen fertiggestellten Marktplatz"
+					tbtn.tooltip_text = L10n.t("diplo.tribute_need_market")
 				else:
-					tbtn.tooltip_text = "100 senden · gebührenfrei" if fee == 0 else "100 senden · %d Gebühr · %d insgesamt" % [fee, 100 + fee]
+					tbtn.tooltip_text = L10n.t("diplo.tribute_free") if fee == 0 else L10n.t("diplo.tribute_fee", [fee, 100 + fee])
 				if session.is_touch_ui:
 					tbtn.custom_minimum_size = Vector2(72, 42)
 				tbtn.pressed.connect(func() -> void:

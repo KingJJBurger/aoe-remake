@@ -1,5 +1,6 @@
 extends RefCounted
 
+const L10n := preload("res://scripts/ui/l10n.gd")
 const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
@@ -42,7 +43,7 @@ func _build_save_load_panel() -> void:
 	m.add_child(v)
 
 	var t := Label.new()
-	t.text = "Lokales Spiel speichern / laden"
+	L10n.bind_text(t, "save.title")
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t.set_meta("_modal_title", true)
 	t.add_theme_font_size_override("font_size", int(round(20.0 * session.hud_zoom)))
@@ -61,15 +62,15 @@ func _build_save_load_panel() -> void:
 	row.add_theme_constant_override("separation", 8)
 	v.add_child(row)
 	_save_name_input = LineEdit.new()
-	_save_name_input.placeholder_text = "Spielstand-Name..."
+	L10n.bind_placeholder(_save_name_input, "save.name_ph")
 	_save_name_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(_save_name_input)
 
 	var save_b := Button.new()
-	save_b.text = "Speichern"
+	L10n.bind_text(save_b, "common.save")
 	save_b.pressed.connect(func() -> void:
 		if not session.bridge.has_active_world() or session.bridge.is_multiplayer_active():
-			_save_status_lbl.text = "Speichern ist nur im Einzelspieler möglich."
+			_save_status_lbl.text = L10n.t("save.sp_only")
 			return
 		var nm := _save_name_input.text.strip_edges().replace("/", "_").replace("\\", "_")
 		if nm.is_empty():
@@ -82,19 +83,19 @@ func _build_save_load_panel() -> void:
 			var mf := FileAccess.open(GameSession.SAVES_DIR + "/" + nm + ".meta.json", FileAccess.WRITE)
 			if mf != null:
 				mf.store_string(JSON.stringify(meta))
-			_save_status_lbl.text = "✓ Gespeichert als '%s'!" % nm
+			_save_status_lbl.text = L10n.t("save.saved_ok", [nm])
 			_refresh_save_list()
 		else:
-			_save_status_lbl.text = "Fehler beim Speichern."
+			_save_status_lbl.text = L10n.t("save.save_err")
 	)
 	_save_save_btn = save_b
 	row.add_child(save_b)
 
 	var load_b := Button.new()
-	load_b.text = "Laden"
+	L10n.bind_text(load_b, "common.load")
 	load_b.pressed.connect(func() -> void:
 		if session.app_screen != GameSession.AppScreen.MAIN_MENU:
-			_save_status_lbl.text = "Spielstände können nur über das Hauptmenü geladen werden."
+			_save_status_lbl.text = L10n.t("save.menu_only")
 			return
 		var nm := _save_name_input.text.strip_edges()
 		if nm.is_empty() and _save_list.get_selected_items().size() > 0:
@@ -112,9 +113,9 @@ func _build_save_load_panel() -> void:
 			navigation.screen_requested.emit(GameSession.AppScreen.IN_GAME)
 			navigation.map_sync_requested.emit()
 			navigation.center_requested.emit()
-			ui.events.toast_requested.emit("Spielstand '%s' geladen!" % nm)
+			ui.events.toast_requested.emit(L10n.t("save.loaded_toast", [nm]))
 		else:
-			_save_status_lbl.text = "Spielstand konnte nicht geladen werden."
+			_save_status_lbl.text = L10n.t("save.load_err")
 	)
 	_save_load_btn = load_b
 	row.add_child(load_b)
@@ -123,7 +124,7 @@ func _build_save_load_panel() -> void:
 	v.add_child(_save_status_lbl)
 
 	var close_b := Button.new()
-	close_b.text = "Schließen"
+	L10n.bind_text(close_b, "common.close")
 	close_b.pressed.connect(func() -> void:
 		ui.dialogs.save_panel.visible = false
 		navigation.backdrop_requested.emit()
@@ -143,9 +144,9 @@ func _open_save_load_panel(save_mode: bool) -> void:
 		_save_load_btn.visible = from_main_menu
 	if save_mode and not from_main_menu:
 		_save_name_input.text = "aoe_%s" % Time.get_date_string_from_system()
-		_save_status_lbl.text = "Aktuelles Gefecht speichern (Laden über den Startscreen)."
+		_save_status_lbl.text = L10n.t("save.hint_save")
 	else:
-		_save_status_lbl.text = "Wähle einen Spielstand zum Laden."
+		_save_status_lbl.text = L10n.t("save.hint_load")
 	ui.dialogs.save_panel.visible = true
 	navigation.backdrop_requested.emit()
 

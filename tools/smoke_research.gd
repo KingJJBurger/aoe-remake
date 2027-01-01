@@ -50,6 +50,7 @@ func run() -> void:
 	await process_frame
 	game._current_setup.seed = 1997
 	game._current_setup.player_count = 2
+	game._current_setup.classic_map = 0
 	game._start_skirmish_from_setup()
 	game._paused = false
 	game._sandbox_accum = -1000.0
@@ -151,6 +152,8 @@ func check_martyrdom() -> void:
 		"side": 48, "terrain": flat, "height": flat, "gaia": [],
 		"players": [[[109, 20, 20], [125, 23, 20]], [[109, 36, 36], [83, 25, 20], [125, 25, 22]]],
 	}
+	game._current_setup.classic_map = 0
+	game._current_setup.fixed_positions = true
 	game._current_setup.template_json = JSON.stringify(scenario)
 	game._current_setup.starting_age = 4
 	game._current_setup.full_tech_tree = true
@@ -162,7 +165,7 @@ func check_martyrdom() -> void:
 		var priests: Array = snap.units.filter(func(u): return u.kind == "Priest" and u.owner == 0)
 		var targets: Array = snap.units.filter(func(u): return u.kind == "Villager" and u.owner == 1)
 		if priests.is_empty() or targets.is_empty():
-			check(false, "Missing priest or visible enemy in test scenario")
+			check(false, "Missing priest or visible enemy in test scenario (priests=%d targets=%d setup=%s)" % [priests.size(), targets.size(), JSON.stringify(game._current_setup)])
 			return
 		game.renderer.selected_building_id = -1
 		game.renderer.selected_unit_ids.assign([int(priests[0].id)])

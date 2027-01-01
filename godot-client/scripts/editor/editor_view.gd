@@ -1,6 +1,7 @@
 extends Control
 
 ## Widget construction, layout and theme. Edit operations are handled by ScenarioEditor.
+const L10n := preload("res://scripts/ui/l10n.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 
@@ -331,7 +332,7 @@ func _build_ui(player_count: int) -> void:
 	_hover_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas_wrap.add_child(_hover_panel)
 	_hover_lbl = Label.new()
-	_hover_lbl.text = "Rechtsklick/Mittelklick: Verschieben · Mausrad: Zoom · Strg+Z/Y: Rückgängig"
+	L10n.bind_text(_hover_lbl, "editor.hover_help")
 	_hover_lbl.set_meta("_theme_role", UiThemeProviderScript.ROLE_TEXT_PRIMARY)
 	_hover_lbl.add_theme_color_override("font_color", UiThemeProviderScript.color_for(UiThemeProviderScript.ROLE_TEXT_PRIMARY, is_original_theme))
 	_hover_panel.add_child(_hover_lbl)
@@ -354,42 +355,48 @@ func _build_ui(player_count: int) -> void:
 	_sidebar.add_theme_constant_override("separation", 8)
 	_scroll.add_child(_sidebar)
 
-	_header_lbl = _label(_sidebar, "KARTENEDITOR")
+	_header_lbl = _label(_sidebar, L10n.t("editor.heading"))
+	L10n.bind_text(_header_lbl, "editor.heading")
 	_header_lbl.set_meta("_editor_heading", true)
 
 	title_input = LineEdit.new()
 	title_input.max_length = 48
-	title_input.placeholder_text = "Kartentitel eingeben..."
+	L10n.bind_placeholder(title_input, "editor.title_ph")
 	_sidebar.add_child(title_input)
 
 	# Section 1: New Map / Import JSON collapsible
-	_new_map_toggle = _toggle_btn(_sidebar, "Neue Karte / Import  ▾")
+	_new_map_toggle = _toggle_btn(_sidebar, L10n.t("editor.new_toggle"))
+	L10n.bind_text(_new_map_toggle, "editor.new_toggle")
 	_new_map_panel = VBoxContainer.new()
 	_new_map_panel.visible = false
 	_new_map_panel.add_theme_constant_override("separation", 6)
 	_sidebar.add_child(_new_map_panel)
 	_new_map_toggle.toggled.connect(func(on: bool) -> void: _new_map_panel.visible = on)
 
-	_label(_new_map_panel, "Kartengröße")
+	L10n.bind_text(_label(_new_map_panel, ""), "editor.map_size")
 	var size_labels: Array = []
 	for sv in VALID_SIDES:
 		size_labels.append(SIDE_LABELS[sv])
 	_new_side_opt = _options(_new_map_panel, size_labels)
 	_new_side_opt.selected = 2  # 96x96 default
-	_label(_new_map_panel, "Spieleranzahl")
-	_new_players_opt = _options(_new_map_panel, ["2 Spieler", "3 Spieler", "4 Spieler", "5 Spieler", "6 Spieler", "7 Spieler", "8 Spieler"])
+	L10n.bind_text(_label(_new_map_panel, ""), "editor.players")
+	_new_players_opt = _options(_new_map_panel, [
+		L10n.t("common.players_n", [2]), L10n.t("common.players_n", [3]), L10n.t("common.players_n", [4]),
+		L10n.t("common.players_n", [5]), L10n.t("common.players_n", [6]), L10n.t("common.players_n", [7]), L10n.t("common.players_n", [8]),
+	])
 	_new_players_opt.selected = 2  # 4 players
-	_label(_new_map_panel, "Grundgelände")
-	_new_terrain_opt = _options(_new_map_panel, ["Grasland", "Wüste (Sand)", "Inseln (Wasser)"])
+	L10n.bind_text(_label(_new_map_panel, ""), "editor.base_terrain")
+	_new_terrain_opt = _options(_new_map_panel, [L10n.t("editor.terr_grass"), L10n.t("editor.terr_sand"), L10n.t("editor.terr_water")])
+	L10n.bind_option_keys(_new_terrain_opt, ["editor.terr_grass", "editor.terr_sand", "editor.terr_water"])
 	var new_row := HBoxContainer.new()
 	new_row.add_theme_constant_override("separation", 6)
 	_new_map_panel.add_child(new_row)
-	_button(new_row, "Neu erzeugen", create_requested.emit)
-	_button(new_row, "JSON laden", _open_import_dialog)
+	L10n.bind_text(_button(new_row, "", create_requested.emit), "editor.create_new")
+	L10n.bind_text(_button(new_row, "", _open_import_dialog), "editor.load_json")
 
 	# Section 2: Brush & Tool Selection
-	_label(_sidebar, "Werkzeug & Pinsel")
-	formation = _options(_sidebar, ["Gelände und Rohstoffe"])
+	L10n.bind_text(_label(_sidebar, ""), "editor.tools_hdr")
+	formation = _options(_sidebar, [L10n.t("editor.terrain_res")])
 	formation.set_item_metadata(0, Vector2i(-1, -1))
 	formation.item_selected.connect(object_selected.emit)
 
@@ -410,7 +417,8 @@ func _build_ui(player_count: int) -> void:
 		surface.queue_redraw()
 	)
 
-	radius = _options(_sidebar, ["1 × 1 Feld", "3 × 3 Felder", "5 × 5 Felder", "7 × 7 Felder"])
+	radius = _options(_sidebar, [L10n.t("editor.rad_1"), L10n.t("editor.rad_3"), L10n.t("editor.rad_5"), L10n.t("editor.rad_7")])
+	L10n.bind_option_keys(radius, ["editor.rad_1", "editor.rad_3", "editor.rad_5", "editor.rad_7"])
 
 	# View & History Controls
 	var view_row := HBoxContainer.new()
@@ -420,17 +428,21 @@ func _build_ui(player_count: int) -> void:
 	_button(view_row, "+", func(): _zoom(2.0))
 	_button(view_row, "1:1", func(): zoom = 1.0; focus_point = Vector2.ZERO; surface.queue_redraw())
 
-	_pan_btn = _toggle_btn(_sidebar, "Ansicht verschieben (od. Rechtsklick)")
+	_pan_btn = _toggle_btn(_sidebar, L10n.t("editor.pan_btn"))
+	L10n.bind_text(_pan_btn, "editor.pan_btn")
 	_pan_btn.toggled.connect(func(enabled: bool) -> void: pan_mode = enabled)
 
 	var hist_row := HBoxContainer.new()
 	hist_row.add_theme_constant_override("separation", 6)
 	_sidebar.add_child(hist_row)
-	_undo_btn = _button(hist_row, "↶ Rückgängig", undo_requested.emit)
-	_redo_btn = _button(hist_row, "↷ Wiederholen", redo_requested.emit)
+	_undo_btn = _button(hist_row, L10n.t("editor.undo"), undo_requested.emit)
+	L10n.bind_text(_undo_btn, "editor.undo")
+	_redo_btn = _button(hist_row, L10n.t("editor.redo"), redo_requested.emit)
+	L10n.bind_text(_redo_btn, "editor.redo")
 
 	# Section 3: Player Objects (Place / Remove)
-	_place_toggle = _toggle_btn(_sidebar, "Spieler-Objekte platzieren  ▾")
+	_place_toggle = _toggle_btn(_sidebar, L10n.t("editor.place_toggle"))
+	L10n.bind_text(_place_toggle, "editor.place_toggle")
 	_place_panel = VBoxContainer.new()
 	_place_panel.visible = false
 	_place_panel.add_theme_constant_override("separation", 6)
@@ -445,7 +457,8 @@ func _build_ui(player_count: int) -> void:
 	var place_row := HBoxContainer.new()
 	place_row.add_theme_constant_override("separation", 6)
 	_place_panel.add_child(place_row)
-	_place_mode_btn = _toggle_btn(place_row, "Auf Karte setzen")
+	_place_mode_btn = _toggle_btn(place_row, L10n.t("editor.place_btn"))
+	L10n.bind_text(_place_mode_btn, "editor.place_btn")
 	_place_mode_btn.size_flags_horizontal = SIZE_EXPAND_FILL
 	_place_mode_btn.toggled.connect(func(on: bool) -> void:
 		place_mode = on
@@ -459,10 +472,12 @@ func _build_ui(player_count: int) -> void:
 			radius.disabled = formation.selected != 0
 		surface.queue_redraw()
 	)
-	_delete_obj_btn = _button(place_row, "Auswahl löschen", delete_requested.emit)
+	_delete_obj_btn = _button(place_row, L10n.t("editor.delete_sel"), delete_requested.emit)
+	L10n.bind_text(_delete_obj_btn, "editor.delete_sel")
 
 	# Section 4: Starting Stockpiles per Player (Rust Scenario.stockpiles interface!)
-	_stock_toggle = _toggle_btn(_sidebar, "Start-Rohstoffe pro Spieler  ▾")
+	_stock_toggle = _toggle_btn(_sidebar, L10n.t("editor.stock_toggle"))
+	L10n.bind_text(_stock_toggle, "editor.stock_toggle")
 	_stock_panel = VBoxContainer.new()
 	_stock_panel.visible = false
 	_stock_panel.add_theme_constant_override("separation", 6)
@@ -477,7 +492,7 @@ func _build_ui(player_count: int) -> void:
 	_stock_panel.add_child(stock_grid)
 	_stock_spins.clear()
 	for r_idx in range(4):
-		var rname: String = ["Nahrung:", "Holz:", "Gold:", "Stein:"][r_idx]
+		var rname: String = [L10n.t("res.food") + ":", L10n.t("res.wood") + ":", L10n.t("res.gold") + ":", L10n.t("res.stone") + ":"][r_idx]
 		_label(stock_grid, rname)
 		var spb := SpinBox.new()
 		spb.min_value = 0
@@ -490,7 +505,7 @@ func _build_ui(player_count: int) -> void:
 		_stock_spins.append(spb)
 
 	# Section 5: Victory Objective & Declarative Rules
-	_label(_sidebar, "Zusätzliches Siegesziel")
+	L10n.bind_text(_label(_sidebar, ""), "editor.extra_goal")
 	objective = _options(_sidebar, GOALS.values())
 	_build_rules(_sidebar, player_count)
 
@@ -498,11 +513,11 @@ func _build_ui(player_count: int) -> void:
 	var save_row := HBoxContainer.new()
 	save_row.add_theme_constant_override("separation", 6)
 	_sidebar.add_child(save_row)
-	_button(save_row, "Prüfen", validation_requested.emit)
-	_button(save_row, "SCN Export", export_requested.emit)
+	L10n.bind_text(_button(save_row, "", validation_requested.emit), "editor.validate")
+	L10n.bind_text(_button(save_row, "", export_requested.emit), "editor.export_scn")
 
-	_button(_sidebar, "Kopie speichern & auswählen", save_requested.emit)
-	_button(_sidebar, "Schließen (Esc)", close_requested.emit)
+	L10n.bind_text(_button(_sidebar, "", save_requested.emit), "editor.save_copy")
+	L10n.bind_text(_button(_sidebar, "", close_requested.emit), "editor.close_esc")
 
 	status = _label(_sidebar, "Tipp: Rechtsklick zieht die Ansicht, Mausrad zoomt, Strg+Z/Y macht Schritte rückgängig.")
 
@@ -527,27 +542,27 @@ func _number(parent: Control, limit: int, initial: int) -> SpinBox:
 
 
 func _build_rules(parent: Control, player_count: int) -> void:
-	rule_toggle = _toggle_btn(parent, "Eigene Regeln (0)  ▾")
+	rule_toggle = _toggle_btn(parent, L10n.t("editor.rules_toggle", [0]))
 	rule_panel = VBoxContainer.new()
 	rule_panel.visible = false
 	rule_panel.add_theme_constant_override("separation", 5)
 	parent.add_child(rule_panel)
 	rule_toggle.toggled.connect(func(on: bool): rule_panel.visible = on)
-	_label(rule_panel, "Jede Regel gilt einmal je Spieler im Remake. Beim SCN-Export entfällt sie.")
+	L10n.bind_text(_label(rule_panel, ""), "editor.rules_note")
 	rule_list = VBoxContainer.new()
 	rule_panel.add_child(rule_list)
-	var slots := ["Alle Spieler einzeln"]
+	var slots := [L10n.t("editor.all_players")]
 	for i in player_count:
-		slots.append("Spieler %d" % (i + 1))
+		slots.append(L10n.t("ent.player_n", [i + 1]))
 	rule_slot = _options(rule_panel, slots)
-	_label(rule_panel, "Wenn mindestens")
+	L10n.bind_text(_label(rule_panel, ""), "editor.when_at_least")
 	rule_condition = _options(rule_panel, CONDITIONS.values())
 	rule_threshold = _number(rule_panel, 999999, 60)
 	rule_condition.item_selected.connect(func(index: int):
 		rule_threshold.max_value = 4 if CONDITIONS.keys()[index] == "Age" else 999999)
-	_label(rule_panel, "Dann gewähren")
+	L10n.bind_text(_label(rule_panel, ""), "editor.then_grant")
 	rule_effect = _options(rule_panel, EFFECTS.values())
 	rule_amount = _number(rule_panel, 99999, 100)
 	rule_amount.visible = false
 	rule_effect.item_selected.connect(func(index: int): rule_amount.visible = index != 0)
-	_button(rule_panel, "Regel hinzufügen", rule_requested.emit)
+	L10n.bind_text(_button(rule_panel, "", rule_requested.emit), "editor.add_rule")

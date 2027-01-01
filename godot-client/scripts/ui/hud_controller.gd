@@ -231,7 +231,7 @@ func _update_hud(snap: Dictionary) -> void:
 					UiThemeManagerScript.set_toggle_state(ui.preferences.settings_autofarm_btn, af, false)
 				else:
 					ui.preferences.settings_autofarm_btn.set_pressed_no_signal(false)
-					ui.preferences.settings_autofarm_btn.text = "Weizenfelder automatisch neu aussäen: Gesperrt"
+					ui.preferences.settings_autofarm_btn.text = L10n.t("settings.autofarm_locked")
 
 			var badges := ""
 			if god:

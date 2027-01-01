@@ -1,6 +1,8 @@
 class_name UiThemeManager
 extends RefCounted
 
+const L10n := preload("res://scripts/ui/l10n.gd")
+
 ## Strictly separated, modular UI Theme builder for Age of Empires 1 Remake.
 ## Guarantees zero theme bleed between Original 1997 Sandstone and Modern Dark (0 A.D. / HQ / Pixel):
 ## - Complete styling for Button, OptionButton, MenuButton, PopupMenu, CheckButton, LineEdit,
@@ -187,11 +189,19 @@ static func _build_1997_sandstone_theme(hud_zoom: float, is_touch: bool, theme_l
 	th.set_color("font_placeholder_color", "LineEdit", font_dim)
 	th.set_color("caret_color", "LineEdit", font_col)
 
+	var list_hover := make_flat(Color(0.84, 0.74, 0.54, 1.0), Color(0.36, 0.24, 0.10, 1.0), 1, 6, 4, 2)
+	var list_sel := make_flat(Color(0.76, 0.63, 0.40, 1.0), Color(0.30, 0.19, 0.07, 1.0), 2, 6, 4, 2)
+	var list_sel_hover := make_flat(Color(0.72, 0.58, 0.35, 1.0), Color(0.24, 0.14, 0.05, 1.0), 2, 6, 4, 2)
 	th.set_stylebox("panel", "ItemList", inner_sb)
-	th.set_stylebox("selected", "ItemList", pop_hover)
-	th.set_stylebox("selected_focus", "ItemList", pop_hover)
+	th.set_stylebox("hovered", "ItemList", list_hover)
+	th.set_stylebox("selected", "ItemList", list_sel)
+	th.set_stylebox("selected_focus", "ItemList", list_sel)
+	th.set_stylebox("hovered_selected", "ItemList", list_sel_hover)
+	th.set_stylebox("hovered_selected_focus", "ItemList", list_sel_hover)
 	th.set_color("font_color", "ItemList", font_col)
+	th.set_color("font_hovered_color", "ItemList", Color(0.02, 0.01, 0.0))
 	th.set_color("font_selected_color", "ItemList", Color(0.02, 0.01, 0.0))
+	th.set_color("font_hovered_selected_color", "ItemList", Color(0.02, 0.01, 0.0))
 
 	th.set_stylebox("panel", "PanelContainer", panel_sb)
 	th.set_stylebox("tab_selected", "TabContainer", btn_p)
@@ -296,11 +306,19 @@ static func _build_modern_dark_theme(hud_zoom: float, is_touch: bool) -> Diction
 	th.set_color("font_placeholder_color", "LineEdit", font_dim)
 	th.set_color("caret_color", "LineEdit", Color(1.0, 0.88, 0.48))
 
+	var dk_list_hover := make_flat(Color(0.24, 0.19, 0.13, 0.98), Color(0.78, 0.62, 0.32, 0.95), 1, 6, 4, 2)
+	var dk_list_sel := make_flat(Color(0.32, 0.24, 0.13, 1.0), Color(0.94, 0.78, 0.38, 1.0), 2, 6, 4, 2)
+	var dk_list_sel_hover := make_flat(Color(0.38, 0.29, 0.15, 1.0), Color(1.0, 0.86, 0.46, 1.0), 2, 6, 4, 2)
 	th.set_stylebox("panel", "ItemList", inner_sb)
-	th.set_stylebox("selected", "ItemList", pop_hover)
-	th.set_stylebox("selected_focus", "ItemList", pop_hover)
+	th.set_stylebox("hovered", "ItemList", dk_list_hover)
+	th.set_stylebox("selected", "ItemList", dk_list_sel)
+	th.set_stylebox("selected_focus", "ItemList", dk_list_sel)
+	th.set_stylebox("hovered_selected", "ItemList", dk_list_sel_hover)
+	th.set_stylebox("hovered_selected_focus", "ItemList", dk_list_sel_hover)
 	th.set_color("font_color", "ItemList", font_col)
-	th.set_color("font_selected_color", "ItemList", Color(1.0, 0.96, 0.80))
+	th.set_color("font_hovered_color", "ItemList", Color(1.0, 0.97, 0.88))
+	th.set_color("font_selected_color", "ItemList", Color(1.0, 0.96, 0.82))
+	th.set_color("font_hovered_selected_color", "ItemList", Color(1.0, 0.99, 0.90))
 
 	th.set_stylebox("panel", "PanelContainer", panel_sb)
 	th.set_stylebox("tab_selected", "TabContainer", btn_p)
@@ -406,11 +424,12 @@ static func set_toggle_state(btn: Button, is_on: bool, emit_signal: bool = false
 static func refresh_toggle_text(btn: Button) -> void:
 	if btn == null:
 		return
-	var prefix := str(btn.get_meta("_toggle_prefix", ""))
+	var prefix := L10n.t(str(btn.get_meta("_l10n_toggle"))) if btn.has_meta("_l10n_toggle") else str(btn.get_meta("_toggle_prefix", ""))
+	var state_txt := L10n.t("common.on") if btn.button_pressed else L10n.t("common.off")
 	if prefix.is_empty():
-		btn.text = "AN" if btn.button_pressed else "AUS"
+		btn.text = state_txt
 	else:
-		btn.text = "%s: %s" % [prefix, "AN" if btn.button_pressed else "AUS"]
+		btn.text = "%s: %s" % [prefix, state_txt]
 
 
 # ---------------------------------------------------------------------------

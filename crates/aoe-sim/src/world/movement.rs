@@ -200,16 +200,58 @@ impl SimWorld {
             }
         }
         for (transport_id, target) in unload_events {
+            let Some(ship_tile) = self.units.get(&transport_id).map(|t| t.pos.to_tile()) else {
+                continue;
+            };
+            // Hard coastal invariant: passengers MUST disembark onto walkable land directly
+            // beside the ship's actual position (<= 2 tiles) — never teleported to a distant target!
+            let mut best_shore: Option<(i32, TileCoord)> = None;
+            for dy in -2..=2 {
+                for dx in -2..=2 {
+                    let cand = TileCoord::new(ship_tile.x + dx, ship_tile.y + dy);
+                    if self.map.is_walkable(cand) {
+                        let d2_to_target = (cand.x - target.x).pow(2) + (cand.y - target.y).pow(2);
+                        if best_shore.is_none_or(|(bd, bt)| {
+                            d2_to_target < bd
+                                || (d2_to_target == bd && (cand.y, cand.x) < (bt.y, bt.x))
+                        }) {
+                            best_shore = Some((d2_to_target, cand));
+                        }
+                    }
+                }
+            }
+            let Some((_, drop_tile)) = best_shore else {
+                // No walkable shore beside the ship -> keep passengers & artifacts safely aboard.
+                continue;
+            };
+            let inland_dest = if self.map.is_walkable(target)
+                && (drop_tile.x - target.x)
+                    .abs()
+                    .max((drop_tile.y - target.y).abs())
+                    > 2
+            {
+                Some(target)
+            } else {
+                None
+            };
             let passengers = self
                 .units
                 .get_mut(&transport_id)
                 .map_or_else(Vec::new, |t| std::mem::take(&mut t.passengers));
             for mut p_unit in passengers {
-                let drop_tile = self.map.nearest_walkable(target, 6).unwrap_or(target);
                 p_unit.pos = FixedVec2::tile_center(drop_tile);
                 p_unit.guard_pos = p_unit.pos;
-                p_unit.order = UnitOrder::Idle;
-                p_unit.path.clear();
+                if let Some(dest) = inland_dest {
+                    p_unit.path = self.map.find_path(drop_tile, dest);
+                    p_unit.order = if p_unit.path.is_empty() {
+                        UnitOrder::Idle
+                    } else {
+                        UnitOrder::MoveTo { target: dest }
+                    };
+                } else {
+                    p_unit.order = UnitOrder::Idle;
+                    p_unit.path.clear();
+                }
                 self.units.insert(p_unit.id, p_unit);
             }
             // Also disembark any Ancient Artifacts embarked aboard this Transport Ship!
@@ -220,15 +262,20 @@ impl SimWorld {
                 .map(|a| a.id)
                 .collect();
             for aid in aboard_art_ids {
-                let drop_tile = self.map.nearest_walkable(target, 6).unwrap_or(target);
+                let art_path =
+                    inland_dest.map_or_else(Vec::new, |dest| self.map.find_path(drop_tile, dest));
                 if let Some(art) = self.artifacts.get_mut(&aid) {
                     art.aboard_transport_id = None;
                     art.board_transport_id = None;
                     art.tile = drop_tile;
                     art.pos = FixedVec2::tile_center(drop_tile);
-                    art.path.clear();
-                    art.target_tile = None;
-                    art.moving = false;
+                    art.path = art_path;
+                    art.target_tile = if art.path.is_empty() {
+                        None
+                    } else {
+                        inland_dest
+                    };
+                    art.moving = !art.path.is_empty();
                 }
             }
         }

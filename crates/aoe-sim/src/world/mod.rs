@@ -593,11 +593,22 @@ impl SimWorld {
                     }
                 }
                 UnitOrder::UnloadAt { target } => {
+                    let ship_tile = next_unit.pos.to_tile();
                     let tpos = FixedVec2::tile_center(target);
-                    if next_unit.pos.distance(tpos) <= Fixed::from_milli(2_800)
-                        || next_unit.path.is_empty()
-                    {
+                    let near_target_shore = next_unit.pos.distance(tpos)
+                        <= Fixed::from_milli(2_200)
+                        && self.map.nearest_walkable(ship_tile, 2).is_some();
+                    if near_target_shore {
                         events.unload_events.push((uid, target));
+                        next_unit.order = UnitOrder::Idle;
+                        next_unit.anim_state = UnitAnimState::Idle;
+                        next_unit.path.clear();
+                    } else if next_unit.path.is_empty() {
+                        // Arrived at the end of the naval path: ONLY disembark onto a real shore
+                        // immediately adjacent to the ship (<= 2 tiles); never teleport over sea!
+                        if self.map.nearest_walkable(ship_tile, 2).is_some() {
+                            events.unload_events.push((uid, target));
+                        }
                         next_unit.order = UnitOrder::Idle;
                         next_unit.anim_state = UnitAnimState::Idle;
                     } else {

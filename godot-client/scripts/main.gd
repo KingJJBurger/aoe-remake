@@ -418,7 +418,7 @@ func _ready() -> void:
 
 	# Authentic AoE Game Flow: NEVER spawn directly into an active game unless CLI flag asks for it!
 	if _cli_show_loading:
-		menu_screens._enter_loading_screen(AppScreen.MAIN_MENU, 10.0, false, "AGE OF EMPIRES — WIRD GELADEN...")
+		menu_screens._enter_loading_screen(AppScreen.MAIN_MENU, 10.0, false, L10n.t("loading.title"))
 	elif _cli_show_menu or _screenshot_open_setup or _cli_show_mp:
 		_set_app_screen(AppScreen.MAIN_MENU)
 		if _screenshot_open_setup:
@@ -968,16 +968,25 @@ func _on_assets_imported() -> void:
 
 
 func _on_skirmish_requested() -> void:
-	menu_screens._enter_loading_screen(AppScreen.IN_GAME, 0.55, true, "KARTE WIRD GENERIERT...")
+	menu_screens._enter_loading_screen(AppScreen.IN_GAME, 0.55, true, L10n.t("loading.generating"))
 
 
 func _on_locale_changed() -> void:
+	L10n.refresh_tree(canvas_layer)
 	hud._refresh_locale()
 	settings._refresh_locale()
 	menu_screens._refresh_locale()
 	mobile_hud._refresh_locale()
 	chat_ui._refresh_locale()
+	setup_dialog._refresh_locale()
+	lobby_ui._refresh_mp_view_visibility()
+	if lobby_ui._mp_room_civ_opt != null:
+		lobby_ui._populate_civ_option(lobby_ui._mp_room_civ_opt, lobby_ui._mp_room_ror_enabled, false)
+	if lobby_ui._mp_bot_civ_opt != null:
+		lobby_ui._populate_civ_option(lobby_ui._mp_bot_civ_opt, lobby_ui._mp_room_ror_enabled, true)
 	action_panel._rebuild_action_panel(true)
+	if ui.dialogs.diplo_panel != null and ui.dialogs.diplo_panel.visible:
+		diplomacy._refresh_diplomacy_panel()
 	if ui.dialogs.tech_panel != null and ui.dialogs.tech_panel.visible:
 		tech_tree._refresh_tech_tree_panel()
 	if ui.dialogs.summary_panel != null and ui.dialogs.summary_panel.visible:

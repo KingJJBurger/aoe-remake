@@ -16,6 +16,7 @@ var settings_chunk_budget_slider: Control
 var settings_colorblind_btn: Button
 var settings_debug_btn: Button
 var settings_edge_scroll_slider: Control
+var settings_wasd_scroll_slider: Control
 var settings_hud_opt: OptionButton
 var settings_hud_zoom_slider: Control
 var settings_language_opt: OptionButton

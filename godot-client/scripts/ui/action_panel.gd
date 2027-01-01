@@ -291,13 +291,13 @@ func _rebuild_action_panel(force: bool) -> void:
 			UiFormat.building_german_name(bkind), int(selected_b["hp"]), int(selected_b["max_hp"]), bpct
 		]
 		if bpct < 100:
-			views.hint_label.text = "Im Bau — weitere Dorfbewohner beschleunigen den Bau."
+			views.hint_label.text = L10n.t("act.bldg_wip_hint")
 			if is_own_bldg:
 				_add_delete_button(L10n.t("act.demolish"), L10n.t("act.demolish_wip_tip"))
 			_sync_action_grid_columns()
 			ui.events.refresh_selection_portrait_requested.emit()
 			return
-		views.hint_label.text = "Tippe 'Sammelpunkt' für Zielpunkt." if session.is_touch_ui else "Rechtsklick setzt Sammelpunkt | Ausbildung: %d | [Del] Abreißen" % qlen
+		views.hint_label.text = L10n.t("act.bldg_ready_touch") if session.is_touch_ui else L10n.t("act.bldg_ready_pc", [qlen])
 		var rows: Array = JSON.parse_string(production_json)
 		for row in rows:
 			if row.status in ["Done", "Unavailable"]:
@@ -330,11 +330,11 @@ func _rebuild_action_panel(force: bool) -> void:
 			_add_delete_button(L10n.t("act.demolish"), L10n.t("act.demolish_done_tip"))
 	else:
 		if session.is_touch_ui:
-			views.selection_label.text = "Touch-Steuerung aktiv"
-			views.hint_label.text = "1 Finger: Karte | 2 Finger: Zoom | Tippen: Wählen & Befehle"
+			views.selection_label.text = L10n.t("act.empty_touch_title")
+			views.hint_label.text = L10n.t("act.empty_touch_hint")
 		else:
-			views.selection_label.text = "Bereit — Einheit oder Gebäude anklicken"
-			views.hint_label.text = "[.] Freier Arbeiter | [H] Basis | [Enter] Chat | [ESC] Pause"
+			views.selection_label.text = L10n.t("act.empty_pc_title")
+			views.hint_label.text = L10n.t("act.empty_pc_hint")
 	_sync_action_grid_columns()
 	ui.events.refresh_selection_portrait_requested.emit()
 

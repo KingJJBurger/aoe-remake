@@ -1,5 +1,6 @@
 extends RefCounted
 
+const L10n := preload("res://scripts/ui/l10n.gd")
 const UiContext := preload("res://scripts/ui/ui_context.gd")
 const UiFormat := preload("res://scripts/ui/ui_format.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
@@ -75,24 +76,21 @@ func _build_assets_import_panel() -> void:
 	scroll.add_child(v)
 
 	var t := Label.new()
-	t.text = "Original 1997 Assets importieren"
+	L10n.bind_text(t, "assets.title")
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t.set_meta("_modal_title", true)
 	t.add_theme_font_size_override("font_size", int(round(20.0 * ui.layout.effective_hud_zoom())))
 	v.add_child(t)
 
 	var info := Label.new()
-	if OS.has_feature("android"):
-		info.text = "Wähle 'AoE-Original-1997-Assets-Addon.zip' über die Android-System-Dateiauswahl (SAF — funktioniert auch auf GrapheneOS!), per Downloads-Suche oder per LAN-URL. Daten werden im Hintergrund nach user://original_assets/ entpackt."
-	else:
-		info.text = "Wähle 'AoE-Original-1997-Assets-Addon.zip' aus Downloads, per Dateiauswahl oder direkt per LAN-URL. Die Daten werden im Hintergrund nach user://original_assets/ entpackt."
+	L10n.bind_text(info, "assets.info_android" if OS.has_feature("android") else "assets.info_pc")
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(info)
 
 	_assets_import_action_btns.clear()
 
 	var pick_btn := Button.new()
-	pick_btn.text = ".zip Datei auswählen (Empfohlen / SAF)..." if OS.has_feature("android") else ".zip Datei auswählen..."
+	L10n.bind_text(pick_btn, "assets.pick_android" if OS.has_feature("android") else "assets.pick_pc")
 	pick_btn.custom_minimum_size = Vector2(0, 44)
 	pick_btn.pressed.connect(func() -> void:
 		if _assets_import_active or _assets_import_downloading:
@@ -121,7 +119,7 @@ func _build_assets_import_panel() -> void:
 
 	if OS.has_feature("android"):
 		var perm_btn := Button.new()
-		perm_btn.text = "Speicher-Berechtigung anfordern (Android / GrapheneOS)"
+		L10n.bind_text(perm_btn, "assets.perm_android")
 		perm_btn.custom_minimum_size = Vector2(0, 42)
 		perm_btn.pressed.connect(func() -> void:
 			var granted := OS.request_permissions()
@@ -134,7 +132,7 @@ func _build_assets_import_panel() -> void:
 		_assets_import_action_btns.append(perm_btn)
 
 	var scan_btn := Button.new()
-	scan_btn.text = "Downloads & App-Ordner durchsuchen"
+	L10n.bind_text(scan_btn, "assets.scan")
 	scan_btn.custom_minimum_size = Vector2(0, 42)
 	scan_btn.pressed.connect(func() -> void:
 		if _assets_import_active or _assets_import_downloading:
@@ -152,13 +150,13 @@ func _build_assets_import_panel() -> void:
 	_assets_import_url_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	url_row.add_child(_assets_import_url_input)
 	var dl_btn := Button.new()
-	dl_btn.text = "Laden"
+	L10n.bind_text(dl_btn, "common.load")
 	dl_btn.pressed.connect(func() -> void:
 		if _assets_import_active or _assets_import_downloading:
 			return
 		var u := _assets_import_url_input.text.strip_edges()
 		if u.is_empty() or (not u.begins_with("http://") and not u.begins_with("https://")):
-			_assets_import_status_lbl.text = "Bitte gültige http:// oder https:// URL eingeben."
+			_assets_import_status_lbl.text = L10n.t("assets.bad_url")
 			return
 		var target := OS.get_user_data_dir().path_join("import_tmp.zip")
 		_assets_import_http.download_file = target
@@ -167,13 +165,13 @@ func _build_assets_import_panel() -> void:
 		_assets_import_stage = "download"
 		_assets_import_pct = 0.0
 		_set_assets_import_busy(true)
-		_show_assets_import_progress(true, "◐ Verbinde & lade Asset-Paket…", 0.0, u)
+		_show_assets_import_progress(true, L10n.t("assets.dl_connecting"), 0.0, u)
 		var err := _assets_import_http.request(u)
 		if err != OK:
 			_assets_import_downloading = false
 			_set_assets_import_busy(false)
 			_show_assets_import_progress(false)
-			_assets_import_status_lbl.text = "Download konnte nicht gestartet werden (Code %d)." % err
+			_assets_import_status_lbl.text = L10n.t("assets.dl_start_err", [err])
 	)
 	url_row.add_child(dl_btn)
 	_assets_import_action_btns.append(dl_btn)
@@ -228,11 +226,11 @@ func _build_assets_import_panel() -> void:
 
 	_assets_import_status_lbl = Label.new()
 	_assets_import_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_assets_import_status_lbl.text = "Bereit."
+	L10n.bind_text(_assets_import_status_lbl, "common.ready")
 	v.add_child(_assets_import_status_lbl)
 
 	_assets_import_close_btn = Button.new()
-	_assets_import_close_btn.text = "Schließen"
+	L10n.bind_text(_assets_import_close_btn, "common.close")
 	_assets_import_close_btn.pressed.connect(func() -> void:
 		if _assets_import_active or _assets_import_downloading:
 			return
@@ -249,7 +247,7 @@ func _build_assets_import_panel() -> void:
 		if result != HTTPRequest.RESULT_SUCCESS or code >= 400:
 			_set_assets_import_busy(false)
 			_show_assets_import_progress(false)
-			_assets_import_status_lbl.text = "Download fehlgeschlagen (HTTP %d, Result %d)." % [code, result]
+			_assets_import_status_lbl.text = L10n.t("assets.dl_fail", [code, result])
 			return
 		_assets_import_cleanup_zip = dl_file
 		_import_original_assets_zip(dl_file)

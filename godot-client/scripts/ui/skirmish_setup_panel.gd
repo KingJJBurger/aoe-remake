@@ -1,5 +1,6 @@
 extends RefCounted
 
+const L10n := preload("res://scripts/ui/l10n.gd")
 const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
@@ -41,6 +42,9 @@ var _setup_custom_techs_chk: CheckBox
 func _local_config() -> Dictionary:
 	# Keep CD data out of persisted preferences and multiplayer setup messages.
 	var config = session.current_setup.duplicate()
+	for ck in config:
+		if config[ck] is float:
+			config[ck] = int(config[ck])
 	var base = views.theme_loader.original_assets_root
 	var index := int(config.get("classic_map", 0)) - 1
 	if index >= 0 and index < _classic_maps.size():
@@ -113,8 +117,8 @@ func _open_editor() -> void:
 func _select_template(idx: int) -> void:
 	if _editor_button != null:
 		_editor_button.disabled = false
-		_editor_button.text = "Karte bearbeiten" if idx > 0 else "Neue Karte (Editor)"
-		_editor_button.tooltip_text = "Ausgewählte Kartenvorlage im Karten-Editor bearbeiten" if idx > 0 else "Neue benutzerdefinierte Karte im Karten-Editor erstellen"
+		_editor_button.text = L10n.t("setup.edit_map") if idx > 0 else L10n.t("setup.new_map")
+		_editor_button.tooltip_text = L10n.t("setup.edit_map_tip") if idx > 0 else L10n.t("setup.new_map_tip")
 	for key in ["map_type", "map_size", "map_generator"]:
 		_setup_opts[key].disabled = idx > 0
 	var size: OptionButton = _setup_opts.map_size
@@ -143,13 +147,13 @@ func _refresh_classic_setup() -> void:
 	var map_opt: OptionButton = _setup_opts.classic_map
 	var ai_opt: OptionButton = _setup_opts.classic_ai
 	map_opt.clear()
-	map_opt.add_item("Zufallskarte")
+	map_opt.add_item(L10n.t("setup.random_map"))
 	if not base.is_empty() and FileAccess.file_exists(base + "classic/index.json"):
 		var data = JSON.parse_string(FileAccess.get_file_as_string(base + "classic/index.json"))
 		if data is Array:
 			_classic_maps = data
 			for info in data:
-				map_opt.add_item("%s · bis %d" % [info.title, info.players])
+				map_opt.add_item(L10n.t("setup.map_up_to", [info.title, info.players]))
 	if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(ScenarioEditor.DIR)):
 		for filename in DirAccess.get_files_at(ScenarioEditor.DIR):
 			if filename.get_extension() != "json":
@@ -159,7 +163,7 @@ func _refresh_classic_setup() -> void:
 				continue
 			var name := str(copy.get("title", filename))
 			_classic_maps.append({"id": copy.get("source", ""), "local": filename, "title": name, "side": copy.side, "players": copy.players.size()})
-			map_opt.add_item("Eigene · " + name)
+			map_opt.add_item(L10n.t("setup.custom_prefix") + name)
 	map_opt.disabled = _classic_maps.is_empty()
 	map_opt.selected = clampi(int(session.current_setup.get("classic_map", 0)), 0, _classic_maps.size())
 	map_opt.tooltip_text = map_opt.text
@@ -169,7 +173,7 @@ func _refresh_classic_setup() -> void:
 	ai_opt.tooltip_text = ai_opt.text
 	var profiles: OptionButton = _setup_opts.classic_profile
 	profiles.clear()
-	profiles.add_item("Standard")
+	profiles.add_item(L10n.t("common.standard"))
 	profiles.set_item_metadata(0, "")
 	_classic_profiles.clear()
 	if not base.is_empty() and FileAccess.file_exists(base + "classic/personalities.json"):
@@ -178,7 +182,7 @@ func _refresh_classic_setup() -> void:
 			_classic_profiles = parsed
 			for key in PROFILE_LABELS:
 				if parsed.has(key):
-					profiles.add_item(PROFILE_LABELS[key])
+					profiles.add_item(L10n.t("prof." + str(key), [], PROFILE_LABELS[key]))
 					profiles.set_item_metadata(profiles.item_count - 1, key)
 					if session.current_setup.get("classic_profile", "") == key:
 						profiles.selected = profiles.item_count - 1
@@ -202,7 +206,7 @@ func _build_setup_panel() -> void:
 
 	var title := Label.new()
 	ui_theme_provider.bind_label(title, UiThemeProviderScript.ROLE_TEXT_HEADING)
-	title.text = "Gefecht einrichten"
+	L10n.bind_text(title, "setup.title")
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)
 
@@ -230,22 +234,25 @@ func _build_setup_panel() -> void:
 		civ_opt.mouse_filter = Control.MOUSE_FILTER_PASS
 		civ_opt.action_mode = BaseButton.ACTION_MODE_BUTTON_RELEASE
 	var civ_lbl := Label.new()
-	civ_lbl.text = "Zivilisation:"
+	L10n.bind_text(civ_lbl, "setup.civ")
 	grid.add_child(civ_lbl)
 	ui.events.populate_civ_option_requested.emit(civ_opt, bool(session.current_setup.get("ror_techs", true)), false)
 	civ_opt.tooltip_text = civ_opt.text
 	civ_opt.item_selected.connect(func(_idx: int) -> void: civ_opt.tooltip_text = civ_opt.text)
 	grid.add_child(civ_opt)
 	_setup_opts["player_civ"] = civ_opt
-	_add_setup_dropdown(grid, "Farbe:", "player_color", ["Blau", "Rot", "Gelb", "Braun", "Orange", "Grün", "Grau", "Türkis"], 0)
-	_add_setup_dropdown(grid, "Gegner-Stärke:", "ai_difficulty", ["Sehr Leicht", "Leicht", "Mittel", "Schwer", "Sehr Schwer"], 2)
-	_add_setup_dropdown(grid, "Spieleranzahl:", "player_count", ["2 Spieler", "3 Spieler", "4 Spieler", "5 Spieler", "6 Spieler", "7 Spieler", "8 Spieler"], 2)
-	_add_setup_dropdown(grid, "KI-Bauplan:", "classic_ai", ["Bisherige Steuerung", "CD-Baupläne (1997)"], 0)
-	_add_setup_dropdown(grid, "CD-Verhalten:", "classic_profile", ["Standard"], 0)
-	_add_setup_dropdown(grid, "Kartenvorlage:", "classic_map", ["Zufallskarte"], 0)
-	_add_setup_dropdown(grid, "Technologiebaum:", "full_tech_tree", ["Nach Volk", "Alle Technologien"], 0)
+	_add_setup_dropdown_keys(grid, "setup.color", "player_color", ["color.0", "color.1", "color.2", "color.3", "color.4", "color.5", "color.6", "color.7"], 0)
+	_add_setup_dropdown_keys(grid, "setup.diff", "ai_difficulty", ["diff.0", "diff.1", "diff.2", "diff.3", "diff.4"], 2)
+	_add_setup_dropdown(grid, "setup.players", "player_count", [
+		L10n.t("common.players_n", [2]), L10n.t("common.players_n", [3]), L10n.t("common.players_n", [4]),
+		L10n.t("common.players_n", [5]), L10n.t("common.players_n", [6]), L10n.t("common.players_n", [7]), L10n.t("common.players_n", [8]),
+	], 2)
+	_add_setup_dropdown_keys(grid, "setup.ai_plan", "classic_ai", ["setup.ai_builtin", "setup.ai_cd"], 0)
+	_add_setup_dropdown(grid, "setup.ai_profile", "classic_profile", [L10n.t("common.standard")], 0)
+	_add_setup_dropdown(grid, "setup.template", "classic_map", [L10n.t("setup.random_map")], 0)
+	_add_setup_dropdown_keys(grid, "setup.tech_tree", "full_tech_tree", ["setup.tt_civ", "setup.tt_all"], 0)
 	var ext_lbl := Label.new()
-	ext_lbl.text = "Erweiterungen:"
+	L10n.bind_text(ext_lbl, "setup.extensions")
 	grid.add_child(ext_lbl)
 	var ext_box := HBoxContainer.new()
 	ext_box.add_theme_constant_override("separation", 12)
@@ -253,7 +260,7 @@ func _build_setup_panel() -> void:
 	grid.add_child(ext_box)
 	_setup_ror_techs_chk = CheckBox.new()
 	_setup_ror_techs_chk.text = "RoR"
-	_setup_ror_techs_chk.tooltip_text = "RoR-Völker, Einheiten und Technologien aktivieren. Die Bedienung bleibt immer gleich."
+	L10n.bind_tooltip(_setup_ror_techs_chk, "setup.ror_tip")
 	_setup_ror_techs_chk.button_pressed = bool(session.current_setup.get("ror_techs", true))
 	_setup_ror_techs_chk.toggled.connect(func(enabled: bool) -> void:
 		if _setup_opts.has("player_civ"):
@@ -264,33 +271,33 @@ func _build_setup_panel() -> void:
 	)
 	ext_box.add_child(_setup_ror_techs_chk)
 	_setup_custom_techs_chk = CheckBox.new()
-	_setup_custom_techs_chk.text = "Eigene"
-	_setup_custom_techs_chk.tooltip_text = "Eigene Remake-Erweiterungen (z. B. Jagdhunde im Lagerhaus)"
+	L10n.bind_text(_setup_custom_techs_chk, "setup.custom_ext")
+	L10n.bind_tooltip(_setup_custom_techs_chk, "setup.custom_tip")
 	_setup_custom_techs_chk.button_pressed = bool(session.current_setup.get("custom_techs", true))
 	ext_box.add_child(_setup_custom_techs_chk)
-	_add_setup_dropdown(grid, "Start-Zeitalter:", "starting_age", ["Altsteinzeit", "Jungsteinzeit", "Bronzezeit", "Eisenzeit", "Nach-Eisenzeit", "Nomade (Altsteinzeit, kein DZ)"], 0)
-	_add_setup_dropdown(grid, "Start-Rohstoffe:", "starting_resources", ["Standard (200N/200H)", "Mittel (500N/500H)", "Hoch (1000N/1000H)", "Deathmatch (20k!)", "Nomaden (kein DZ, 400H)"], 0)
-	_add_setup_dropdown(grid, "Kartentyp:", "map_type", ["Hochland", "Binnenland", "Küste", "Kontinental", "Mittelmeer", "Inseln (See)", "Flüsse (Furten)", "Hügelland", "Engpass"], int(session.current_setup.get("map_type", 1)))
-	_add_setup_dropdown(grid, "Kartengröße:", "map_size", ["Winzig (72x72)", "Klein (96x96)", "Mittel (120x120)", "Groß (144x144)", "Riesig (200x200)", "Gigantisch (240x240)", "XL Arena (256x256)"], int(session.current_setup.get("map_size", 1)))
-	_add_setup_dropdown(grid, "Siegbedingung:", "victory", ["Standard (Alle)", "Nur Eroberung", "Punkte (4000)", "Zeitlimit (30 Min)"], 0)
-	_add_setup_dropdown(grid, "Karte aufdecken:", "reveal_map", ["Normal (Nebel)", "Erkundet", "Alles sichtbar"], 0)
-	_add_setup_dropdown(grid, "Geschwindigkeit:", "game_speed", ["Langsam (1.0x)", "Normal (1.5x)", "Schnell (2.0x)"], 1)
-	_add_setup_dropdown(grid, "Bev.-Limit:", "pop_limit", ["25", "50", "75", "100", "150", "200"], 2)
-	_add_setup_dropdown(grid, "Teams:", "teams_mode", ["Jeder gegen Jeden", "2 Teams (Ausgeglichen)", "Du gegen KI-Allianz"], 0)
-	_add_setup_dropdown(grid, "Feste Positionen:", "fixed_positions", ["Zufällig (Standard)", "Fest (Slot-Reihenfolge)"], 1 if bool(session.current_setup.get("fixed_positions", false)) else 0)
-	_add_setup_dropdown(grid, "Cheats erlauben:", "cheats_enabled", ["Ja (Original & Modern)", "Nein (Fair-Play)"], 0)
-	_add_setup_dropdown(grid, "Weltgenerator:", "map_generator", ["Original AoE (1997)", "Modern (Multi-Noise)"], 0 if views.theme_loader.is_original() else 1)
-	_add_setup_dropdown(grid, "Auto-Feld erlauben:", "auto_reseed_allowed", ["Ja (Modern QoL)", "Nein (Original / MP Fair)"], 0)
+	_add_setup_dropdown_keys(grid, "setup.start_age", "starting_age", ["start_age.0", "start_age.1", "start_age.2", "start_age.3", "start_age.4", "start_age.5"], 0)
+	_add_setup_dropdown_keys(grid, "setup.start_res", "starting_resources", ["start_res.0", "start_res.1", "start_res.2", "start_res.3", "start_res.4"], 0)
+	_add_setup_dropdown_keys(grid, "setup.map_type", "map_type", ["map_type.0", "map_type.1", "map_type.2", "map_type.3", "map_type.4", "map_type.5", "map_type.6", "map_type.7", "map_type.8"], int(session.current_setup.get("map_type", 1)))
+	_add_setup_dropdown_keys(grid, "setup.map_size", "map_size", ["map_size.0", "map_size.1", "map_size.2", "map_size.3", "map_size.4", "map_size.5", "map_size.6"], int(session.current_setup.get("map_size", 1)))
+	_add_setup_dropdown_keys(grid, "setup.victory", "victory", ["victory.0", "victory.1", "victory.2", "victory.3"], 0)
+	_add_setup_dropdown_keys(grid, "setup.reveal", "reveal_map", ["reveal.0", "reveal.1", "reveal.2"], 0)
+	_add_setup_dropdown_keys(grid, "setup.speed", "game_speed", ["speed.0", "speed.1", "speed.2"], 1)
+	_add_setup_dropdown(grid, "setup.pop_limit", "pop_limit", ["25", "50", "75", "100", "150", "200"], 2)
+	_add_setup_dropdown_keys(grid, "setup.teams", "teams_mode", ["teams.0", "teams.1", "teams.2"], 0)
+	_add_setup_dropdown_keys(grid, "setup.fixed_pos", "fixed_positions", ["setup.pos_rand", "setup.pos_fixed"], 1 if bool(session.current_setup.get("fixed_positions", false)) else 0)
+	_add_setup_dropdown_keys(grid, "setup.cheats", "cheats_enabled", ["setup.cheats_yes", "setup.cheats_no"], 0)
+	_add_setup_dropdown_keys(grid, "setup.map_gen", "map_generator", ["map_gen.0", "map_gen.1"], 0 if views.theme_loader.is_original() else 1)
+	_add_setup_dropdown_keys(grid, "setup.autofarm", "auto_reseed_allowed", ["setup.autofarm_yes", "setup.autofarm_no"], 0)
 
 	_setup_opts.classic_ai.item_selected.connect(_set_profile_enabled)
 	_setup_opts.classic_map.item_selected.connect(_select_template)
 	_refresh_classic_setup()
 	var seed_lbl := Label.new()
-	seed_lbl.text = "Karten-Seed (0=Zufall):"
+	L10n.bind_text(seed_lbl, "setup.seed")
 	grid.add_child(seed_lbl)
 	_setup_seed_input = LineEdit.new()
 	_setup_seed_input.text = "0"
-	_setup_seed_input.placeholder_text = "0 = Neuer Zufall"
+	L10n.bind_placeholder(_setup_seed_input, "setup.seed_ph")
 	grid.add_child(_setup_seed_input)
 
 	_setup_civ_bonus_lbl = Label.new()
@@ -305,7 +312,7 @@ func _build_setup_panel() -> void:
 	vbox.add_child(btn_row)
 
 	var start_btn := Button.new()
-	start_btn.text = "Gefecht starten!"
+	L10n.bind_text(start_btn, "setup.start")
 	start_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if session.is_touch_ui:
 		start_btn.custom_minimum_size = Vector2(0, 50)
@@ -313,8 +320,8 @@ func _build_setup_panel() -> void:
 	btn_row.add_child(start_btn)
 
 	_editor_button = Button.new()
-	_editor_button.text = "Karte bearbeiten" if _setup_opts.classic_map.selected > 0 else "Neue Karte (Editor)"
-	_editor_button.tooltip_text = "Karten-Editor öffnen (Vorlage bearbeiten oder neue Karte erstellen)"
+	_editor_button.text = L10n.t("setup.edit_map") if _setup_opts.classic_map.selected > 0 else L10n.t("setup.new_map")
+	_editor_button.tooltip_text = L10n.t("setup.edit_map_tip") if _setup_opts.classic_map.selected > 0 else L10n.t("setup.new_map_tip")
 	_editor_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if session.is_touch_ui:
 		_editor_button.custom_minimum_size = Vector2(0, 50)
@@ -322,7 +329,7 @@ func _build_setup_panel() -> void:
 	btn_row.add_child(_editor_button)
 
 	var close_btn := Button.new()
-	close_btn.text = "Abbrechen"
+	L10n.bind_text(close_btn, "common.cancel")
 	close_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if session.is_touch_ui:
 		close_btn.custom_minimum_size = Vector2(0, 50)
@@ -330,9 +337,9 @@ func _build_setup_panel() -> void:
 	btn_row.add_child(close_btn)
 
 
-func _add_setup_dropdown(grid: GridContainer, label_text: String, key: String, items: Array, default_idx: int) -> void:
+func _add_setup_dropdown(grid: GridContainer, label_key: String, key: String, items: Array, default_idx: int) -> OptionButton:
 	var lbl := Label.new()
-	lbl.text = label_text
+	L10n.bind_text(lbl, label_key)
 	grid.add_child(lbl)
 	var opt := OptionButton.new()
 	opt.fit_to_longest_item = false
@@ -350,6 +357,33 @@ func _add_setup_dropdown(grid: GridContainer, label_text: String, key: String, i
 		opt.action_mode = BaseButton.ACTION_MODE_BUTTON_RELEASE
 	grid.add_child(opt)
 	_setup_opts[key] = opt
+	return opt
+
+
+func _add_setup_dropdown_keys(grid: GridContainer, label_key: String, key: String, item_keys: Array, default_idx: int) -> void:
+	var items: Array = []
+	for k in item_keys:
+		items.append(L10n.t(str(k)))
+	var opt := _add_setup_dropdown(grid, label_key, key, items, default_idx)
+	L10n.bind_option_keys(opt, item_keys)
+
+
+func _refresh_locale() -> void:
+	if _setup_opts.has("player_count"):
+		var pc_opt: OptionButton = _setup_opts["player_count"]
+		for i in range(pc_opt.item_count):
+			pc_opt.set_item_text(i, L10n.t("common.players_n", [i + 2]))
+	if _setup_opts.has("classic_map"):
+		var prev_map := (_setup_opts["classic_map"] as OptionButton).selected
+		var prev_ai := (_setup_opts["classic_ai"] as OptionButton).selected
+		var prev_prof := (_setup_opts["classic_profile"] as OptionButton).selected
+		_refresh_classic_setup()
+		(_setup_opts["classic_map"] as OptionButton).selected = clampi(prev_map, 0, (_setup_opts["classic_map"] as OptionButton).item_count - 1)
+		(_setup_opts["classic_ai"] as OptionButton).selected = prev_ai
+		(_setup_opts["classic_profile"] as OptionButton).selected = clampi(prev_prof, 0, (_setup_opts["classic_profile"] as OptionButton).item_count - 1)
+		_select_template((_setup_opts["classic_map"] as OptionButton).selected)
+	if _setup_opts.has("player_civ"):
+		_refresh_civ_bonus_label((_setup_opts["player_civ"] as OptionButton).selected)
 
 
 func _refresh_civ_bonus_label(idx: int) -> void:
@@ -360,9 +394,10 @@ func _refresh_civ_bonus_label(idx: int) -> void:
 			civ_id = co.get_item_id(idx)
 	if civ_id >= 0 and civ_id < session.civ_catalog.size():
 		var c: Dictionary = session.civ_catalog[civ_id]
-		_setup_civ_bonus_lbl.text = "Volksbonus (%s): %s" % [str(c["name"]), str(c["bonus"])]
+		var cname := L10n.civ_name(str(c.get("enum_name", c.get("name", ""))))
+		_setup_civ_bonus_lbl.text = L10n.t("setup.civ_bonus", [cname, str(c["bonus"])])
 	else:
-		_setup_civ_bonus_lbl.text = "Volksbonus aktiv!"
+		_setup_civ_bonus_lbl.text = L10n.t("setup.civ_bonus_active")
 
 
 func _read_setup_from_ui() -> void:

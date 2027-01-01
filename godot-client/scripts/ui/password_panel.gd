@@ -1,5 +1,6 @@
 extends RefCounted
 
+const L10n := preload("res://scripts/ui/l10n.gd")
 const UiContext := preload("res://scripts/ui/ui_context.gd")
 const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
@@ -38,18 +39,18 @@ func _build_password_panel() -> void:
 	m.add_child(v)
 
 	var t := Label.new()
-	t.text = "Passwort ändern"
+	L10n.bind_text(t, "pwd.title")
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ui_theme_provider.bind_label(t, UiThemeProviderScript.ROLE_TEXT_HEADING)
 	v.add_child(t)
 
 	_pwd_cur_input = LineEdit.new()
-	_pwd_cur_input.placeholder_text = "Aktuelles / temporäres Passwort"
+	L10n.bind_placeholder(_pwd_cur_input, "pwd.cur_ph")
 	_pwd_cur_input.secret = true
 	v.add_child(_pwd_cur_input)
 
 	_pwd_new_input = LineEdit.new()
-	_pwd_new_input.placeholder_text = "Neues Passwort (mind. 6 Zeichen)"
+	L10n.bind_placeholder(_pwd_new_input, "pwd.new_ph")
 	_pwd_new_input.secret = true
 	v.add_child(_pwd_new_input)
 
@@ -61,21 +62,21 @@ func _build_password_panel() -> void:
 	row.add_theme_constant_override("separation", 8)
 	v.add_child(row)
 	var ok_b := Button.new()
-	ok_b.text = "Ändern"
+	L10n.bind_text(ok_b, "pwd.change")
 	ok_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ok_b.pressed.connect(func() -> void:
 		if _pwd_new_input.text.length() < 6:
-			ui.dialogs.pwd_status_lbl.text = "Mindestens 6 Zeichen erforderlich."
+			ui.dialogs.pwd_status_lbl.text = L10n.t("pwd.min_len")
 			return
 		session.bridge.change_password(_pwd_cur_input.text, _pwd_new_input.text)
-		ui.dialogs.pwd_status_lbl.text = "Wird gesendet..."
+		ui.dialogs.pwd_status_lbl.text = L10n.t("pwd.sending")
 	)
 	row.add_child(ok_b)
 	var cancel_b := Button.new()
-	cancel_b.text = "Abbrechen"
+	L10n.bind_text(cancel_b, "common.cancel")
 	cancel_b.pressed.connect(func() -> void:
 		if ui.dialogs.pwd_forced:
-			ui.dialogs.pwd_status_lbl.text = "Bitte ändere zuerst dein zurückgesetztes Passwort."
+			ui.dialogs.pwd_status_lbl.text = L10n.t("pwd.forced_err")
 			return
 		ui.dialogs.pwd_panel.visible = false
 		navigation.backdrop_requested.emit()
@@ -89,6 +90,6 @@ func _open_password_panel(forced: bool) -> void:
 	ui.dialogs.pwd_forced = forced
 	_pwd_cur_input.text = views.pass_input.text if forced else ""
 	_pwd_new_input.text = ""
-	ui.dialogs.pwd_status_lbl.text = "Dein Passwort wurde vom Admin zurückgesetzt — bitte jetzt neu festlegen!" if forced else ""
+	ui.dialogs.pwd_status_lbl.text = L10n.t("pwd.forced_notice") if forced else ""
 	ui.dialogs.pwd_panel.visible = true
 	navigation.backdrop_requested.emit()

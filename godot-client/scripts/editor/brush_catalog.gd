@@ -1,5 +1,6 @@
 extends RefCounted
 
+const L10n := preload("res://scripts/ui/l10n.gd")
 const ScenarioDocument := preload("res://scripts/editor/scenario_document.gd")
 
 const COLORS := {
@@ -87,6 +88,7 @@ func init_defaults() -> void:
 		{"id": "decor_path", "label": "Deko: Stein-/Erdpfad", "kind": "gaia", "terrain": -1, "object": 340, "variants": [340, 28, 54, 55, 29, 30], "color": Color(MARKERS[340])},
 	]
 	for d in defs:
+		d["label"] = L10n.t("brush." + str(d["id"]), [], str(d["label"]))
 		entries.append(d)
 
 

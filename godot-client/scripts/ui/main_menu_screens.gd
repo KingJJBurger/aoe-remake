@@ -112,7 +112,7 @@ func _finish_intro_video() -> void:
 	if _intro_return_to_menu:
 		navigation.screen_requested.emit(GameSession.AppScreen.MAIN_MENU)
 	else:
-		_enter_loading_screen(GameSession.AppScreen.MAIN_MENU, 1.15, false, "AGE OF EMPIRES — WIRD GELADEN...")
+		_enter_loading_screen(GameSession.AppScreen.MAIN_MENU, 1.15, false, L10n.t("loading.title"))
 
 
 func _enter_loading_screen(target_screen: int, duration_secs: float, start_match: bool, title_txt: String) -> void:
@@ -126,14 +126,14 @@ func _enter_loading_screen(target_screen: int, duration_secs: float, start_match
 		_loading_title_lbl.text = title_txt
 	if _loading_bar != null:
 		_loading_bar.value = 100.0 if not session.cli_show_loading else 0.0
-	if _loading_tip_lbl != null and not LOADING_TIPS.is_empty():
+	if _loading_tip_lbl != null:
 		var pool: Array[String] = []
-		for tip in LOADING_TIPS:
-			if session.is_touch_ui and (tip.contains("[Shift]") or tip.contains("Chat")):
+		for i in range(LOADING_TIPS.size()):
+			if session.is_touch_ui and (i == 1 or i == 5):
 				continue
-			pool.append(tip)
+			pool.append(L10n.t("loading.tip.%d" % i))
 		if pool.is_empty():
-			pool.append("Tipp: Nutze 2 Finger zum Zoomen und tippe doppelt auf eine Einheit, um alle gleichen Typs auszuwählen!")
+			pool.append(L10n.t("loading.tip.touch"))
 		_loading_tip_lbl.text = pool[randi() % pool.size()]
 	navigation.screen_requested.emit(GameSession.AppScreen.LOADING)
 	if not session.cli_show_loading:
@@ -217,7 +217,7 @@ func _build_loading_screen() -> void:
 	m.add_child(vbox)
 
 	_loading_title_lbl = Label.new()
-	_loading_title_lbl.text = "AGE OF EMPIRES — WIRD GELADEN..."
+	L10n.bind_text(_loading_title_lbl, "loading.title")
 	_loading_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_loading_title_lbl.add_theme_font_size_override("font_size", 22)
 	ui_theme_provider.bind_label(_loading_title_lbl, UiThemeProviderScript.ROLE_OVERLAY_HEADING)
@@ -245,7 +245,7 @@ func _build_loading_screen() -> void:
 	vbox.add_child(_loading_tip_lbl)
 
 	var skip_lbl := Label.new()
-	skip_lbl.text = "Tippen zum sofortigen Überspringen" if session.is_touch_ui else "Beliebige Taste / Klick zum sofortigen Überspringen"
+	L10n.bind_text(skip_lbl, "loading.skip_touch" if session.is_touch_ui else "loading.skip_pc")
 	skip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ui_theme_provider.bind_label(skip_lbl, UiThemeProviderScript.ROLE_OVERLAY_MUTED)
 	_loading_skip_lbl = skip_lbl

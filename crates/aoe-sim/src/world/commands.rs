@@ -341,10 +341,30 @@ impl SimWorld {
                     && t.owner == player_id
                     && t.kind == UnitKind::TransportShip
                 {
-                    let path = self.map.find_path_mode(t.pos.to_tile(), clamped, true);
-                    if let Some(t_mut) = self.units.get_mut(transport_id) {
-                        t_mut.order = UnitOrder::UnloadAt { target: clamped };
-                        t_mut.path = path;
+                    let ship_tile = t.pos.to_tile();
+                    let cheb_to_target = (ship_tile.x - clamped.x)
+                        .abs()
+                        .max((ship_tile.y - clamped.y).abs());
+                    if self.map.is_walkable(clamped) && cheb_to_target <= 2 {
+                        // Already adjacent to the chosen shore tile -> disembark immediately.
+                        if let Some(t_mut) = self.units.get_mut(transport_id) {
+                            t_mut.order = UnitOrder::UnloadAt { target: clamped };
+                            t_mut.path.clear();
+                        }
+                    } else if let Some(coast_water) = self.map.nearest_coastal_water(clamped, 40) {
+                        let path = self.map.find_path_mode(ship_tile, coast_water, true);
+                        let already_at_coast = (ship_tile.x - coast_water.x)
+                            .abs()
+                            .max((ship_tile.y - coast_water.y).abs())
+                            <= 1;
+                        // Only accept the unload order if the ship can actually sail to a coastal
+                        // landing tile (or is already docked there) — never teleport across land!
+                        if (!path.is_empty() || already_at_coast)
+                            && let Some(t_mut) = self.units.get_mut(transport_id)
+                        {
+                            t_mut.order = UnitOrder::UnloadAt { target: clamped };
+                            t_mut.path = path;
+                        }
                     }
                 }
             }

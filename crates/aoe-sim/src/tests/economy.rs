@@ -880,3 +880,186 @@ fn delete_building_follows_classic_aoe1_refund_rubble_and_farm_cleanup() {
             .any(|r| r.sprite == SpriteId::ResourceFarmPlot && r.tile == farm_center)
     );
 }
+
+#[test]
+fn villager_stands_close_for_berry_gathering_and_tc_dropoff() {
+    use crate::ids::{TileTypeId, UnitAnimState};
+    let mut w = research_world();
+    w.map.tiles.fill(TileTypeId::Grass);
+    w.map.blocked.fill(false);
+    w.map.elevation.fill(0);
+    w.resources.clear();
+    w.buildings.clear();
+    w.units.clear();
+
+    let tc_tile = TileCoord::new(10, 10);
+    let _tc_id = w.spawn_building(0, BuildingKind::TownCenter, tc_tile, true);
+    let _enemy_tc = w.spawn_building(1, BuildingKind::TownCenter, TileCoord::new(40, 40), true);
+    let berry_tile = TileCoord::new(17, 11);
+    let berry_id = w
+        .spawn_resource(
+            ResourceKind::Food,
+            SpriteId::ResourceBerryBush,
+            berry_tile,
+            150,
+            false,
+            None,
+        )
+        .unwrap();
+    let vil_id = w.spawn_unit(0, UnitKind::Villager, TileCoord::new(14, 11));
+    w.apply_turn(&[]);
+    let food_start = w.players[&0].food;
+
+    w.apply_turn(&[TurnCommand {
+        player_id: 0,
+        command: PlayerCommand::GatherResource {
+            unit_ids: vec![vil_id],
+            resource_id: berry_id,
+        },
+    }]);
+
+    let berry_pos = w.resources[&berry_id].pos;
+    let mut saw_gather = false;
+    let mut dropoff_edge_dist = None;
+    for _ in 0..400 {
+        let prev_food = w.players[&0].food;
+        let prev_pos = w.units[&vil_id].pos;
+        w.apply_turn(&[]);
+        let u = &w.units[&vil_id];
+        if u.anim_state == UnitAnimState::Gather && !saw_gather {
+            saw_gather = true;
+            assert!(
+                u.pos.distance(berry_pos) <= Fixed::from_milli(1_200),
+                "Villager must walk right up to berry bush before gathering (dist={})",
+                u.pos.distance(berry_pos).raw()
+            );
+        }
+        if w.players[&0].food > prev_food {
+            dropoff_edge_dist = Some(SimWorld::building_edge_distance(prev_pos, tc_tile, 3));
+            break;
+        }
+    }
+    assert!(saw_gather, "Villager should gather from the berry bush");
+    let edge = dropoff_edge_dist.expect("Villager should drop off food at Town Center");
+    assert!(
+        edge <= Fixed::from_milli(1_000),
+        "Villager must walk up to Town Center edge to drop off (edge_dist={})",
+        edge.raw()
+    );
+    assert!(w.players[&0].food > food_start);
+}
+
+#[test]
+fn transport_ship_sails_to_shore_and_never_teleports_passengers() {
+    use crate::ids::TileTypeId;
+    let mut w = research_world();
+    let width = usize::from(w.map.width);
+    let height = usize::from(w.map.height);
+    for y in 0..height {
+        for x in 0..width {
+            w.map.tiles[y * width + x] = if (10..=18).contains(&x) {
+                TileTypeId::Water
+            } else {
+                TileTypeId::Grass
+            };
+        }
+    }
+    w.map.blocked.fill(false);
+    w.map.elevation.fill(0);
+    w.resources.clear();
+    w.buildings.clear();
+    w.units.clear();
+    let _p0_tc = w.spawn_building(0, BuildingKind::TownCenter, TileCoord::new(3, 3), true);
+    let _p1_tc = w.spawn_building(1, BuildingKind::TownCenter, TileCoord::new(40, 40), true);
+
+    // Place a TransportShip in the channel at (12, 12) with 1 passenger aboard.
+    let ship_id = w.spawn_unit(0, UnitKind::TransportShip, TileCoord::new(12, 12));
+    let pass_id = w.spawn_unit(0, UnitKind::Clubman, TileCoord::new(8, 12));
+    let passenger = w.units.remove(&pass_id).unwrap();
+    w.units
+        .get_mut(&ship_id)
+        .unwrap()
+        .passengers
+        .push(passenger);
+
+    // Order unload deep inland on the eastern continent at (28, 12) — 16 tiles away!
+    let inland_target = TileCoord::new(28, 12);
+    w.apply_turn(&[TurnCommand {
+        player_id: 0,
+        command: PlayerCommand::UnloadTransport {
+            transport_id: ship_id,
+            target: inland_target,
+        },
+    }]);
+
+    // Immediately after issuing the command: passenger MUST NOT have teleported!
+    assert!(
+        !w.units.contains_key(&pass_id),
+        "Passenger must stay aboard while ship sails to the shore"
+    );
+    assert_eq!(w.units[&ship_id].passengers.len(), 1);
+
+    // Sail across the channel until disembarkation occurs.
+    let mut disembark_pos = None;
+    for _ in 0..200 {
+        w.apply_turn(&[]);
+        if let Some(u) = w.units.get(&pass_id) {
+            disembark_pos = Some((
+                u.pos.to_tile(),
+                w.units[&ship_id].pos.to_tile(),
+                u.order.clone(),
+            ));
+            break;
+        }
+    }
+    let (drop_tile, ship_tile_at_drop, order_at_drop) =
+        disembark_pos.expect("Transport should sail to eastern coast and unload passenger");
+    let cheb = (drop_tile.x - ship_tile_at_drop.x)
+        .abs()
+        .max((drop_tile.y - ship_tile_at_drop.y).abs());
+    assert!(
+        cheb <= 2,
+        "Passenger must disembark right next to the ship (drop={drop_tile:?}, ship={ship_tile_at_drop:?})"
+    );
+    assert!(
+        drop_tile.x <= 21,
+        "Passenger must land on the eastern shoreline, not teleport inland to (28, 12) (got {drop_tile:?})"
+    );
+    assert!(
+        matches!(order_at_drop, crate::entity::UnitOrder::MoveTo { target } if target == inland_target),
+        "Passenger clicked inland should walk from the shore to the inland target"
+    );
+
+    // Second check: ship in open ocean with NO shore nearby refuses mid-sea unload.
+    let ocean_ship_id = w.spawn_unit(0, UnitKind::TransportShip, TileCoord::new(14, 14));
+    let ocean_unit_id = w.spawn_unit(0, UnitKind::Clubman, TileCoord::new(8, 14));
+    let ocean_passenger = w.units.remove(&ocean_unit_id).unwrap();
+    w.units
+        .get_mut(&ocean_ship_id)
+        .unwrap()
+        .passengers
+        .push(ocean_passenger);
+    // Block the entire eastern & western shore so no coastal water exists anywhere.
+    for y in 0..height {
+        for x in 0..width {
+            if !(10..=18).contains(&x) {
+                w.map.blocked[y * width + x] = true;
+            }
+        }
+    }
+    w.apply_turn(&[TurnCommand {
+        player_id: 0,
+        command: PlayerCommand::UnloadTransport {
+            transport_id: ocean_ship_id,
+            target: TileCoord::new(25, 14),
+        },
+    }]);
+    for _ in 0..20 {
+        w.apply_turn(&[]);
+    }
+    assert!(
+        !w.units.contains_key(&ocean_unit_id),
+        "Ship with no reachable walkable shore must never teleport passengers"
+    );
+    assert_eq!(w.units[&ocean_ship_id].passengers.len(), 1);
+}
