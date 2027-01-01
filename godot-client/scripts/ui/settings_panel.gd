@@ -307,6 +307,7 @@ func _build_settings_panel() -> void:
 		ui.preferences.settings_autofarm_on = on
 		if session.bridge.has_active_world():
 			session.bridge.issue_set_auto_reseed_farms(ui.preferences.settings_autofarm_on)
+		_save_encrypted_settings()
 	)
 	ctrl_v.add_child(ui.preferences.settings_autofarm_btn)
 
@@ -797,13 +798,21 @@ func _on_settings_pressed() -> void:
 			_settings_replay_box.visible = in_replay
 	ui.events.refresh_track_labels_requested.emit()
 	ui.preferences.settings_panel.visible = opening
+	if opening and session.app_screen == GameSession.AppScreen.IN_GAME and not session.bridge.is_multiplayer_active() and not session.bridge.is_replay_active() and not session.is_match_ended():
+		if not session.paused:
+			session.paused = true
+			session.paused_by_menu = true
+			ui.events.sync_pause_ui_requested.emit()
 	navigation.backdrop_requested.emit()
 
 
 func _on_autofarm_toggled() -> void:
 	var me = session.local_player_dict()
-	var cur := bool(me.get("auto_reseed_farms", true))
-	session.bridge.issue_set_auto_reseed_farms(not cur)
+	var cur := bool(me.get("auto_reseed_farms", ui.preferences.settings_autofarm_on))
+	ui.preferences.settings_autofarm_on = not cur
+	if session.bridge.has_active_world():
+		session.bridge.issue_set_auto_reseed_farms(ui.preferences.settings_autofarm_on)
+	_save_encrypted_settings()
 	views.audio_mgr.play_sfx("UiClick")
 
 
@@ -842,6 +851,10 @@ func _load_encrypted_settings() -> void:
 		views.camera.edge_scroll_speed = clampf(float(parsed["edge_scroll_speed"]), 0.0, 1600.0)
 	if parsed.has("zoom_to_cursor") and views.camera != null:
 		views.camera.zoom_to_cursor = bool(parsed["zoom_to_cursor"])
+	if parsed.has("autofarm_on"):
+		ui.preferences.settings_autofarm_on = bool(parsed["autofarm_on"])
+		if ui.preferences.settings_autofarm_btn != null:
+			UiThemeManagerScript.set_toggle_state(ui.preferences.settings_autofarm_btn, ui.preferences.settings_autofarm_on, false)
 	if parsed.has("video_vsync"):
 		_video_vsync = bool(parsed["video_vsync"])
 	if parsed.has("video_max_fps"):
@@ -882,6 +895,7 @@ func _save_encrypted_settings() -> void:
 		"hud_zoom": session.hud_zoom,
 		"edge_scroll_speed": views.camera.edge_scroll_speed if views.camera != null else 720.0,
 		"zoom_to_cursor": views.camera.zoom_to_cursor if views.camera != null else false,
+		"autofarm_on": ui.preferences.settings_autofarm_on,
 		"video_vsync": _video_vsync,
 		"video_max_fps": _video_max_fps,
 		"video_water_anim": views.renderer.video_water_anim if views.renderer != null else true,

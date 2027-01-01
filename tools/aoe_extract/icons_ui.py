@@ -97,7 +97,8 @@ def extract_hud_icons(interfac: DrsArchive, pal: list[tuple[int, int, int]]) -> 
         "res_gazelle": 37,
         "res_stone_mine": 38,
         "res_gold_mine": 39,
-        "res_artifact": 43,
+        "res_artifact": 42,
+        "res_ruin": 43,
     })
 
     # Research and age icons are indexed by EMPIRES.DAT, including gaps.

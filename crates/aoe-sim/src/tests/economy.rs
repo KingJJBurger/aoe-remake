@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::SpriteId;
 
 #[test]
 fn food_dropoff_is_specific_to_worker_and_source() {
@@ -525,6 +526,7 @@ fn tree_leaves_stump_and_villager_carry_distinguishes_return_vs_walk() {
             flee_target: None,
             aggro_unit_id: None,
             action_timer: 0,
+            decay_milli_accum: 0,
             owner: None,
         },
     );
@@ -721,4 +723,160 @@ fn post_iron_respects_disabled_expansion_even_with_full_tree() {
     assert!(p.has_tech(TechId::HuntingDogs));
     assert!(!p.has_tech(TechId::TowerShield));
     assert!(!p.techs.iter().copied().any(crate::data::is_ror_tech));
+}
+
+#[test]
+fn carcass_meat_decays_at_empires_dat_rates_and_leaves_skeleton() {
+    let mut init = sample_8_player_init(4242, MapSize::Tiny);
+    init.players.truncate(2);
+    let mut world = SimWorld::new(&init);
+
+    let spawn_carcass = |w: &mut SimWorld, id: u32, sprite: SpriteId, amount: u32, alive: bool| {
+        w.resources.insert(
+            id,
+            crate::entity::ResourceNode {
+                id,
+                kind: ResourceKind::Food,
+                sprite,
+                tile: TileCoord::new(5, 5),
+                pos: FixedVec2::tile_center(TileCoord::new(5, 5)),
+                remaining: amount,
+                is_huntable: sprite != SpriteId::ResourceBerryBush,
+                hp: if alive { 8 } else { 0 },
+                max_hp: 8,
+                alive,
+                facing_dir: 1,
+                anim_state: if alive { 0 } else { 3 },
+                flee_target: None,
+                aggro_unit_id: None,
+                action_timer: 0,
+                decay_milli_accum: 0,
+                owner: None,
+            },
+        );
+    };
+
+    spawn_carcass(&mut world, 950_001, SpriteId::ResourceGazelle, 150, false);
+    spawn_carcass(&mut world, 950_002, SpriteId::ResourceElephant, 300, false);
+    spawn_carcass(&mut world, 950_003, SpriteId::ResourceLion, 100, false);
+    spawn_carcass(&mut world, 950_004, SpriteId::ResourceCrocodile, 100, false);
+    spawn_carcass(&mut world, 950_005, SpriteId::ResourceGazelle, 150, true);
+    spawn_carcass(&mut world, 950_006, SpriteId::ResourceBerryBush, 150, false);
+
+    // 100 turns = 200 ticks = 10 game seconds @ 20 Hz:
+    // Gazelle: 0.30/s -> -3 (147), Elephant: 0.20/s -> -2 (298), Lion/Croc: 1.00/s -> -10 (90)
+    // Living gazelle & berry bush remain untouched at 150.
+    for _ in 0..100 {
+        world.apply_turn(&[]);
+    }
+    assert_eq!(world.resources[&950_001].remaining, 147);
+    assert_eq!(world.resources[&950_002].remaining, 298);
+    assert_eq!(world.resources[&950_003].remaining, 90);
+    assert_eq!(world.resources[&950_004].remaining, 90);
+    assert_eq!(world.resources[&950_005].remaining, 150);
+    assert_eq!(world.resources[&950_006].remaining, 150);
+
+    // Advance remaining 90 seconds (900 turns = 1800 ticks) -> Lion & Crocodile rot completely to skeletons!
+    let corpses_before = world.corpses.len();
+    for _ in 0..900 {
+        world.apply_turn(&[]);
+    }
+    assert!(!world.resources.contains_key(&950_003));
+    assert!(!world.resources.contains_key(&950_004));
+    assert!(world.corpses.len() >= corpses_before + 2);
+}
+
+#[test]
+fn delete_building_follows_classic_aoe1_refund_rubble_and_farm_cleanup() {
+    let mut w = research_world();
+    w.players.get_mut(&0).unwrap().age = Age::Tool;
+
+    // 1a) Completed Barracks with queued unit -> 0% building refund, 100% train_queue refund + rubble + sound
+    add_host(&mut w, BuildingKind::Barracks, 91_001);
+    w.apply_turn(&[train(91_001, UnitKind::Clubman)]);
+    assert_eq!(w.buildings[&91_001].train_queue.len(), 1);
+    let food_before_del = w.players[&0].food;
+    let wood_before_del = w.players[&0].wood;
+    let rubble_before = w.rubble.len();
+    w.apply_turn(&[TurnCommand {
+        player_id: 0,
+        command: PlayerCommand::DeleteEntities {
+            entity_ids: vec![91_001],
+        },
+    }]);
+    assert!(!w.buildings.contains_key(&91_001));
+    // Clubman (50F) refunded; completed Barracks (125W) refunds 0W!
+    assert_eq!(w.players[&0].food, food_before_del + 50);
+    assert_eq!(w.players[&0].wood, wood_before_del);
+    assert_eq!(w.rubble.len(), rubble_before + 1);
+    assert!(
+        w.recent_events
+            .iter()
+            .any(|e| e.sound == crate::ids::SoundId::BuildingDestroyed)
+    );
+
+    // 1b) Completed Barracks with active research (Tool Age -> Axe 100F) -> 100% research refund
+    add_host(&mut w, BuildingKind::Barracks, 91_002);
+    w.apply_turn(&[TurnCommand {
+        player_id: 0,
+        command: PlayerCommand::ResearchTech {
+            building_id: 91_002,
+            tech: TechId::Axe,
+        },
+    }]);
+    assert!(w.buildings[&91_002].research.is_some());
+    let food_before_res_del = w.players[&0].food;
+    w.apply_turn(&[TurnCommand {
+        player_id: 0,
+        command: PlayerCommand::DeleteEntities {
+            entity_ids: vec![91_002],
+        },
+    }]);
+    assert_eq!(w.players[&0].food, food_before_res_del + 100);
+
+    // 2) Unfinished foundation at 50% progress -> 50% wood refund
+    let found_tile = TileCoord::new(14, 14);
+    let bid_half = w.spawn_building(0, BuildingKind::House, found_tile, false);
+    if let Some(b) = w.buildings.get_mut(&bid_half) {
+        b.build_required = 100;
+        b.build_progress = 50;
+    }
+    let house_cost = crate::data::civ_building_cost(w.players[&0].civ, BuildingKind::House);
+    let wood_before_half = w.players[&0].wood;
+    w.apply_turn(&[TurnCommand {
+        player_id: 0,
+        command: PlayerCommand::DeleteEntities {
+            entity_ids: vec![bid_half],
+        },
+    }]);
+    assert_eq!(w.players[&0].wood, wood_before_half + house_cost.wood / 2);
+
+    // 3) Deleting a Farm also cleans up its ResourceFarmPlot
+    let farm_tile = TileCoord::new(18, 14);
+    let farm_id = w.spawn_building(0, BuildingKind::Farm, farm_tile, true);
+    let farm_center = w.buildings[&farm_id].center().to_tile();
+    w.spawn_resource(
+        ResourceKind::Food,
+        SpriteId::ResourceFarmPlot,
+        farm_center,
+        250,
+        false,
+        Some(0),
+    );
+    assert!(
+        w.resources
+            .values()
+            .any(|r| r.sprite == SpriteId::ResourceFarmPlot && r.tile == farm_center)
+    );
+    w.apply_turn(&[TurnCommand {
+        player_id: 0,
+        command: PlayerCommand::DeleteEntities {
+            entity_ids: vec![farm_id],
+        },
+    }]);
+    assert!(
+        !w.resources
+            .values()
+            .any(|r| r.sprite == SpriteId::ResourceFarmPlot && r.tile == farm_center)
+    );
 }

@@ -59,7 +59,7 @@ const LOADING_TIPS := [
 	"Tipp: Einheiten auf Hügeln erhalten +50% Bergab-Kampfbonus und +1 Sichtweite — bergauf marschieren sie langsamer!",
 	"Tipp: Halte [Shift] beim Bauen, um mehrere Gebäude als Arbeiterkette nacheinander in Auftrag zu geben!",
 	"Tipp: Im Gefecht führen Holzfäller ihre Arbeit selbstständig fort, bis der gesamte zusammenhängende Wald gefällt ist.",
-	"Tipp: Mit 'Auto-Feld' in der oberen Leiste säen Dorfbewohner erschöpfte Weizenfelder automatisch neu aus.",
+	"Tipp: Mit 'Weizenfelder automatisch neu aussäen' in den Einstellungen säen Dorfbewohner erschöpfte Felder automatisch neu aus.",
 	"Tipp: Alle 4 Zeitalter (Stein, Werkzeug, Bronze, Eisen) verändern die Architektur deiner Gebäude sichtbar!",
 	"Tipp: Tippe Zahlen 1 bis 25 im Chat ein, um originale AoE-Sprach-Taunts abzuspielen (z.B. 11 = Lachen, 14 = Fang an!).",
 	"Tipp: Probier die Kartentypen 'Binnenland', 'Hügelland' und 'Engpass' im Gefechts-Setup aus!",

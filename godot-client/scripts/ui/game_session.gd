@@ -20,7 +20,7 @@ const SFX_MODES := [
 const ENC_KEY := "aoe-remake-local-v050-keystore"
 const CREDS_ENC_PATH := "user://credentials.enc"
 const SAVES_DIR := "user://saves"
-const APP_VERSION := "0.6.7"
+const APP_VERSION := "0.6.8"
 
 var bridge: AoeGameBridge
 var app_screen: int = AppScreen.MAIN_MENU
@@ -30,6 +30,7 @@ var last_fetched_tick: int = -1
 var force_snapshot_refresh: bool = true
 var perf_parse_ms: float = 0.0
 var paused: bool = false
+var paused_by_menu: bool = false
 var speed_idx: int = 1  # 0=Slow(1.0x), 1=Normal(1.5x), 2=Fast(2.0x)
 var _alert_tiles: Array[Vector2i] = []
 var _alert_index := 0

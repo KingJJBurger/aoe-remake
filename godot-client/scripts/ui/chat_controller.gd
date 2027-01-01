@@ -29,6 +29,8 @@ var _chat_send_btn: Button
 var _chat_cmds_tabs: TabContainer
 var _chat_feed_margin: MarginContainer
 var _chat_feed_scroll: ScrollContainer
+var _stick_to_bottom: bool = true
+var _force_scroll_bottom: bool = false
 
 
 func _build_discreet_chat_bar() -> void:
@@ -81,7 +83,10 @@ func _build_discreet_chat_bar() -> void:
 		if ui.hud.chat_cmds_panel != null:
 			ui.hud.chat_cmds_panel.visible = false
 		ui.hud.chat_last_msg_ms = Time.get_ticks_msec()
+		_stick_to_bottom = true
+		_force_scroll_bottom = true
 		_sync_chat_feed_layout()
+		ui.events.refresh_chat_feed_requested.emit()
 		_scroll_chat_to_bottom()
 	)
 	h.add_child(_chat_bar_input)
@@ -96,7 +101,10 @@ func _build_discreet_chat_bar() -> void:
 		if ui.hud.chat_cmds_panel != null:
 			ui.hud.chat_cmds_panel.visible = false
 		ui.hud.chat_last_msg_ms = Time.get_ticks_msec()
+		_stick_to_bottom = true
+		_force_scroll_bottom = true
 		_sync_chat_feed_layout()
+		ui.events.refresh_chat_feed_requested.emit()
 		_scroll_chat_to_bottom()
 	)
 	h.add_child(_chat_send_btn)
@@ -205,6 +213,8 @@ func _build_chat_commands_popup() -> void:
 				_chat_bar_input.grab_focus()
 			_reset_chat_preview_label()
 			ui.hud.chat_last_msg_ms = Time.get_ticks_msec()
+			_stick_to_bottom = true
+			_force_scroll_bottom = true
 			_scroll_chat_to_bottom()
 		)
 		t_list.add_child(tbtn)
@@ -217,15 +227,20 @@ func _open_discreet_chat_bar() -> void:
 	ui.hud.chat_bar_panel.visible = true
 	_chat_bar_input.text = ""
 	_reset_chat_preview_label()
+	_stick_to_bottom = true
+	_force_scroll_bottom = true
 	_sync_chat_feed_layout()
 	if ui.hud.chat_feed_panel != null:
 		ui.hud.chat_feed_panel.visible = true
+	ui.events.refresh_chat_feed_requested.emit()
 	_scroll_chat_to_bottom()
 	_chat_bar_input.grab_focus()
 
 
 func _scroll_chat_to_bottom() -> void:
 	if _chat_feed_scroll == null:
+		return
+	if ui.hud.is_chat_bar_open() and not _stick_to_bottom and not _force_scroll_bottom:
 		return
 	call_deferred("_do_scroll_chat_to_bottom")
 
@@ -235,7 +250,19 @@ func _do_scroll_chat_to_bottom() -> void:
 		return
 	var vbar := _chat_feed_scroll.get_v_scroll_bar()
 	if vbar != null:
-		_chat_feed_scroll.scroll_vertical = int(ceil(vbar.max_value))
+		var target := int(ceil(maxf(0.0, vbar.max_value - vbar.page)))
+		_chat_feed_scroll.scroll_vertical = target
+	_force_scroll_bottom = false
+
+
+func _update_stick_to_bottom() -> void:
+	if _chat_feed_scroll == null:
+		return
+	var vbar := _chat_feed_scroll.get_v_scroll_bar()
+	if vbar == null:
+		_stick_to_bottom = true
+		return
+	_stick_to_bottom = (vbar.value + vbar.page >= vbar.max_value - 12.0)
 
 
 func _build_chat_feed_overlay() -> void:
@@ -272,19 +299,35 @@ func _build_chat_feed_overlay() -> void:
 		var vbar := _chat_feed_scroll.get_v_scroll_bar()
 		if vbar == null:
 			return
+		var max_scroll := int(ceil(maxf(0.0, vbar.max_value - vbar.page)))
 		if ev is InputEventMouseButton:
 			var mb := ev as InputEventMouseButton
 			if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+				_force_scroll_bottom = false
 				_chat_feed_scroll.scroll_vertical = maxi(0, _chat_feed_scroll.scroll_vertical - int(round(36.0 * ui.layout.effective_hud_zoom())))
+				_update_stick_to_bottom()
 				_chat_feed_scroll.accept_event()
 			elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-				_chat_feed_scroll.scroll_vertical = mini(int(ceil(vbar.max_value)), _chat_feed_scroll.scroll_vertical + int(round(36.0 * ui.layout.effective_hud_zoom())))
+				_chat_feed_scroll.scroll_vertical = mini(max_scroll, _chat_feed_scroll.scroll_vertical + int(round(36.0 * ui.layout.effective_hud_zoom())))
+				_update_stick_to_bottom()
 				_chat_feed_scroll.accept_event()
 		elif ev is InputEventScreenDrag:
 			var sd := ev as InputEventScreenDrag
-			_chat_feed_scroll.scroll_vertical = clampi(_chat_feed_scroll.scroll_vertical - int(round(sd.relative.y)), 0, int(ceil(vbar.max_value)))
+			_force_scroll_bottom = false
+			_chat_feed_scroll.scroll_vertical = clampi(_chat_feed_scroll.scroll_vertical - int(round(sd.relative.y)), 0, max_scroll)
+			_update_stick_to_bottom()
 			_chat_feed_scroll.accept_event()
 	)
+	var vbar_ref := _chat_feed_scroll.get_v_scroll_bar()
+	if vbar_ref != null:
+		vbar_ref.changed.connect(func() -> void:
+			if _force_scroll_bottom or _stick_to_bottom or not ui.hud.is_chat_bar_open():
+				_do_scroll_chat_to_bottom()
+		)
+		vbar_ref.value_changed.connect(func(_val: float) -> void:
+			if ui.hud.is_chat_bar_open() and not _force_scroll_bottom:
+				_update_stick_to_bottom()
+		)
 	_chat_feed_margin.add_child(_chat_feed_scroll)
 
 	ui.hud.chat_feed_lbl = RichTextLabel.new()

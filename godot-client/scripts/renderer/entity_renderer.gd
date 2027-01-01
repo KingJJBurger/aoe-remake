@@ -253,12 +253,13 @@ func _draw_resource(r: Dictionary, tint: Color) -> void:
 			_draw_bar(world_p + Vector2(-bar_w * 0.5, -pivot.y - 6.0), bar_w, ratio, bar_col)
 
 
-func _draw_ruin(rn: Dictionary, player_colors: Dictionary, tint: Color) -> void:
+func _draw_ruin(rn: Dictionary, player_colors: Dictionary, player_color_slots: Dictionary, tint: Color) -> void:
 	var rt: Dictionary = rn["tile"]
 	var world_p := canvas.tile_to_iso_elevated(float(rt["x"]) + 0.5, float(rt["y"]) + 0.5)
 	var owner_val = rn.get("owner", null)
 	var is_owned := owner_val != null
 	var owner_id: int = int(owner_val) if is_owned else -1
+	var p_slot: int = int(player_color_slots.get(owner_id, owner_id % 8)) if is_owned else 0
 	var team_col := Color(0.86, 0.80, 0.66)
 	if is_owned:
 		var col_arr: Array = player_colors.get(owner_id, [220, 195, 95])
@@ -276,7 +277,8 @@ func _draw_ruin(rn: Dictionary, player_colors: Dictionary, tint: Color) -> void:
 		var tex: Texture2D = rdict["texture"]
 		var hx := float(rdict.get("anchor_x", float(tex.get_width()) * 0.5))
 		var hy := float(rdict.get("anchor_y", float(tex.get_height()) * 0.72))
-		canvas.draw_texture(tex, world_p - Vector2(hx, hy), tint)
+		var rmod := canvas._encode_pcol_modulate(p_slot, tint, is_owned) if canvas.theme_loader.is_original() else tint
+		canvas.draw_texture(tex, world_p - Vector2(hx, hy), rmod)
 	else:
 		canvas.draw_rect(Rect2(world_p - Vector2(12, 20), Vector2(24, 22)), team_col * tint)
 
@@ -972,7 +974,7 @@ func draw_entities(min_x: int, max_x: int, min_y: int, max_y: int, vis_rect_ent:
 				3:
 					_draw_artifact(item["data"], player_colors, player_color_slots, fog_tint)
 				4:
-					_draw_ruin(item["data"], player_colors, fog_tint)
+					_draw_ruin(item["data"], player_colors, player_color_slots, fog_tint)
 				5:
 					_draw_building(item["data"], player_colors, player_color_slots, player_civs, fog_tint)
 				6:

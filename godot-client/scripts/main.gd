@@ -72,8 +72,6 @@ var idle_btn: Button:
 	get: return views.idle_btn
 var speed_btn: Button:
 	get: return views.speed_btn
-var pause_btn: Button:
-	get: return views.pause_btn
 var hover_panel: PanelContainer:
 	get: return views.hover_panel
 var hover_label: Label:
@@ -202,6 +200,7 @@ func _connect_ui_requests() -> void:
 	ui.events.apply_hud_theme_styling_requested.connect(hud._apply_hud_theme_styling)
 	ui.events.apply_hud_zoom_requested.connect(hud._apply_hud_zoom)
 	ui.events.pause_toggle_requested.connect(hud._on_pause_pressed)
+	ui.events.sync_pause_ui_requested.connect(hud._sync_pause_ui)
 	ui.events.theme_toggle_requested.connect(hud._on_theme_pressed)
 	ui.events.refresh_selection_portrait_requested.connect(hud._refresh_selection_portrait)
 	ui.events.set_debug_overlay_requested.connect(hud._set_debug_overlay)
@@ -226,6 +225,7 @@ func _connect_ui_requests() -> void:
 	ui.events.sync_theme_everywhere_requested.connect(theme_ui._sync_theme_everywhere)
 	ui.events.migrate_offline_stats_if_needed_requested.connect(profile_store._migrate_offline_stats_if_needed)
 	ui.events.open_discreet_chat_bar_requested.connect(chat_ui._open_discreet_chat_bar)
+	ui.events.refresh_chat_feed_requested.connect(hud._on_refresh_chat_feed_requested)
 	ui.events.scroll_chat_to_bottom_requested.connect(chat_ui._scroll_chat_to_bottom)
 	ui.events.sync_chat_feed_layout_requested.connect(chat_ui._sync_chat_feed_layout)
 
@@ -344,7 +344,6 @@ func _ready() -> void:
 
 	# Add Original-inspired Resource Icon TopBar, Portrait Card, Discreet Chat Bar & Debug Insights Overlay
 	hud._build_modern_topbar_controls()
-	pause_btn.custom_minimum_size = Vector2(36, 0)
 	hud._build_theme_quick_panel()
 	hud._build_selection_portrait_card()
 	chat_ui._build_chat_feed_overlay()
@@ -548,6 +547,10 @@ func _close_all_modals() -> void:
 
 func _sync_modal_backdrop() -> void:
 	var open := _any_modal_open()
+	if not open and session.paused_by_menu:
+		session.paused_by_menu = false
+		session.paused = false
+		hud._sync_pause_ui()
 	if _modal_scrim != null:
 		_modal_scrim.visible = open
 	if menu_screens._menu_card != null:
@@ -568,6 +571,7 @@ func _sync_modal_backdrop() -> void:
 
 func _start_skirmish_from_setup() -> void:
 	_paused = false
+	session.paused_by_menu = false
 	ui.dialogs.summary_shown_for_match = false
 	_cli_cheats_fired = false
 	session.last_seen_turn = -1
@@ -587,6 +591,8 @@ func _start_skirmish_from_setup() -> void:
 	_speed_idx = int(_current_setup.get("game_speed", 1))
 	hud._update_speed_button_label()
 	bridge.start_skirmish_json(JSON.stringify(setup_dialog._local_config()))
+	if bool(_current_setup.get("auto_reseed_allowed", true)) and not ui.preferences.settings_autofarm_on:
+		bridge.issue_set_auto_reseed_farms(false)
 	_set_app_screen(AppScreen.IN_GAME)
 	_sync_map_from_bridge()
 	_center_camera_on_player_base()
@@ -881,10 +887,6 @@ func _on_idle_pressed() -> void:
 
 func _on_speed_pressed() -> void:
 	hud._on_speed_pressed()
-
-
-func _on_pause_pressed() -> void:
-	hud._on_pause_pressed()
 
 
 func _on_tech_tree_pressed() -> void:

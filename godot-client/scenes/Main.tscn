@@ -44,15 +44,11 @@ text = "AoE 1 Remake - Lade Imperium..."
 
 [node name="IdleBtn" type="Button" parent="CanvasLayer/TopBar"]
 layout_mode = 2
-text = "Frei: 0 [.]"
+text = "Frei: 0"
 
 [node name="SpeedBtn" type="Button" parent="CanvasLayer/TopBar"]
 layout_mode = 2
 text = "1.5x"
-
-[node name="PauseBtn" type="Button" parent="CanvasLayer/TopBar"]
-layout_mode = 2
-text = "Pause"
 
 [node name="TechBtn" type="Button" parent="CanvasLayer/TopBar"]
 layout_mode = 2
@@ -247,7 +243,6 @@ text = "Schließen"
 
 [connection signal="pressed" from="CanvasLayer/TopBar/IdleBtn" to="." method="_on_idle_pressed"]
 [connection signal="pressed" from="CanvasLayer/TopBar/SpeedBtn" to="." method="_on_speed_pressed"]
-[connection signal="pressed" from="CanvasLayer/TopBar/PauseBtn" to="." method="_on_pause_pressed"]
 [connection signal="pressed" from="CanvasLayer/TopBar/TechBtn" to="." method="_on_tech_tree_pressed"]
 [connection signal="pressed" from="CanvasLayer/TopBar/DiploBtn" to="." method="_on_diplomacy_pressed"]
 [connection signal="pressed" from="CanvasLayer/TopBar/ThemeBtn" to="." method="_on_theme_pressed"]

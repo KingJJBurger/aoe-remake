@@ -247,6 +247,8 @@ pub struct SimWorld {
     pub recent_events: Vec<SimEvent>,
     pub cheat_log: Vec<CheatAuditEntry>,
     pub chat_feed: Vec<String>,
+    #[serde(default)]
+    pub chat_seq: u64,
     pub recent_taunts: Vec<(PlayerId, u8)>,
     pub finished: bool,
     pub winner_team: Option<u8>,
@@ -372,6 +374,7 @@ impl SimWorld {
         self.tick += 1;
 
         self.decay_corpses();
+        self.step_carcass_decay();
 
         let wildlife_sound_events = self.advance_wildlife();
 
@@ -768,6 +771,7 @@ impl SimWorld {
             hasher.update(&r.pos.y.raw().to_le_bytes());
             hasher.update(&r.hp.to_le_bytes());
             hasher.update(&r.remaining.to_le_bytes());
+            hasher.update(&r.decay_milli_accum.to_le_bytes());
         }
 
         for proj in self.projectiles.values() {
@@ -788,6 +792,16 @@ impl SimWorld {
             ]);
         }
 
+        for rn in self.ruins.values() {
+            hasher.update(&rn.id.to_le_bytes());
+            hasher.update(&rn.tile.x.to_le_bytes());
+            hasher.update(&rn.tile.y.to_le_bytes());
+            hasher.update(&[rn.owner.unwrap_or(255), rn.controller_team.unwrap_or(255)]);
+            hasher.update(&rn.hold_ticks.to_le_bytes());
+        }
+
+        hasher.update(&self.artifact_victory_ticks.to_le_bytes());
+        hasher.update(&self.ruins_victory_ticks.to_le_bytes());
         hasher.update(&self.map.elevation);
         hasher.update(&(self.cheat_log.len() as u32).to_le_bytes());
 

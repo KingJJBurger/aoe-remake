@@ -52,6 +52,7 @@ signal refresh_menu_backdrops_requested
 signal apply_hud_theme_styling_requested
 signal apply_hud_zoom_requested
 signal pause_toggle_requested
+signal sync_pause_ui_requested
 signal theme_toggle_requested
 signal refresh_selection_portrait_requested
 signal set_debug_overlay_requested(enabled: bool)
@@ -82,5 +83,6 @@ signal sync_theme_everywhere_requested
 signal migrate_offline_stats_if_needed_requested(username: String)
 
 signal open_discreet_chat_bar_requested
+signal refresh_chat_feed_requested
 signal scroll_chat_to_bottom_requested
 signal sync_chat_feed_layout_requested

@@ -15,7 +15,6 @@ var top_bar: HBoxContainer
 var hud_label: Label
 var idle_btn: Button
 var speed_btn: Button
-var pause_btn: Button
 var tech_btn: Button
 var diplo_btn: Button
 var theme_btn: Button
@@ -53,7 +52,6 @@ func bind(layer: CanvasLayer, game_camera: CameraController, world: IsoRenderer,
 	hud_label = layer.get_node("TopBar/HudLabel")
 	idle_btn = layer.get_node("TopBar/IdleBtn")
 	speed_btn = layer.get_node("TopBar/SpeedBtn")
-	pause_btn = layer.get_node("TopBar/PauseBtn")
 	tech_btn = layer.get_node("TopBar/TechBtn")
 	diplo_btn = layer.get_node("TopBar/DiploBtn")
 	theme_btn = layer.get_node("TopBar/ThemeBtn")

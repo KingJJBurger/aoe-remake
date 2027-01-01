@@ -99,13 +99,13 @@ const SFX_ORIG_POOLS := {
 	"GatherChop": ["audio/orig_5048.ogg"],                                  # chops2.wav
 	"GatherMine": ["audio/orig_5146.ogg", "audio/orig_5145.ogg"],           # mining.wav, mine.wav
 	"GatherForage": ["audio/orig_5085.ogg"],                                # forage1.wav
-	"GatherHunt": ["audio/orig_5197.ogg", "audio/orig_5125.ogg"],           # throw.wav, hunt.wav (live hunting)
-	"GatherButcher": ["audio/orig_5125.ogg"],                               # hunt.wav (authentic carcass butchering, no spear throw!)
+	"GatherHunt": ["audio/orig_5125.ogg"],                                  # hunt.wav (spear throw during live hunting)
+	"GatherButcher": ["audio/orig_5178.ogg"],                               # skin.wav (authentic carcass butchering, no spear throw)
 	"BuildHammer": ["audio/orig_5107.ogg"],                                 # hammer.wav
 	"Whale": ["audio/orig_5210.ogg", "audio/orig_5211.ogg"],
 	"FishSplash": ["audio/orig_5182.ogg", "audio/orig_5183.ogg", "audio/orig_5184.ogg"], # splash1..3.wav
 	"BuildingComplete": ["audio/orig_5032.ogg"],                            # build.wav
-	"BuildingDestroyed": ["audio/orig_5172.ogg"],                           # rubble.wav
+	"BuildingDestroyed": ["audio/orig_5042.ogg", "audio/orig_5077.ogg", "audio/orig_5078.ogg", "audio/orig_5079.ogg"], # catcrash.wav, exp1..3.wav
 	"UnitTrained": ["audio/orig_5026.ogg"],                                 # birth.wav (Villager)
 	"MilitaryTrained": ["audio/orig_5166.ogg"],                             # ready.wav (Military)
 	"TechResearched": ["audio/orig_5169.ogg"],                              # research.wav
@@ -118,6 +118,13 @@ const SFX_ORIG_POOLS := {
 	"CatapultFire": ["audio/orig_5038.ogg", "audio/orig_5039.ogg", "audio/orig_5040.ogg"],
 	"CatapultHit": ["audio/orig_5042.ogg", "audio/orig_5077.ogg", "audio/orig_5078.ogg", "audio/orig_5079.ogg"],
 	"UnitDeath": ["audio/orig_5055.ogg", "audio/orig_5056.ogg", "audio/orig_5057.ogg", "audio/orig_5058.ogg", "audio/orig_5059.ogg", "audio/orig_5060.ogg", "audio/orig_5061.ogg", "audio/orig_5062.ogg", "audio/orig_5063.ogg", "audio/orig_5064.ogg"],
+	"CavalryDeath": ["audio/orig_5108.ogg"],                                # hdeath.wav
+	"ScoutDeath": ["audio/orig_5122.ogg"],                                  # horwin.wav
+	"ChariotDeath": ["audio/orig_5065.ogg"],                                # deadcha.wav
+	"SiegeDeath": ["audio/orig_5016.ogg"],                                  # badeath.wav
+	"ElephantDeath": ["audio/orig_5071.ogg", "audio/orig_5003.ogg"],        # elephant.wav, adeath.wav
+	"PreyDeath": ["audio/orig_5239.ogg"],                                   # adeath1.wav (gazelle)
+	"AlligatorDeath": ["audio/orig_5003.ogg"],                              # adeath.wav (crocodile)
 	"ShipSink": ["audio/orig_5177.ogg", "audio/orig_5029.ogg"],             # sink.wav, boathit1.wav
 	"PriestHeal": ["audio/orig_5109.ogg"],                                  # heal.wav
 	"PriestConvert": ["audio/orig_5050.ogg", "audio/orig_5051.ogg"],        # convert1.wav, convert2.wav (Wololo!)
@@ -139,6 +146,7 @@ const SFX_0AD_PATHS := {
 	"GatherMine": "res://assets/themes/0ad/audio/sfx_chop.ogg",
 	"GatherForage": "res://assets/themes/0ad/audio/sfx_chop.ogg",
 	"GatherHunt": "res://assets/themes/0ad/audio/sfx_bow.ogg",
+	"GatherButcher": "res://assets/themes/0ad/audio/sfx_chop.ogg",
 	"BuildHammer": "res://assets/themes/0ad/audio/sfx_build.ogg",
 	"AttackHit": "res://assets/themes/0ad/audio/sfx_sword.ogg",
 	"BowShoot": "res://assets/themes/0ad/audio/sfx_bow.ogg",
@@ -153,6 +161,13 @@ const SFX_0AD_PATHS := {
 	"TechResearched": "res://assets/themes/0ad/audio/sfx_complete.ogg",
 	"Tribute": "res://assets/themes/0ad/audio/sfx_complete.ogg",
 	"UnitDeath": "res://assets/themes/0ad/audio/sfx_sword.ogg",
+	"CavalryDeath": "res://assets/themes/0ad/audio/sfx_sword.ogg",
+	"ScoutDeath": "res://assets/themes/0ad/audio/sfx_sword.ogg",
+	"ChariotDeath": "res://assets/themes/0ad/audio/sfx_catapult.ogg",
+	"SiegeDeath": "res://assets/themes/0ad/audio/sfx_catapult.ogg",
+	"ElephantDeath": "res://assets/themes/0ad/audio/sfx_lion_death.ogg",
+	"PreyDeath": "res://assets/themes/0ad/audio/sfx_lion_death.ogg",
+	"AlligatorDeath": "res://assets/themes/0ad/audio/sfx_lion_death.ogg",
 	"ShipSink": "res://assets/themes/0ad/audio/sfx_catapult.ogg",
 	"Victory": "res://assets/themes/0ad/audio/sfx_age_up.ogg",
 	"Defeat": "res://assets/themes/0ad/audio/sfx_catapult.ogg",
@@ -180,6 +195,7 @@ const SFX_FALLBACK_PATHS := {
 	"GatherMine": "res://assets/audio/sfx_chop.mp3",
 	"GatherForage": "res://assets/audio/sfx_chop.mp3",
 	"GatherHunt": "res://assets/audio/sfx_bow.mp3",
+	"GatherButcher": "res://assets/audio/sfx_chop.mp3",
 	"BuildHammer": "res://assets/audio/sfx_build.mp3",
 	"AttackHit": "res://assets/audio/sfx_sword.mp3",
 	"BowShoot": "res://assets/audio/sfx_bow.mp3",
@@ -194,6 +210,13 @@ const SFX_FALLBACK_PATHS := {
 	"TechResearched": "res://assets/audio/sfx_complete.mp3",
 	"Tribute": "res://assets/audio/sfx_trade.mp3",
 	"UnitDeath": "res://assets/audio/sfx_sword.mp3",
+	"CavalryDeath": "res://assets/audio/sfx_sword.mp3",
+	"ScoutDeath": "res://assets/audio/sfx_sword.mp3",
+	"ChariotDeath": "res://assets/audio/sfx_catapult.mp3",
+	"SiegeDeath": "res://assets/audio/sfx_catapult.mp3",
+	"ElephantDeath": "res://assets/audio/sfx_sword.mp3",
+	"PreyDeath": "res://assets/audio/sfx_sword.mp3",
+	"AlligatorDeath": "res://assets/audio/sfx_sword.mp3",
 	"ShipSink": "res://assets/audio/sfx_catapult.mp3",
 	"Victory": "res://assets/audio/sfx_age_up.mp3",
 	"Defeat": "res://assets/audio/sfx_catapult.mp3",
@@ -236,6 +259,13 @@ const SFX_COOLDOWN_MS := {
 	"UnitSelect": 140,
 	"LionAttack": 900,
 	"LionDeath": 400,
+	"CavalryDeath": 250,
+	"ScoutDeath": 250,
+	"ChariotDeath": 250,
+	"SiegeDeath": 250,
+	"ElephantDeath": 350,
+	"PreyDeath": 300,
+	"AlligatorDeath": 300,
 	"UnderAttack": 4000,
 	"Flare": 600,
 }

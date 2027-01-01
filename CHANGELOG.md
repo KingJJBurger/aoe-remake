@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.8] - 2027-01-01
+
+### Added
+- Authentic AoE 1 (1997 `EMPIRES.DAT`) animal carcass meat decay: Gazelles (`0.30/s`), Elephants (`0.20/s`), and Lions/Crocodiles (`1.00/s`) rot upon death until transitioning into skeletons.
+- Clickable demolish/delete button (`cmd_delete`) with 2-click confirmation on the PC HUD alongside Android; follows classic AoE 1 rules (0% refund on completed buildings, proportional refund on unfinished foundations, 100% refund on queued units & active research, rubble debris, collapse/death sounds, and Farm plot cleanup).
+- Differentiated authentic 1997 death sounds for cavalry, scouts, chariots, siege engines, elephants, gazelles, and crocodiles.
+- Ruins are now drawn on the minimap, shaded with player colors when captured, and included in lockstep `state_hash()`.
+
+### Changed
+- Lobby-selected game speed (`1.0x / 1.5x / 2.0x`) now controls the authoritative multiplayer server turn interval, is displayed in the MP waiting room, synced on match start, and locked during active multiplayer matches.
+- Removed the Play/Pause button on PC & Android (`ESC` and opening the Menu/Settings still pause singleplayer automatically; pausing is strictly disabled in multiplayer).
+- Replaced the Menu button label with a compact monochrome icon on PC & Android, removed `[.]` hotkey brackets from the idle-worker button (moved dynamic hotkey into tooltip), and moved Auto-Farm exclusively to Settings with persistent storage.
+- Updated GitHub Release & Docker workflows to Node 24 actions (`actions/setup-java@v5`, `actions/download-artifact@v8`, Docker v4/v6/v7) and fixed Linux AppImage AppStream metadata filename (`com.kingjjburger.aoeremake.appdata.xml`).
+
+### Fixed
+- Fixed hunting butcher audio playing spear-throw (`hunt.wav`) instead of authentic skinning (`skin.wav`), and fixed missing building destruction sound path.
+- Fixed off-by-one icon extraction mapping where `res_artifact.png` showed the stone ruin monolith (`#43`) instead of the rolling artifact cart (`#42`), and fixed the Artifact victory HUD countdown reading static values instead of live snapshot timers.
+- Fixed chat auto-scroll across all edge cases (opening full history, >24-message ring buffer via monotonic `chat_seq`, per-tick overwrites, and sticky-bottom scrolling).
+
 ## [0.6.7] - 2026-12-31
 
 ### Added

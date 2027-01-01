@@ -259,6 +259,20 @@ func _rebuild_texture() -> void:
 				if _img.get_pixel(bx, by).a > 0.5:
 					_img.set_pixel(bx, by, acol)
 
+	for rn in snapshot.get("ruins", []):
+		var rx := float(rn["tile"]["x"]) + 0.5
+		var ry := float(rn["tile"]["y"]) + 0.5
+		var pt := _tile_to_dia_px(rx, ry)
+		var rcol := Color(0.84, 0.80, 0.72)
+		if rn.get("owner") != null:
+			rcol = pcols.get(int(rn["owner"]), rcol).lightened(0.22)
+		for oy in range(-1, 2):
+			for ox in range(-1, 2):
+				var bx := clampi(pt.x + ox, 0, DIA_W - 1)
+				var by := clampi(pt.y + oy, 0, DIA_H - 1)
+				if _img.get_pixel(bx, by).a > 0.5:
+					_img.set_pixel(bx, by, rcol)
+
 	_tex.update(_img)
 
 

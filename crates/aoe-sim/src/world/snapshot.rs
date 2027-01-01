@@ -302,6 +302,8 @@ pub struct RenderSnapshot {
     pub events: Vec<SimEvent>,
     pub cheat_log: Vec<CheatAuditEntry>,
     pub chat_feed: Vec<String>,
+    #[serde(default)]
+    pub chat_seq: u64,
     pub recent_taunts: Vec<(PlayerId, u8)>,
     pub summary: Option<MatchSummary>,
 }
@@ -877,6 +879,7 @@ impl SimWorld {
             events,
             cheat_log: self.cheat_log.clone(),
             chat_feed: self.chat_feed.clone(),
+            chat_seq: self.chat_seq,
             recent_taunts: self.recent_taunts.clone(),
             summary,
         }

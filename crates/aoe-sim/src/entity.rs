@@ -228,6 +228,9 @@ pub struct ResourceNode {
     pub flee_target: Option<TileCoord>,
     pub aggro_unit_id: Option<EntityId>,
     pub action_timer: u16,
+    /// Deterministic sub-unit accumulator (milli-food, 1000 = 1 food) for rotting animal carcasses.
+    #[serde(default)]
+    pub decay_milli_accum: u16,
     /// Optional owner for player-built Farms.
     pub owner: Option<PlayerId>,
 }

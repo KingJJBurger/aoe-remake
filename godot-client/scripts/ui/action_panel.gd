@@ -166,8 +166,7 @@ func _rebuild_action_panel(force: bool) -> void:
 			views.action_grid.add_child(btn)
 		if session.is_touch_ui:
 			_add_action_button("Stopp", func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
-			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= ui.hud.delete_confirm_until_ms else "Löschen"
-			_add_action_button(del_txt, func() -> void: ui.events.trigger_delete_selected_with_confirm_requested.emit(), "cmd_delete")
+		_add_delete_button("Löschen", "Ausgewählte Dorfbewohner auflösen [Entf]")
 	elif ctx.begins_with("priest:"):
 		views.selection_label.text = "Priester (%d)" % views.renderer.selected_unit_ids.size()
 		if my_techs.has("Martyrdom") and session.latest_snapshot.get("ror_techs", true):
@@ -179,17 +178,13 @@ func _rebuild_action_panel(force: bool) -> void:
 		views.hint_label.text = "Tippe verwundeten Freund = Heilen | Feind = Bekehren" if session.is_touch_ui else "Rechtsklick Freund = Heilen | Feind = Bekehren (Wololo!)"
 		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
 		_add_action_button(_format_action_label("Patrouille [P]"), func() -> void: ui.hud.command_mode = "patrol", "cmd_patrol")
-		if session.is_touch_ui:
-			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= ui.hud.delete_confirm_until_ms else "Löschen"
-			_add_action_button(del_txt, func() -> void: ui.events.trigger_delete_selected_with_confirm_requested.emit(), "cmd_delete")
+		_add_delete_button("Löschen", "Ausgewählte Priester auflösen [Entf]")
 	elif ctx.begins_with("transport:"):
 		views.selection_label.text = "Transportschiff (%d)" % views.renderer.selected_unit_ids.size()
 		views.hint_label.text = "Landeinheit wählen & Schiff antippen zum Einsteigen | 'Ausladen' für Küste" if session.is_touch_ui else "Landeinheiten rechtsklicken auf Schiff | 'Ausladen' für Küste"
 		_add_action_button("Truppen\nausladen", func() -> void: ui.hud.command_mode = "unload", "cmd_unload")
 		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
-		if session.is_touch_ui:
-			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= ui.hud.delete_confirm_until_ms else "Löschen"
-			_add_action_button(del_txt, func() -> void: ui.events.trigger_delete_selected_with_confirm_requested.emit(), "cmd_delete")
+		_add_delete_button("Löschen", "Ausgewähltes Transportschiff versenken [Entf]")
 	elif ctx.begins_with("trader:"):
 		var tr_cur := ctx.split(":")[2] if ctx.split(":").size() > 2 else "Wood"
 		views.selection_label.text = "Handelsboot (%d)" % views.renderer.selected_unit_ids.size()
@@ -204,9 +199,7 @@ func _rebuild_action_panel(force: bool) -> void:
 			session.bridge.issue_set_trade_resource(packed_sel, 2)
 			_rebuild_action_panel(true), "res_stone", "20 Stein gegen Gold am Zielhafen tauschen (Original 1997)")
 		_add_action_button(_format_action_label("Stopp [S]"), func() -> void: session.bridge.issue_stop_units(packed_sel), "cmd_stop")
-		if session.is_touch_ui:
-			var del_txt := "Sicher?\nLöschen" if Time.get_ticks_msec() <= ui.hud.delete_confirm_until_ms else "Löschen"
-			_add_action_button(del_txt, func() -> void: ui.events.trigger_delete_selected_with_confirm_requested.emit(), "cmd_delete")
+		_add_delete_button("Löschen", "Ausgewähltes Handelsboot versenken [Entf]")
 	elif ctx.begins_with("artifact:"):
 		views.selection_label.text = "Antikes Artefakt (%d)" % views.renderer.selected_unit_ids.size()
 		views.hint_label.text = "Tippe Ziel zum Rollen | Tippe eigenes Transportschiff zum Verschiffen!" if session.is_touch_ui else "Rechtsklick: Rollen auf Rädern | Rechtsklick auf Transportschiff: Verschiffen"
@@ -221,22 +214,20 @@ func _rebuild_action_panel(force: bool) -> void:
 		_add_action_button("Defensiv", func() -> void: session.bridge.issue_set_stance(packed_sel, 1), "stat_shield", "Haltung: Defensiv (verteidigt nahe Umgebung)")
 		_add_action_button("Standhaft", func() -> void: session.bridge.issue_set_stance(packed_sel, 2), "stat_armor", "Haltung: Standhaft (hält Position)")
 		_add_action_button("Kein Angr.", func() -> void: session.bridge.issue_set_stance(packed_sel, 3), "cmd_stop", "Haltung: Kein automatischer Angriff")
-		if session.is_touch_ui:
-			var del_txt := "Sicher?\nAuflösen" if Time.get_ticks_msec() <= ui.hud.delete_confirm_until_ms else "Auflösen"
-			_add_action_button(del_txt, func() -> void: ui.events.trigger_delete_selected_with_confirm_requested.emit(), "cmd_delete")
+		_add_delete_button("Auflösen", "Ausgewählte Einheiten auflösen [Entf]")
 	elif ctx.begins_with("building:") and not selected_b.is_empty():
 		var bkind := str(selected_b["kind"])
 		var bid := int(selected_b["id"])
 		var bpct := int(selected_b.get("build_percent", 100))
 		var qlen := int(selected_b.get("queue_len", 0))
+		var is_own_bldg := int(selected_b.owner) == session.bridge.get_local_player_id()
 		views.selection_label.text = "%s (%d/%d HP | Bau %d%%)" % [
 			UiFormat.building_german_name(bkind), int(selected_b["hp"]), int(selected_b["max_hp"]), bpct
 		]
 		if bpct < 100:
 			views.hint_label.text = "Im Bau — weitere Dorfbewohner beschleunigen den Bau."
-			if session.is_touch_ui:
-				var del_txt := "Sicher?\nAbreißen" if Time.get_ticks_msec() <= ui.hud.delete_confirm_until_ms else "Abreißen"
-				_add_action_button(del_txt, func() -> void: ui.events.trigger_delete_selected_with_confirm_requested.emit(), "cmd_delete")
+			if is_own_bldg:
+				_add_delete_button("Abreißen", "Unfertige Baustelle abreißen · anteilige Rohstoff-Rückerstattung [Entf]")
 			_sync_action_grid_columns()
 			ui.events.refresh_selection_portrait_requested.emit()
 			return
@@ -252,25 +243,25 @@ func _rebuild_action_panel(force: bool) -> void:
 					continue
 			_add_production_button(bid, row)
 		# Keep training buttons in place when the first order arrives.
-		if qlen > 0 and int(selected_b.owner) == session.bridge.get_local_player_id():
+		if qlen > 0 and is_own_bldg:
 			var last_index: int = selected_b.train_queue.size() - 1
 			_add_action_button(
 				"Auftrag\nabbrechen",
 				func() -> void: session.bridge.issue_cancel_train(bid, last_index),
 				"cmd_stop", "Letzten Ausbildungsauftrag abbrechen · volle Erstattung"
 			)
-		if bkind == "Market" and int(selected_b.owner) == session.bridge.get_local_player_id():
+		if bkind == "Market" and is_own_bldg:
 			var sale := 85 if my_techs.has("Coinage") else 75
 			var purchase := 115 if my_techs.has("Coinage") else 125
 			_add_action_button("100H→%dG" % sale, func() -> void: session.bridge.issue_market_trade(1, 2, 100), "trade_wood_gold", "100 Holz für %d Gold verkaufen" % sale)
 			_add_action_button("100N→%dG" % sale, func() -> void: session.bridge.issue_market_trade(0, 2, 100), "trade_food_gold", "100 Nahrung für %d Gold verkaufen" % sale)
 			_add_action_button("%dG→100N" % purchase, func() -> void: session.bridge.issue_market_trade(2, 0, 100), "trade_gold_food", "100 Nahrung für %d Gold kaufen" % purchase)
 			_add_action_button("%dG→100H" % purchase, func() -> void: session.bridge.issue_market_trade(2, 1, 100), "trade_gold_wood", "100 Holz für %d Gold kaufen" % purchase)
-		if session.is_touch_ui:
+		if session.is_touch_ui and is_own_bldg:
 			if bkind in ["TownCenter", "Barracks", "ArcheryRange", "Stable", "Dock", "Academy", "Temple", "SiegeWorkshop"]:
 				_add_action_button("Sammelpunkt", func() -> void: ui.hud.command_mode = "rally", "cmd_rally")
-			var del_b_txt := "Sicher?\nAbreißen" if Time.get_ticks_msec() <= ui.hud.delete_confirm_until_ms else "Abreißen"
-			_add_action_button(del_b_txt, func() -> void: ui.events.trigger_delete_selected_with_confirm_requested.emit(), "cmd_delete")
+		if is_own_bldg:
+			_add_delete_button("Abreißen", "Gebäude abreißen · 0 % Erstattung (laufende Aufträge werden erstattet) [Entf]")
 	else:
 		if session.is_touch_ui:
 			views.selection_label.text = "Touch-Steuerung aktiv"
@@ -487,7 +478,7 @@ func _add_production_button(bid: int, row: Dictionary) -> void:
 	views.action_grid.add_child(btn)
 
 
-func _add_action_button(label: String, callback: Callable, icon_key: String = "", tooltip: String = "") -> void:
+func _add_action_button(label: String, callback: Callable, icon_key: String = "", tooltip: String = "") -> Button:
 	var btn := Button.new()
 	btn.text = label
 	btn.custom_minimum_size = ui.layout.action_tile_size()
@@ -500,3 +491,13 @@ func _add_action_button(label: String, callback: Callable, icon_key: String = ""
 		callback.call()
 	)
 	views.action_grid.add_child(btn)
+	return btn
+
+
+func _add_delete_button(noun: String, tooltip: String) -> void:
+	var confirming := Time.get_ticks_msec() <= ui.hud.delete_confirm_until_ms
+	var del_txt := ("Sicher?\n%s" % noun) if confirming else noun
+	var del_tip := ("Nochmals klicken zum Bestätigen · %s" % tooltip) if confirming else tooltip
+	var btn := _add_action_button(del_txt, func() -> void: ui.events.trigger_delete_selected_with_confirm_requested.emit(), "cmd_delete", del_tip)
+	if confirming:
+		_add_tile_corner_badge(btn, "?", Color(1.0, 0.28, 0.22), true)

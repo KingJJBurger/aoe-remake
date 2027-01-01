@@ -276,4 +276,45 @@ pub enum SoundId {
     UnderAttack = 37,
     Flare = 38,
     GatherButcher = 39,
+    CavalryDeath = 40,
+    ScoutDeath = 41,
+    ChariotDeath = 42,
+    SiegeDeath = 43,
+    ElephantDeath = 44,
+    PreyDeath = 45,
+    AlligatorDeath = 46,
+}
+
+impl SoundId {
+    /// Returns the authentic death sound for a killed unit kind.
+    #[must_use]
+    pub const fn death_for_unit(kind: UnitKind) -> Self {
+        if kind.is_naval() {
+            return Self::ShipSink;
+        }
+        match kind {
+            UnitKind::Scout => Self::ScoutDeath,
+            UnitKind::Cavalry | UnitKind::HorseArcher | UnitKind::CamelRider => Self::CavalryDeath,
+            UnitKind::Chariot | UnitKind::ChariotArcher => Self::ChariotDeath,
+            UnitKind::Catapult
+            | UnitKind::Ballista
+            | UnitKind::BigDaddy
+            | UnitKind::BigMomma
+            | UnitKind::Stormbilly => Self::SiegeDeath,
+            UnitKind::WarElephant | UnitKind::ElephantArcher => Self::ElephantDeath,
+            UnitKind::LaserBear | UnitKind::DragonBird => Self::LionDeath,
+            _ => Self::UnitDeath,
+        }
+    }
+
+    /// Returns the authentic death sound for a killed wild animal sprite.
+    #[must_use]
+    pub const fn death_for_animal(sprite: SpriteId) -> Self {
+        match sprite {
+            SpriteId::ResourceLion => Self::LionDeath,
+            SpriteId::ResourceCrocodile => Self::AlligatorDeath,
+            SpriteId::ResourceElephant => Self::ElephantDeath,
+            _ => Self::PreyDeath,
+        }
+    }
 }

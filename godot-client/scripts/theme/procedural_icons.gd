@@ -394,3 +394,17 @@ static func _compose_trade_icon(loader, from_res: String, to_res: String) -> Ima
 	_draw_thick_seg(out, a0 + Vector2(1.0, -0.5), a1 - Vector2(3.0, 3.0), 0.9, hi)
 
 	return ImageTexture.create_from_image(out)
+
+
+## Crisp monochrome 3-bar menu icon (white on transparent) tinted via Button icon_*_color overrides.
+static func make_menu_icon(px: int = 24) -> ImageTexture:
+	var sz := maxi(px, 16)
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	var pad_x := float(sz) * 0.18
+	var bar_r := maxf(1.25, float(sz) * 0.075)
+	var white := Color(1.0, 1.0, 1.0, 1.0)
+	for frac: float in [0.27, 0.50, 0.73]:
+		var y: float = float(sz) * frac
+		_draw_thick_seg(img, Vector2(pad_x, y), Vector2(float(sz) - pad_x, y), bar_r, white)
+	return ImageTexture.create_from_image(img)

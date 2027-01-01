@@ -868,11 +868,7 @@ impl SimWorld {
                     let dead_stage = dead_u.medusa_stage;
                     let dead_tile = dead_u.pos.to_tile();
                     self.spawn_corpse(&dead_u);
-                    let die_sfx = if dead_kind.is_naval() {
-                        SoundId::ShipSink
-                    } else {
-                        SoundId::UnitDeath
-                    };
+                    let die_sfx = SoundId::death_for_unit(dead_kind);
                     sound_events.push((die_sfx, hit_tile, Some(victim_owner)));
                     if let Some(a) = self.players.get_mut(&attacker_owner) {
                         a.units_killed += 1;
@@ -988,14 +984,7 @@ impl SimWorld {
                     false
                 };
                 if killed {
-                    let death_sfx = if matches!(
-                        res_sprite,
-                        SpriteId::ResourceLion | SpriteId::ResourceCrocodile
-                    ) {
-                        SoundId::LionDeath
-                    } else {
-                        SoundId::UnitDeath
-                    };
+                    let death_sfx = SoundId::death_for_animal(res_sprite);
                     sound_events.push((death_sfx, hit_tile, None));
                 } else {
                     // Nearest hunter from attacker_owner determines Gazelle flee vector or Elephant aggro

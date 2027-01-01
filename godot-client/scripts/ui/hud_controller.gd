@@ -7,6 +7,7 @@ const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
 
 const ScenarioEditor := preload("res://scripts/scenario_editor.gd")
+const ProceduralIconsScript := preload("res://scripts/theme/procedural_icons.gd")
 const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
 
@@ -43,7 +44,8 @@ var _debug_lbl: Label
 var _desktop_toast_panel: PanelContainer
 var _desktop_toast_lbl: Label
 var _desktop_toast_until_ms: int = 0
-var _chat_last_count: int = 0
+var _chat_last_seq: int = -1
+var _chat_last_rendered_bbcode: String = ""
 
 var _score_panel: PanelContainer
 var _score_lbl: RichTextLabel
@@ -114,7 +116,12 @@ func _update_speed_button_label() -> void:
 		0: views.speed_btn.text = "1.0x"
 		2: views.speed_btn.text = "2.0x"
 		_: views.speed_btn.text = "1.5x"
-	views.speed_btn.tooltip_text = "Spielgeschwindigkeit: 1.0x (Langsam) / 1.5x (Normal) / 2.0x (Schnell)\nSteuert das Gesamttempo von Bewegung, Sammeln, Bauen & Kampf."
+	var is_mp := session.bridge != null and session.bridge.is_multiplayer_active()
+	views.speed_btn.disabled = is_mp
+	if is_mp:
+		views.speed_btn.tooltip_text = "Spielgeschwindigkeit im Multiplayer durch die Lobby festgelegt (%s)." % views.speed_btn.text
+	else:
+		views.speed_btn.tooltip_text = "Spielgeschwindigkeit: 1.0x (Langsam) / 1.5x (Normal) / 2.0x (Schnell)\nSteuert das Gesamttempo von Bewegung, Sammeln, Bauen & Kampf."
 
 
 func _update_hud(snap: Dictionary) -> void:
@@ -124,20 +131,32 @@ func _update_hud(snap: Dictionary) -> void:
 	for u in snap.get("units", []):
 		if ui.selection.is_idle_worker(u, local_pid):
 			idle_workers += 1
-	views.idle_btn.text = ("Frei: %d" % idle_workers) if session.is_touch_ui else ("Frei: %d [.]" % idle_workers)
+	views.idle_btn.text = "Frei: %d" % idle_workers
+	if session.is_touch_ui:
+		views.idle_btn.tooltip_text = "Nächsten freien Dorfbewohner / Fischerboot wählen"
+	else:
+		var idle_key := OS.get_keycode_string(ui.preferences.get_keybind("idle_villager"))
+		views.idle_btn.tooltip_text = "Nächsten freien Dorfbewohner / Fischerboot wählen [%s]" % idle_key
 
-	var is_mp_now = session.bridge.is_multiplayer_active()
 	var is_replay_now = session.bridge.is_replay_active()
+	var is_mp_now = session.bridge.is_multiplayer_active()
+	if is_mp_now and snap.has("game_speed"):
+		var mp_speed_idx := 1
+		match str(snap.get("game_speed", "Normal")):
+			"Slow": mp_speed_idx = 0
+			"Fast": mp_speed_idx = 2
+			_: mp_speed_idx = 1
+		if session.speed_idx != mp_speed_idx or not views.speed_btn.disabled:
+			session.speed_idx = mp_speed_idx
+			_update_speed_button_label()
+	elif views.speed_btn != null and views.speed_btn.disabled:
+		_update_speed_button_label()
 	if views.idle_btn != null:
 		views.idle_btn.visible = (session.app_screen == GameSession.AppScreen.IN_GAME) and not is_replay_now
 	if views.speed_btn != null:
 		views.speed_btn.visible = (session.app_screen == GameSession.AppScreen.IN_GAME) and not is_replay_now
-	if views.pause_btn != null:
-		views.pause_btn.visible = (session.app_screen == GameSession.AppScreen.IN_GAME) and not is_replay_now
 	if views.diplo_btn != null:
 		views.diplo_btn.visible = (session.app_screen == GameSession.AppScreen.IN_GAME) and not is_replay_now and not session.is_touch_ui
-	if ui.hud.autofarm_btn != null:
-		ui.hud.autofarm_btn.visible = (session.app_screen == GameSession.AppScreen.IN_GAME) and not is_replay_now and not session.is_touch_ui
 	if views.new_game_btn != null:
 		views.new_game_btn.visible = false
 	if views.mp_toggle_btn != null:
@@ -166,59 +185,22 @@ func _update_hud(snap: Dictionary) -> void:
 		var w_secs := int(snap.get("wonder_remaining_secs", 0))
 		var w_years := int(ceil(float(w_secs) * 2000.0 / 600.0))
 		obj_parts.append("WELTWUNDER-COUNTDOWN (Team %d): %d Jahre (%02d:%02d)" % [int(snap["wonder_countdown_team"]), w_years, w_secs / 60, w_secs % 60])
-	var art_arr: Array = snap.get("artifacts", [])
-	var total_arts := maxi(art_arr.size(), 5)
-	var team_art_counts: Dictionary = {}
-	var art_rem_secs: int = -1
-	for a in art_arr:
-		var ct = a.get("controller_team")
-		if ct != null:
-			var tkey := int(ct)
-			team_art_counts[tkey] = int(team_art_counts.get(tkey, 0)) + 1
-			var rs := int(a.get("remaining_secs", -1))
-			if rs >= 0 and (art_rem_secs < 0 or rs < art_rem_secs):
-				art_rem_secs = rs
-	for tkey in team_art_counts:
-		var cnt: int = int(team_art_counts[tkey])
-		if cnt >= total_arts and art_rem_secs >= 0:
-			var a_years := int(ceil(float(art_rem_secs) * 2000.0 / 600.0))
-			obj_parts.append("ARTEFAKTE: Team %d hält %d/%d — Sieg in %d Jahren (%02d:%02d)!" % [tkey, cnt, total_arts, a_years, art_rem_secs / 60, art_rem_secs % 60])
-		else:
-			obj_parts.append("ARTEFAKTE: Team %d hält %d/%d (Alle %d nötig)" % [tkey, cnt, total_arts, total_arts])
+	var art_total := int(snap.get("artifact_total", 0))
+	if snap.get("artifact_victory_team") != null and art_total > 0:
+		var a_team := int(snap["artifact_victory_team"])
+		var a_secs := int(snap.get("artifact_remaining_secs", 0))
+		var a_years := int(ceil(float(a_secs) * 2000.0 / 600.0))
+		obj_parts.append("ARTEFAKTE: Team %d hält %d/%d — Sieg in %d Jahren (%02d:%02d)!" % [a_team, art_total, art_total, a_years, a_secs / 60, a_secs % 60])
+	elif snap.get("artifact_leader_team") != null and int(snap.get("artifact_held_by_leader", 0)) > 0 and art_total > 0:
+		var l_team := int(snap["artifact_leader_team"])
+		var l_cnt := int(snap.get("artifact_held_by_leader", 0))
+		obj_parts.append("ARTEFAKTE: Team %d hält %d/%d (Alle %d nötig)" % [l_team, l_cnt, art_total, art_total])
 	views.objective_label.visible = not obj_parts.is_empty()
 	if views.objective_label.visible:
 		views.objective_label.text = "  |  ".join(obj_parts)
 
 	# Update live Chat & Cheat notification feed (auto-hide after 8s unless chat bar open!)
-	if ui.hud.chat_feed_panel != null and ui.hud.chat_feed_lbl != null:
-		var feed: Array = snap.get("chat_feed", [])
-		var got_new_msg := false
-		if feed.size() != _chat_last_count:
-			if feed.size() > _chat_last_count:
-				ui.hud.chat_last_msg_ms = Time.get_ticks_msec()
-				got_new_msg = true
-			_chat_last_count = feed.size()
-		var show_full = ui.hud.is_chat_bar_open()
-		if feed.is_empty():
-			ui.hud.chat_feed_panel.visible = show_full
-			ui.hud.chat_feed_lbl.text = "[color=#a89f8c]Noch keine Nachrichten.[/color]"
-		else:
-			var recent_ok = (ui.hud.chat_last_msg_ms > 0 and Time.get_ticks_msec() - ui.hud.chat_last_msg_ms <= 8000)
-			ui.hud.chat_feed_panel.visible = show_full or recent_ok
-			var slice_from := 0 if show_full else maxi(0, feed.size() - 5)
-			var shown := feed.slice(slice_from, feed.size())
-			var styled: Array[String] = []
-			for line in shown:
-				var s := str(line)
-				if s.contains("[CHEAT") or s.contains("CHEAT"):
-					styled.append("[color=#ffd25c]%s[/color]" % s)
-				elif s.contains("Taunt") or s.contains("[T"):
-					styled.append("[color=#9ee6ff]%s[/color]" % s)
-				else:
-					styled.append("[color=#e8e4d8]%s[/color]" % s)
-			ui.hud.chat_feed_lbl.text = "\n".join(styled)
-			if got_new_msg:
-				ui.events.scroll_chat_to_bottom_requested.emit()
+	_refresh_chat_feed(snap)
 
 	var elapsed := int(snap.get("elapsed_secs", 0))
 	var mm := elapsed / 60
@@ -236,16 +218,14 @@ func _update_hud(snap: Dictionary) -> void:
 			var god := bool(p.get("god_mode", false))
 			var ster := bool(p.get("steroids_mode", false))
 
-			if ui.hud.autofarm_btn != null:
-				ui.hud.autofarm_btn.visible = af_allowed and not session.is_touch_ui
-				ui.hud.autofarm_btn.text = "Feld:AN" if af else "Feld:AUS"
-			if ui.hud.mobile_autofarm_btn != null:
-				ui.hud.mobile_autofarm_btn.disabled = not af_allowed
-				ui.hud.mobile_autofarm_btn.text = ("Auto-Feld: AN" if af else "Auto-Feld: AUS") if af_allowed else "Auto-Feld: Gesperrt"
-			ui.preferences.settings_autofarm_on = af
 			if ui.preferences.settings_autofarm_btn != null:
 				ui.preferences.settings_autofarm_btn.disabled = not af_allowed
-				ui.preferences.settings_autofarm_btn.text = ("Weizenfelder automatisch neu aussäen: AN" if af else "Weizenfelder automatisch neu aussäen: AUS") if af_allowed else "Weizenfelder automatisch neu aussäen: Gesperrt"
+				if af_allowed:
+					ui.preferences.settings_autofarm_on = af
+					UiThemeManagerScript.set_toggle_state(ui.preferences.settings_autofarm_btn, af, false)
+				else:
+					ui.preferences.settings_autofarm_btn.set_pressed_no_signal(false)
+					ui.preferences.settings_autofarm_btn.text = "Weizenfelder automatisch neu aussäen: Gesperrt"
 
 			var badges := ""
 			if god:
@@ -288,11 +268,63 @@ func _update_hud(snap: Dictionary) -> void:
 			return
 
 
+func _on_refresh_chat_feed_requested() -> void:
+	_refresh_chat_feed(session.latest_snapshot)
+
+
+func _refresh_chat_feed(snap: Dictionary = {}) -> void:
+	if ui.hud.chat_feed_panel == null or ui.hud.chat_feed_lbl == null:
+		return
+	var src: Dictionary = snap if not snap.is_empty() else session.latest_snapshot
+	var feed: Array = src.get("chat_feed", [])
+	var cur_seq := int(src.get("chat_seq", feed.size()))
+	var got_new_msg := false
+	if _chat_last_seq < 0 or cur_seq < _chat_last_seq:
+		_chat_last_seq = cur_seq
+		if cur_seq > 0 and not feed.is_empty():
+			ui.hud.chat_last_msg_ms = Time.get_ticks_msec()
+			got_new_msg = true
+	elif cur_seq > _chat_last_seq:
+		_chat_last_seq = cur_seq
+		ui.hud.chat_last_msg_ms = Time.get_ticks_msec()
+		got_new_msg = true
+	var show_full := ui.hud.is_chat_bar_open()
+	if feed.is_empty():
+		ui.hud.chat_feed_panel.visible = show_full
+		var empty_bb := "[color=#a89f8c]Noch keine Nachrichten.[/color]"
+		if _chat_last_rendered_bbcode != empty_bb:
+			_chat_last_rendered_bbcode = empty_bb
+			ui.hud.chat_feed_lbl.text = empty_bb
+	else:
+		var recent_ok := (ui.hud.chat_last_msg_ms > 0 and Time.get_ticks_msec() - ui.hud.chat_last_msg_ms <= 8000)
+		ui.hud.chat_feed_panel.visible = show_full or recent_ok
+		var slice_from := 0 if show_full else maxi(0, feed.size() - 5)
+		var shown := feed.slice(slice_from, feed.size())
+		var styled: Array[String] = []
+		for line in shown:
+			var s := str(line)
+			if s.contains("[CHEAT") or s.contains("CHEAT"):
+				styled.append("[color=#ffd25c]%s[/color]" % s)
+			elif s.contains("Taunt") or s.contains("[T"):
+				styled.append("[color=#9ee6ff]%s[/color]" % s)
+			else:
+				styled.append("[color=#e8e4d8]%s[/color]" % s)
+		var rendered := "\n".join(styled)
+		var changed := (rendered != _chat_last_rendered_bbcode)
+		if changed:
+			_chat_last_rendered_bbcode = rendered
+			ui.hud.chat_feed_lbl.text = rendered
+		if got_new_msg or (show_full and changed):
+			ui.events.scroll_chat_to_bottom_requested.emit()
+
+
 func _on_idle_pressed() -> void:
 	ui.events.select_next_idle_villager_requested.emit()
 
 
 func _on_speed_pressed() -> void:
+	if session.bridge.is_multiplayer_active():
+		return
 	session.speed_idx = (session.speed_idx + 1) % 3
 	_update_speed_button_label()
 
@@ -302,31 +334,30 @@ func _on_pause_pressed() -> void:
 		ui.dialogs.replay_paused = not ui.dialogs.replay_paused
 		ui.events.update_replay_bar_requested.emit()
 		return
+	if session.bridge.is_multiplayer_active():
+		session.paused = false
+		session.paused_by_menu = false
+		_sync_pause_ui()
+		return
 	if session.is_match_ended():
 		session.paused = false
+		session.paused_by_menu = false
 		_sync_pause_ui()
 		ui.events.open_summary_panel_requested.emit()
 		return
 	session.paused = not session.paused
+	session.paused_by_menu = false
 	_sync_pause_ui()
 	navigation.confinement_requested.emit()
 
 
 func _sync_pause_ui() -> void:
 	var ended = session.is_match_ended()
-	if ended:
+	if ended or session.bridge.is_multiplayer_active():
 		session.paused = false
-	if views.pause_btn != null:
-		views.pause_btn.visible = (session.app_screen == GameSession.AppScreen.IN_GAME and not ended)
-		views.pause_btn.text = "▶" if session.paused else "||"
-		views.pause_btn.tooltip_text = "Spiel fortsetzen" if session.paused else "Spiel pausieren"
-		if session.paused:
-			views.pause_btn.add_theme_stylebox_override("normal", UiFormat.make_button_style(Color(0.68, 0.44, 0.08, 0.98), Color(1.0, 0.86, 0.34, 1.0), 2, 10, 4))
-			views.pause_btn.add_theme_color_override("font_color", Color(1.0, 0.98, 0.88))
-		else:
-			_apply_hud_theme_styling()
+		session.paused_by_menu = false
 	if views.speed_btn != null:
-		views.speed_btn.visible = (session.app_screen == GameSession.AppScreen.IN_GAME and not ended)
+		views.speed_btn.visible = (session.app_screen == GameSession.AppScreen.IN_GAME and not ended and not session.bridge.is_replay_active())
 	if ui.hud.pause_overlay_panel != null:
 		ui.hud.pause_overlay_panel.visible = (session.app_screen == GameSession.AppScreen.IN_GAME and session.paused and not ended and not navigation.any_modal_open())
 	if _pause_overlay_lbl != null:
@@ -370,6 +401,7 @@ func _build_pause_overlay() -> void:
 	resume_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	resume_btn.pressed.connect(func() -> void:
 		session.paused = false
+		session.paused_by_menu = false
 		_sync_pause_ui()
 		navigation.confinement_requested.emit()
 	)
@@ -487,20 +519,16 @@ func _build_modern_topbar_controls() -> void:
 		views.mp_toggle_btn.visible = false
 	_update_speed_button_label()
 
-	ui.hud.autofarm_btn = Button.new()
-	ui.hud.autofarm_btn.text = "Feld:AN"
-	ui.hud.autofarm_btn.tooltip_text = "Weizenfelder automatisch neu aussäen (Modern QoL — in Setup/MP sperrbar)"
-	ui.hud.autofarm_btn.pressed.connect(ui.events.autofarm_toggle_requested.emit)
-	views.top_bar.add_child(ui.hud.autofarm_btn)
-	views.top_bar.move_child(ui.hud.autofarm_btn, views.tech_btn.get_index())
-
 	ui.hud.settings_btn = Button.new()
-	ui.hud.settings_btn.text = "Menü ⚙"
-	ui.hud.settings_btn.tooltip_text = "Einstellungen & Spielmenü"
+	ui.hud.settings_btn.text = ""
+	ui.hud.settings_btn.icon = ProceduralIconsScript.make_menu_icon(24)
+	ui.hud.settings_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ui.hud.settings_btn.expand_icon = true
+	ui.hud.settings_btn.tooltip_text = "Menü & Einstellungen"
 	ui.hud.settings_btn.pressed.connect(ui.events.open_settings_requested.emit)
 	views.top_bar.add_child(ui.hud.settings_btn)
 
-	for b in [views.idle_btn, views.speed_btn, views.pause_btn, ui.hud.autofarm_btn, views.tech_btn, views.diplo_btn, views.theme_btn, views.music_btn, ui.hud.settings_btn]:
+	for b in [views.idle_btn, views.speed_btn, views.tech_btn, views.diplo_btn, views.theme_btn, views.music_btn, ui.hud.settings_btn]:
 		if b != null:
 			b.add_theme_font_size_override("font_size", 13)
 
@@ -1178,10 +1206,10 @@ func _apply_hud_theme_styling() -> void:
 		views.hint_label.add_theme_constant_override("outline_size", 0)
 		if _sel_stats_lbl != null:
 			_sel_stats_lbl.add_theme_constant_override("outline_size", 0)
-		for b in [views.idle_btn, views.speed_btn, views.pause_btn, ui.hud.autofarm_btn, views.tech_btn, views.diplo_btn, views.theme_btn, ui.hud.theme_drop_btn, views.music_btn, views.new_game_btn, views.mp_toggle_btn, ui.hud.settings_btn]:
+		for b in [views.idle_btn, views.speed_btn, views.tech_btn, views.diplo_btn, views.theme_btn, ui.hud.theme_drop_btn, views.music_btn, views.new_game_btn, views.mp_toggle_btn, ui.hud.settings_btn]:
 			if b != null and not session.is_touch_ui:
 				UiThemeManagerScript.clear_stale_control_overrides(b)
-				var hpad := 7 if b == ui.hud.theme_drop_btn else 11
+				var hpad := 7 if (b == ui.hud.theme_drop_btn or b == ui.hud.settings_btn) else 11
 				if btn_tex != null:
 					# Authentic 1997 design: hover keeps identical brightness & expands uniformly by +3px on ALL 4 sides!
 					var bm := 16 if btn_tex.get_height() >= 60 else 4
@@ -1207,6 +1235,10 @@ func _apply_hud_theme_styling() -> void:
 				b.add_theme_color_override("font_hover_color", button_ink)
 				b.add_theme_color_override("font_pressed_color", button_ink)
 				b.add_theme_color_override("font_focus_color", button_ink)
+				b.add_theme_color_override("icon_normal_color", button_ink)
+				b.add_theme_color_override("icon_hover_color", button_ink)
+				b.add_theme_color_override("icon_pressed_color", button_ink)
+				b.add_theme_color_override("icon_focus_color", button_ink)
 		if views.hover_panel != null and views.hover_label != null:
 			views.hover_panel.add_theme_stylebox_override("panel", UiFormat.make_button_style(Color(0.14, 0.13, 0.12, 0.97) if is_dark_orig else Color(0.93, 0.87, 0.72, 0.98), z_bd_col, 2, 8, 5))
 			ui_theme_provider.bind_label(views.hover_label, ink_role)
@@ -1245,10 +1277,10 @@ func _apply_hud_theme_styling() -> void:
 		views.hint_label.add_theme_constant_override("outline_size", 0)
 		if _sel_stats_lbl != null:
 			_sel_stats_lbl.add_theme_constant_override("outline_size", 0)
-		for b in [views.idle_btn, views.speed_btn, views.pause_btn, ui.hud.autofarm_btn, views.tech_btn, views.diplo_btn, views.theme_btn, ui.hud.theme_drop_btn, views.music_btn, views.new_game_btn, views.mp_toggle_btn, ui.hud.settings_btn]:
+		for b in [views.idle_btn, views.speed_btn, views.tech_btn, views.diplo_btn, views.theme_btn, ui.hud.theme_drop_btn, views.music_btn, views.new_game_btn, views.mp_toggle_btn, ui.hud.settings_btn]:
 			if b != null and not session.is_touch_ui:
 				UiThemeManagerScript.clear_stale_control_overrides(b)
-				var hpad := 7 if b == ui.hud.theme_drop_btn else 11
+				var hpad := 7 if (b == ui.hud.theme_drop_btn or b == ui.hud.settings_btn) else 11
 				b.remove_theme_constant_override("outline_size")
 				b.remove_theme_color_override("font_outline_color")
 				var dk_n := UiThemeManagerScript.make_flat(Color(0.17, 0.14, 0.10, 0.96), Color(0.70, 0.56, 0.30, 0.95), 2, hpad, 3, 4)
@@ -1262,32 +1294,43 @@ func _apply_hud_theme_styling() -> void:
 				b.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.90))
 				b.add_theme_color_override("font_pressed_color", Color(1.0, 0.95, 0.78))
 				b.add_theme_color_override("font_focus_color", Color(0.96, 0.93, 0.85))
+				b.add_theme_color_override("icon_normal_color", Color(0.96, 0.93, 0.85))
+				b.add_theme_color_override("icon_hover_color", Color(1.0, 0.98, 0.90))
+				b.add_theme_color_override("icon_pressed_color", Color(1.0, 0.95, 0.78))
+				b.add_theme_color_override("icon_focus_color", Color(0.96, 0.93, 0.85))
 		if views.hover_panel != null and views.hover_label != null:
 			views.hover_panel.add_theme_stylebox_override("panel", UiFormat.make_button_style(Color(0.10, 0.09, 0.07, 0.95), Color(0.76, 0.62, 0.32, 0.95), 2, 8, 5))
 			ui_theme_provider.bind_label(views.hover_label, ink_role)
 	if session.is_touch_ui:
 		var stone_tex = views.theme_loader.get_hud_texture("hud_btn_1997") if orig else null
-		for b in [ui.hud.mobile_base_btn, ui.hud.mobile_menu_btn, views.idle_btn, views.speed_btn, views.pause_btn]:
+		for b in [ui.hud.mobile_base_btn, ui.hud.mobile_menu_btn, views.idle_btn, views.speed_btn]:
 			if b == null:
 				continue
 			UiThemeManagerScript.clear_stale_control_overrides(b)
 			if orig and stone_tex != null:
-				var st_n := UiThemeManagerScript.make_tex(stone_tex, Color(1.10, 1.06, 0.98, 1.0), 4, 10, 6)
+				var st_n := UiThemeManagerScript.make_tex(stone_tex, Color(1.10, 1.06, 0.98, 1.0), 4, 8 if b == ui.hud.mobile_menu_btn else 10, 6)
 				b.add_theme_stylebox_override("normal", st_n)
 				b.add_theme_stylebox_override("hover", st_n)
 				b.add_theme_stylebox_override("pressed", st_n)
 				b.add_theme_stylebox_override("focus", st_n)
-				b.add_theme_color_override("font_color", Color(0.05, 0.02, 0.0))
+				var m_ink := Color(0.05, 0.02, 0.0)
+				b.add_theme_color_override("font_color", m_ink)
+				b.add_theme_color_override("icon_normal_color", m_ink)
+				b.add_theme_color_override("icon_hover_color", m_ink)
+				b.add_theme_color_override("icon_pressed_color", m_ink)
+				b.add_theme_color_override("icon_focus_color", m_ink)
 			else:
-				var dk_m := UiThemeManagerScript.make_flat(Color(0.16, 0.13, 0.10, 0.94), Color(0.72, 0.58, 0.30, 0.95), 2, 12, 8, 4)
+				var dk_m := UiThemeManagerScript.make_flat(Color(0.16, 0.13, 0.10, 0.94), Color(0.72, 0.58, 0.30, 0.95), 2, 8 if b == ui.hud.mobile_menu_btn else 12, 8, 4)
 				b.add_theme_stylebox_override("normal", dk_m)
 				b.add_theme_stylebox_override("hover", dk_m)
 				b.add_theme_stylebox_override("pressed", dk_m)
 				b.add_theme_stylebox_override("focus", dk_m)
-				b.add_theme_color_override("font_color", Color(0.96, 0.93, 0.86))
-	if session.paused and views.pause_btn != null:
-		views.pause_btn.add_theme_stylebox_override("normal", UiFormat.make_button_style(Color(0.68, 0.44, 0.08, 0.98), Color(1.0, 0.86, 0.34, 1.0), 2, 10, 4))
-		views.pause_btn.add_theme_color_override("font_color", Color(1.0, 0.98, 0.88))
+				var m_light := Color(0.96, 0.93, 0.86)
+				b.add_theme_color_override("font_color", m_light)
+				b.add_theme_color_override("icon_normal_color", m_light)
+				b.add_theme_color_override("icon_hover_color", m_light)
+				b.add_theme_color_override("icon_pressed_color", m_light)
+				b.add_theme_color_override("icon_focus_color", m_light)
 
 
 func _build_debug_insights_overlay() -> void:
@@ -1621,7 +1664,7 @@ func _show_toast(msg: String) -> void:
 
 func _top_bar_action_buttons() -> Array[Button]:
 	var out: Array[Button] = []
-	for b in [views.idle_btn, views.speed_btn, views.pause_btn, ui.hud.autofarm_btn, views.tech_btn, views.diplo_btn, views.theme_btn, views.music_btn, ui.hud.settings_btn]:
+	for b in [views.idle_btn, views.speed_btn, views.tech_btn, views.diplo_btn, views.theme_btn, views.music_btn, ui.hud.settings_btn]:
 		if b != null:
 			out.append(b)
 	return out
@@ -1779,15 +1822,13 @@ func _apply_hud_zoom() -> void:
 			tr.custom_minimum_size = Vector2(ico_sz, ico_sz)
 	# TopBar action buttons scale smoothly with btn_fit
 	var fixed_btn_widths := {
-		views.idle_btn: roundf(94.0 * btn_fit),
+		views.idle_btn: roundf(74.0 * btn_fit),
 		views.speed_btn: roundf(52.0 * btn_fit),
-		views.pause_btn: roundf(38.0 * btn_fit),
-		ui.hud.autofarm_btn: roundf(80.0 * btn_fit),
 		views.tech_btn: roundf(54.0 * btn_fit),
 		views.diplo_btn: roundf(58.0 * btn_fit),
 		views.theme_btn: roundf(62.0 * btn_fit),
 		views.music_btn: roundf(68.0 * btn_fit),
-		ui.hud.settings_btn: roundf(78.0 * btn_fit),
+		ui.hud.settings_btn: roundf(38.0 * btn_fit),
 	}
 	for b in _top_bar_action_buttons():
 		b.add_theme_font_size_override("font_size", int(round(13.5 * btn_fit)))

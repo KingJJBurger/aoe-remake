@@ -4,6 +4,43 @@ use super::{
 };
 
 impl SimWorld {
+    /// Authentic AoE 1 (1997 `EMPIRES.DAT` `p+72`) carcass meat decay at 20 Hz.
+    ///
+    /// Decay starts immediately upon animal death (`is_huntable && !alive`):
+    /// - Gazelle: 0.30 food/s (15 milli-food/tick -> 150 food rots in 500 s)
+    /// - Elephant: 0.20 food/s (10 milli-food/tick -> 300 food rots in 1500 s)
+    /// - Lion / Alligator: 1.00 food/s (50 milli-food/tick -> 100 food rots in 100 s)
+    pub(super) fn step_carcass_decay(&mut self) {
+        let mut depleted: Vec<EntityId> = Vec::new();
+        for res in self.resources.values_mut() {
+            if !res.is_huntable || res.alive || res.remaining == 0 {
+                continue;
+            }
+            let rate_milli: u16 = match res.sprite {
+                SpriteId::ResourceGazelle => 15,
+                SpriteId::ResourceElephant => 10,
+                SpriteId::ResourceLion | SpriteId::ResourceCrocodile => 50,
+                _ => 0,
+            };
+            if rate_milli == 0 {
+                continue;
+            }
+            let total = u32::from(res.decay_milli_accum) + u32::from(rate_milli);
+            let lost = total / 1_000;
+            res.decay_milli_accum = (total % 1_000) as u16;
+            if lost > 0 {
+                res.remaining = res.remaining.saturating_sub(lost);
+                if res.remaining == 0 {
+                    res.decay_milli_accum = 0;
+                    depleted.push(res.id);
+                }
+            }
+        }
+        if !depleted.is_empty() {
+            self.resolve_depletion(depleted);
+        }
+    }
+
     pub(super) fn advance_wildlife(&mut self) -> Vec<SoundEvent> {
         // 0b. Live Wildlife AI: fleeing Gazelles, counter-attacking Elephants, gentle grazing
         let mut wildlife_damage_events: Vec<(EntityId, EntityId, i32, TileCoord)> = Vec::new();

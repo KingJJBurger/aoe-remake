@@ -578,7 +578,7 @@ impl SimWorld {
                     return next_unit;
                 }
 
-                // Authentic 1997 rule: dead animals with 0 meat (Lions) cannot be gathered!
+                // Dead carcasses that have fully rotted or been harvested (0 meat) cannot be gathered.
                 if !res_alive && res_remaining == 0 {
                     if next_unit.carry_amount > 0
                         && let Some(ckind) = next_unit.carry_kind
@@ -765,6 +765,9 @@ impl SimWorld {
                             .filter(|r| {
                                 r.kind == rk
                                     && r.remaining > 0
+                                    && (!r.is_huntable
+                                        || !r.alive
+                                        || r.sprite == SpriteId::ResourceGazelle)
                                     && (!is_naval
                                         || matches!(
                                             r.sprite,
@@ -772,7 +775,11 @@ impl SimWorld {
                                         ))
                             })
                             .min_by_key(|r| {
-                                (next_unit.pos.distance(FixedVec2::tile_center(r.tile)), r.id)
+                                (
+                                    u8::from(r.is_huntable && r.alive),
+                                    next_unit.pos.distance(FixedVec2::tile_center(r.tile)),
+                                    r.id,
+                                )
                             })
                             .filter(|r| {
                                 let search_rad = if rk == ResourceKind::Wood { 14 } else { 9 };

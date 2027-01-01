@@ -72,6 +72,7 @@ impl SimWorld {
             recent_events: Vec::new(),
             cheat_log: Vec::new(),
             chat_feed: Vec::new(),
+            chat_seq: 0,
             recent_taunts: Vec::new(),
             finished: false,
             winner_team: None,

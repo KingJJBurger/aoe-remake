@@ -942,9 +942,14 @@ func _render_mp_room(l: Dictionary) -> void:
 	if ui.dialogs.mp_room_title_lbl != null:
 		ui.dialogs.mp_room_title_lbl.text = "★  %s   [ID: %s]" % [str(cfg.get("name", "Lobby")), lid]
 	if _mp_room_info_lbl != null:
-		_mp_room_info_lbl.text = "Karte: %s (%s)  ·  Plätze: %d/%d  ·  KI auffüllen: %s  ·  Auto-Feld: %s  ·  RoR: %s" % [
+		var spd_label := "1.5x"
+		match str(cfg.get("game_speed", "Normal")):
+			"Slow": spd_label = "1.0x"
+			"Fast": spd_label = "2.0x"
+		_mp_room_info_lbl.text = "Karte: %s (%s)  ·  Tempo: %s  ·  Plätze: %d/%d  ·  KI auffüllen: %s  ·  Auto-Feld: %s  ·  RoR: %s" % [
 			str(cfg.get("map_type", "Inland")),
 			str(cfg.get("map_size", "Medium")),
+			spd_label,
 			slots.size(),
 			max_p,
 			"AN" if fill_ai else "AUS",
@@ -1146,9 +1151,20 @@ func _handle_net_event_json(raw: String) -> void:
 		_refresh_mp_view_visibility()
 	elif parsed.has("MatchStarted"):
 		ui.dialogs.mp_in_lobby = false
+		session.paused = false
+		session.paused_by_menu = false
+		var m_init = parsed["MatchStarted"]
+		if m_init is Dictionary:
+			match str(m_init.get("game_speed", "Normal")):
+				"Slow": session.speed_idx = 0
+				"Fast": session.speed_idx = 2
+				_: session.speed_idx = 1
+		ui.events.update_speed_button_label_requested.emit()
 		navigation.close_requested.emit()
 		views.banner_label.visible = false
 		ui.dialogs.summary_shown_for_match = false
+		if not ui.preferences.settings_autofarm_on and session.bridge.has_active_world():
+			session.bridge.issue_set_auto_reseed_farms(false)
 		navigation.screen_requested.emit(GameSession.AppScreen.IN_GAME)
 		navigation.map_sync_requested.emit()
 		navigation.center_requested.emit()

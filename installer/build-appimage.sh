@@ -32,7 +32,7 @@ chmod +x "$WORK_DIR/usr/bin/aoe-remake"
 
 cp -f "$ROOT_DIR/installer/linux/com.kingjjburger.aoeremake.desktop" "$WORK_DIR/com.kingjjburger.aoeremake.desktop"
 cp -f "$ROOT_DIR/installer/linux/com.kingjjburger.aoeremake.desktop" "$WORK_DIR/usr/share/applications/com.kingjjburger.aoeremake.desktop"
-cp -f "$ROOT_DIR/installer/linux/com.kingjjburger.aoeremake.metainfo.xml" "$WORK_DIR/usr/share/metainfo/com.kingjjburger.aoeremake.metainfo.xml"
+cp -f "$ROOT_DIR/installer/linux/com.kingjjburger.aoeremake.metainfo.xml" "$WORK_DIR/usr/share/metainfo/com.kingjjburger.aoeremake.appdata.xml"
 cp -f "$ROOT_DIR/godot-client/assets/icon.png" "$WORK_DIR/com.kingjjburger.aoeremake.png"
 cp -f "$ROOT_DIR/godot-client/assets/icon.png" "$WORK_DIR/usr/share/icons/hicolor/256x256/apps/com.kingjjburger.aoeremake.png"
 

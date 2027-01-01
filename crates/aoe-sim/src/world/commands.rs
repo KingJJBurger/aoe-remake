@@ -1,8 +1,8 @@
 use super::{
     Building, BuildingKind, FOG_EXPLORED, FOG_VISIBLE, Fixed, FixedVec2, PlayerCommand, PlayerId,
-    RenderFlare, Research, ResourceKind, SimWorld, SoundId, SpriteId, TAUNT_TEXTS, TechId,
-    TileCoord, TrainQueueItem, TrainingStatus, UnitAnimState, UnitKind, UnitOrder, VillagerRole,
-    civ_building_cost, civ_unit_cost, next_age, unit_stats,
+    RenderFlare, Research, ResourceKind, RubbleMarker, SimWorld, SoundId, SpriteId, TAUNT_TEXTS,
+    TechId, TileCoord, TrainQueueItem, TrainingStatus, UnitAnimState, UnitKind, UnitOrder,
+    VillagerRole, civ_building_cost, civ_unit_cost, next_age, unit_stats,
 };
 
 impl SimWorld {
@@ -144,7 +144,7 @@ impl SimWorld {
                 else {
                     return;
                 };
-                // Authentic 1997 rule: dead animals with 0 meat (e.g. Lions) cannot be harvested.
+                // Dead carcasses with 0 remaining meat cannot be harvested.
                 if !res_alive && res_remaining == 0 {
                     return;
                 }
@@ -761,14 +761,71 @@ impl SimWorld {
                         && u.owner == player_id
                     {
                         if let Some(removed) = self.units.remove(&eid) {
+                            let tile = removed.pos.to_tile();
+                            let die_sfx = SoundId::death_for_unit(removed.kind);
                             self.spawn_corpse(&removed);
+                            self.emit_event(die_sfx, tile, Some(player_id));
                         }
                     } else if let Some(b) = self.buildings.get(&eid)
                         && b.owner == player_id
                     {
+                        // Refund active research & queued unit training at 100% (AoE 1 rules).
+                        self.cancel_research(player_id, eid);
                         self.wonder_timers.remove(&eid);
                         if let Some(removed) = self.buildings.remove(&eid) {
+                            if let Some(p) = self.players.get_mut(&player_id) {
+                                for item in &removed.train_queue {
+                                    let u_refund = civ_unit_cost(p.civ, item.kind);
+                                    p.food = p.food.saturating_add(u_refund.food);
+                                    p.wood = p.wood.saturating_add(u_refund.wood);
+                                    p.gold = p.gold.saturating_add(u_refund.gold);
+                                    p.stone = p.stone.saturating_add(u_refund.stone);
+                                }
+                                // Authentic AoE 1 (1997): completed buildings refund 0%;
+                                // unfinished foundations refund proportional unbuilt work.
+                                if removed.build_required > 0
+                                    && removed.build_progress < removed.build_required
+                                {
+                                    let unbuilt =
+                                        u32::from(removed.build_required - removed.build_progress);
+                                    let req = u32::from(removed.build_required);
+                                    let b_cost = civ_building_cost(p.civ, removed.kind);
+                                    p.food = p.food.saturating_add((b_cost.food * unbuilt) / req);
+                                    p.wood = p.wood.saturating_add((b_cost.wood * unbuilt) / req);
+                                    p.gold = p.gold.saturating_add((b_cost.gold * unbuilt) / req);
+                                    p.stone =
+                                        p.stone.saturating_add((b_cost.stone * unbuilt) / req);
+                                }
+                            }
                             self.unblock_building(&removed);
+                            let center_tile = removed.center().to_tile();
+                            if removed.kind == BuildingKind::Farm {
+                                let plot_id = self
+                                    .resources
+                                    .values()
+                                    .find(|r| {
+                                        r.sprite == SpriteId::ResourceFarmPlot
+                                            && r.tile == center_tile
+                                    })
+                                    .map(|r| r.id);
+                                if let Some(pid) = plot_id {
+                                    self.resources.remove(&pid);
+                                }
+                            } else {
+                                let rid = self.alloc_id();
+                                self.rubble.push(RubbleMarker {
+                                    id: rid,
+                                    tile: removed.tile,
+                                    footprint: removed.footprint,
+                                    remaining_ticks: 1_800,
+                                });
+                            }
+                            let destroy_sfx = if removed.kind == BuildingKind::Wonder {
+                                SoundId::WonderKilled
+                            } else {
+                                SoundId::BuildingDestroyed
+                            };
+                            self.emit_event(destroy_sfx, center_tile, Some(player_id));
                         }
                     }
                 }
@@ -836,6 +893,7 @@ impl SimWorld {
 
     pub(super) fn push_chat(&mut self, msg: String) {
         self.chat_feed.push(msg);
+        self.chat_seq = self.chat_seq.saturating_add(1);
         if self.chat_feed.len() > 24 {
             let excess = self.chat_feed.len() - 24;
             self.chat_feed.drain(0..excess);

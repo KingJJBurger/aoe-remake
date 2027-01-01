@@ -116,8 +116,6 @@ func _sync_postgame_ui() -> void:
 			var lp = session.local_player_dict()
 			var won = bool(session.latest_snapshot.get("finished", false)) and not lp.is_empty() and (int(session.latest_snapshot.get("winner_team", -1)) == int(lp.get("team", -2))) and not bool(lp.get("defeated", false))
 			_postgame_lbl.text = "★ SIEG — Kartenansicht" if won else "NIEDERLAGE — Kartenansicht"
-	if views.pause_btn != null and session.app_screen == GameSession.AppScreen.IN_GAME:
-		views.pause_btn.visible = not ended
 	if views.speed_btn != null and session.app_screen == GameSession.AppScreen.IN_GAME:
 		views.speed_btn.visible = not ended
 

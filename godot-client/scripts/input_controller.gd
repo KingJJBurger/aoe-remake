@@ -338,11 +338,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif k.keycode == ui.preferences.get_keybind("advance_age"):
 			_advance_age_at_tc()
 		elif k.keycode == ui.preferences.get_keybind("speed_up") or k.keycode == KEY_KP_ADD:
-			session.speed_idx = mini(session.speed_idx + 1, 2)
-			ui.events.update_speed_button_label_requested.emit()
+			if not session.bridge.is_multiplayer_active():
+				session.speed_idx = mini(session.speed_idx + 1, 2)
+				ui.events.update_speed_button_label_requested.emit()
 		elif k.keycode == ui.preferences.get_keybind("speed_down") or k.keycode == KEY_KP_SUBTRACT:
-			session.speed_idx = maxi(session.speed_idx - 1, 0)
-			ui.events.update_speed_button_label_requested.emit()
+			if not session.bridge.is_multiplayer_active():
+				session.speed_idx = maxi(session.speed_idx - 1, 0)
+				ui.events.update_speed_button_label_requested.emit()
 		else:
 			if not ui.selection.selected_villager_ids().is_empty():
 				for binfo in ui.hud.BUILD_ECON + ui.hud.BUILD_MIL:
@@ -1291,9 +1293,12 @@ func _cancel_build_ghost() -> void:
 
 func _trigger_delete_selected_with_confirm() -> void:
 	var now := Time.get_ticks_msec()
-	if session.is_touch_ui and now > ui.hud.delete_confirm_until_ms:
+	if now > ui.hud.delete_confirm_until_ms:
 		ui.hud.delete_confirm_until_ms = now + 3500
-		ui.events.touch_toast_requested.emit("Nochmals 'Löschen' tippen zum Bestätigen")
+		if session.is_touch_ui:
+			ui.events.touch_toast_requested.emit("Nochmals 'Abreißen / Löschen' tippen zum Bestätigen")
+		else:
+			ui.events.toast_requested.emit("Nochmals auf das Abriss-Symbol klicken zum Bestätigen")
 		ui.events.rebuild_action_panel_requested.emit(true)
 		return
 	ui.hud.delete_confirm_until_ms = 0

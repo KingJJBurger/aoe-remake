@@ -115,10 +115,16 @@ func run() -> void:
 	var speed: int = game._speed_idx
 	game.speed_btn.pressed.emit()
 	check(game._speed_idx == (speed + 1) % 3, "Speed button cycles once")
-	game.pause_btn.pressed.emit()
-	check(game._paused, "Pause button")
-	game.pause_btn.pressed.emit()
-	check(not game._paused, "Resume button")
+	if game._is_touch_ui:
+		game.ui.hud.mobile_menu_btn.pressed.emit()
+		check(game._paused, "Mobile menu button pauses SP")
+		game._close_all_modals()
+		check(not game._paused, "Closing mobile menu resumes SP")
+	else:
+		game.ui.hud.settings_btn.pressed.emit()
+		check(game._paused, "Settings/Menu button pauses SP")
+		game._close_all_modals()
+		check(not game._paused, "Closing Settings/Menu resumes SP")
 	game.idle_btn.pressed.emit()
 	check(r.selected_unit_ids.size() == 1, "Select idle worker")
 	game._handle_android_back_button()

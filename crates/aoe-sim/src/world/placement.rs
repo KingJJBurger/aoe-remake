@@ -534,6 +534,7 @@ impl SimWorld {
                         flee_target: None,
                         aggro_unit_id: None,
                         action_timer: 0,
+                        decay_milli_accum: 0,
                     },
                 );
                 if spawn_whale {
@@ -918,6 +919,7 @@ impl SimWorld {
                 flee_target: None,
                 aggro_unit_id: None,
                 action_timer: 0,
+                decay_milli_accum: 0,
             },
         );
         Some(id)

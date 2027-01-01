@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
+use aoe_protocol::lobby::GameSpeed;
 use aoe_protocol::messages::ServerMessage;
 use aoe_protocol::sim_types::{
     MatchInit, PlayerCommand, PlayerId, TurnBundle, TurnCommand, TurnNumber,
@@ -47,6 +48,21 @@ pub struct MatchHandle {
     pub user_to_player: BTreeMap<i64, PlayerId>,
 }
 
+/// Computes the authoritative server turn interval from `base_turn_interval_ms` (1.0x) and `GameSpeed`.
+///
+/// Matches singleplayer pacing (`1.0x` = 100 ms, `1.5x` = 66.67 ms, `2.0x` = 50 ms) while scaling
+/// proportionally for fast integration tests (`base < 100 ms`), clamped to `>= 10 ms`.
+#[must_use]
+pub fn turn_interval_for_speed(base_turn_interval_ms: u64, speed: GameSpeed) -> Duration {
+    let base_us = base_turn_interval_ms.saturating_mul(1_000);
+    let scaled_us = match speed {
+        GameSpeed::Slow => base_us,
+        GameSpeed::Normal => (base_us.saturating_mul(2)) / 3,
+        GameSpeed::Fast => base_us / 2,
+    };
+    Duration::from_micros(scaled_us.max(10_000))
+}
+
 /// Spawns an authoritative headless match loop on Tokio.
 #[allow(clippy::too_many_arguments)]
 #[must_use]
@@ -84,7 +100,8 @@ pub fn spawn_match(
             let _ = sender.send(ServerMessage::MatchStarted(init.clone()));
         }
 
-        let mut ticker = tokio::time::interval(Duration::from_millis(turn_interval_ms));
+        let effective_interval = turn_interval_for_speed(turn_interval_ms, init.game_speed);
+        let mut ticker = tokio::time::interval(effective_interval);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
         let mut current_turn: TurnNumber = 0;
@@ -199,4 +216,38 @@ async fn save_replay(
     let path = replay_dir.join(format!("{}.replay.json", init.match_id));
     let bytes = serde_json::to_vec_pretty(&replay).map_err(std::io::Error::other)?;
     tokio::fs::write(path, bytes).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turn_interval_scales_with_game_speed_and_clamps_minimum() {
+        assert_eq!(
+            turn_interval_for_speed(100, GameSpeed::Slow),
+            Duration::from_millis(100)
+        );
+        assert_eq!(
+            turn_interval_for_speed(100, GameSpeed::Normal),
+            Duration::from_micros(66_666)
+        );
+        assert_eq!(
+            turn_interval_for_speed(100, GameSpeed::Fast),
+            Duration::from_millis(50)
+        );
+        // Fast E2E test base (25 ms) scales cleanly and never drops below 10 ms.
+        assert_eq!(
+            turn_interval_for_speed(25, GameSpeed::Slow),
+            Duration::from_millis(25)
+        );
+        assert_eq!(
+            turn_interval_for_speed(25, GameSpeed::Fast),
+            Duration::from_micros(12_500)
+        );
+        assert_eq!(
+            turn_interval_for_speed(10, GameSpeed::Fast),
+            Duration::from_millis(10)
+        );
+    }
 }

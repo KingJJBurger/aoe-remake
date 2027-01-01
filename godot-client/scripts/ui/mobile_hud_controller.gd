@@ -7,6 +7,7 @@ const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
 
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
+const ProceduralIconsScript := preload("res://scripts/theme/procedural_icons.gd")
 
 var ui: UiContext
 var session: GameSession
@@ -136,7 +137,7 @@ func _create_mobile_theme() -> Theme:
 func _build_mobile_ui() -> void:
 	var mobile_theme := _create_mobile_theme()
 
-	# 1. Simplify TopBar for touch: keep resource HUD + Idle + Base + Speed + Pause + Menu drawer
+	# 1. Simplify TopBar for touch: keep resource HUD + Idle + Base + Speed + Menu icon
 	views.tech_btn.visible = false
 	views.diplo_btn.visible = false
 	views.theme_btn.visible = false
@@ -144,7 +145,6 @@ func _build_mobile_ui() -> void:
 	views.new_game_btn.visible = false
 	views.mp_toggle_btn.visible = false
 	if ui.hud.theme_drop_btn != null: ui.hud.theme_drop_btn.visible = false
-	if ui.hud.autofarm_btn != null: ui.hud.autofarm_btn.visible = false
 	if ui.hud.settings_btn != null: ui.hud.settings_btn.visible = false
 
 	ui.hud.mobile_base_btn = Button.new()
@@ -158,16 +158,20 @@ func _build_mobile_ui() -> void:
 	views.top_bar.move_child(ui.hud.mobile_base_btn, views.idle_btn.get_index() + 1)
 
 	ui.hud.mobile_menu_btn = Button.new()
-	ui.hud.mobile_menu_btn.text = "Menü"
-	ui.hud.mobile_menu_btn.custom_minimum_size = Vector2(96, 50)
+	ui.hud.mobile_menu_btn.text = ""
+	ui.hud.mobile_menu_btn.icon = ProceduralIconsScript.make_menu_icon(28)
+	ui.hud.mobile_menu_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ui.hud.mobile_menu_btn.expand_icon = true
+	ui.hud.mobile_menu_btn.tooltip_text = "Spiel-Menü"
+	ui.hud.mobile_menu_btn.custom_minimum_size = Vector2(54, 50)
 	ui.hud.mobile_menu_btn.pressed.connect(_on_toggle_mobile_menu)
 	views.top_bar.add_child(ui.hud.mobile_menu_btn)
 
-	for b in [views.idle_btn, ui.hud.mobile_base_btn, views.speed_btn, views.pause_btn, ui.hud.mobile_menu_btn]:
+	for b in [views.idle_btn, ui.hud.mobile_base_btn, views.speed_btn, ui.hud.mobile_menu_btn]:
 		b.custom_minimum_size = Vector2(92, 50)
 		b.add_theme_font_size_override("font_size", 18)
 	views.idle_btn.custom_minimum_size = Vector2(108, 50)
-	ui.hud.mobile_menu_btn.custom_minimum_size = Vector2(96, 50)
+	ui.hud.mobile_menu_btn.custom_minimum_size = Vector2(54, 50)
 	for k in ui.hud.res_val_labels:
 		var rlbl := ui.hud.res_val_labels[k] as Label
 		if rlbl != null:
@@ -264,9 +268,6 @@ func _build_mobile_ui() -> void:
 		_mobile_menu_panel.visible = false
 		ui.events.open_cheat_panel_requested.emit()
 	)
-	ui.hud.mobile_autofarm_btn = add_menu_btn.call("Auto-Feld: AN", func() -> void:
-		ui.events.autofarm_toggle_requested.emit()
-	)
 	add_menu_btn.call("Einstellungen", func() -> void:
 		_mobile_menu_panel.visible = false
 		ui.events.open_settings_requested.emit()
@@ -285,7 +286,10 @@ func _build_mobile_ui() -> void:
 	var m_close := Button.new()
 	m_close.text = "Zurück zum Spiel"
 	m_close.custom_minimum_size = Vector2(0, 48)
-	m_close.pressed.connect(func() -> void: _mobile_menu_panel.visible = false)
+	m_close.pressed.connect(func() -> void:
+		_mobile_menu_panel.visible = false
+		navigation.backdrop_requested.emit()
+	)
 	m_vbox.add_child(m_close)
 
 	# 3. Right-side Touch Quick-Action Rail (Box Select, Zoom +/-, Deselect)
@@ -429,6 +433,12 @@ func _on_toggle_mobile_menu() -> void:
 	var opening := not _mobile_menu_panel.visible
 	navigation.close_requested.emit()
 	_mobile_menu_panel.visible = opening
+	if opening and session.app_screen == GameSession.AppScreen.IN_GAME and not session.bridge.is_multiplayer_active() and not session.bridge.is_replay_active() and not session.is_match_ended():
+		if not session.paused:
+			session.paused = true
+			session.paused_by_menu = true
+			ui.events.sync_pause_ui_requested.emit()
+	navigation.backdrop_requested.emit()
 
 
 func _get_safe_insets_viewport() -> Dictionary:
@@ -495,10 +505,9 @@ func _apply_responsive_layout() -> void:
 		views.idle_btn: roundf(88.0 * top_fit),
 		ui.hud.mobile_base_btn: roundf(66.0 * top_fit),
 		views.speed_btn: roundf(58.0 * top_fit),
-		views.pause_btn: roundf(44.0 * top_fit),
-		ui.hud.mobile_menu_btn: roundf(74.0 * top_fit),
+		ui.hud.mobile_menu_btn: roundf(48.0 * top_fit),
 	}
-	for b in [views.idle_btn, ui.hud.mobile_base_btn, views.speed_btn, views.pause_btn, ui.hud.mobile_menu_btn]:
+	for b in [views.idle_btn, ui.hud.mobile_base_btn, views.speed_btn, ui.hud.mobile_menu_btn]:
 		if b != null:
 			b.custom_minimum_size = Vector2(float(m_btn_widths.get(b, 64.0 * top_fit)), m_btn_h)
 			b.add_theme_font_size_override("font_size", m_btn_fs)

@@ -2,7 +2,6 @@ extends RefCounted
 
 ## Shared HUD, input and chat state. Contains no controller references.
 
-var autofarm_btn: Button
 var bot_left_orig_wrap: PanelContainer
 var bot_mid_orig_bg: Control
 var debug_overlay_visible: bool = false
@@ -26,7 +25,6 @@ var theme_quick_track_lbl: Label
 var top_btn_bar: HBoxContainer
 var light_hud_surface := false
 
-var mobile_autofarm_btn: Button
 var mobile_base_btn: Button
 var mobile_menu_btn: Button
 var mobile_music_btn: Button
