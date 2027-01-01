@@ -77,6 +77,9 @@ impl AssetProvider for DummyPixelProvider {
             TileTypeId::Shallows => {
                 Self::draw_iso_diamond([104, 152, 162], [86, 134, 144], [128, 174, 182])
             }
+            TileTypeId::DeepWater => {
+                Self::draw_iso_diamond([22, 62, 132], [16, 48, 112], [36, 84, 158])
+            }
         };
         Ok(surface)
     }

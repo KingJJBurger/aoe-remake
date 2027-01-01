@@ -696,7 +696,7 @@ impl Scenario {
     }
 
     pub(crate) fn terrain_map(&self, map_type: MapType) -> IsoMap {
-        use TileTypeId::{Dirt, ForestFloor, Grass, Sand, Shallows, Water};
+        use TileTypeId::{DeepWater, Dirt, ForestFloor, Grass, Sand, Shallows, Water};
         let tiles: Vec<_> = self
             .terrain
             .iter()
@@ -704,8 +704,9 @@ impl Scenario {
                 1 => Water,
                 2 | 6 | 7 => Sand,
                 3 | 4 => Shallows,
-                10 | 13 | 19 | 20 | 22 => ForestFloor,
+                10 | 13 | 19 | 20 => ForestFloor,
                 11 | 12 | 14 => Dirt,
+                22 => DeepWater,
                 _ => Grass,
             })
             .collect();

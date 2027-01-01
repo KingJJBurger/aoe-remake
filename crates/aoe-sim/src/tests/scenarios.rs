@@ -310,6 +310,7 @@ fn phase6_decorations_biome_spawning_overbuild_and_save_compat() {
             !matches!(
                 tt,
                 crate::ids::TileTypeId::Water
+                    | crate::ids::TileTypeId::DeepWater
                     | crate::ids::TileTypeId::Shallows
                     | crate::ids::TileTypeId::ForestFloor
             ),
@@ -354,4 +355,70 @@ fn phase6_decorations_biome_spawning_overbuild_and_save_compat() {
     map_val.as_object_mut().unwrap().remove("decorations");
     let legacy_map: IsoMap = serde_json::from_value(map_val).unwrap();
     assert_eq!(legacy_map.decorations, Vec::new());
+}
+
+#[test]
+fn scn_terrain_22_maps_to_deep_water_and_ships_cannot_enter_beach() {
+    use crate::ids::TileTypeId;
+    use crate::skirmish::Scenario;
+
+    // 48x48 synthetic classic SCN with Grass (0), Beach (2), Water (1), and Water Dark / Deep Water (22)
+    let side: u16 = 48;
+    let mut terrain = vec![0u8; usize::from(side) * usize::from(side)];
+    for y in 0..usize::from(side) {
+        for x in 0..usize::from(side) {
+            terrain[y * usize::from(side) + x] = if x >= 32 {
+                22 // Water Dark (Deep Water)
+            } else if x >= 24 {
+                1 // Coastal Water
+            } else if x >= 22 {
+                2 // Beach
+            } else {
+                0 // Grass
+            };
+        }
+    }
+    let scn: Scenario = serde_json::from_value(serde_json::json!({
+        "side": side,
+        "terrain": terrain,
+        "height": vec![0u8; usize::from(side) * usize::from(side)],
+        "gaia": [],
+        "players": [[[109, 6, 20]], [[109, 6, 36]]],
+        "triggers": [],
+    }))
+    .expect("valid synthetic SCN");
+    assert!(scn.valid());
+    let map = scn.terrain_map(MapType::Coastal);
+
+    let deep_tile = TileCoord::new(36, 24);
+    let coastal_tile = TileCoord::new(26, 24);
+    let beach_tile = TileCoord::new(22, 24);
+    let grass_tile = TileCoord::new(10, 24);
+
+    assert_eq!(map.tile_at(deep_tile), Some(TileTypeId::DeepWater));
+    assert_eq!(map.tile_at(coastal_tile), Some(TileTypeId::Water));
+    assert_eq!(map.tile_at(beach_tile), Some(TileTypeId::Sand));
+    assert_eq!(map.tile_at(grass_tile), Some(TileTypeId::Grass));
+
+    // Ships can navigate both Water & DeepWater, but NEVER Beach/Sand tiles!
+    assert!(map.is_navigable(deep_tile));
+    assert!(map.is_navigable(coastal_tile));
+    assert!(!map.is_navigable(beach_tile));
+    assert!(!map.is_walkable(deep_tile));
+    assert!(map.is_walkable(beach_tile));
+
+    // Random skirmish maps (Islands / Original1997) also generate DeepWater in open ocean!
+    let mut init = sample_8_player_init(202_699, MapSize::Medium);
+    init.map_type = MapType::Islands;
+    init.map_generator = MapGeneratorStyle::Original1997;
+    init.players.truncate(2);
+    let w = SimWorld::new(&init);
+    assert!(
+        w.map.tiles.contains(&TileTypeId::DeepWater),
+        "Islands map should paint open-ocean DeepWater tiles"
+    );
+    assert!(
+        w.map.tiles.contains(&TileTypeId::Water),
+        "Islands map should keep coastal Water band around shores"
+    );
 }

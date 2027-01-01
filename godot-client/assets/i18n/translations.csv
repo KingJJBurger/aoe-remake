@@ -918,6 +918,7 @@ editor.then_grant,Dann gewähren,Then grant
 editor.add_rule,Regel hinzufügen,Add Rule
 brush.grass,Gras,Grass
 brush.water,Wasser,Water
+brush.deep_water,Tiefwasser,Deep Water
 brush.sand,Sand,Sand
 brush.shallows,Furt,Shallows
 brush.forest,Wald,Forest

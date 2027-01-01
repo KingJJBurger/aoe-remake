@@ -33,32 +33,48 @@ void fragment() {
 	vec4 tex = texture(TEXTURE, UV);
 
 	// Mode A: Original 1997 7-step water palette-cycling animation (indices 248..254)
+	// plus subtle coastal shoreline surf shimmer (B < 0.5) on BORDER.DRS 20000
 	if (v_mod.g >= 1.5) {
 		if (tex.a < 0.5) {
 			discard;
 		}
-		int idx = clamp(int(round(tex.r * 8.0)) - 1, 0, 6);
-		int phase = (idx + int(floor(TIME * 5.0))) % 7;
-		bool is_shallow = tex.g > 0.5;
-		vec3 wcol = vec3(0.09, 0.19, 0.48);
-		if (is_shallow) {
-			if (phase == 0) wcol = vec3(0.16, 0.34, 0.64);
-			else if (phase == 1) wcol = vec3(0.24, 0.48, 0.76);
-			else if (phase == 2) wcol = vec3(0.42, 0.68, 0.88);
-			else if (phase == 3) wcol = vec3(0.68, 0.86, 0.96);
-			else if (phase == 4) wcol = vec3(0.42, 0.68, 0.88);
-			else if (phase == 5) wcol = vec3(0.24, 0.48, 0.76);
-			else wcol = vec3(0.16, 0.34, 0.64);
+		if (tex.b < 0.5) {
+			float phase = tex.r * 6.2831853 - TIME * 2.4;
+			float wave = 0.5 + 0.5 * sin(phase);
+			float crest = pow(wave, 2.2) * tex.g;
+			vec3 surf_col = mix(vec3(0.32, 0.56, 0.84), vec3(0.84, 0.93, 0.99), tex.g);
+			COLOR = vec4(surf_col * v_mod.r, clamp(crest * 0.36, 0.0, 0.40) * v_mod.a);
 		} else {
-			if (phase == 0) wcol = vec3(0.06, 0.14, 0.44);
-			else if (phase == 1) wcol = vec3(0.14, 0.27, 0.58);
-			else if (phase == 2) wcol = vec3(0.28, 0.48, 0.76);
-			else if (phase == 3) wcol = vec3(0.55, 0.74, 0.92);
-			else if (phase == 4) wcol = vec3(0.28, 0.48, 0.76);
-			else if (phase == 5) wcol = vec3(0.14, 0.27, 0.58);
-			else wcol = vec3(0.06, 0.14, 0.44);
+			int idx = clamp(int(round(tex.r * 8.0)) - 1, 0, 6);
+			int phase = (idx + int(floor(TIME * 5.0))) % 7;
+			vec3 wcol = vec3(0.09, 0.19, 0.48);
+			if (tex.g > 0.75) {
+				if (phase == 0) wcol = vec3(0.16, 0.34, 0.64);
+				else if (phase == 1) wcol = vec3(0.24, 0.48, 0.76);
+				else if (phase == 2) wcol = vec3(0.42, 0.68, 0.88);
+				else if (phase == 3) wcol = vec3(0.68, 0.86, 0.96);
+				else if (phase == 4) wcol = vec3(0.42, 0.68, 0.88);
+				else if (phase == 5) wcol = vec3(0.24, 0.48, 0.76);
+				else wcol = vec3(0.16, 0.34, 0.64);
+			} else if (tex.g > 0.25) {
+				if (phase == 0) wcol = vec3(0.03, 0.08, 0.36);
+				else if (phase == 1) wcol = vec3(0.08, 0.18, 0.50);
+				else if (phase == 2) wcol = vec3(0.18, 0.35, 0.68);
+				else if (phase == 3) wcol = vec3(0.38, 0.58, 0.86);
+				else if (phase == 4) wcol = vec3(0.18, 0.35, 0.68);
+				else if (phase == 5) wcol = vec3(0.08, 0.18, 0.50);
+				else wcol = vec3(0.03, 0.08, 0.36);
+			} else {
+				if (phase == 0) wcol = vec3(0.06, 0.14, 0.44);
+				else if (phase == 1) wcol = vec3(0.14, 0.27, 0.58);
+				else if (phase == 2) wcol = vec3(0.28, 0.48, 0.76);
+				else if (phase == 3) wcol = vec3(0.55, 0.74, 0.92);
+				else if (phase == 4) wcol = vec3(0.28, 0.48, 0.76);
+				else if (phase == 5) wcol = vec3(0.14, 0.27, 0.58);
+				else wcol = vec3(0.06, 0.14, 0.44);
+			}
+			COLOR = vec4(wcol * v_mod.r, v_mod.a);
 		}
-		COLOR = vec4(wcol * v_mod.r, v_mod.a);
 	} else {
 		// Decode optional player color slot packed into v_mod.r >= 1.5
 		int p_slot = 0;

@@ -353,6 +353,15 @@ func get_tile_image(bridge: AoeGameBridge, tile_type_id: int) -> Image:
 			img = _load_png_image(dir + fname)
 			if img != null:
 				break
+		if img == null and tile_type_id == 6:
+			var w_base := get_tile_image(bridge, 3)
+			if w_base != null:
+				img = w_base.duplicate()
+				for py in range(img.get_height()):
+					for px in range(img.get_width()):
+						var c := img.get_pixel(px, py)
+						if c.a > 0.05:
+							img.set_pixel(px, py, Color(c.r * 0.68, c.g * 0.78, c.b * 0.92, c.a))
 	if img == null:
 		var data: Dictionary = bridge.get_tile_surface(tile_type_id)
 		if not data.is_empty():

@@ -35,14 +35,49 @@ func _pick_border_frame(tx: int, ty: int, match_set: Array[int]) -> int:
 	return -1
 
 
+## Exact verified BORDER.DRS 20000 selector for Sand/Beach (`tid == 2`) bordering Water (`tid in [3, 6]`).
+## Drawn on the Beach/Sand tile so navigable Water tiles stay 100% pure blue water (ships never overlap sand!).
+## Returns `-2` when 3+ or opposite cardinal edges face water (handled by `_blit_multi_shore_tile`).
+func _pick_beach_water_frame(tx: int, ty: int, water_set: Array[int]) -> int:
+	var nw := water_set.has(canvas.tile_type_at(tx - 1, ty))
+	var ne := water_set.has(canvas.tile_type_at(tx, ty - 1))
+	var se := water_set.has(canvas.tile_type_at(tx + 1, ty))
+	var sw := water_set.has(canvas.tile_type_at(tx, ty + 1))
+	var cnt := int(nw) + int(ne) + int(se) + int(sw)
+
+	if cnt >= 3 or (nw and se) or (ne and sw):
+		return -2
+	if cnt == 2:
+		if nw and sw: return 0  # Water NW+SW, rounded Sand cape East
+		if nw and ne: return 1  # Water NW+NE, rounded Sand cape South
+		if se and sw: return 2  # Water SE+SW, rounded Sand cape North
+		if ne and se: return 3  # Water NE+SE, rounded Sand cape West
+	if cnt == 1:
+		if nw: return 8   # Straight coast: Water NW, Sand SE
+		if se: return 9   # Straight coast: Water SE, Sand NW
+		if sw: return 10  # Straight coast: Water SW, Sand NE
+		if ne: return 11  # Straight coast: Water NE, Sand SW
+
+	# Concave inner bay corners (zero cardinal water edges, single diagonal water neighbor)
+	if water_set.has(canvas.tile_type_at(tx - 1, ty + 1)): return 4  # West bay corner
+	if water_set.has(canvas.tile_type_at(tx - 1, ty - 1)): return 5  # North bay corner
+	if water_set.has(canvas.tile_type_at(tx + 1, ty + 1)): return 6  # South bay corner
+	if water_set.has(canvas.tile_type_at(tx + 1, ty - 1)): return 7  # East bay corner
+	return -1
+
+
 ## Exact verified BORDER.DRS 20004 selector for Sand (`tid == 2`) bordering Shallows (`tid == 5`).
-## Unlike 20000 (Water base + Sand edge), 20004 is Sand base + Shallows edge!
+## Unlike 20000, 20004 frames 4..7 are adjacent 2-edge corners and 8..11 are 1-edge straights.
+## Returns `-2` when 3+ or opposite cardinal edges face shallows (handled by `_blit_multi_shore_tile`).
 func _pick_shallows_sand_frame(tx: int, ty: int, match_set: Array[int]) -> int:
 	var nw := match_set.has(canvas.tile_type_at(tx - 1, ty))
 	var ne := match_set.has(canvas.tile_type_at(tx, ty - 1))
 	var se := match_set.has(canvas.tile_type_at(tx + 1, ty))
 	var sw := match_set.has(canvas.tile_type_at(tx, ty + 1))
+	var cnt := int(nw) + int(ne) + int(se) + int(sw)
 
+	if cnt >= 3 or (nw and se) or (ne and sw):
+		return -2
 	if ne and se: return 4
 	if se and sw: return 5
 	if nw and ne: return 6
@@ -52,6 +87,71 @@ func _pick_shallows_sand_frame(tx: int, ty: int, match_set: Array[int]) -> int:
 	if sw: return 10
 	if ne: return 11
 	return -1
+
+
+## Composites water/surf edges cleanly onto a base Sand tile when 3+ or opposite edges border Water/Shallows
+## (e.g. 1-tile sandbars, narrow peninsulas, or tiny islands) so shorelines never break into cutoff half-moons.
+func _blit_multi_shore_tile(
+	img: Image,
+	water_anim_img: Image,
+	dst_pos: Vector2i,
+	base_sand_img: Image,
+	base_sand_r: Rect2i,
+	brd_atlas: Dictionary,
+	brd_anim: Dictionary,
+	edge_flags: Array[bool],
+	tag_shallow: bool,
+) -> bool:
+	if base_sand_img != null:
+		img.blend_rect(base_sand_img, base_sand_r, dst_pos)
+	if brd_atlas.is_empty():
+		return false
+	var bimg: Image = brd_atlas["image"]
+	var bcols: int = int(brd_atlas["cols"])
+	var bcw: int = int(brd_atlas["cell_w"])
+	var bch: int = int(brd_atlas["cell_h"])
+	var has_anim := not brd_anim.is_empty()
+	var aimg: Image = brd_anim.get("image", null) if has_anim else null
+	var acols: int = int(brd_anim.get("cols", 6)) if has_anim else 6
+	var acw: int = int(brd_anim.get("cell_w", 65)) if has_anim else 65
+	var ach: int = int(brd_anim.get("cell_h", 49)) if has_anim else 49
+	var iw := img.get_width()
+	var ih := img.get_height()
+	var wrote_anim := false
+	# Cardinal straight-shore frame indices in both BORDER 20000 and 20004: [NW=8, NE=11, SE=9, SW=10]
+	var edge_frames: Array[int] = [8, 11, 9, 10]
+	for ei in range(4):
+		if not edge_flags[ei]:
+			continue
+		var fi := edge_frames[ei]
+		var sx0 := (fi % bcols) * bcw
+		var sy0 := (fi / bcols) * bch
+		var ax0 := (fi % acols) * acw
+		var ay0 := (fi / acols) * ach
+		var py0 := maxi(0, dst_pos.y)
+		var py1 := mini(ih, dst_pos.y + 33)
+		var px0 := maxi(0, dst_pos.x)
+		var px1 := mini(iw, dst_pos.x + 65)
+		for py in range(py0, py1):
+			var ly := py - dst_pos.y
+			for px in range(px0, px1):
+				var lx := px - dst_pos.x
+				var sc := bimg.get_pixel(sx0 + lx, sy0 + ly)
+				if sc.a < 0.5:
+					continue
+				# Copy water + surf + foam pixels while skipping warm dry-sand half of the straight tile
+				if sc.r > sc.b + 0.14 and sc.r > 0.52:
+					continue
+				img.set_pixel(px, py, sc)
+				if water_anim_img != null and aimg != null and fi < int(brd_anim["count"]):
+					var ac := aimg.get_pixel(ax0 + lx, ay0 + ly)
+					if ac.a > 0.5:
+						if tag_shallow and ac.b > 0.5:
+							water_anim_img.set_pixel(px, py, Color(ac.r, 1.0, ac.b, 1.0))
+						else:
+							water_anim_img.set_pixel(px, py, ac)
+						wrote_anim = true
+	return wrote_anim
 
 
 ## Rasterizes a single textured triangle with UV coordinates inside a 65x33 isometric tile diamond.
@@ -155,17 +255,24 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 	var brd_shallows_sand_anim: Dictionary = {}
 	var brd_grass_sand: Dictionary = {}
 	var brd_grass_dirt: Dictionary = {}
+	var brd_sand_overlay: Dictionary = {}
+	var brd_deep_water: Dictionary = {}
+	var brd_deep_water_anim: Dictionary = {}
 	if is_orig:
 		for tid in canvas.TERRAIN_ATLAS_KEYS:
 			ter_atlases[tid] = canvas.theme_loader.get_terrain_atlas(canvas.TERRAIN_ATLAS_KEYS[tid])
 		ter_anim_atlases[3] = canvas.theme_loader.get_terrain_anim_atlas("water")
 		ter_anim_atlases[5] = canvas.theme_loader.get_terrain_anim_atlas("shallows")
+		ter_anim_atlases[6] = canvas.theme_loader.get_terrain_anim_atlas("deep_water")
 		brd_water_sand = canvas.theme_loader.get_border_atlas("water_sand")
 		brd_shallows_sand = canvas.theme_loader.get_border_atlas("shallows_sand")
 		brd_water_sand_anim = canvas.theme_loader.get_border_anim_atlas("water_sand")
 		brd_shallows_sand_anim = canvas.theme_loader.get_border_anim_atlas("shallows_sand")
 		brd_grass_sand = canvas.theme_loader.get_border_atlas("grass_sand")
 		brd_grass_dirt = canvas.theme_loader.get_border_atlas("grass_dirt")
+		brd_sand_overlay = canvas.theme_loader.get_border_atlas("sand_overlay")
+		brd_deep_water = canvas.theme_loader.get_border_atlas("deep_water")
+		brd_deep_water_anim = canvas.theme_loader.get_border_anim_atlas("deep_water")
 
 	var water_anim_img: Image = null
 	var has_water_anim := false
@@ -173,6 +280,7 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 	var shallows_tiles: Array[Vector4i] = []  # (tx, ty, center_x, center_y)
 	var land_tids: Array[int] = [0, 1, 2, 4]
 	var grass_tids: Array[int] = [0, 4]
+	var water_tids: Array[int] = [3, 6]
 	var shallows_tids: Array[int] = [5]
 
 	# Paint back-to-front along isometric diagonal (lx + ly) so hills naturally overlap behind!
@@ -184,7 +292,7 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 			var tx := x0 + lx
 			var ty := y0 + ly
 			var tid := canvas.tile_type_at(tx, ty)
-			var is_water := (tid == 3 or tid == 5)
+			var is_water := (tid == 3 or tid == 5 or tid == 6)
 			var hN := 0.0 if is_water else canvas.corner_elev(tx, ty)
 			var hE := 0.0 if is_water else canvas.corner_elev(tx + 1, ty)
 			var hS := 0.0 if is_water else canvas.corner_elev(tx + 1, ty + 1)
@@ -202,46 +310,97 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 			var src_r := Rect2i(0, 0, 65, 33)
 			var anim_img: Image = null
 			var anim_r := Rect2i(0, 0, 65, 33)
+			var anim_dst_pos := dst_pos
+			var tile_dst_pos := dst_pos
 			var orig_slope_used := false
+			var multi_shore_used := false
+			var brd_tag_shallow := false
 
 			if is_orig:
 				var brd_atlas: Dictionary = {}
 				var brd_anim: Dictionary = {}
 				var brd_frame := -1
-				if tid == 3 and not brd_water_sand.is_empty():
-					brd_frame = _pick_border_frame(tx, ty, land_tids)
-					if brd_frame >= 0:
+				if (tid == 2 or (not is_sloped and land_tids.has(tid))) and not brd_water_sand.is_empty():
+					var wf := _pick_beach_water_frame(tx, ty, water_tids)
+					if wf == -2:
+						if water_anim_img == null and not brd_water_sand_anim.is_empty():
+							water_anim_img = Image.create(b["w"], b["h"], false, Image.FORMAT_RGBA8)
+							water_anim_img.fill(Color(0, 0, 0, 0))
+						var satlas: Dictionary = ter_atlases.get(2, {})
+						var sand_base: Image = satlas.get("image", null)
+						var s_r := Rect2i(0, 0, 65, 33)
+						if not satlas.is_empty():
+							var sfidx := (tx % 3) + (ty % 3) * 3
+							var scols: int = int(satlas["cols"])
+							s_r = Rect2i((sfidx % scols) * int(satlas["cell_w"]), (sfidx / scols) * int(satlas["cell_h"]), 65, 33)
+						var wflags: Array[bool] = [
+							water_tids.has(canvas.tile_type_at(tx - 1, ty)),
+							water_tids.has(canvas.tile_type_at(tx, ty - 1)),
+							water_tids.has(canvas.tile_type_at(tx + 1, ty)),
+							water_tids.has(canvas.tile_type_at(tx, ty + 1)),
+						]
+						if _blit_multi_shore_tile(img, water_anim_img, dst_pos, sand_base, s_r, brd_water_sand, brd_water_sand_anim, wflags, false):
+							has_water_anim = true
+						multi_shore_used = true
+					elif wf >= 0:
+						brd_frame = wf
 						brd_atlas = brd_water_sand
 						brd_anim = brd_water_sand_anim
-				elif tid == 2 and not brd_shallows_sand.is_empty():
-					brd_frame = _pick_shallows_sand_frame(tx, ty, shallows_tids)
-					if brd_frame >= 0:
+						if wf == 0:
+							# BORDER.DRS 20000 frame 0 has hotspot (-1, 0) & width 64
+							tile_dst_pos = dst_pos + Vector2i(1, 0)
+
+				if not multi_shore_used and brd_frame < 0 and tid == 2 and not brd_shallows_sand.is_empty():
+					var sf := _pick_shallows_sand_frame(tx, ty, shallows_tids)
+					if sf == -2:
+						if water_anim_img == null and not brd_shallows_sand_anim.is_empty():
+							water_anim_img = Image.create(b["w"], b["h"], false, Image.FORMAT_RGBA8)
+							water_anim_img.fill(Color(0, 0, 0, 0))
+						var satlas2: Dictionary = ter_atlases.get(2, {})
+						var sand_base2: Image = satlas2.get("image", null)
+						var s_r2 := Rect2i(0, 0, 65, 33)
+						if not satlas2.is_empty():
+							var sfidx2 := (tx % 3) + (ty % 3) * 3
+							var scols2: int = int(satlas2["cols"])
+							s_r2 = Rect2i((sfidx2 % scols2) * int(satlas2["cell_w"]), (sfidx2 / scols2) * int(satlas2["cell_h"]), 65, 33)
+						var sflags: Array[bool] = [
+							shallows_tids.has(canvas.tile_type_at(tx - 1, ty)),
+							shallows_tids.has(canvas.tile_type_at(tx, ty - 1)),
+							shallows_tids.has(canvas.tile_type_at(tx + 1, ty)),
+							shallows_tids.has(canvas.tile_type_at(tx, ty + 1)),
+						]
+						if _blit_multi_shore_tile(img, water_anim_img, dst_pos, sand_base2, s_r2, brd_shallows_sand, brd_shallows_sand_anim, sflags, true):
+							has_water_anim = true
+						multi_shore_used = true
+					elif sf >= 0:
+						brd_frame = sf
 						brd_atlas = brd_shallows_sand
 						brd_anim = brd_shallows_sand_anim
-					elif not brd_grass_sand.is_empty():
-						brd_frame = _pick_border_frame(tx, ty, grass_tids)
-						if brd_frame >= 0:
-							brd_atlas = brd_grass_sand
-				elif tid == 2 and not brd_grass_sand.is_empty():
+						brd_tag_shallow = true
+
+				if not multi_shore_used and brd_frame < 0 and tid == 2 and brd_sand_overlay.is_empty() and not brd_grass_sand.is_empty():
 					brd_frame = _pick_border_frame(tx, ty, grass_tids)
 					if brd_frame >= 0:
 						brd_atlas = brd_grass_sand
-				elif tid == 1 and not brd_grass_dirt.is_empty():
+				elif not multi_shore_used and brd_frame < 0 and tid == 1 and not brd_grass_dirt.is_empty():
 					brd_frame = _pick_border_frame(tx, ty, grass_tids)
 					if brd_frame >= 0:
 						brd_atlas = brd_grass_dirt
 
-				if brd_frame >= 0 and not brd_atlas.is_empty():
+				if not multi_shore_used and brd_frame >= 0 and not brd_atlas.is_empty():
 					var bcols: int = brd_atlas["cols"]
 					var bcw: int = brd_atlas["cell_w"]
 					var bch: int = brd_atlas["cell_h"]
 					src_img = brd_atlas["image"]
-					src_r = Rect2i((brd_frame % bcols) * bcw, (brd_frame / bcols) * bch, 65, 33)
+					var b_w := 64 if (brd_atlas == brd_water_sand and brd_frame == 0) else 65
+					src_r = Rect2i((brd_frame % bcols) * bcw, (brd_frame / bcols) * bch, b_w, 33)
 					if not brd_anim.is_empty() and brd_frame < int(brd_anim["count"]):
 						anim_img = brd_anim["image"]
 						anim_r = Rect2i((brd_frame % int(brd_anim["cols"])) * int(brd_anim["cell_w"]), (brd_frame / int(brd_anim["cols"])) * int(brd_anim["cell_h"]), 65, 33)
-				else:
+				elif not multi_shore_used:
 					var tatlas: Dictionary = ter_atlases.get(tid, {})
+					if tatlas.is_empty() and tid == 6:
+						tatlas = ter_atlases.get(3, {})
 					if not tatlas.is_empty():
 						var tcols: int = tatlas["cols"]
 						var tcw: int = tatlas["cell_w"]
@@ -267,16 +426,18 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 									img.blend_rect(tatlas["image"], sr, sdst)
 									orig_slope_used = true
 						if not orig_slope_used:
-							# Water (3) and Shallows (5) atlases only have 4 flat 65x33 frames (2x2);
+							# Water (3), Shallows (5) and DeepWater (6) atlases only have 4 flat 65x33 frames (2x2);
 							# frames 4..8 are sloped half-tiles (65x17 / 65x49) which caused black triangles!
-							var flat_side := 2 if (tid == 3 or tid == 5) else 3
+							var flat_side := 2 if is_water else 3
 							var fidx := (tx % flat_side) + (ty % flat_side) * flat_side
 							if fidx >= tcount:
 								fidx = 0
 							src_img = tatlas["image"]
 							src_r = Rect2i((fidx % tcols) * tcw, (fidx / tcols) * tch, 65, 33)
-							if tid == 3 or tid == 5:
+							if is_water:
 								var ta: Dictionary = ter_anim_atlases.get(tid, {})
+								if ta.is_empty() and tid == 6:
+									ta = ter_anim_atlases.get(3, {})
 								if not ta.is_empty() and fidx < int(ta["count"]):
 									anim_img = ta["image"]
 									anim_r = Rect2i((fidx % int(ta["cols"])) * int(ta["cell_w"]), (fidx / int(ta["cols"])) * int(ta["cell_h"]), 65, 33)
@@ -285,27 +446,27 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 				if water_anim_img == null:
 					water_anim_img = Image.create(b["w"], b["h"], false, Image.FORMAT_RGBA8)
 					water_anim_img.fill(Color(0, 0, 0, 0))
-				water_anim_img.blend_rect(anim_img, anim_r, dst_pos)
-				if tid == 5:
-					# Tag shallows wave pixels (G=1.0) so shader gives lighter turquoise wave shimmer
-					var ax0 := maxi(0, dst_pos.x)
-					var ay0 := maxi(0, dst_pos.y)
-					var ax1 := mini(b["w"], dst_pos.x + 65)
-					var ay1 := mini(b["h"], dst_pos.y + 33)
+				water_anim_img.blend_rect(anim_img, anim_r, anim_dst_pos)
+				if tid == 5 or brd_tag_shallow or tid == 6:
+					var g_tag := 1.0 if (tid == 5 or brd_tag_shallow) else 0.5
+					var ax0 := maxi(0, anim_dst_pos.x)
+					var ay0 := maxi(0, anim_dst_pos.y)
+					var ax1 := mini(b["w"], anim_dst_pos.x + 65)
+					var ay1 := mini(b["h"], anim_dst_pos.y + 33)
 					for py in range(ay0, ay1):
 						for px in range(ax0, ax1):
 							var wc := water_anim_img.get_pixel(px, py)
-							if wc.a > 0.5:
-								water_anim_img.set_pixel(px, py, Color(wc.r, 1.0, wc.b, 1.0))
+							if wc.a > 0.5 and wc.b > 0.5:
+								water_anim_img.set_pixel(px, py, Color(wc.r, g_tag, wc.b, 1.0))
 				has_water_anim = true
 
-			if not orig_slope_used and src_img == null:
+			if not orig_slope_used and not multi_shore_used and src_img == null:
 				var timg := canvas.theme_loader.get_tile_image(canvas.bridge, tid)
 				if timg != null:
 					src_img = timg
 					src_r = Rect2i(0, 0, timg.get_width(), timg.get_height())
 
-			if not orig_slope_used and src_img != null:
+			if not orig_slope_used and not multi_shore_used and src_img != null:
 				if is_sloped:
 					var pN := Vector2(float(center_x), float(base_y) - 16.0 - hN * canvas.ELEV_STEP)
 					var pE := Vector2(float(center_x) + 32.0, float(base_y) - hE * canvas.ELEV_STEP)
@@ -313,31 +474,23 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 					var pW := Vector2(float(center_x) - 32.0, float(base_y) - hW * canvas.ELEV_STEP)
 					_blit_sloped_quad_into_image(img, pN, pE, pS, pW, hN, hE, hS, hW, src_img, src_r)
 				else:
-					# Deep Water vs Coastal Water: darken open-ocean tiles directly from src_img (no double-darkened seams!)
-					var is_deep_water := false
-					if tid == 3:
-						is_deep_water = true
-						for ndy: int in [-1, 0, 1]:
-							for ndx: int in [-1, 0, 1]:
-								if canvas.tile_type_at(tx + ndx, ty + ndy) != 3:
-									is_deep_water = false
-									break
-							if not is_deep_water:
-								break
-					if is_deep_water:
-						var dw0 := maxi(0, dst_pos.x)
-						var dh0 := maxi(0, dst_pos.y)
-						var dw1 := mini(b["w"], dst_pos.x + src_r.size.x)
-						var dh1 := mini(b["h"], dst_pos.y + src_r.size.y)
+					# Fallback darkening only when running an older Original asset pack missing atlas_ter_deep_water.png
+					var deep_atlas_entry: Dictionary = ter_atlases.get(6, {})
+					var fallback_dark_deep: bool = is_orig and tid == 6 and deep_atlas_entry.is_empty()
+					if fallback_dark_deep:
+						var dw0 := maxi(0, tile_dst_pos.x)
+						var dh0 := maxi(0, tile_dst_pos.y)
+						var dw1 := mini(b["w"], tile_dst_pos.x + src_r.size.x)
+						var dh1 := mini(b["h"], tile_dst_pos.y + src_r.size.y)
 						for dpy in range(dh0, dh1):
-							var sy := src_r.position.y + (dpy - dst_pos.y)
+							var sy := src_r.position.y + (dpy - tile_dst_pos.y)
 							for dpx in range(dw0, dw1):
-								var sx := src_r.position.x + (dpx - dst_pos.x)
+								var sx := src_r.position.x + (dpx - tile_dst_pos.x)
 								var sc := src_img.get_pixel(sx, sy)
 								if sc.a > 0.5:
 									img.set_pixel(dpx, dpy, Color(sc.r * 0.78, sc.g * 0.84, sc.b * 0.96, 1.0))
 					else:
-						img.blend_rect(src_img, src_r, dst_pos)
+						img.blend_rect(src_img, src_r, tile_dst_pos)
 					if tid == 5:
 						shallows_tiles.append(Vector4i(tx, ty, center_x, center_y))
 
@@ -356,6 +509,51 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 									36, 18
 								)
 								img.blend_rect(nimg, strip_r, dst_pos + strip_r.position)
+
+			# Transparent per-edge BORDER.DRS overlays (works for ANY 1..4 neighbor edge combination!):
+			# - BORDER.DRS 20006 (b_dwtr): smooth organic Deep Water (6) <-> Coastal Water (3) edges + anim!
+			# - BORDER.DRS 20002 (b_gd):   smooth organic Sand/Beach (2) <-> Grass/Forest/Dirt edges!
+			if is_orig and not is_sloped and not orig_slope_used and not multi_shore_used:
+				if tid == 3 and not brd_deep_water.is_empty():
+					var dw_img: Image = brd_deep_water["image"]
+					var dw_aimg: Image = brd_deep_water_anim.get("image", null) if not brd_deep_water_anim.is_empty() else null
+					var dw_edges: Array[bool] = [
+						canvas.tile_type_at(tx - 1, ty) == 6,
+						canvas.tile_type_at(tx, ty - 1) == 6,
+						canvas.tile_type_at(tx, ty + 1) == 6,
+						canvas.tile_type_at(tx + 1, ty) == 6,
+					]
+					for ei in range(4):
+						if not dw_edges[ei]:
+							continue
+						var ov_r := Rect2i(ei * 65, 0, 65, 33)
+						img.blend_rect(dw_img, ov_r, dst_pos)
+						if dw_aimg != null:
+							if water_anim_img == null:
+								water_anim_img = Image.create(b["w"], b["h"], false, Image.FORMAT_RGBA8)
+								water_anim_img.fill(Color(0, 0, 0, 0))
+							water_anim_img.blend_rect(dw_aimg, ov_r, dst_pos)
+							var dx0 := maxi(0, dst_pos.x)
+							var dy0 := maxi(0, dst_pos.y)
+							var dx1 := mini(b["w"], dst_pos.x + 65)
+							var dy1 := mini(b["h"], dst_pos.y + 33)
+							for py in range(dy0, dy1):
+								for px in range(dx0, dx1):
+									var wc := water_anim_img.get_pixel(px, py)
+									if wc.a > 0.5 and wc.b > 0.5 and wc.g < 0.25:
+										water_anim_img.set_pixel(px, py, Color(wc.r, 0.5, wc.b, 1.0))
+							has_water_anim = true
+				elif (tid == 0 or tid == 1 or tid == 4) and not brd_sand_overlay.is_empty():
+					var so_img: Image = brd_sand_overlay["image"]
+					var so_edges: Array[bool] = [
+						canvas.tile_type_at(tx - 1, ty) == 2,
+						canvas.tile_type_at(tx, ty - 1) == 2,
+						canvas.tile_type_at(tx, ty + 1) == 2,
+						canvas.tile_type_at(tx + 1, ty) == 2,
+					]
+					for ei in range(4):
+						if so_edges[ei]:
+							img.blend_rect(so_img, Rect2i(ei * 65, 0, 65, 33), dst_pos)
 
 	# Pass 2: Authentic Shallows / Wasserfurt visual markers (Original 1997 GRAPHICS.DRS SLP 596 sandbars & reeds,
 	# or sculpted sandy shoals & stepping stones for 0 A.D. / HQ / Pixel themes) so fords are unmistakable!
@@ -607,7 +805,7 @@ func draw_terrain(min_x: int, max_x: int, min_y: int, max_y: int, vis_rect: Rect
 			var wx := min_x
 			while wx <= max_x:
 				var wtid := canvas.tile_type_at(wx, wy)
-				if (wtid == 3 or wtid == 5) and canvas._fog_at(wx, wy) > 0:
+				if (wtid == 3 or wtid == 5 or wtid == 6) and canvas._fog_at(wx, wy) > 0:
 					var wpos := canvas.tile_to_iso(float(wx), float(wy))
 					if vis_rect.has_point(wpos):
 						var phase := wt * 1.85 + float(wx) * 0.72 + float(wy) * 0.51
@@ -616,7 +814,7 @@ func draw_terrain(min_x: int, max_x: int, min_y: int, max_y: int, vis_rect: Rect
 							var drift := cos(phase * 0.8) * 5.0
 							var half_len := 7.0 + s_val * 5.0
 							var alpha := clampf((s_val - 0.18) * 0.26, 0.0, 0.24)
-							var wcol := Color(wave_col_a.r, wave_col_a.g, wave_col_a.b, alpha) if wtid == 3 else Color(wave_col_b.r, wave_col_b.g, wave_col_b.b, alpha * 1.15)
+							var wcol := Color(wave_col_a.r, wave_col_a.g, wave_col_a.b, alpha) if (wtid == 3 or wtid == 6) else Color(wave_col_b.r, wave_col_b.g, wave_col_b.b, alpha * 1.15)
 							canvas.draw_line(wpos + Vector2(drift - half_len, -1.0 + s_val * 1.5), wpos + Vector2(drift + half_len, -1.0 + s_val * 1.5), wcol, 1.4)
 				wx += wave_stride
 			wy += wave_stride

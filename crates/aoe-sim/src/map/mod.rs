@@ -26,7 +26,7 @@ mod gen_modern;
 mod gen_original;
 mod noise;
 mod terrain;
-use terrain::{smooth_elevation, smooth_terrain};
+use terrain::{paint_deep_water, smooth_elevation, smooth_terrain};
 
 pub use noise::Perlin2D;
 use noise::{GRADS_16, NOISE_SHIFT};
@@ -366,7 +366,7 @@ impl IsoMap {
                 }
                 let tt = self.tiles[idx];
                 match tt {
-                    TileTypeId::Water => {
+                    TileTypeId::Water | TileTypeId::DeepWater => {
                         navigable_in_fp += 1;
                         pure_water_in_fp += 1;
                     }
@@ -401,7 +401,7 @@ impl IsoMap {
                 if tt.is_walkable() && !self.blocked[idx] {
                     has_shore_adjacent = true;
                 }
-                if tt == TileTypeId::Water && !self.blocked[idx] {
+                if tt.is_water() && !self.blocked[idx] {
                     has_open_water_exit = true;
                 }
             }
@@ -463,7 +463,7 @@ impl IsoMap {
             for dx in -radius..=radius {
                 let t = TileCoord::new(center.x + dx, center.y + dy);
                 if let Some(idx) = self.index(t)
-                    && !matches!(self.tiles[idx], TileTypeId::Water | TileTypeId::Shallows)
+                    && !self.tiles[idx].is_navigable()
                 {
                     self.elevation[idx] = target_e;
                 }

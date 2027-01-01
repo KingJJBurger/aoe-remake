@@ -24,7 +24,7 @@ func place(owner_idx: int, kind: int, tile: Vector2i) -> bool:
 	for y in range(rect.position.y, rect.end.y):
 		for x in range(rect.position.x, rect.end.x):
 			var i := y * document.side + x
-			if not dock and ((int(document.data.terrain[i]) == 1) != ship):
+			if not dock and ((int(document.data.terrain[i]) in [1, 22]) != ship):
 				return false
 			if not document.cells.get(i, []).is_empty():
 				return false

@@ -21,6 +21,7 @@ impl AoeGameBridge {
             3 => TileTypeId::Water,
             4 => TileTypeId::ForestFloor,
             5 => TileTypeId::Shallows,
+            6 => TileTypeId::DeepWater,
             _ => TileTypeId::Grass,
         };
         match self.assets.load_tile(tile) {

@@ -10,6 +10,7 @@ const TILE_FILENAMES := {
 	3: "tile_water.png",
 	4: "tile_forest_floor.png",
 	5: "tile_shallows.png",
+	6: "tile_deep_water.png",
 }
 
 const SPRITE_STEMS := {

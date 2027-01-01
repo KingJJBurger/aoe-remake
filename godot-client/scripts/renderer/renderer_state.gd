@@ -37,6 +37,7 @@ const TERRAIN_ATLAS_KEYS := {
 	3: "water",
 	4: "forest",
 	5: "shallows",
+	6: "deep_water",
 }
 
 var bridge: AoeGameBridge

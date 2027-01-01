@@ -330,6 +330,7 @@ func _tile_color(tid: int) -> Color:
 		3: return Color(0.10, 0.36, 0.72)  # Water
 		4: return Color(0.18, 0.40, 0.14)  # Forest
 		5: return Color(0.58, 0.78, 0.74)  # Shallows (clearly visible ford on minimap!)
+		6: return Color(0.05, 0.20, 0.52)  # Deep Water (authentic 1997 Terrain 22 Water Dark)
 		_: return Color(0.26, 0.44, 0.18)
 
 

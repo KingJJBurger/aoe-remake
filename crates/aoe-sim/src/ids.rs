@@ -18,17 +18,24 @@ pub enum TileTypeId {
     ForestFloor = 4,
     /// Fordable shallow water: traversable by BOTH land units and naval vessels!
     Shallows = 5,
+    /// Open-ocean deep water (original AoE 1 Terrain 22 `Water Dark`, SLP 15003).
+    DeepWater = 6,
 }
 
 impl TileTypeId {
     #[must_use]
+    pub const fn is_water(self) -> bool {
+        matches!(self, Self::Water | Self::DeepWater)
+    }
+
+    #[must_use]
     pub const fn is_walkable(self) -> bool {
-        !matches!(self, Self::Water)
+        !self.is_water()
     }
 
     #[must_use]
     pub const fn is_navigable(self) -> bool {
-        matches!(self, Self::Water | Self::Shallows)
+        matches!(self, Self::Water | Self::DeepWater | Self::Shallows)
     }
 }
 

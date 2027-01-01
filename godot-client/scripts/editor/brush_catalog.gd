@@ -5,7 +5,7 @@ const ScenarioDocument := preload("res://scripts/editor/scenario_document.gd")
 
 const COLORS := {
 	0: "91a458", 1: "245a8b", 2: "dbbc79", 3: "70afc3", 4: "70afc3",
-	6: "cfac6d", 10: "315735", 13: "46622e", 19: "305536", 20: "476a33", 22: "9c8353",
+	6: "cfac6d", 10: "315735", 11: "9c8353", 13: "46622e", 19: "305536", 20: "476a33", 22: "133262",
 }
 const MARKERS := {
 	59: "e56352", 66: "ffde42", 102: "ddd9cd", 53: "97e4ff", 52: "97e4ff",
@@ -68,7 +68,7 @@ func init_defaults() -> void:
 		{"id": "stone", "label": "Stein", "kind": "gaia", "terrain": -1, "object": 102, "color": Color(MARKERS[102])},
 		{"id": "fish", "label": "Fisch", "kind": "gaia", "terrain": 1, "object": 53, "color": Color(MARKERS[53])},
 		{"id": "clear", "label": "Entfernen", "kind": "clear", "terrain": -1, "object": 0, "color": Color("6a7280")},
-		{"id": "dirt", "label": "Erde / Steppe", "kind": "terrain", "terrain": 22, "object": 0, "color": Color(COLORS[22])},
+		{"id": "dirt", "label": "Erde / Steppe", "kind": "terrain", "terrain": 11, "object": 0, "color": Color(COLORS[11])},
 		{"id": "elev_up", "label": "Höhe +1 (Hügel)", "kind": "elev", "terrain": -1, "object": 0, "elev_delta": 1, "color": Color("d4c49a")},
 		{"id": "elev_down", "label": "Höhe −1 (Tal)", "kind": "elev", "terrain": -1, "object": 0, "elev_delta": -1, "color": Color("6b624b")},
 		{"id": "elev_flat", "label": "Ebnen (Höhe 0)", "kind": "elev", "terrain": -1, "object": 0, "elev_delta": -99, "color": Color("9b9582")},
@@ -86,6 +86,7 @@ func init_defaults() -> void:
 		{"id": "decor_rock", "label": "Deko: Felsen", "kind": "gaia", "terrain": -1, "object": 186, "variants": [186, 304, 307, 184, 314, 332], "color": Color(MARKERS[186])},
 		{"id": "decor_dead_tree", "label": "Deko: Toter Baum", "kind": "gaia", "terrain": -1, "object": 343, "color": Color(MARKERS[343])},
 		{"id": "decor_path", "label": "Deko: Stein-/Erdpfad", "kind": "gaia", "terrain": -1, "object": 340, "variants": [340, 28, 54, 55, 29, 30], "color": Color(MARKERS[340])},
+		{"id": "deep_water", "label": "Tiefwasser", "kind": "terrain", "terrain": 22, "object": 0, "color": Color(COLORS[22])},
 	]
 	for d in defs:
 		d["label"] = L10n.t("brush." + str(d["id"]), [], str(d["label"]))
@@ -113,7 +114,7 @@ func paint(document: ScenarioDocument, stroke: Dictionary, center: Vector2i, too
 			if not stroke.has(i):
 				stroke[i] = [int(document.data.terrain[i]), int(document.data.height[i]), document.cells.get(i, []).duplicate()]
 			if kind == "elev":
-				if int(document.data.terrain[i]) in [1, 4]:
+				if int(document.data.terrain[i]) in [1, 4, 22]:
 					document.data.height[i] = 0
 				elif elev_delta <= -90:
 					document.data.height[i] = 0
@@ -122,9 +123,9 @@ func paint(document: ScenarioDocument, stroke: Dictionary, center: Vector2i, too
 				continue
 			if terr >= 0:
 				document.data.terrain[i] = terr
-			elif int(document.data.terrain[i]) in [1, 4, 10]:
+			elif int(document.data.terrain[i]) in [1, 4, 10, 22]:
 				document.data.terrain[i] = 0
-			if int(document.data.terrain[i]) in [1, 4]:
+			if int(document.data.terrain[i]) in [1, 4, 22]:
 				document.data.height[i] = 0
 			if obj_id == 0:
 				document.cells[i] = []

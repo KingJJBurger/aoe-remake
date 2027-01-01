@@ -103,10 +103,7 @@ impl IsoMap {
                 continue;
             }
             let biome = self.tiles[c_idx];
-            if matches!(
-                biome,
-                TileTypeId::Water | TileTypeId::Shallows | TileTypeId::ForestFloor
-            ) {
+            if biome.is_navigable() || biome == TileTypeId::ForestFloor {
                 continue;
             }
             let near_spawn = self.spawn_candidates.iter().any(|sp| {
@@ -120,7 +117,7 @@ impl IsoMap {
 
             let near_water = [(-1, 0), (1, 0), (0, -1), (0, 1)].iter().any(|&(ox, oy)| {
                 self.tile_at(TileCoord::new(cx + ox, cy + oy))
-                    .is_some_and(|nt| matches!(nt, TileTypeId::Water | TileTypeId::Shallows))
+                    .is_some_and(TileTypeId::is_navigable)
             });
             let elev = self.elevation.get(c_idx).copied().unwrap_or(0);
             let cluster_size: usize = match biome {
@@ -148,10 +145,7 @@ impl IsoMap {
                     continue;
                 }
                 let tt = self.tiles[idx];
-                if matches!(
-                    tt,
-                    TileTypeId::Water | TileTypeId::Shallows | TileTypeId::ForestFloor
-                ) {
+                if tt.is_navigable() || tt == TileTypeId::ForestFloor {
                     continue;
                 }
                 let tile_near_spawn = self.spawn_candidates.iter().any(|sp| {
@@ -241,8 +235,7 @@ impl IsoMap {
                     let t = TileCoord::new(center.x + dx, center.y + dy);
                     total_tiles += 1;
                     if let Some(tt) = map.tile_at(t)
-                        && tt != TileTypeId::Water
-                        && tt != TileTypeId::Shallows
+                        && !tt.is_navigable()
                     {
                         land_tiles += 1;
                     }
@@ -320,15 +313,17 @@ impl IsoMap {
             let sy = ((h / 2) + ((i64::from(ry) * sin_dir) >> NOISE_SHIFT) as i32).clamp(9, h - 10);
             let anchor = TileCoord::new(sx, sy);
             // Sculpt a natural mini-island for this player if the spot fell in deep ocean
-            for dy in -7..=7 {
-                for dx in -7..=7 {
+            for dy in -8..=8 {
+                for dx in -8..=8 {
                     let d2 = dx * dx + dy * dy;
                     let tile = TileCoord::new(sx + dx, sy + dy);
                     if let Some(idx) = self.index(tile) {
-                        if d2 <= 36 {
+                        if d2 <= 25 {
                             self.tiles[idx] = TileTypeId::Grass;
-                        } else if d2 <= 49 && self.tiles[idx] == TileTypeId::Water {
+                        } else if d2 <= 49 && self.tiles[idx].is_water() {
                             self.tiles[idx] = TileTypeId::Sand;
+                        } else if d2 <= 64 && self.tiles[idx] == TileTypeId::DeepWater {
+                            self.tiles[idx] = TileTypeId::Water;
                         }
                     }
                 }
@@ -337,6 +332,36 @@ impl IsoMap {
         }
 
         chosen
+    }
+}
+
+/// Upgrades open-ocean `Water` tiles at least 2 tiles away from any land or shallows to
+/// `TileTypeId::DeepWater` so random skirmish maps match original 1997 coastal/deep-water bands.
+pub(super) fn paint_deep_water(tiles: &mut [TileTypeId], width: u16, height: u16) {
+    let w = i32::from(width);
+    let h = i32::from(height);
+    let snap = tiles.to_vec();
+    for y in 0..h {
+        for x in 0..w {
+            let idx = (y as usize) * usize::from(width) + (x as usize);
+            if snap[idx] != TileTypeId::Water {
+                continue;
+            }
+            let mut is_deep = true;
+            'check: for dy in -2..=2 {
+                for dx in -2..=2 {
+                    let nx = (x + dx).clamp(0, w - 1);
+                    let ny = (y + dy).clamp(0, h - 1);
+                    if !snap[(ny as usize) * usize::from(width) + (nx as usize)].is_water() {
+                        is_deep = false;
+                        break 'check;
+                    }
+                }
+            }
+            if is_deep {
+                tiles[idx] = TileTypeId::DeepWater;
+            }
+        }
     }
 }
 
@@ -355,13 +380,13 @@ pub(super) fn smooth_terrain(src: &[TileTypeId], width: u16, height: u16) -> Vec
             let mut water_n = 0;
             for (ox, oy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
                 let n = src[((y + oy) as usize) * usize::from(width) + ((x + ox) as usize)];
-                if matches!(n, TileTypeId::Water | TileTypeId::Shallows) {
+                if n.is_navigable() {
                     water_n += 1;
                 }
             }
-            if cur == TileTypeId::Water && water_n == 0 {
+            if cur.is_water() && water_n == 0 {
                 out[idx] = TileTypeId::Grass;
-            } else if cur != TileTypeId::Water && water_n == 4 {
+            } else if !cur.is_water() && water_n == 4 {
                 out[idx] = TileTypeId::Water;
             }
         }
@@ -384,7 +409,7 @@ pub(super) fn smooth_elevation(
     for y in 0..h {
         for x in 0..w {
             let idx = (y as usize) * usize::from(width) + (x as usize);
-            if matches!(tiles[idx], TileTypeId::Water | TileTypeId::Shallows) {
+            if tiles[idx].is_navigable() {
                 cur[idx] = 0;
             }
         }
@@ -416,7 +441,7 @@ pub(super) fn smooth_elevation(
         for y in 0..h {
             for x in 0..w {
                 let idx = (y as usize) * usize::from(width) + (x as usize);
-                if matches!(tiles[idx], TileTypeId::Water | TileTypeId::Shallows) {
+                if tiles[idx].is_navigable() {
                     cur[idx] = 0;
                     continue;
                 }

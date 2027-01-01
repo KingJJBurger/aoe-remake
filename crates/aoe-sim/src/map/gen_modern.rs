@@ -1,6 +1,6 @@
 use super::{
     ChaCha8Rng, GRADS_16, IsoMap, MapSize, MapType, NOISE_SHIFT, Perlin2D, RngCore, TileTypeId,
-    isqrt_i32, smooth_elevation, smooth_terrain,
+    isqrt_i32, paint_deep_water, smooth_elevation, smooth_terrain,
 };
 
 impl IsoMap {
@@ -339,6 +339,7 @@ impl IsoMap {
         for sp in spawns_copy {
             map.flatten_terrace(sp, 4);
         }
+        paint_deep_water(&mut map.tiles, width, height);
         map.generate_cliffs();
         map.generate_decorations();
         map

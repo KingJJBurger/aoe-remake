@@ -21,7 +21,12 @@ impl SimWorld {
             }
             if matches!(
                 world.map.tile_at(t),
-                Some(TileTypeId::ForestFloor | TileTypeId::Water | TileTypeId::Shallows) | None
+                Some(
+                    TileTypeId::ForestFloor
+                        | TileTypeId::Water
+                        | TileTypeId::DeepWater
+                        | TileTypeId::Shallows
+                ) | None
             ) {
                 return false;
             }
@@ -94,7 +99,7 @@ impl SimWorld {
             for dx in -3..=3 {
                 let t = TileCoord::new(center.x + dx, center.y + dy);
                 if let Some(idx) = self.map.index(t)
-                    && self.map.tiles[idx] == TileTypeId::Water
+                    && self.map.tiles[idx].is_water()
                 {
                     self.map.tiles[idx] = TileTypeId::Grass;
                 }
@@ -498,15 +503,17 @@ impl SimWorld {
             let fx = 3 + (self.rng.next_u32() % ((w - 6).max(1) as u32)) as i32;
             let fy = 3 + (self.rng.next_u32() % ((h - 6).max(1) as u32)) as i32;
             let t = TileCoord::new(fx, fy);
-            if self.map.tile_at(t) == Some(TileTypeId::Water)
+            if self.map.tile_at(t).is_some_and(TileTypeId::is_water)
                 && !self.resources.values().any(|r| r.tile == t)
             {
-                let is_deep_water = (-1..=1).all(|dy| {
-                    (-1..=1).all(|dx| {
-                        self.map.tile_at(TileCoord::new(fx + dx, fy + dy))
-                            == Some(TileTypeId::Water)
-                    })
-                });
+                let is_deep_water = self.map.tile_at(t) == Some(TileTypeId::DeepWater)
+                    || (-1..=1).all(|dy| {
+                        (-1..=1).all(|dx| {
+                            self.map
+                                .tile_at(TileCoord::new(fx + dx, fy + dy))
+                                .is_some_and(TileTypeId::is_water)
+                        })
+                    });
                 let spawn_whale = is_deep_water
                     && whale_count < max_whales
                     && self.rng.next_u32().is_multiple_of(4);
@@ -572,10 +579,9 @@ impl SimWorld {
             }
             let near_water = (-3..=3).any(|dy| {
                 (-3..=3).any(|dx| {
-                    matches!(
-                        self.map.tile_at(TileCoord::new(cx + dx, cy + dy)),
-                        Some(TileTypeId::Water | TileTypeId::Shallows)
-                    )
+                    self.map
+                        .tile_at(TileCoord::new(cx + dx, cy + dy))
+                        .is_some_and(TileTypeId::is_navigable)
                 })
             });
             let far_tc = tc_centers.iter().all(|tc| {
@@ -715,7 +721,7 @@ impl SimWorld {
                         continue;
                     }
                     let tt = self.map.tile_at(t);
-                    if tt == Some(TileTypeId::Water) {
+                    if tt.is_some_and(TileTypeId::is_water) {
                         if !is_occupied(t) {
                             return t;
                         }
