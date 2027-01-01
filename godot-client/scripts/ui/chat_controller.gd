@@ -7,6 +7,7 @@ const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
 
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
+const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 
 var ui: UiContext
 var session: GameSession
@@ -31,6 +32,7 @@ var _chat_feed_margin: MarginContainer
 var _chat_feed_scroll: ScrollContainer
 var _stick_to_bottom: bool = true
 var _force_scroll_bottom: bool = false
+var _last_kb_height: int = -1
 
 
 func _build_discreet_chat_bar() -> void:
@@ -82,6 +84,8 @@ func _build_discreet_chat_bar() -> void:
 		ui.hud.chat_bar_panel.visible = false
 		if ui.hud.chat_cmds_panel != null:
 			ui.hud.chat_cmds_panel.visible = false
+		if session.is_touch_ui and DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+			DisplayServer.virtual_keyboard_hide()
 		ui.hud.chat_last_msg_ms = Time.get_ticks_msec()
 		_stick_to_bottom = true
 		_force_scroll_bottom = true
@@ -100,6 +104,8 @@ func _build_discreet_chat_bar() -> void:
 		ui.hud.chat_bar_panel.visible = false
 		if ui.hud.chat_cmds_panel != null:
 			ui.hud.chat_cmds_panel.visible = false
+		if session.is_touch_ui and DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+			DisplayServer.virtual_keyboard_hide()
 		ui.hud.chat_last_msg_ms = Time.get_ticks_msec()
 		_stick_to_bottom = true
 		_force_scroll_bottom = true
@@ -218,6 +224,7 @@ func _build_chat_commands_popup() -> void:
 			_scroll_chat_to_bottom()
 		)
 		t_list.add_child(tbtn)
+	UiThemeManagerScript.enable_touch_scroll(t_scroll, session.is_touch_ui)
 
 
 func _open_discreet_chat_bar() -> void:
@@ -340,23 +347,48 @@ func _build_chat_feed_overlay() -> void:
 	_chat_feed_scroll.add_child(ui.hud.chat_feed_lbl)
 
 
+func _update_virtual_keyboard_layout() -> void:
+	if not session.is_touch_ui or not ui.hud.is_chat_bar_open() or not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		_last_kb_height = -1
+		return
+	var kb_h := DisplayServer.virtual_keyboard_get_height()
+	if kb_h != _last_kb_height:
+		_last_kb_height = kb_h
+		_sync_chat_feed_layout()
+
+
 func _sync_chat_feed_layout() -> void:
 	if ui.hud.chat_feed_panel == null or _chat_feed_scroll == null or ui.hud.chat_feed_lbl == null:
 		return
-	var z = ui.layout.effective_hud_zoom()
-	var top_h = views.top_bar_bg.offset_bottom if views.top_bar_bg != null else roundf(44.0 * ui.layout.hud_bar_zoom())
-	var bot_h = -views.bottom_bar.offset_top if views.bottom_bar != null else roundf(188.0 * ui.layout.hud_bar_zoom())
-	var vp_sz = views.renderer.get_viewport_rect().size
-	var chat_w := clampf(roundf(440.0 * z), 320.0, maxf(320.0, vp_sz.x - 24.0))
-	var bar_h := roundf(74.0 * z)
-	ui.hud.chat_feed_panel.offset_left = 12.0
-	ui.hud.chat_feed_panel.offset_right = 12.0 + chat_w
+	var z := ui.layout.effective_hud_zoom()
+	var top_h: float = views.top_bar_bg.offset_bottom if views.top_bar_bg != null else roundf(44.0 * ui.layout.hud_bar_zoom())
+	var bot_h: float = -views.bottom_bar.offset_top if views.bottom_bar != null else roundf(188.0 * ui.layout.hud_bar_zoom())
+	var vp_sz := views.renderer.get_viewport_rect().size
+	var ins_l := ui.hud.safe_inset_left if session.is_touch_ui else 0.0
+	var ins_r := ui.hud.safe_inset_right if session.is_touch_ui else 0.0
+	var left_x := ins_l + 12.0
+	var avail_w := maxf(280.0, vp_sz.x - ins_l - ins_r - 24.0)
+	var chat_w := clampf(roundf(440.0 * z), minf(320.0, avail_w), avail_w)
+	var bar_h := roundf((82.0 if session.is_touch_ui else 74.0) * z)
+	var expanded := ui.hud.is_chat_bar_open()
+
+	# Android IME keyboard avoidance: lift chat bar & expanded feed cleanly above virtual keyboard!
+	var kb_h_vp := 0.0
+	if session.is_touch_ui and expanded and DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		var kb_px := DisplayServer.virtual_keyboard_get_height()
+		var win_h := float(DisplayServer.window_get_size().y)
+		if kb_px > 0 and win_h > 0.0 and vp_sz.y > 0.0:
+			kb_h_vp = float(kb_px) * (vp_sz.y / win_h)
+	var base_bottom := maxf(bot_h + 6.0, kb_h_vp + 8.0)
+
+	ui.hud.chat_feed_panel.offset_left = left_x
+	ui.hud.chat_feed_panel.offset_right = left_x + chat_w
 	ui.hud.chat_feed_lbl.add_theme_font_size_override("normal_font_size", int(round(13.0 * z)))
 	if ui.hud.chat_bar_panel != null:
-		ui.hud.chat_bar_panel.offset_left = 12.0
-		ui.hud.chat_bar_panel.offset_right = 12.0 + chat_w
-		ui.hud.chat_bar_panel.offset_bottom = -(bot_h + 6.0)
-		ui.hud.chat_bar_panel.offset_top = -(bot_h + 6.0 + bar_h)
+		ui.hud.chat_bar_panel.offset_left = left_x
+		ui.hud.chat_bar_panel.offset_right = left_x + chat_w
+		ui.hud.chat_bar_panel.offset_bottom = -base_bottom
+		ui.hud.chat_bar_panel.offset_top = -(base_bottom + bar_h)
 		if _chat_bar_input != null:
 			_chat_bar_input.add_theme_font_size_override("font_size", int(round(13.0 * z)))
 		if _chat_preview_lbl != null:
@@ -369,21 +401,21 @@ func _sync_chat_feed_layout() -> void:
 			ui.hud.chat_cmds_btn.custom_minimum_size = Vector2(act_btn_w, 0.0)
 			ui.hud.chat_cmds_btn.add_theme_font_size_override("font_size", int(round(12.0 * z)))
 	if ui.hud.chat_cmds_panel != null:
-		var cw := clampf(roundf(340.0 * z), 260.0, maxf(260.0, vp_sz.x - 24.0))
-		var ch := clampf(roundf(290.0 * z), 200.0, maxf(200.0, vp_sz.y - top_h - bot_h - bar_h - 24.0))
-		var cleft := minf(12.0 + chat_w - cw, maxf(12.0, vp_sz.x - cw - 12.0))
-		cleft = maxf(12.0, cleft)
+		var cw := clampf(roundf(340.0 * z), minf(260.0, avail_w), avail_w)
+		var ch := clampf(roundf(290.0 * z), 150.0, maxf(150.0, vp_sz.y - top_h - base_bottom - bar_h - 18.0))
+		var cleft := minf(left_x + chat_w - cw, maxf(left_x, vp_sz.x - ins_r - cw - 12.0))
+		cleft = maxf(left_x, cleft)
 		ui.hud.chat_cmds_panel.offset_left = cleft
 		ui.hud.chat_cmds_panel.offset_right = cleft + cw
-		ui.hud.chat_cmds_panel.offset_bottom = -(bot_h + 10.0 + bar_h)
-		ui.hud.chat_cmds_panel.offset_top = -(bot_h + 10.0 + bar_h + ch)
-	var expanded := ui.hud.is_chat_bar_open()
+		ui.hud.chat_cmds_panel.offset_bottom = -(base_bottom + 4.0 + bar_h)
+		ui.hud.chat_cmds_panel.offset_top = -(base_bottom + 4.0 + bar_h + ch)
 	if expanded:
-		var feed_h := clampf(roundf(200.0 * z), 140.0, maxf(140.0, vp_sz.y - top_h - bot_h - bar_h - 32.0))
+		var max_feed_h := maxf(84.0, vp_sz.y - top_h - base_bottom - bar_h - 20.0)
+		var feed_h := clampf(roundf(200.0 * z), minf(140.0, max_feed_h), max_feed_h)
 		ui.hud.chat_feed_panel.anchor_top = 1.0
 		ui.hud.chat_feed_panel.anchor_bottom = 1.0
-		ui.hud.chat_feed_panel.offset_bottom = -(bot_h + 10.0 + bar_h)
-		ui.hud.chat_feed_panel.offset_top = -(bot_h + 10.0 + bar_h + feed_h)
+		ui.hud.chat_feed_panel.offset_bottom = -(base_bottom + 4.0 + bar_h)
+		ui.hud.chat_feed_panel.offset_top = -(base_bottom + 4.0 + bar_h + feed_h)
 		ui.hud.chat_feed_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 		if _chat_feed_margin != null:
 			_chat_feed_margin.mouse_filter = Control.MOUSE_FILTER_PASS

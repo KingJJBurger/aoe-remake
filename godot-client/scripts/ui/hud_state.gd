@@ -3,6 +3,7 @@ extends RefCounted
 ## Shared HUD, input and chat state. Contains no controller references.
 
 var bot_left_orig_wrap: PanelContainer
+var bot_mid_margin: MarginContainer
 var bot_mid_orig_bg: Control
 var debug_overlay_visible: bool = false
 var minimap_orig_frame: Control
@@ -26,17 +27,22 @@ var top_btn_bar: HBoxContainer
 var light_hud_surface := false
 
 var mobile_base_btn: Button
+var mobile_chat_btn: Button
 var mobile_menu_btn: Button
 var mobile_music_btn: Button
 var mobile_theme_btn: Button
+var safe_inset_left: float = 0.0
+var safe_inset_right: float = 0.0
+var safe_inset_top: float = 0.0
+var safe_inset_bottom: float = 0.0
 var toast_hide_at_ms: int = 0
+var touch_attack_btn: Button
 var touch_confirm_bar: PanelContainer
-var touch_rail: VBoxContainer
+var touch_deselect_btn: Button
 var touch_toast_panel: PanelContainer
 
 var command_mode: String = ""  # "", "attack_move", "patrol", "unload", "rally", "flare"
 var delete_confirm_until_ms: int = 0
-var touch_box_mode: bool = false
 
 const BUILD_ECON := [
 	{"idx": 0, "fp": 3, "icon": "bldg_town_center", "label": "Dorfzentrum [N]", "tip": "Dorfbewohner, Ressourcen-Abgabe & Zeitalter (Nomaden-Start / Regierungszentrum)", "key": KEY_N},

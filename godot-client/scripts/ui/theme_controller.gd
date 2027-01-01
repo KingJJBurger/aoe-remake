@@ -178,13 +178,15 @@ func _apply_unified_ui_theme() -> void:
 			modal.add_theme_stylebox_override("panel", panel_sb)
 			ui_theme_provider.apply_to_tree(modal)
 			UiThemeManagerScript.wire_button_click_sfx(modal, click_cb)
-	for extra_panel in [ui.preferences.resign_confirm_panel, ui.hud.theme_quick_panel, ui.dialogs.postgame_bar, ui.hud.pause_overlay_panel, ui.hud.chat_cmds_panel]:
+			UiThemeManagerScript.enable_touch_scroll(modal, session.is_touch_ui)
+	for extra_panel in [ui.preferences.resign_confirm_panel, ui.hud.theme_quick_panel, ui.dialogs.postgame_bar, ui.hud.pause_overlay_panel, ui.hud.chat_cmds_panel, views.mp_panel]:
 		if extra_panel != null:
 			UiThemeManagerScript.clear_stale_control_overrides(extra_panel)
 			extra_panel.theme = th
 			extra_panel.add_theme_stylebox_override("panel", panel_sb)
 			ui_theme_provider.apply_to_tree(extra_panel)
 			UiThemeManagerScript.wire_button_click_sfx(extra_panel, click_cb)
+			UiThemeManagerScript.enable_touch_scroll(extra_panel, session.is_touch_ui)
 	if ui.dialogs.menu_corner_top_right != null:
 		UiThemeManagerScript.clear_stale_control_overrides(ui.dialogs.menu_corner_top_right)
 		ui.dialogs.menu_corner_top_right.theme = th
@@ -202,9 +204,10 @@ func _apply_unified_ui_theme() -> void:
 		UiThemeManagerScript.wire_button_click_sfx(views.top_bar, click_cb)
 	if views.bottom_bar != null:
 		UiThemeManagerScript.wire_button_click_sfx(views.bottom_bar, click_cb)
-	if ui.hud.touch_rail != null:
-		ui.hud.touch_rail.theme = th
-		UiThemeManagerScript.wire_button_click_sfx(ui.hud.touch_rail, click_cb)
+		UiThemeManagerScript.enable_touch_scroll(views.bottom_bar, session.is_touch_ui)
+	if ui.hud.touch_deselect_btn != null:
+		ui.hud.touch_deselect_btn.theme = th
+		UiThemeManagerScript.wire_button_click_sfx(ui.hud.touch_deselect_btn, click_cb)
 	if ui.hud.touch_confirm_bar != null:
 		ui.hud.touch_confirm_bar.theme = th
 		UiThemeManagerScript.wire_button_click_sfx(ui.hud.touch_confirm_bar, click_cb)

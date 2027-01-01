@@ -27,8 +27,15 @@ func compact_theme_btn_label() -> String:
 
 func action_tile_size() -> Vector2:
 	if session.is_touch_ui:
-		var z = effective_hud_zoom()
-		return Vector2(roundf(114.0 * z), roundf(48.0 * z))
+		var z := effective_hud_zoom()
+		var bar_h := roundf(132.0 * z)
+		if views.bottom_bar != null:
+			var span := views.bottom_bar.offset_bottom - views.bottom_bar.offset_top
+			if span > 60.0:
+				bar_h = span
+		var pad_and_gap := roundf(18.0 * clampf(z, 0.85, 1.8))
+		var s_t := clampf(floorf((bar_h - pad_and_gap) * 0.5), 48.0, 128.0)
+		return Vector2(s_t, s_t)
 	# Authentic 1997 proportions: large icon-first square tiles, STRICTLY max 2 rows inside BottomBar!
 	# Scales linearly with HUD zoom all the way up to 200% (3.00x) with no premature 114px cap!
 	var bar_z = hud_bar_zoom()

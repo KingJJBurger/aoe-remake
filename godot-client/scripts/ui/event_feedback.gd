@@ -5,6 +5,7 @@ const GameSession := preload("res://scripts/ui/game_session.gd")
 const SceneViews := preload("res://scripts/ui/scene_views.gd")
 
 signal alert_requested(message: String)
+signal attack_alert_requested(message: String, tile: Vector2i)
 
 var session: GameSession
 var views: SceneViews
@@ -79,10 +80,13 @@ func play(snap: Dictionary, colorblind_mode: bool) -> void:
 		# Record alert coordinates & Minimap pings for Space and Home.
 		if ev_tile.x >= 0 and not in_replay:
 			if sname == "UnderAttack" and (ev_owner == null or int(ev_owner) == local_pid):
-				session.record_alert(ev_tile)
+				session.record_attack_alert(ev_tile)
 				var alarm_col := Color(0.98, 0.54, 0.08) if colorblind_mode else Color(1.0, 0.22, 0.18)
 				views.minimap.add_ping(ev_tile, alarm_col, 6.0)
-				alert_requested.emit("⚔ Du wirst angegriffen! [Leertaste: zuletzt · Pos1: durchschalten]")
+				if session.is_touch_ui:
+					attack_alert_requested.emit("⚔ Angriff! Tippen zum Hinspringen", ev_tile)
+				else:
+					alert_requested.emit("⚔ Du wirst angegriffen! [Leertaste: zuletzt · Pos1: durchschalten]")
 			elif sname == "Flare":
 				session.record_alert(ev_tile)
 				views.minimap.add_ping(ev_tile, Color(1.0, 0.88, 0.20), 6.0)

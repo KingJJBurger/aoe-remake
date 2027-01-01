@@ -233,6 +233,12 @@ func _connect_ui_requests() -> void:
 func _ready() -> void:
 	_connect_ui_requests()
 	feedback.alert_requested.connect(hud._show_toast)
+	feedback.attack_alert_requested.connect(func(msg: String, tile: Vector2i) -> void:
+		if _is_touch_ui:
+			mobile_hud._show_attack_toast(msg, tile)
+		else:
+			hud._show_toast(msg)
+	)
 	navigation.layer = canvas_layer
 	navigation.screen_requested.connect(_set_app_screen)
 	navigation.backdrop_requested.connect(_sync_modal_backdrop)
@@ -530,7 +536,10 @@ func _close_all_modals() -> void:
 	if ui.dialogs.cheat_panel != null: ui.dialogs.cheat_panel.visible = false
 	if ui.preferences.settings_panel != null: ui.preferences.settings_panel.visible = false
 	if ui.dialogs.summary_panel != null: ui.dialogs.summary_panel.visible = false
-	if ui.hud.chat_bar_panel != null: ui.hud.chat_bar_panel.visible = false
+	if ui.hud.chat_bar_panel != null:
+		if ui.hud.chat_bar_panel.visible and _is_touch_ui and DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+			DisplayServer.virtual_keyboard_hide()
+		ui.hud.chat_bar_panel.visible = false
 	if ui.hud.chat_cmds_panel != null: ui.hud.chat_cmds_panel.visible = false
 	if ui.hud.theme_quick_panel != null: ui.hud.theme_quick_panel.visible = false
 	if ui.dialogs.save_panel != null: ui.dialogs.save_panel.visible = false
@@ -561,8 +570,10 @@ func _sync_modal_backdrop() -> void:
 		ui.dialogs.menu_corner_top_right.visible = (_app_screen == AppScreen.MAIN_MENU and not open)
 	if ui.hud.pause_overlay_panel != null:
 		ui.hud.pause_overlay_panel.visible = (_app_screen == AppScreen.IN_GAME and _paused and not session.is_match_ended() and not open)
-	if ui.hud.touch_rail != null:
-		ui.hud.touch_rail.visible = (_app_screen == AppScreen.IN_GAME and _is_touch_ui and not open)
+	if ui.hud.touch_deselect_btn != null and open:
+		ui.hud.touch_deselect_btn.visible = false
+	if ui.hud.touch_attack_btn != null and open:
+		ui.hud.touch_attack_btn.visible = false
 	if ui.hud.touch_confirm_bar != null and open:
 		ui.hud.touch_confirm_bar.visible = false
 	results._sync_postgame_ui()
@@ -580,7 +591,6 @@ func _start_skirmish_from_setup() -> void:
 	session.force_snapshot_refresh = true
 	hud._sync_pause_ui()
 	ui.hud.command_mode = ""
-	ui.hud.touch_box_mode = false
 	ui.hud.delete_confirm_until_ms = 0
 	views.banner_label.visible = false
 	_close_all_modals()
@@ -790,6 +800,8 @@ func _process(delta: float) -> void:
 			if _is_touch_ui:
 				controls._process_touch_timers()
 				mobile_hud._update_touch_controls_ui()
+				if ui.hud.is_chat_bar_open():
+					chat_ui._update_virtual_keyboard_layout()
 			if ui.hud.debug_overlay_visible:
 				hud._update_debug_insights(delta)
 

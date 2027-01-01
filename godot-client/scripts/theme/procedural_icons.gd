@@ -408,3 +408,58 @@ static func make_menu_icon(px: int = 24) -> ImageTexture:
 		var y: float = float(sz) * frac
 		_draw_thick_seg(img, Vector2(pad_x, y), Vector2(float(sz) - pad_x, y), bar_r, white)
 	return ImageTexture.create_from_image(img)
+
+
+## Crisp monochrome speech-bubble chat icon (white on transparent) tinted via Button icon_*_color overrides.
+static func make_chat_icon(px: int = 24) -> ImageTexture:
+	var sz := maxi(px, 16)
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	var s := float(sz)
+	var white := Color(1.0, 1.0, 1.0, 1.0)
+	var x0 := int(round(s * 0.14))
+	var x1 := int(round(s * 0.86))
+	var y0 := int(round(s * 0.16))
+	var y1 := int(round(s * 0.68))
+	var corner := maxi(2, int(round(s * 0.11)))
+	# Rounded speech bubble body
+	for py in range(y0, y1 + 1):
+		for px_i in range(x0, x1 + 1):
+			var dx := 0
+			var dy := 0
+			if px_i < x0 + corner:
+				dx = (x0 + corner) - px_i
+			elif px_i > x1 - corner:
+				dx = px_i - (x1 - corner)
+			if py < y0 + corner:
+				dy = (y0 + corner) - py
+			elif py > y1 - corner:
+				dy = py - (y1 - corner)
+			if dx * dx + dy * dy <= corner * corner:
+				img.set_pixel(px_i, py, white)
+	# Bubble tail pointing down-left
+	var tail_top := y1 - 1
+	var tail_bot := int(round(s * 0.86))
+	var tail_left := int(round(s * 0.24))
+	var tail_right := int(round(s * 0.44))
+	var span_y := maxf(1.0, float(tail_bot - tail_top))
+	for py in range(tail_top, tail_bot + 1):
+		var t := float(py - tail_top) / span_y
+		var rx := int(round(lerpf(float(tail_right), float(tail_left), t)))
+		for px_i in range(tail_left, maxi(tail_left, rx) + 1):
+			if px_i >= 0 and px_i < sz and py >= 0 and py < sz:
+				img.set_pixel(px_i, py, white)
+	# Two subtle horizontal text cutout lines inside bubble for clear readability
+	var cutout := Color(0.0, 0.0, 0.0, 0.0)
+	var lx0 := int(round(s * 0.28))
+	var lx1 := int(round(s * 0.72))
+	var lx1_short := int(round(s * 0.58))
+	var line_h := maxi(1, int(round(s * 0.065)))
+	var ly1 := int(round(s * 0.34))
+	var ly2 := int(round(s * 0.50))
+	for dy in range(line_h):
+		for px_i in range(lx0, lx1 + 1):
+			img.set_pixel(px_i, ly1 + dy, cutout)
+		for px_i in range(lx0, lx1_short + 1):
+			img.set_pixel(px_i, ly2 + dy, cutout)
+	return ImageTexture.create_from_image(img)

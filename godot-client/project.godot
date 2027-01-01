@@ -29,6 +29,10 @@ window/handheld/orientation=4
 
 pointing/emulate_mouse_from_touch=true
 
+[gui]
+
+common/default_scroll_deadzone=16
+
 [rendering]
 
 renderer/rendering_method="gl_compatibility"

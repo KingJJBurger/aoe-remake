@@ -458,3 +458,39 @@ static func hp_bar_color(ratio: float, colorblind: bool) -> Color:
 	elif ratio > 0.25:
 		return Color(0.96, 0.74, 0.18, 1.0)
 	return Color(0.94, 0.24, 0.18, 1.0)
+
+
+# ---------------------------------------------------------------------------
+# Native Touch Scrolling Helper (applies to every ScrollContainer subtree)
+# ---------------------------------------------------------------------------
+
+static func _configure_touch_scroll_node(node: Node) -> void:
+	if node == null or node is ScrollBar or node is ScrollContainer:
+		return
+	if node is Control:
+		var c := node as Control
+		if c.mouse_filter == Control.MOUSE_FILTER_STOP:
+			c.mouse_filter = Control.MOUSE_FILTER_PASS
+		if c is BaseButton:
+			(c as BaseButton).action_mode = BaseButton.ACTION_MODE_BUTTON_RELEASE
+	if not node.has_meta("_touch_scroll_child_hook"):
+		node.set_meta("_touch_scroll_child_hook", true)
+		node.child_entered_tree.connect(_configure_touch_scroll_node)
+	for ch in node.get_children():
+		_configure_touch_scroll_node(ch)
+
+
+static func enable_touch_scroll(root: Node, is_touch: bool = true) -> void:
+	if not is_touch or root == null:
+		return
+	if root is ScrollContainer:
+		var sc := root as ScrollContainer
+		sc.scroll_deadzone = 16
+		if not sc.has_meta("_touch_scroll_wired"):
+			sc.set_meta("_touch_scroll_wired", true)
+			sc.child_entered_tree.connect(_configure_touch_scroll_node)
+		for ch in sc.get_children():
+			_configure_touch_scroll_node(ch)
+		return
+	for ch in root.get_children():
+		enable_touch_scroll(ch, is_touch)

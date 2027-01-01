@@ -18,6 +18,9 @@ var is_sandstone: bool = true
 var _dragging: bool = false
 var _hovered: bool = false
 var _drag_changed: bool = false
+var _touch_pending: bool = false
+var _touch_id: int = -1
+var _touch_start: Vector2 = Vector2.ZERO
 
 
 func _init() -> void:
@@ -78,6 +81,8 @@ func _update_from_x(local_x: float) -> void:
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
+		if mb.device == InputEvent.DEVICE_ID_EMULATION:
+			return
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
 				_dragging = true
@@ -91,24 +96,60 @@ func _gui_input(event: InputEvent) -> void:
 				queue_redraw()
 				accept_event()
 	elif event is InputEventMouseMotion and _dragging:
-		_update_from_x((event as InputEventMouseMotion).position.x)
+		var mm := event as InputEventMouseMotion
+		if mm.device == InputEvent.DEVICE_ID_EMULATION:
+			return
+		_update_from_x(mm.position.x)
 		accept_event()
 	elif event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
 		if st.pressed:
-			_dragging = true
-			_drag_changed = false
-			_update_from_x(st.position.x)
-			accept_event()
-		elif _dragging:
+			# Defer claiming the touch until we know whether the user swipes horizontally (slider)
+			# or vertically (parent ScrollContainer)!
+			_touch_pending = true
+			_touch_id = st.index
+			_touch_start = st.position
 			_dragging = false
-			_update_from_x(st.position.x)
-			drag_ended.emit(value)
-			queue_redraw()
+			_drag_changed = false
+		elif st.index == _touch_id:
+			if _touch_pending:
+				_touch_pending = false
+				_touch_id = -1
+				_update_from_x(st.position.x)
+				drag_ended.emit(value)
+				queue_redraw()
+				accept_event()
+			elif _dragging:
+				_dragging = false
+				_touch_id = -1
+				_update_from_x(st.position.x)
+				drag_ended.emit(value)
+				queue_redraw()
+				accept_event()
+			else:
+				_touch_id = -1
+	elif event is InputEventScreenDrag:
+		var sd := event as InputEventScreenDrag
+		if sd.index != _touch_id:
+			return
+		if _touch_pending:
+			var dx := absf(sd.position.x - _touch_start.x)
+			var dy := absf(sd.position.y - _touch_start.y)
+			if dy > 10.0 and dy > dx * 1.15:
+				# Vertical swipe -> hand over to parent ScrollContainer without accepting!
+				_touch_pending = false
+				_dragging = false
+				_touch_id = -1
+				return
+			if dx > 10.0 and dx >= dy:
+				_touch_pending = false
+				_dragging = true
+				_drag_changed = false
+				_update_from_x(sd.position.x)
+				accept_event()
+		elif _dragging:
+			_update_from_x(sd.position.x)
 			accept_event()
-	elif event is InputEventScreenDrag and _dragging:
-		_update_from_x((event as InputEventScreenDrag).position.x)
-		accept_event()
 
 
 func _notification(what: int) -> void:

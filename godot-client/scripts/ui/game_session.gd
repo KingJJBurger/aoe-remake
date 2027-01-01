@@ -34,6 +34,9 @@ var paused_by_menu: bool = false
 var speed_idx: int = 1  # 0=Slow(1.0x), 1=Normal(1.5x), 2=Fast(2.0x)
 var _alert_tiles: Array[Vector2i] = []
 var _alert_index := 0
+var _attack_alert_tiles: Array[Vector2i] = []
+var _attack_alert_index := 0
+var last_attack_alert_ms: int = 0
 var civ_catalog: Array = []
 var screenshot_path: String = ""
 var cli_show_loading: bool = false
@@ -104,6 +107,30 @@ func record_alert(tile: Vector2i) -> void:
 	_alert_index = 0
 
 
+func record_attack_alert(tile: Vector2i) -> void:
+	record_alert(tile)
+	if _attack_alert_tiles.is_empty() or _attack_alert_tiles.front() != tile:
+		_attack_alert_tiles.push_front(tile)
+		if _attack_alert_tiles.size() > 8:
+			_attack_alert_tiles.pop_back()
+	_attack_alert_index = 0
+	last_attack_alert_ms = Time.get_ticks_msec()
+
+
+func attack_alert_location(cycle: bool) -> Vector2i:
+	if _attack_alert_tiles.is_empty():
+		return Vector2i(-1, -1)
+	if not cycle:
+		return _attack_alert_tiles[0]
+	var tile := _attack_alert_tiles[_attack_alert_index]
+	_attack_alert_index = (_attack_alert_index + 1) % _attack_alert_tiles.size()
+	return tile
+
+
+func has_attack_alerts() -> bool:
+	return not _attack_alert_tiles.is_empty()
+
+
 func alert_location(cycle: bool) -> Vector2i:
 	if _alert_tiles.is_empty():
 		return Vector2i(-1, -1)
@@ -117,6 +144,9 @@ func alert_location(cycle: bool) -> Vector2i:
 func reset_static_cache() -> void:
 	_alert_tiles.clear()
 	_alert_index = 0
+	_attack_alert_tiles.clear()
+	_attack_alert_index = 0
+	last_attack_alert_ms = 0
 	cached_static_res_sig = -1
 	cached_static_resources = []
 	cached_cliffs = []

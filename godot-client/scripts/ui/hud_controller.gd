@@ -53,6 +53,8 @@ var _score_toggle_btn: Button
 var _score_pinned: bool = false
 var _score_hovering: bool = false
 var _score_hover_until_ms: int = 0
+var _score_last_bbcode: String = ""
+var _score_last_layout_key: String = ""
 var _sel_card_panel: PanelContainer
 var _sel_icons_row: HFlowContainer
 var _bot_mid_margin: MarginContainer
@@ -92,8 +94,10 @@ func _set_ingame_hud_visible(vis: bool) -> void:
 		ui.hud.chat_cmds_panel.visible = false
 	if _debug_panel != null:
 		_debug_panel.visible = vis and ui.hud.debug_overlay_visible
-	if ui.hud.touch_rail != null:
-		ui.hud.touch_rail.visible = vis and session.is_touch_ui
+	if ui.hud.touch_deselect_btn != null and not vis:
+		ui.hud.touch_deselect_btn.visible = false
+	if ui.hud.touch_attack_btn != null and not vis:
+		ui.hud.touch_attack_btn.visible = false
 	if ui.hud.touch_confirm_bar != null and not vis:
 		ui.hud.touch_confirm_bar.visible = false
 	if not vis:
@@ -1015,6 +1019,7 @@ func _ensure_bottom_hud_segments() -> void:
 		_bot_mid_margin.add_child(views.action_scroll)
 		hbox.add_child(_bot_mid_margin)
 		hbox.move_child(_bot_mid_margin, a_idx)
+		ui.hud.bot_mid_margin = _bot_mid_margin
 	if ui.hud.minimap_orig_frame == null:
 		ui.hud.minimap_orig_frame = Control.new()
 		ui.hud.minimap_orig_frame.name = "MinimapOrigFrame"
@@ -1046,15 +1051,21 @@ func _ensure_bottom_hud_segments() -> void:
 		_score_toggle_btn.offset_bottom = -6.0
 		_score_toggle_btn.pressed.connect(func() -> void:
 			_score_pinned = not _score_pinned
+			_score_hovering = false
+			_score_hover_until_ms = 0
 			views.audio_mgr.play_sfx("UiClick")
 			_update_score_overlay()
 		)
 		_score_toggle_btn.mouse_entered.connect(func() -> void:
+			if session.is_touch_ui:
+				return
 			_score_hovering = true
 			_score_hover_until_ms = Time.get_ticks_msec() + 4000
 			_update_score_overlay()
 		)
 		_score_toggle_btn.mouse_exited.connect(func() -> void:
+			if session.is_touch_ui:
+				return
 			_score_hovering = false
 			_score_hover_until_ms = Time.get_ticks_msec() + 4000
 		)
@@ -1303,12 +1314,13 @@ func _apply_hud_theme_styling() -> void:
 			ui_theme_provider.bind_label(views.hover_label, ink_role)
 	if session.is_touch_ui:
 		var stone_tex = views.theme_loader.get_hud_texture("hud_btn_1997") if orig else null
-		for b in [ui.hud.mobile_base_btn, ui.hud.mobile_menu_btn, views.idle_btn, views.speed_btn]:
+		for b in [ui.hud.mobile_base_btn, ui.hud.mobile_chat_btn, ui.hud.mobile_menu_btn, views.idle_btn, views.speed_btn]:
 			if b == null:
 				continue
 			UiThemeManagerScript.clear_stale_control_overrides(b)
+			var is_icon_only: bool = (b == ui.hud.mobile_menu_btn or b == ui.hud.mobile_chat_btn)
 			if orig and stone_tex != null:
-				var st_n := UiThemeManagerScript.make_tex(stone_tex, Color(1.10, 1.06, 0.98, 1.0), 4, 8 if b == ui.hud.mobile_menu_btn else 10, 6)
+				var st_n := UiThemeManagerScript.make_tex(stone_tex, Color(1.10, 1.06, 0.98, 1.0), 4, 8 if is_icon_only else 10, 6)
 				b.add_theme_stylebox_override("normal", st_n)
 				b.add_theme_stylebox_override("hover", st_n)
 				b.add_theme_stylebox_override("pressed", st_n)
@@ -1320,7 +1332,7 @@ func _apply_hud_theme_styling() -> void:
 				b.add_theme_color_override("icon_pressed_color", m_ink)
 				b.add_theme_color_override("icon_focus_color", m_ink)
 			else:
-				var dk_m := UiThemeManagerScript.make_flat(Color(0.16, 0.13, 0.10, 0.94), Color(0.72, 0.58, 0.30, 0.95), 2, 8 if b == ui.hud.mobile_menu_btn else 12, 8, 4)
+				var dk_m := UiThemeManagerScript.make_flat(Color(0.16, 0.13, 0.10, 0.94), Color(0.72, 0.58, 0.30, 0.95), 2, 8 if is_icon_only else 12, 8, 4)
 				b.add_theme_stylebox_override("normal", dk_m)
 				b.add_theme_stylebox_override("hover", dk_m)
 				b.add_theme_stylebox_override("pressed", dk_m)
@@ -1402,6 +1414,8 @@ func _build_score_overlay() -> void:
 	_score_panel.anchor_right = 1.0
 	_score_panel.anchor_top = 1.0
 	_score_panel.anchor_bottom = 1.0
+	_score_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_score_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_score_panel.add_theme_stylebox_override("panel", UiFormat.make_card_style(Color(0.05, 0.04, 0.03, 0.84), Color(0.84, 0.68, 0.34, 0.85), 1, 6))
 	views.canvas_layer.add_child(_score_panel)
 
@@ -1422,10 +1436,27 @@ func _build_score_overlay() -> void:
 	m.add_child(_score_lbl)
 
 
+func _apply_score_scaling(z: float) -> void:
+	if _score_toggle_btn != null:
+		var sb := clampf(roundf(34.0 * z), 30.0, 56.0) if session.is_touch_ui else roundf(28.0 * z)
+		var pad := roundf(6.0 * z)
+		_score_toggle_btn.offset_left = pad
+		_score_toggle_btn.offset_right = pad + sb
+		_score_toggle_btn.offset_bottom = -pad
+		_score_toggle_btn.offset_top = -(pad + sb)
+		_score_toggle_btn.add_theme_font_size_override("font_size", int(round((16.0 if session.is_touch_ui else 14.0) * z)))
+	if _score_lbl != null:
+		var sfs := maxi(10, int(round((12.0 if session.is_touch_ui else 12.5) * z)))
+		_score_lbl.add_theme_font_size_override("normal_font_size", sfs)
+		_score_lbl.add_theme_font_size_override("bold_font_size", sfs + 1)
+	_score_last_layout_key = ""
+	_update_score_overlay()
+
+
 func _update_score_overlay() -> void:
 	if _score_panel == null or _score_lbl == null:
 		return
-	var show_now = session.app_screen == GameSession.AppScreen.IN_GAME and not session.latest_snapshot.is_empty() and (_score_pinned or _score_hovering or Time.get_ticks_msec() < _score_hover_until_ms)
+	var show_now: bool = session.app_screen == GameSession.AppScreen.IN_GAME and not session.latest_snapshot.is_empty() and (_score_pinned or (not session.is_touch_ui and (_score_hovering or Time.get_ticks_msec() < _score_hover_until_ms)))
 	_score_panel.visible = show_now
 	if _score_toggle_btn != null:
 		_score_toggle_btn.text = "★" if _score_pinned else "☆"
@@ -1452,22 +1483,34 @@ func _update_score_overlay() -> void:
 		else:
 			lines.append("[color=#%s]■[/color] [b]%s[/b] [color=#c8bfa8](T%d)[/color]  [color=#f6d776]%d[/color]" % [hex, pname, team, sc])
 			plain_lines.append("■ %s (T%d)  %d" % [raw_name, team, sc])
-	_score_lbl.text = "\n".join(lines)
-	var z = ui.layout.effective_hud_zoom()
-	var sfs := int(round(12.5 * z))
+	var rendered := "\n".join(lines)
+	var z := ui.layout.effective_hud_zoom()
+	var vp_sz := views.renderer.get_viewport_rect().size
+	var ins_r := ui.hud.safe_inset_right if session.is_touch_ui else 0.0
+	var ins_l := ui.hud.safe_inset_left if session.is_touch_ui else 0.0
+	var bot_h := -views.bottom_bar.offset_top if views.bottom_bar != null else roundf(188.0 * ui.layout.hud_bar_zoom())
+	var layout_key := "%.2f:%d:%d:%d:%d" % [z, int(round(vp_sz.x)), int(round(vp_sz.y)), int(round(bot_h)), int(round(ins_r))]
+	if rendered == _score_last_bbcode and layout_key == _score_last_layout_key:
+		return
+	_score_last_bbcode = rendered
+	_score_last_layout_key = layout_key
+	_score_lbl.text = rendered
+	var sfs := maxi(10, int(round((12.0 if session.is_touch_ui else 12.5) * z)))
 	var fnt: Font = _score_lbl.get_theme_font("normal_font")
-	var max_line_w := roundf(180.0 * z)
+	var max_line_w := roundf(160.0 * z)
 	if fnt != null:
 		for pl in plain_lines:
 			max_line_w = maxf(max_line_w, fnt.get_string_size(pl, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs + 1).x)
-	var bot_h = -views.bottom_bar.offset_top if views.bottom_bar != null else roundf(188.0 * ui.layout.hud_bar_zoom())
-	var max_sw := maxf(260.0, views.renderer.get_viewport_rect().size.x * 0.72)
-	var pw := clampf(ceilf(max_line_w + roundf(36.0 * z)), roundf(220.0 * z), max_sw)
+	var avail_w := maxf(180.0, vp_sz.x - ins_r - ins_l - 20.0)
+	var max_sw := minf(avail_w, vp_sz.x * (0.56 if session.is_touch_ui else 0.72))
+	var min_sw := minf(roundf((180.0 if session.is_touch_ui else 220.0) * z), max_sw)
+	var pw := clampf(ceilf(max_line_w + roundf(34.0 * z)), min_sw, max_sw)
 	_score_panel.custom_minimum_size = Vector2(pw, 0.0)
 	_score_panel.reset_size()
-	var ph := maxf(_score_panel.size.y, 40.0)
-	_score_panel.offset_right = -10.0
-	_score_panel.offset_left = -(pw + 10.0)
+	var ph := maxf(_score_panel.size.y, roundf(36.0 * z))
+	var right_pad := ins_r + 8.0
+	_score_panel.offset_right = -right_pad
+	_score_panel.offset_left = -(right_pad + pw)
 	_score_panel.offset_bottom = -(bot_h + 8.0)
 	_score_panel.offset_top = -(bot_h + 8.0 + ph)
 
@@ -1717,7 +1760,9 @@ func _apply_hud_zoom() -> void:
 		ui.dialogs.scenario_editor.set_hud_zoom(z)
 
 	if session.is_touch_ui:
+		_ensure_bottom_hud_segments()
 		ui.events.apply_responsive_layout_requested.emit()
+		_apply_score_scaling(z)
 		return
 
 	var vp_sz = views.canvas_layer.get_viewport().get_visible_rect().size if views.canvas_layer.get_viewport() != null else Vector2(1280.0, 720.0)
@@ -1902,18 +1947,7 @@ func _apply_hud_zoom() -> void:
 			_pause_overlay_lbl.add_theme_font_size_override("font_size", int(round(22.0 * z)))
 
 	# Scale Scoreboard toggle button & overlay with HUD zoom
-	if _score_toggle_btn != null:
-		var sb := roundf(28.0 * z)
-		_score_toggle_btn.offset_left = roundf(6.0 * z)
-		_score_toggle_btn.offset_right = roundf(6.0 * z) + sb
-		_score_toggle_btn.offset_bottom = -roundf(6.0 * z)
-		_score_toggle_btn.offset_top = -(roundf(6.0 * z) + sb)
-		_score_toggle_btn.add_theme_font_size_override("font_size", int(round(14.0 * z)))
-	if _score_lbl != null:
-		var sfs := int(round(12.5 * z))
-		_score_lbl.add_theme_font_size_override("normal_font_size", sfs)
-		_score_lbl.add_theme_font_size_override("bold_font_size", sfs + 1)
-	_update_score_overlay()
+	_apply_score_scaling(z)
 
 	# Scale Mouse Cursors cleanly with HUD zoom!
 	ui.events.apply_custom_cursors_requested.emit()

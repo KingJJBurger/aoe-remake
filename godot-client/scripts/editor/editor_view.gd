@@ -2,6 +2,7 @@ extends Control
 
 ## Widget construction, layout and theme. Edit operations are handled by ScenarioEditor.
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
+const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 
 const ScenarioDocument := preload("res://scripts/editor/scenario_document.gd")
 const DIR := "user://scenarios/"
@@ -345,6 +346,8 @@ func _build_ui(player_count: int) -> void:
 	_scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_sidebar_panel.add_child(_scroll)
+	var editor_touch: bool = OS.get_cmdline_user_args().has("--touch") or OS.has_feature("android") or OS.has_feature("ios") or OS.has_feature("mobile") or DisplayServer.is_touchscreen_available()
+	UiThemeManagerScript.enable_touch_scroll(_scroll, editor_touch)
 
 	_sidebar = VBoxContainer.new()
 	_sidebar.size_flags_horizontal = SIZE_EXPAND_FILL

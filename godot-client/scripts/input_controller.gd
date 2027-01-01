@@ -39,6 +39,10 @@ var _pinch_prev_center: Vector2 = Vector2.ZERO
 var _last_tap_ms: int = 0
 var _last_tap_screen: Vector2 = Vector2.ZERO
 var _last_tap_unit_kind: String = ""
+var _last_touch_release_ms: int = 0
+var _last_touch_release_screen: Vector2 = Vector2.ZERO
+var _double_tap_box_armed: bool = false
+var _double_tap_box_active: bool = false
 var _wall_dragging: bool = false
 var _wall_drag_start: Vector2i = Vector2i(-1, -1)
 var _wall_chain_segments: int = 0
@@ -445,9 +449,19 @@ func _is_screen_pos_over_hud(screen_pos: Vector2) -> bool:
 		return true
 	if views.bottom_bar != null and views.bottom_bar.visible and views.bottom_bar.get_global_rect().has_point(screen_pos):
 		return true
-	if ui.hud.touch_rail != null and ui.hud.touch_rail.visible and ui.hud.touch_rail.get_global_rect().has_point(screen_pos):
+	if ui.hud.touch_deselect_btn != null and ui.hud.touch_deselect_btn.visible and ui.hud.touch_deselect_btn.get_global_rect().has_point(screen_pos):
+		return true
+	if ui.hud.touch_attack_btn != null and ui.hud.touch_attack_btn.visible and ui.hud.touch_attack_btn.get_global_rect().has_point(screen_pos):
 		return true
 	if ui.hud.touch_confirm_bar != null and ui.hud.touch_confirm_bar.visible and ui.hud.touch_confirm_bar.get_global_rect().has_point(screen_pos):
+		return true
+	if ui.hud.touch_toast_panel != null and ui.hud.touch_toast_panel.visible and ui.hud.touch_toast_panel.mouse_filter != Control.MOUSE_FILTER_IGNORE and ui.hud.touch_toast_panel.get_global_rect().has_point(screen_pos):
+		return true
+	if ui.hud.chat_bar_panel != null and ui.hud.chat_bar_panel.visible and ui.hud.chat_bar_panel.get_global_rect().has_point(screen_pos):
+		return true
+	if ui.hud.chat_feed_panel != null and ui.hud.chat_feed_panel.visible and ui.hud.chat_feed_panel.mouse_filter != Control.MOUSE_FILTER_IGNORE and ui.hud.chat_feed_panel.get_global_rect().has_point(screen_pos):
+		return true
+	if ui.hud.chat_cmds_panel != null and ui.hud.chat_cmds_panel.visible and ui.hud.chat_cmds_panel.get_global_rect().has_point(screen_pos):
 		return true
 	return false
 
@@ -553,13 +567,15 @@ func _handle_touch_event(event: InputEvent) -> void:
 				_touch_dragged = false
 				_touch_long_pressed = false
 				_touch_was_pinching = false
-				if ui.hud.touch_box_mode and views.renderer.build_ghost_kind < 0 and ui.hud.command_mode.is_empty():
-					views.renderer.drag_box_active = true
-					views.renderer.drag_box_rect = Rect2(_touch_start_world, Vector2.ZERO)
+				_double_tap_box_active = false
+				var can_arm_box: bool = (views.renderer.build_ghost_kind < 0 and ui.hud.command_mode.is_empty())
+				_double_tap_box_armed = can_arm_box and (_touch_start_ms - _last_touch_release_ms) <= 350 and st.position.distance_to(_last_touch_release_screen) <= 64.0
 			elif _touches.size() == 2:
 				_touch_was_pinching = true
 				_touch_dragged = true
 				_touch_long_pressed = false
+				_double_tap_box_armed = false
+				_double_tap_box_active = false
 				views.renderer.drag_box_active = false
 				var pts := _touches.values()
 				var p0: Vector2 = pts[0]
@@ -575,18 +591,28 @@ func _handle_touch_event(event: InputEvent) -> void:
 				_pinch_prev_dist = 0.0
 			if was_single:
 				var end_world := _screen_to_world(st.position)
-				if ui.hud.touch_box_mode and views.renderer.drag_box_active:
+				if _double_tap_box_active and views.renderer.drag_box_active:
+					_double_tap_box_active = false
+					_double_tap_box_armed = false
 					views.renderer.drag_box_active = false
 					var sel_rect := Rect2(_touch_start_world, end_world - _touch_start_world).abs()
 					_select_in_rect(sel_rect, true)
-					ui.hud.touch_box_mode = false
 					ui.events.rebuild_action_panel_requested.emit(true)
+					_last_touch_release_ms = 0
 				elif not _touch_dragged and not _touch_long_pressed:
+					_double_tap_box_armed = false
+					_last_touch_release_ms = Time.get_ticks_msec()
+					_last_touch_release_screen = st.position
 					_handle_touch_tap(end_world, st.position)
+				else:
+					_double_tap_box_armed = false
+					_last_touch_release_ms = 0
 				_touch_primary_id = -1
 			elif _touches.is_empty():
 				_touch_primary_id = -1
 				_touch_was_pinching = false
+				_double_tap_box_armed = false
+				_double_tap_box_active = false
 				views.renderer.drag_box_active = false
 
 	elif event is InputEventScreenDrag:
@@ -598,6 +624,8 @@ func _handle_touch_event(event: InputEvent) -> void:
 		if _touches.size() >= 2:
 			_touch_was_pinching = true
 			_touch_dragged = true
+			_double_tap_box_armed = false
+			_double_tap_box_active = false
 			views.renderer.drag_box_active = false
 			var pts := _touches.values()
 			var p0: Vector2 = pts[0]
@@ -625,14 +653,23 @@ func _handle_touch_event(event: InputEvent) -> void:
 				views.renderer.build_ghost_valid = session.bridge.can_place_building(views.renderer.build_ghost_kind, tile.x, tile.y)
 			return
 
-		if ui.hud.touch_box_mode and views.renderer.drag_box_active:
-			if move_dist > 8.0:
-				_touch_dragged = true
+		# Double-tap + hold + drag -> Rectangle box selection!
+		if _double_tap_box_armed and move_dist > 12.0:
+			_double_tap_box_armed = false
+			_double_tap_box_active = true
+			_touch_dragged = true
+			views.renderer.drag_box_active = true
+			var cur_world0 := _screen_to_world(sd.position)
+			views.renderer.drag_box_rect = Rect2(_touch_start_world, cur_world0 - _touch_start_world).abs()
+			return
+
+		if _double_tap_box_active and views.renderer.drag_box_active:
 			var cur_world := _screen_to_world(sd.position)
 			views.renderer.drag_box_rect = Rect2(_touch_start_world, cur_world - _touch_start_world).abs()
 			return
 
 		if move_dist > 14.0:
+			_double_tap_box_armed = false
 			_touch_dragged = true
 			views.camera.pan_by_screen_delta(sd.relative)
 
@@ -641,11 +678,13 @@ func _process_touch_timers() -> void:
 	var now := Time.get_ticks_msec()
 	if ui.hud.touch_toast_panel != null and ui.hud.touch_toast_panel.visible and now >= ui.hud.toast_hide_at_ms:
 		ui.hud.touch_toast_panel.visible = false
+		ui.hud.touch_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	if _touches.size() == 1 and _touch_primary_id >= 0 and not _touch_dragged and not _touch_long_pressed and not _touch_was_pinching:
-		if views.renderer.build_ghost_kind < 0 and ui.hud.command_mode.is_empty() and not ui.hud.touch_box_mode and not navigation.any_modal_open():
+	if _touches.size() == 1 and _touch_primary_id >= 0 and not _touch_dragged and not _touch_long_pressed and not _touch_was_pinching and not _double_tap_box_active:
+		if views.renderer.build_ghost_kind < 0 and ui.hud.command_mode.is_empty() and not navigation.any_modal_open():
 			if now - _touch_start_ms >= 420:
 				_touch_long_pressed = true
+				_double_tap_box_armed = false
 				var world_pos := _screen_to_world(_touch_start_screen)
 				if not views.renderer.selected_unit_ids.is_empty() or views.renderer.selected_building_id >= 0:
 					_issue_right_click_command(world_pos, true)

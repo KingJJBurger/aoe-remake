@@ -7,6 +7,7 @@ const SceneViews := preload("res://scripts/ui/scene_views.gd")
 const UiNavigation := preload("res://scripts/ui/ui_navigation.gd")
 
 const UiThemeProviderScript := preload("res://scripts/ui_theme_provider.gd")
+const UiThemeManagerScript := preload("res://scripts/ui_theme_manager.gd")
 const ProceduralIconsScript := preload("res://scripts/theme/procedural_icons.gd")
 
 var ui: UiContext
@@ -28,15 +29,19 @@ var _android_back_quit_until_ms: int = 0
 
 # Mobile HUD widgets
 var _mobile_menu_panel: PanelContainer
-var _box_select_btn: Button
 var _deselect_btn: Button
+var _attack_jump_btn: Button
 var _touch_confirm_lbl: Label
 var _touch_confirm_ok_btn: Button
 var _touch_toast_lbl: Label
+var _toast_jump_tile: Vector2i = Vector2i(-1, -1)
 var _mobile_btn_style_normal: StyleBoxFlat
 var _mobile_btn_style_active: StyleBoxFlat
 var _mobile_btn_style_ok: StyleBoxFlat
 var _mobile_btn_style_danger: StyleBoxFlat
+var _toast_style_normal: StyleBoxFlat
+var _toast_style_attack: StyleBoxFlat
+var _attack_btn_style: StyleBoxFlat
 
 
 func _detect_touch_environment() -> bool:
@@ -94,9 +99,34 @@ func _handle_android_back_button() -> void:
 func _show_touch_toast(msg: String) -> void:
 	if ui.hud.touch_toast_panel == null or _touch_toast_lbl == null or msg.is_empty():
 		return
+	_toast_jump_tile = Vector2i(-1, -1)
+	ui.hud.touch_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if _toast_style_normal != null:
+		ui.hud.touch_toast_panel.add_theme_stylebox_override("panel", _toast_style_normal)
 	_touch_toast_lbl.text = msg
 	ui.hud.touch_toast_panel.visible = true
 	ui.hud.toast_hide_at_ms = Time.get_ticks_msec() + (5500 if msg.count("\n") >= 2 else 2600)
+
+
+func _show_attack_toast(msg: String, tile: Vector2i) -> void:
+	if ui.hud.touch_toast_panel == null or _touch_toast_lbl == null or msg.is_empty():
+		return
+	_toast_jump_tile = tile
+	ui.hud.touch_toast_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var border_col := Color(0.98, 0.54, 0.08, 1.0) if ui.preferences.colorblind_mode else Color(1.0, 0.28, 0.22, 1.0)
+	_toast_style_attack = UiFormat.make_button_style(Color(0.24, 0.07, 0.06, 0.96), border_col, 2, 12, 8)
+	ui.hud.touch_toast_panel.add_theme_stylebox_override("panel", _toast_style_attack)
+	_touch_toast_lbl.text = msg
+	ui.hud.touch_toast_panel.visible = true
+	ui.hud.toast_hide_at_ms = Time.get_ticks_msec() + 5200
+	_update_touch_controls_ui()
+
+
+func _jump_camera_to_tile(tile: Vector2i) -> void:
+	if tile.x < 0 or views.camera == null or views.renderer == null:
+		return
+	views.camera.position = views.renderer.tile_to_iso_elevated(float(tile.x) + 0.5, float(tile.y) + 0.5)
+	views.audio_mgr.play_sfx("UiClick")
 
 
 func _create_mobile_theme() -> Theme:
@@ -157,6 +187,27 @@ func _build_mobile_ui() -> void:
 	views.top_bar.add_child(ui.hud.mobile_base_btn)
 	views.top_bar.move_child(ui.hud.mobile_base_btn, views.idle_btn.get_index() + 1)
 
+	ui.hud.mobile_chat_btn = Button.new()
+	ui.hud.mobile_chat_btn.text = ""
+	ui.hud.mobile_chat_btn.icon = ProceduralIconsScript.make_chat_icon(28)
+	ui.hud.mobile_chat_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ui.hud.mobile_chat_btn.expand_icon = true
+	ui.hud.mobile_chat_btn.tooltip_text = "Chat öffnen"
+	ui.hud.mobile_chat_btn.custom_minimum_size = Vector2(54, 50)
+	ui.hud.mobile_chat_btn.pressed.connect(func() -> void:
+		views.audio_mgr.play_sfx("UiClick")
+		if ui.hud.is_chat_bar_open():
+			ui.hud.chat_bar_panel.visible = false
+			if ui.hud.chat_cmds_panel != null:
+				ui.hud.chat_cmds_panel.visible = false
+			if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+				DisplayServer.virtual_keyboard_hide()
+			ui.events.sync_chat_feed_layout_requested.emit()
+		else:
+			ui.events.open_discreet_chat_bar_requested.emit()
+	)
+	views.top_bar.add_child(ui.hud.mobile_chat_btn)
+
 	ui.hud.mobile_menu_btn = Button.new()
 	ui.hud.mobile_menu_btn.text = ""
 	ui.hud.mobile_menu_btn.icon = ProceduralIconsScript.make_menu_icon(28)
@@ -167,10 +218,11 @@ func _build_mobile_ui() -> void:
 	ui.hud.mobile_menu_btn.pressed.connect(_on_toggle_mobile_menu)
 	views.top_bar.add_child(ui.hud.mobile_menu_btn)
 
-	for b in [views.idle_btn, ui.hud.mobile_base_btn, views.speed_btn, ui.hud.mobile_menu_btn]:
+	for b in [views.idle_btn, ui.hud.mobile_base_btn, views.speed_btn, ui.hud.mobile_chat_btn, ui.hud.mobile_menu_btn]:
 		b.custom_minimum_size = Vector2(92, 50)
 		b.add_theme_font_size_override("font_size", 18)
 	views.idle_btn.custom_minimum_size = Vector2(108, 50)
+	ui.hud.mobile_chat_btn.custom_minimum_size = Vector2(54, 50)
 	ui.hud.mobile_menu_btn.custom_minimum_size = Vector2(54, 50)
 	for k in ui.hud.res_val_labels:
 		var rlbl := ui.hud.res_val_labels[k] as Label
@@ -280,7 +332,7 @@ func _build_mobile_ui() -> void:
 	var help_lbl := Label.new()
 	help_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD
 	help_lbl.add_theme_font_size_override("font_size", 14)
-	help_lbl.text = "Touch: 1 Finger = Kamera | 2 Finger = Zoom | Tippen = Wählen/Befehl | Doppel-Tippen = Alle gleichen Typs | 'Rahmen' = Auswahlbox."
+	help_lbl.text = "Touch: 1 Finger = Kamera | 2 Finger = Zoom | Tippen = Wählen/Befehl | Doppeltippen = Alle gleichen Typs | Doppeltippen + Ziehen = Rahmen."
 	m_vbox.add_child(help_lbl)
 
 	var m_close := Button.new()
@@ -291,55 +343,18 @@ func _build_mobile_ui() -> void:
 		navigation.backdrop_requested.emit()
 	)
 	m_vbox.add_child(m_close)
+	UiThemeManagerScript.enable_touch_scroll(_mobile_menu_panel, true)
 
-	# 3. Right-side Touch Quick-Action Rail (Box Select, Zoom +/-, Deselect)
-	# Always grow inward (left) so toggling "Rahmen: AN" can never clip past the right screen edge.
-	ui.hud.touch_rail = VBoxContainer.new()
-	ui.hud.touch_rail.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	ui.hud.touch_rail.add_theme_constant_override("separation", 10)
-	views.canvas_layer.add_child(ui.hud.touch_rail)
-
-	_box_select_btn = Button.new()
-	_box_select_btn.text = "Rahmen"
-	_box_select_btn.custom_minimum_size = Vector2(148, 56)
-	_box_select_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_box_select_btn.pressed.connect(func() -> void:
-		ui.hud.touch_box_mode = not ui.hud.touch_box_mode
-		views.audio_mgr.play_sfx("UiClick")
-		if ui.hud.touch_box_mode:
-			_show_touch_toast("Rahmen-Auswahl aktiv: Ziehe über Einheiten")
-		_update_touch_controls_ui()
-	)
-	ui.hud.touch_rail.add_child(_box_select_btn)
-
-	var zoom_row := HBoxContainer.new()
-	zoom_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	zoom_row.add_theme_constant_override("separation", 8)
-	ui.hud.touch_rail.add_child(zoom_row)
-
-	var zoom_in_btn := Button.new()
-	zoom_in_btn.text = "+"
-	zoom_in_btn.custom_minimum_size = Vector2(68, 52)
-	zoom_in_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	zoom_in_btn.pressed.connect(func() -> void: views.camera.zoom_by_factor(1.22))
-	zoom_row.add_child(zoom_in_btn)
-
-	var zoom_out_btn := Button.new()
-	zoom_out_btn.text = "−"
-	zoom_out_btn.custom_minimum_size = Vector2(68, 52)
-	zoom_out_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	zoom_out_btn.pressed.connect(func() -> void: views.camera.zoom_by_factor(1.0 / 1.22))
-	zoom_row.add_child(zoom_out_btn)
-
+	# 3. Conditional Left-Side Deselect Button (appears ONLY when an object/mode is active, leaves right side clear for Scoreboard!)
 	_deselect_btn = Button.new()
 	_deselect_btn.text = "Abwählen"
-	_deselect_btn.custom_minimum_size = Vector2(148, 52)
-	_deselect_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_deselect_btn.custom_minimum_size = Vector2(118, 44)
+	_deselect_btn.grow_horizontal = Control.GROW_DIRECTION_END
+	_deselect_btn.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_deselect_btn.visible = false
 	_deselect_btn.pressed.connect(func() -> void:
 		ui.events.cancel_build_ghost_requested.emit()
 		ui.hud.command_mode = ""
-		ui.hud.touch_box_mode = false
 		ui.hud.delete_confirm_until_ms = 0
 		views.renderer.selected_unit_ids.clear()
 		views.renderer.selected_building_id = -1
@@ -347,7 +362,29 @@ func _build_mobile_ui() -> void:
 		ui.events.rebuild_action_panel_requested.emit(true)
 		_update_touch_controls_ui()
 	)
-	ui.hud.touch_rail.add_child(_deselect_btn)
+	views.canvas_layer.add_child(_deselect_btn)
+	ui.hud.touch_deselect_btn = _deselect_btn
+
+	# 3b. Compact Pulsing Attack-Jump Button (top-right below TopBar, shown ~15s after UnderAttack)
+	_attack_jump_btn = Button.new()
+	_attack_jump_btn.text = "⚔"
+	_attack_jump_btn.tooltip_text = "Zum letzten Angriff springen"
+	_attack_jump_btn.custom_minimum_size = Vector2(52, 52)
+	_attack_jump_btn.visible = false
+	_attack_btn_style = UiFormat.make_button_style(Color(0.46, 0.10, 0.09, 0.96), Color(1.0, 0.36, 0.28, 1.0), 3, 10, 8)
+	_attack_btn_style.set_corner_radius_all(24)
+	_attack_jump_btn.add_theme_stylebox_override("normal", _attack_btn_style)
+	_attack_jump_btn.add_theme_stylebox_override("hover", _attack_btn_style)
+	_attack_jump_btn.add_theme_stylebox_override("pressed", _mobile_btn_style_danger)
+	_attack_jump_btn.add_theme_stylebox_override("focus", _attack_btn_style)
+	_attack_jump_btn.add_theme_color_override("font_color", Color(1.0, 0.95, 0.85))
+	_attack_jump_btn.pressed.connect(func() -> void:
+		var tile := session.attack_alert_location(true)
+		if tile.x >= 0:
+			_jump_camera_to_tile(tile)
+	)
+	views.canvas_layer.add_child(_attack_jump_btn)
+	ui.hud.touch_attack_btn = _attack_jump_btn
 
 	# 4. Floating Build / Command Mode Confirm Bar (above BottomBar)
 	ui.hud.touch_confirm_bar = PanelContainer.new()
@@ -385,10 +422,27 @@ func _build_mobile_ui() -> void:
 	)
 	c_hbox.add_child(c_cancel_btn)
 
-	# 5. Floating Touch Info Toast (non-blocking)
+	# 5. Floating Touch Info / Clickable Attack Toast
+	_toast_style_normal = UiFormat.make_button_style(Color(0.10, 0.09, 0.07, 0.95), Color(0.72, 0.58, 0.32, 0.95), 2, 12, 8)
 	ui.hud.touch_toast_panel = PanelContainer.new()
 	ui.hud.touch_toast_panel.visible = false
 	ui.hud.touch_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.hud.touch_toast_panel.gui_input.connect(func(ev: InputEvent) -> void:
+		if _toast_jump_tile.x < 0:
+			return
+		var tapped := false
+		if ev is InputEventScreenTouch and (ev as InputEventScreenTouch).pressed:
+			tapped = true
+		elif ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT and (ev as InputEventMouseButton).device != InputEvent.DEVICE_ID_EMULATION:
+			tapped = true
+		if tapped:
+			var target := _toast_jump_tile
+			_toast_jump_tile = Vector2i(-1, -1)
+			ui.hud.touch_toast_panel.visible = false
+			ui.hud.touch_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_jump_camera_to_tile(target)
+			ui.hud.touch_toast_panel.accept_event()
+	)
 	views.canvas_layer.add_child(ui.hud.touch_toast_panel)
 
 	_touch_toast_lbl = Label.new()
@@ -412,7 +466,7 @@ func _build_mobile_ui() -> void:
 		ui.dialogs.menu_layer,
 		ui.dialogs.loading_layer,
 		_mobile_menu_panel,
-		ui.hud.touch_rail,
+		_deselect_btn,
 		ui.hud.touch_confirm_bar,
 		ui.hud.touch_toast_panel,
 	]:
@@ -422,9 +476,9 @@ func _build_mobile_ui() -> void:
 	# Slightly smaller info text in LeftInfo so hints fit neatly on 3-4 lines
 	views.selection_label.add_theme_font_size_override("font_size", 19)
 	views.hint_label.add_theme_font_size_override("font_size", 16)
-	views.action_grid.add_theme_constant_override("h_separation", 8)
-	views.action_grid.add_theme_constant_override("v_separation", 8)
-	views.action_scroll.scroll_deadzone = 16
+	views.action_grid.add_theme_constant_override("h_separation", 6)
+	views.action_grid.add_theme_constant_override("v_separation", 6)
+	UiThemeManagerScript.enable_touch_scroll(views.action_scroll, true)
 
 
 func _on_toggle_mobile_menu() -> void:
@@ -474,6 +528,10 @@ func _apply_responsive_layout() -> void:
 	var ins_r: float = ins["right"]
 	var ins_t: float = ins["top"]
 	var ins_b: float = ins["bottom"]
+	ui.hud.safe_inset_left = ins_l
+	ui.hud.safe_inset_right = ins_r
+	ui.hud.safe_inset_top = ins_t
+	ui.hud.safe_inset_bottom = ins_b
 	var safe_w := maxf(vp.x - ins_l - ins_r, 480.0)
 	var safe_h := maxf(vp.y - ins_t - ins_b, 320.0)
 	var top_fit := minf(z, clampf(safe_w / 920.0, 0.72, 2.20))
@@ -501,15 +559,17 @@ func _apply_responsive_layout() -> void:
 
 	var m_btn_h := maxf(top_h - 8.0, 28.0)
 	var m_btn_fs := int(round(14.5 * top_fit))
+	var m_icon_w := roundf(46.0 * top_fit)
 	var m_btn_widths := {
-		views.idle_btn: roundf(88.0 * top_fit),
-		ui.hud.mobile_base_btn: roundf(66.0 * top_fit),
-		views.speed_btn: roundf(58.0 * top_fit),
-		ui.hud.mobile_menu_btn: roundf(48.0 * top_fit),
+		views.idle_btn: roundf(80.0 * top_fit),
+		ui.hud.mobile_base_btn: roundf(62.0 * top_fit),
+		views.speed_btn: roundf(54.0 * top_fit),
+		ui.hud.mobile_chat_btn: m_icon_w,
+		ui.hud.mobile_menu_btn: m_icon_w,
 	}
-	for b in [views.idle_btn, ui.hud.mobile_base_btn, views.speed_btn, ui.hud.mobile_menu_btn]:
+	for b in [views.idle_btn, ui.hud.mobile_base_btn, views.speed_btn, ui.hud.mobile_chat_btn, ui.hud.mobile_menu_btn]:
 		if b != null:
-			b.custom_minimum_size = Vector2(float(m_btn_widths.get(b, 64.0 * top_fit)), m_btn_h)
+			b.custom_minimum_size = Vector2(float(m_btn_widths.get(b, 62.0 * top_fit)), m_btn_h)
 			b.add_theme_font_size_override("font_size", m_btn_fs)
 	var m_res_fs := int(round(14.0 * top_fit))
 	var m_ico_sz := roundf(22.0 * top_fit)
@@ -522,8 +582,8 @@ func _apply_responsive_layout() -> void:
 		if tr != null:
 			tr.custom_minimum_size = Vector2(m_ico_sz, m_ico_sz)
 
-	# BottomBar scaled smoothly with _hud_zoom!
-	var bottom_h := clampf(roundf(130.0 * z), 96.0, safe_h * 0.36)
+	# BottomBar scaled smoothly with _hud_zoom! Guarantees 2 clean rows of >=48px square icon tiles!
+	var bottom_h := clampf(roundf(132.0 * z), 116.0, safe_h * 0.38)
 	views.bottom_bar.anchor_left = 0.0
 	views.bottom_bar.anchor_right = 1.0
 	views.bottom_bar.anchor_top = 1.0
@@ -540,6 +600,12 @@ func _apply_responsive_layout() -> void:
 	else:
 		views.left_info.custom_minimum_size = Vector2(left_w, 0.0)
 	var orig_hud = views.theme_loader.is_sandstone_hud()
+	if ui.hud.bot_mid_margin != null:
+		var m_pad := maxi(4, int(round(6.0 * clampf(z, 0.85, 1.8)))) if orig_hud else 2
+		ui.hud.bot_mid_margin.add_theme_constant_override("margin_left", m_pad)
+		ui.hud.bot_mid_margin.add_theme_constant_override("margin_right", m_pad)
+		ui.hud.bot_mid_margin.add_theme_constant_override("margin_top", m_pad)
+		ui.hud.bot_mid_margin.add_theme_constant_override("margin_bottom", m_pad)
 	if ui.hud.minimap_orig_frame != null:
 		if orig_hud and ui.hud.orig_bot_right_tex != null:
 			var mm_w := clampf(roundf(240.0 * bottom_h / 126.0), 150.0, safe_w * 0.30)
@@ -551,16 +617,30 @@ func _apply_responsive_layout() -> void:
 	else:
 		var map_h2 := clampf(bottom_h - 14.0, 84.0, 176.0)
 		views.minimap.custom_minimum_size = Vector2(clampf(map_h2 * 1.65, 145.0, safe_w * 0.28), map_h2)
-	views.action_grid.columns = 3 if safe_w < 880.0 else 4
 	if views.action_grid != null:
-		var tsz = ui.layout.action_tile_size()
+		var gsep := maxi(4, int(round(5.0 * clampf(z, 0.85, 1.6))))
+		views.action_grid.add_theme_constant_override("h_separation", gsep)
+		views.action_grid.add_theme_constant_override("v_separation", gsep)
+		var tsz := ui.layout.action_tile_size()
+		var tile_fs := int(round(11.0 * z))
 		for ch in views.action_grid.get_children():
 			if ch is Button:
-				(ch as Button).custom_minimum_size = tsz
-				if ch.has_meta("production"):
-					ui.events.fit_touch_action_requested.emit(ch)
+				var ab := ch as Button
+				ab.custom_minimum_size = tsz
+				if ab.icon == null and ab.has_meta("production"):
+					ui.events.fit_touch_action_requested.emit(ab)
 				else:
-					(ch as Button).add_theme_font_size_override("font_size", int(round(13.5 * z)))
+					ab.add_theme_font_size_override("font_size", tile_fs)
+				for sub in ab.get_children():
+					if sub is Label and sub.has_meta("_tile_badge"):
+						var bl := sub as Label
+						bl.offset_left = -roundf(42.0 * z)
+						bl.offset_right = -roundf(3.0 * z)
+						bl.offset_top = roundf(1.0 * z)
+						bl.offset_bottom = roundf(30.0 * z)
+						bl.add_theme_font_size_override("font_size", int(round(15.5 * z)))
+						bl.add_theme_constant_override("outline_size", maxi(3, int(round(3.5 * z))))
+		ui.events.sync_action_grid_columns_requested.emit()
 	if ui.hud.sel_portrait != null and ui.hud.sel_portrait.get_parent() is Control:
 		var ps := roundf(46.0 * z)
 		(ui.hud.sel_portrait.get_parent() as Control).custom_minimum_size = Vector2(ps, ps)
@@ -575,23 +655,37 @@ func _apply_responsive_layout() -> void:
 	if ui.hud.bot_mid_orig_bg != null:
 		ui.hud.bot_mid_orig_bg.queue_redraw()
 
-	# Right-side Touch Rail (above BottomBar, growing inward to the left, clear of rounded corners)
-	var rail_w := roundf(114.0 * top_fit)
-	var rail_h := roundf(148.0 * top_fit)
-	if ui.hud.touch_rail != null:
-		ui.hud.touch_rail.anchor_left = 1.0
-		ui.hud.touch_rail.anchor_right = 1.0
-		ui.hud.touch_rail.anchor_top = 1.0
-		ui.hud.touch_rail.anchor_bottom = 1.0
-		ui.hud.touch_rail.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-		ui.hud.touch_rail.offset_left = -(ins_r + rail_w + 8.0)
-		ui.hud.touch_rail.offset_right = -(ins_r + 6.0)
-		ui.hud.touch_rail.offset_top = -(ins_b + bottom_h + rail_h + 10.0)
-		ui.hud.touch_rail.offset_bottom = -(ins_b + bottom_h + 8.0)
-	if _box_select_btn != null:
-		_box_select_btn.custom_minimum_size = Vector2(rail_w, roundf(42.0 * top_fit))
+	# Left-side Conditional Deselect Button (above BottomBar on the LEFT, keeping right side free for Scoreboard!)
 	if _deselect_btn != null:
-		_deselect_btn.custom_minimum_size = Vector2(rail_w, roundf(38.0 * top_fit))
+		var desel_w := roundf(114.0 * top_fit)
+		var desel_h := maxf(44.0, roundf(42.0 * top_fit))
+		_deselect_btn.anchor_left = 0.0
+		_deselect_btn.anchor_right = 0.0
+		_deselect_btn.anchor_top = 1.0
+		_deselect_btn.anchor_bottom = 1.0
+		_deselect_btn.offset_left = ins_l + 8.0
+		_deselect_btn.offset_right = ins_l + 8.0 + desel_w
+		_deselect_btn.offset_bottom = -(ins_b + bottom_h + 8.0)
+		_deselect_btn.offset_top = -(ins_b + bottom_h + 8.0 + desel_h)
+		_deselect_btn.custom_minimum_size = Vector2(desel_w, desel_h)
+		_deselect_btn.add_theme_font_size_override("font_size", int(round(14.5 * top_fit)))
+
+	# Top-right Pulsing Attack-Jump Button (clear of Scoreboard at bottom-right and Toast at top-center!)
+	if _attack_jump_btn != null:
+		var atk_sz := maxf(48.0, roundf(48.0 * top_fit))
+		_attack_jump_btn.anchor_left = 1.0
+		_attack_jump_btn.anchor_right = 1.0
+		_attack_jump_btn.anchor_top = 0.0
+		_attack_jump_btn.anchor_bottom = 0.0
+		_attack_jump_btn.offset_right = -(ins_r + 8.0)
+		_attack_jump_btn.offset_left = -(ins_r + 8.0 + atk_sz)
+		_attack_jump_btn.offset_top = ins_t + top_h + 8.0
+		_attack_jump_btn.offset_bottom = ins_t + top_h + 8.0 + atk_sz
+		_attack_jump_btn.custom_minimum_size = Vector2(atk_sz, atk_sz)
+		_attack_jump_btn.add_theme_font_size_override("font_size", int(round(22.0 * top_fit)))
+
+	# Sync Chat Feed & Input Bar with Safe Area & Mobile BottomBar height
+	ui.events.sync_chat_feed_layout_requested.emit()
 
 	# Floating Confirm Bar (centered above BottomBar)
 	if ui.hud.touch_confirm_bar != null:
@@ -647,16 +741,21 @@ func _apply_responsive_layout() -> void:
 func _update_touch_controls_ui() -> void:
 	if not session.is_touch_ui:
 		return
-	if _box_select_btn != null:
-		_box_select_btn.text = "Rahmen: AN" if ui.hud.touch_box_mode else "Rahmen"
-		var box_style := _mobile_btn_style_active if ui.hud.touch_box_mode else _mobile_btn_style_normal
-		if _box_select_btn.get_theme_stylebox("normal") != box_style:
-			_box_select_btn.add_theme_stylebox_override("normal", box_style)
-			_box_select_btn.add_theme_color_override("font_color", Color(1.0, 0.95, 0.81))
-
-	var has_active = (not views.renderer.selected_unit_ids.is_empty()) or (views.renderer.selected_building_id >= 0) or (views.renderer.build_ghost_kind >= 0) or (not ui.hud.command_mode.is_empty()) or ui.hud.touch_box_mode
+	var in_game_open: bool = (session.app_screen == GameSession.AppScreen.IN_GAME and not navigation.any_modal_open())
+	var has_active: bool = (not views.renderer.selected_unit_ids.is_empty()) or (views.renderer.selected_building_id >= 0) or (views.renderer.build_ghost_kind >= 0) or (not ui.hud.command_mode.is_empty())
 	if _deselect_btn != null:
-		_deselect_btn.visible = has_active
+		_deselect_btn.visible = in_game_open and has_active and not ui.hud.is_chat_bar_open()
+
+	if _attack_jump_btn != null:
+		var now_ms := Time.get_ticks_msec()
+		var atk_active: bool = in_game_open and session.has_attack_alerts() and session.last_attack_alert_ms > 0 and (now_ms - session.last_attack_alert_ms) <= 15000
+		_attack_jump_btn.visible = atk_active
+		if atk_active:
+			var pulse := 0.78 + 0.22 * sin(float(now_ms) * 0.012)
+			var base_col := Color(1.0, 0.72, 0.24, pulse) if ui.preferences.colorblind_mode else Color(1.0, 0.85, 0.85, pulse)
+			_attack_jump_btn.modulate = base_col
+			if _attack_btn_style != null:
+				_attack_btn_style.border_color = Color(1.0, 0.62, 0.12, 1.0) if ui.preferences.colorblind_mode else Color(1.0, 0.36, 0.28, 1.0)
 
 	if ui.hud.touch_confirm_bar != null:
 		if views.renderer.build_ghost_kind >= 0:

@@ -110,7 +110,7 @@ func _rebuild_action_panel(force: bool) -> void:
 			var btn := Button.new()
 			var tile_sz := ui.layout.action_tile_size()
 			btn.custom_minimum_size = tile_sz
-			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL if session.is_touch_ui else Control.SIZE_SHRINK_BEGIN
+			btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 			var disp_lbl := base_lbl
 			var disp_tip := "%s\n%s\n%s" % [base_lbl.split("\n")[0], ui.production.cost_text(real_cost), base_tip]
 			if locked_age or locked_prereq:
@@ -285,10 +285,7 @@ func _format_action_label(raw_label: String) -> String:
 func _sync_action_grid_columns() -> void:
 	if views.action_grid == null:
 		return
-	if session.is_touch_ui:
-		# The mobile layout chooses three or four columns from the safe area.
-		return
-	# Count live non-queued-for-deletion children so we keep at most 2 stacked rows!
+	# Count live non-queued-for-deletion children so we keep at most 2 stacked rows on BOTH PC & Android!
 	var cnt := 0
 	for ch in views.action_grid.get_children():
 		if not ch.is_queued_for_deletion():
@@ -296,10 +293,10 @@ func _sync_action_grid_columns() -> void:
 	views.action_grid.columns = maxi(5, int(ceil(float(cnt) / 2.0)))
 
 
-func _add_tile_corner_badge(btn: Button, badge_text: String, badge_col: Color, show_on_touch := false) -> void:
-	if badge_text.is_empty() or (session.is_touch_ui and not show_on_touch):
+func _add_tile_corner_badge(btn: Button, badge_text: String, badge_col: Color, _show_on_touch := false) -> void:
+	if badge_text.is_empty():
 		return
-	var z = ui.layout.effective_hud_zoom()
+	var z := ui.layout.effective_hud_zoom()
 	var b := Label.new()
 	b.text = badge_text
 	b.set_meta("_tile_badge", true)
@@ -313,7 +310,7 @@ func _add_tile_corner_badge(btn: Button, badge_text: String, badge_col: Color, s
 	b.offset_top = roundf(1.0 * z)
 	b.offset_bottom = roundf(30.0 * z)
 	b.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	b.add_theme_font_size_override("font_size", int(round(18.0 * z)))
+	b.add_theme_font_size_override("font_size", int(round((15.5 if session.is_touch_ui else 18.0) * z)))
 	b.add_theme_color_override("font_color", badge_col)
 	b.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.01, 0.98))
 	b.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.90))
@@ -342,15 +339,16 @@ func _style_hud_action_button(btn: Button, icon_key: String, tip: String) -> voi
 	if not full_tip.is_empty():
 		btn.set_meta("hud_tip", full_tip)
 
-	# Desktop: authentic icon-only tiles (full text shown in hover popup tooltip!)
-	if not session.is_touch_ui and has_icon:
+	# Unified authentic PC/Android design: crisp icon-only square tiles (full text in hover / long-press tooltip!)
+	if has_icon:
 		btn.text = ""
 		btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	else:
-		btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	btn.add_theme_font_size_override("font_size", 15 if session.is_touch_ui else int(round(12.0 * ui.layout.effective_hud_zoom())))
+		btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	btn.add_theme_font_size_override("font_size", int(round((11.0 if session.is_touch_ui else 12.0) * ui.layout.effective_hud_zoom())))
 	if views.theme_loader.is_sandstone_hud():
 		# 1997 button design: identical brightness on hover, uniform +3px outward expansion on all 4 sides!
 		var st_n := UiThemeManagerScript.make_flat(Color(0.90, 0.82, 0.65, 0.99), Color(0.36, 0.24, 0.10, 1.0), 2, 4, 4, 4, 0.0)
@@ -377,12 +375,13 @@ func _style_hud_action_button(btn: Button, icon_key: String, tip: String) -> voi
 
 
 func _fit_touch_action(btn: Button) -> void:
-	var z = ui.layout.effective_hud_zoom()
+	if btn == null or btn.icon != null or btn.text.is_empty():
+		return
+	var z := ui.layout.effective_hud_zoom()
 	var font := btn.get_theme_font("font")
-	var icon_pad := roundf(36.0 * z) if btn.icon != null else 10.0
-	var available := btn.size.x - icon_pad
-	var font_size := maxi(14, int(round(14.0 * z)))
-	var min_size := maxi(11, int(round(10.5 * z)))
+	var available := maxf(btn.size.x - 10.0, 24.0)
+	var font_size := maxi(12, int(round(12.0 * z)))
+	var min_size := maxi(9, int(round(9.5 * z)))
 	for line in btn.text.split("\n"):
 		while font_size > min_size and font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > available:
 			font_size -= 1
@@ -414,7 +413,7 @@ func _add_production_button(bid: int, row: Dictionary) -> void:
 	var ready: bool = row.status == "Ready"
 	var btn := Button.new()
 	btn.custom_minimum_size = ui.layout.action_tile_size()
-	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL if session.is_touch_ui else Control.SIZE_SHRINK_BEGIN
+	btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	btn.text = str(row.name) + "\n" + ("Abbrechen" if running_here else ui.production.cost_text(row.cost, false, true))
 	_style_hud_action_button(btn, ui.production.production_icon(row), "")
 	btn.set_meta("production", row)
@@ -422,9 +421,9 @@ func _add_production_button(bid: int, row: Dictionary) -> void:
 	btn.clip_text = true
 	if session.is_touch_ui:
 		btn.mouse_filter = Control.MOUSE_FILTER_PASS
-		btn.add_theme_constant_override("icon_max_width", int(round(28.0 * ui.layout.effective_hud_zoom())))
-		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		btn.resized.connect(_fit_touch_action.bind(btn))
+		if btn.icon == null:
+			btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			btn.resized.connect(_fit_touch_action.bind(btn))
 		_bind_action_help(btn, UiFormat.strip_stat_tags(ui.production.production_tip(row)))
 	elif btn.icon == null:
 		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -482,11 +481,16 @@ func _add_action_button(label: String, callback: Callable, icon_key: String = ""
 	var btn := Button.new()
 	btn.text = label
 	btn.custom_minimum_size = ui.layout.action_tile_size()
-	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL if session.is_touch_ui else Control.SIZE_SHRINK_BEGIN
+	btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_style_hud_action_button(btn, icon_key, tooltip)
 	if session.is_touch_ui:
 		btn.mouse_filter = Control.MOUSE_FILTER_PASS
+		var help_txt := str(btn.get_meta("hud_tip", tooltip if not tooltip.is_empty() else label.replace("\n", " ")))
+		if not help_txt.is_empty():
+			_bind_action_help(btn, help_txt)
 	btn.pressed.connect(func() -> void:
+		if btn.get_meta("help_shown", false):
+			return
 		views.audio_mgr.play_sfx("UiClick")
 		callback.call()
 	)
