@@ -1,6 +1,9 @@
 //! Shared terrain smoothing, cliff placement and spawn selection.
 
-use super::{ChaCha8Rng, GRADS_16, IsoMap, NOISE_SHIFT, RngCore, TileCoord, TileTypeId};
+use super::{
+    ChaCha8Rng, DecorKind, GRADS_16, IsoMap, MapDecoration, NOISE_SHIFT, RngCore, TileCoord,
+    TileTypeId,
+};
 use rand_core::SeedableRng;
 
 impl IsoMap {
@@ -65,6 +68,156 @@ impl IsoMap {
                     self.cliffs.push(t);
                 }
                 ridges_placed += 1;
+            }
+        }
+    }
+
+    /// Deterministically scatters biome-authentic Original 1997 decorations (grass clumps, bushes,
+    /// desert cacti, skeletons, ground cracks, coastal/hill rocks) on open skirmish land tiles
+    /// using an independent RNG stream so existing spawn/resource layouts never change.
+    pub(super) fn generate_decorations(&mut self) {
+        let mut seed_acc: u64 =
+            0xDEC0_1997_A0E1_5EED ^ (u64::from(self.width) << 32) ^ u64::from(self.height);
+        for (i, &t) in self.tiles.iter().enumerate().step_by(19) {
+            seed_acc = seed_acc
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add((t as u64) ^ (i as u64));
+        }
+        let mut rng = ChaCha8Rng::seed_from_u64(seed_acc);
+        let w = i32::from(self.width);
+        let h = i32::from(self.height);
+        let mut occupied = vec![false; usize::from(self.width) * usize::from(self.height)];
+
+        // Subtle organic cluster seeding (~3-5% of open land tiles) for crisp battlefield readability.
+        let area = (usize::from(self.width) * usize::from(self.height)).max(1);
+        let cluster_attempts = (area / 55).clamp(40, 650);
+
+        for _ in 0..cluster_attempts {
+            let cx = 2 + (rng.next_u32() % ((w - 4).max(1) as u32)) as i32;
+            let cy = 2 + (rng.next_u32() % ((h - 4).max(1) as u32)) as i32;
+            let center = TileCoord::new(cx, cy);
+            let Some(c_idx) = self.index(center) else {
+                continue;
+            };
+            if self.blocked[c_idx] {
+                continue;
+            }
+            let biome = self.tiles[c_idx];
+            if matches!(
+                biome,
+                TileTypeId::Water | TileTypeId::Shallows | TileTypeId::ForestFloor
+            ) {
+                continue;
+            }
+            let near_spawn = self.spawn_candidates.iter().any(|sp| {
+                let dx = center.x - sp.x;
+                let dy = center.y - sp.y;
+                dx * dx + dy * dy < 5 * 5
+            });
+            if near_spawn {
+                continue;
+            }
+
+            let near_water = [(-1, 0), (1, 0), (0, -1), (0, 1)].iter().any(|&(ox, oy)| {
+                self.tile_at(TileCoord::new(cx + ox, cy + oy))
+                    .is_some_and(|nt| matches!(nt, TileTypeId::Water | TileTypeId::Shallows))
+            });
+            let elev = self.elevation.get(c_idx).copied().unwrap_or(0);
+            let cluster_size: usize = match biome {
+                TileTypeId::Grass => 1 + (rng.next_u32() % 3) as usize,
+                TileTypeId::Sand | TileTypeId::Dirt => 1 + (rng.next_u32() % 2) as usize,
+                _ => 1,
+            };
+
+            for step in 0..cluster_size {
+                let tx = if step == 0 {
+                    cx
+                } else {
+                    (cx + (rng.next_u32() % 5) as i32 - 2).clamp(1, w - 2)
+                };
+                let ty = if step == 0 {
+                    cy
+                } else {
+                    (cy + (rng.next_u32() % 5) as i32 - 2).clamp(1, h - 2)
+                };
+                let tile = TileCoord::new(tx, ty);
+                let Some(idx) = self.index(tile) else {
+                    continue;
+                };
+                if occupied[idx] || self.blocked[idx] {
+                    continue;
+                }
+                let tt = self.tiles[idx];
+                if matches!(
+                    tt,
+                    TileTypeId::Water | TileTypeId::Shallows | TileTypeId::ForestFloor
+                ) {
+                    continue;
+                }
+                let tile_near_spawn = self.spawn_candidates.iter().any(|sp| {
+                    let dx = tile.x - sp.x;
+                    let dy = tile.y - sp.y;
+                    dx * dx + dy * dy < 5 * 5
+                });
+                if tile_near_spawn {
+                    continue;
+                }
+
+                let roll = rng.next_u32() % 100;
+                let kind = if near_water && roll < 42 {
+                    if roll < 6 {
+                        DecorKind::TerrainRocks
+                    } else {
+                        DecorKind::RockShore(1 + (rng.next_u32() % 12) as u8)
+                    }
+                } else {
+                    match tt {
+                        TileTypeId::Grass => {
+                            if elev >= 1 && roll < 22 {
+                                DecorKind::RockGrass(1 + (rng.next_u32() % 8) as u8)
+                            } else if roll < 76 {
+                                DecorKind::GrassClump(1 + (rng.next_u32() % 10) as u8)
+                            } else if roll < 90 {
+                                DecorKind::Bush
+                            } else {
+                                DecorKind::RockGrass(1 + (rng.next_u32() % 8) as u8)
+                            }
+                        }
+                        TileTypeId::Sand => {
+                            if roll < 28 {
+                                DecorKind::DesertClump(1 + (rng.next_u32() % 3) as u8)
+                            } else if roll < 52 {
+                                DecorKind::Cactus(1 + (rng.next_u32() % 4) as u8)
+                            } else if roll < 70 {
+                                DecorKind::Crack(1 + (rng.next_u32() % 5) as u8)
+                            } else if roll < 86 {
+                                DecorKind::RockDesert(1 + (rng.next_u32() % 4) as u8)
+                            } else if roll < 96 {
+                                if roll == 95 {
+                                    DecorKind::TerrainBones
+                                } else {
+                                    DecorKind::Bones(1 + (rng.next_u32() % 3) as u8)
+                                }
+                            } else {
+                                DecorKind::DeadTree
+                            }
+                        }
+                        TileTypeId::Dirt => {
+                            if roll < 38 {
+                                DecorKind::Crack(1 + (rng.next_u32() % 5) as u8)
+                            } else if roll < 68 {
+                                DecorKind::RockMountain(1 + (rng.next_u32() % 3) as u8)
+                            } else if roll < 86 {
+                                DecorKind::DesertClump(1 + (rng.next_u32() % 3) as u8)
+                            } else {
+                                DecorKind::Bones(1 + (rng.next_u32() % 3) as u8)
+                            }
+                        }
+                        _ => continue,
+                    }
+                };
+                occupied[idx] = true;
+                self.decorations.push(MapDecoration { tile, kind });
             }
         }
     }

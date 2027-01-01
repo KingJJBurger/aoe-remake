@@ -794,6 +794,7 @@ impl SimWorld {
     ) -> EntityId {
         let id = self.alloc_id();
         let stats = building_stats(kind);
+        self.map.clear_decorations_in_rect(tile, stats.footprint);
         if !stats.walkable && !stats.coastal {
             let fp = i32::from(stats.footprint);
             for dy in 0..fp {
@@ -884,6 +885,7 @@ impl SimWorld {
         let id = self.alloc_id();
         if !aquatic && !is_farm && !is_huntable {
             self.map.set_blocked(tile, true);
+            self.map.clear_decorations_in_rect(tile, 1);
         }
         let (max_hp, alive) = if is_huntable {
             match sprite {

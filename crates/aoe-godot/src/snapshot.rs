@@ -117,7 +117,7 @@ impl AoeGameBridge {
             h ^= key;
             h = h.wrapping_mul(0x100000001b3);
         }
-        h ^= (count << 32) ^ (w.map.cliffs.len() as u64);
+        h ^= (count << 32) ^ (w.map.cliffs.len() as u64) ^ ((w.map.decorations.len() as u64) << 17);
         (h & 0x7FFF_FFFF_FFFF_FFFF) as i64
     }
 
@@ -151,9 +151,18 @@ impl AoeGameBridge {
                 })
             })
             .collect();
+        let decor_payload: Vec<_> = w
+            .map
+            .decorations
+            .iter()
+            .map(|d| {
+                serde_json::json!([d.tile.x, d.tile.y, d.kind.sprite_stem(), d.kind.is_tall()])
+            })
+            .collect();
         let payload = serde_json::json!({
             "resources": static_res,
             "cliffs": w.map.cliffs,
+            "decorations": decor_payload,
         });
         GString::from(&payload.to_string())
     }
@@ -161,6 +170,7 @@ impl AoeGameBridge {
     pub(super) fn get_static_world_delta_json_impl(&mut self, force_full: bool) -> GString {
         let Some(w) = &self.world else {
             self.last_static_res.clear();
+            self.last_decor_count = usize::MAX;
             return GString::new();
         };
         let is_static = |r: &aoe_sim::entity::ResourceNode| -> bool {
@@ -193,10 +203,20 @@ impl AoeGameBridge {
                 self.last_static_res.insert(r.id, r.sprite);
                 static_res.push(serialize_res(r));
             }
+            self.last_decor_count = w.map.decorations.len();
+            let decor_payload: Vec<_> = w
+                .map
+                .decorations
+                .iter()
+                .map(|d| {
+                    serde_json::json!([d.tile.x, d.tile.y, d.kind.sprite_stem(), d.kind.is_tall()])
+                })
+                .collect();
             let payload = serde_json::json!({
                 "full": true,
                 "resources": static_res,
                 "cliffs": w.map.cliffs,
+                "decorations": decor_payload,
             });
             return GString::from(&payload.to_string());
         }
@@ -219,11 +239,30 @@ impl AoeGameBridge {
             }
         }
         self.last_static_res = next_map;
-        let payload = serde_json::json!({
-            "full": false,
-            "removed": removed,
-            "upserted": upserted,
-        });
+        let decor_changed = self.last_decor_count != w.map.decorations.len();
+        let payload = if decor_changed {
+            self.last_decor_count = w.map.decorations.len();
+            let decor_payload: Vec<_> = w
+                .map
+                .decorations
+                .iter()
+                .map(|d| {
+                    serde_json::json!([d.tile.x, d.tile.y, d.kind.sprite_stem(), d.kind.is_tall()])
+                })
+                .collect();
+            serde_json::json!({
+                "full": false,
+                "removed": removed,
+                "upserted": upserted,
+                "decorations": decor_payload,
+            })
+        } else {
+            serde_json::json!({
+                "full": false,
+                "removed": removed,
+                "upserted": upserted,
+            })
+        };
         GString::from(&payload.to_string())
     }
 

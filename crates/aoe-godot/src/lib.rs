@@ -69,6 +69,7 @@ pub struct AoeGameBridge {
     zip_state: std::sync::Arc<std::sync::Mutex<ZipExtractState>>,
     zip_cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     last_static_res: std::collections::BTreeMap<u32, SpriteId>,
+    last_decor_count: usize,
 }
 
 #[godot_api]
@@ -96,6 +97,7 @@ impl INode for AoeGameBridge {
             zip_state: std::sync::Arc::new(std::sync::Mutex::new(ZipExtractState::idle())),
             zip_cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             last_static_res: std::collections::BTreeMap::new(),
+            last_decor_count: usize::MAX,
         }
     }
 }

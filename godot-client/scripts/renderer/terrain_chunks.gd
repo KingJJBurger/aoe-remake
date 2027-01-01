@@ -463,9 +463,15 @@ func _draw_cliff(cl: Dictionary, tint: Color) -> void:
 	var cly: int = int(cl["y"])
 	var world_p := canvas.tile_to_iso_elevated(float(clx) + 0.5, float(cly) + 0.5)
 	if canvas.theme_loader.is_original():
-		var cliff_stems := ["cliff_1", "cliff_2", "cliff_3", "cliff_4"]
-		var cstem: String = cliff_stems[(clx * 7 + cly * 13) % cliff_stems.size()]
+		var cliff_stems := [
+			"cliff_1", "cliff_2", "cliff_3", "cliff_4", "cliff_5",
+			"cliff_6", "cliff_7", "cliff_8", "cliff_9", "cliff_10",
+		]
+		var cstem: String = cliff_stems[posmod(clx * 7 + cly * 13, cliff_stems.size())]
 		var cdict := canvas.theme_loader.get_named_original_sprite(cstem, 303)
+		if cdict.is_empty() or cdict.get("texture") == null:
+			var fallback_stems := ["cliff_1", "cliff_2", "cliff_3", "cliff_4"]
+			cdict = canvas.theme_loader.get_named_original_sprite(fallback_stems[posmod(clx * 7 + cly * 13, fallback_stems.size())], 303)
 		if not cdict.is_empty() and cdict.get("texture") != null:
 			var cpiv: Vector2 = cdict["pivot"]
 			var csz: Vector2 = cdict["draw_size"]

@@ -46,6 +46,182 @@ const ASTAR_DIRS: [(i32, i32, i32); 8] = [
     (-1, -1, 14),
 ];
 
+/// Original 1997 Gaia Class 14 world decoration props (purely visual, walkable, buildable-over).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum DecorKind {
+    GrassClump(u8),
+    DesertClump(u8),
+    Bush,
+    Bones(u8),
+    TerrainBones,
+    Cactus(u8),
+    Crack(u8),
+    RockDesert(u8),
+    RockGrass(u8),
+    RockMountain(u8),
+    RockShore(u8),
+    TerrainRocks,
+    DeadTree,
+    PathStoneGrass(u8),
+    PathDirt(u8),
+    PathGrass(u8),
+    PathStoneDirt(u8),
+}
+
+impl DecorKind {
+    /// Maps an Original 1997 AoE 1 Gaia scenario object ID (Class 14) to its decoration kind.
+    #[must_use]
+    pub const fn from_classic_oid(oid: u16) -> Option<Self> {
+        match oid {
+            168 => Some(Self::GrassClump(1)),
+            167 => Some(Self::GrassClump(2)),
+            170..=177 => Some(Self::GrassClump((oid - 167) as u8)),
+            178..=180 => Some(Self::DesertClump((oid - 177) as u8)),
+            181..=183 => Some(Self::Bones((oid - 180) as u8)),
+            106 => Some(Self::TerrainBones),
+            164 => Some(Self::Cactus(1)),
+            165 => Some(Self::Cactus(2)),
+            166 => Some(Self::Cactus(3)),
+            169 => Some(Self::Cactus(4)),
+            191 => Some(Self::Crack(1)),
+            187 => Some(Self::Crack(2)),
+            188 => Some(Self::Crack(3)),
+            189 => Some(Self::Crack(4)),
+            190 => Some(Self::Crack(5)),
+            186 => Some(Self::RockDesert(1)),
+            304 => Some(Self::RockDesert(2)),
+            305 => Some(Self::RockDesert(3)),
+            306 => Some(Self::RockDesert(4)),
+            307 => Some(Self::RockGrass(1)),
+            184 => Some(Self::RockGrass(2)),
+            308..=313 => Some(Self::RockGrass((oid - 305) as u8)),
+            332..=334 => Some(Self::RockMountain((oid - 331) as u8)),
+            314 => Some(Self::RockShore(1)),
+            185 => Some(Self::RockShore(2)),
+            318..=324 => Some(Self::RockShore((oid - 315) as u8)),
+            315 => Some(Self::RockShore(10)),
+            316 => Some(Self::RockShore(11)),
+            317 => Some(Self::RockShore(12)),
+            343 => Some(Self::DeadTree),
+            340 => Some(Self::PathStoneGrass(1)),
+            28 => Some(Self::PathStoneGrass(2)),
+            54 => Some(Self::PathStoneGrass(3)),
+            55 => Some(Self::PathStoneGrass(4)),
+            26 => Some(Self::PathStoneGrass(5)),
+            27 => Some(Self::PathStoneGrass(6)),
+            29 => Some(Self::PathDirt(1)),
+            30 => Some(Self::PathDirt(2)),
+            344 => Some(Self::PathDirt(3)),
+            31 => Some(Self::PathDirt(4)),
+            32 => Some(Self::PathDirt(5)),
+            47 => Some(Self::PathDirt(6)),
+            348..=353 => Some(Self::PathGrass((oid - 347) as u8)),
+            354..=359 => Some(Self::PathStoneDirt((oid - 353) as u8)),
+            _ => None,
+        }
+    }
+
+    /// Exact sprite stem in `godot-client/assets/themes/original/manifest.json`.
+    #[must_use]
+    pub const fn sprite_stem(self) -> &'static str {
+        match self {
+            Self::GrassClump(1) => "decor_grass_clump_1",
+            Self::GrassClump(2) => "decor_grass_clump_2",
+            Self::GrassClump(3) => "decor_grass_clump_3",
+            Self::GrassClump(4) => "decor_grass_clump_4",
+            Self::GrassClump(5) => "decor_grass_clump_5",
+            Self::GrassClump(6) => "decor_grass_clump_6",
+            Self::GrassClump(7) => "decor_grass_clump_7",
+            Self::GrassClump(8) => "decor_grass_clump_8",
+            Self::GrassClump(9) => "decor_grass_clump_9",
+            Self::GrassClump(_) => "decor_grass_clump_10",
+            Self::DesertClump(1) => "decor_desert_clump_1",
+            Self::DesertClump(2) => "decor_desert_clump_2",
+            Self::DesertClump(_) => "decor_desert_clump_3",
+            Self::Bush => "decor_bush",
+            Self::Bones(1) => "decor_bones_1",
+            Self::Bones(2) => "decor_bones_2",
+            Self::Bones(_) => "decor_bones_3",
+            Self::TerrainBones => "decor_terrain_bones",
+            Self::Cactus(1) => "decor_cactus_1",
+            Self::Cactus(2) => "decor_cactus_2",
+            Self::Cactus(3) => "decor_cactus_3",
+            Self::Cactus(_) => "decor_cactus_4",
+            Self::Crack(1) => "decor_crack_1",
+            Self::Crack(2) => "decor_crack_2",
+            Self::Crack(3) => "decor_crack_3",
+            Self::Crack(4) => "decor_crack_4",
+            Self::Crack(_) => "decor_crack_5",
+            Self::RockDesert(1) => "decor_rock_d1",
+            Self::RockDesert(2) => "decor_rock_d2",
+            Self::RockDesert(3) => "decor_rock_d3",
+            Self::RockDesert(_) => "decor_rock_d4",
+            Self::RockGrass(1) => "decor_rock_g1",
+            Self::RockGrass(2) => "decor_rock_g2",
+            Self::RockGrass(3) => "decor_rock_g3",
+            Self::RockGrass(4) => "decor_rock_g4",
+            Self::RockGrass(5) => "decor_rock_g5",
+            Self::RockGrass(6) => "decor_rock_g6",
+            Self::RockGrass(7) => "decor_rock_g7",
+            Self::RockGrass(_) => "decor_rock_g8",
+            Self::RockMountain(1) => "decor_rock_m1",
+            Self::RockMountain(2) => "decor_rock_m2",
+            Self::RockMountain(_) => "decor_rock_m3",
+            Self::RockShore(1) => "decor_rock_s1",
+            Self::RockShore(2) => "decor_rock_s2",
+            Self::RockShore(3) => "decor_rock_s3",
+            Self::RockShore(4) => "decor_rock_s4",
+            Self::RockShore(5) => "decor_rock_s5",
+            Self::RockShore(6) => "decor_rock_s6",
+            Self::RockShore(7) => "decor_rock_s7",
+            Self::RockShore(8) => "decor_rock_s8",
+            Self::RockShore(9) => "decor_rock_s9",
+            Self::RockShore(10) => "decor_rock_s10",
+            Self::RockShore(11) => "decor_rock_s11",
+            Self::RockShore(_) => "decor_rock_s12",
+            Self::TerrainRocks => "decor_terrain_rocks",
+            Self::DeadTree => "decor_dead_tree",
+            Self::PathStoneGrass(1) => "decor_path_stng_1",
+            Self::PathStoneGrass(2) => "decor_path_stng_2",
+            Self::PathStoneGrass(3) => "decor_path_stng_3",
+            Self::PathStoneGrass(4) => "decor_path_stng_4",
+            Self::PathStoneGrass(5) => "decor_path_stng_5",
+            Self::PathStoneGrass(_) => "decor_path_stng_6",
+            Self::PathDirt(1) => "decor_path_drt_1",
+            Self::PathDirt(2) => "decor_path_drt_2",
+            Self::PathDirt(3) => "decor_path_drt_3",
+            Self::PathDirt(4) => "decor_path_drt_4",
+            Self::PathDirt(5) => "decor_path_drt_5",
+            Self::PathDirt(_) => "decor_path_drt_6",
+            Self::PathGrass(1) => "decor_path_grs_1",
+            Self::PathGrass(2) => "decor_path_grs_2",
+            Self::PathGrass(3) => "decor_path_grs_3",
+            Self::PathGrass(4) => "decor_path_grs_4",
+            Self::PathGrass(5) => "decor_path_grs_5",
+            Self::PathGrass(_) => "decor_path_grs_6",
+            Self::PathStoneDirt(1) => "decor_path_stnd_1",
+            Self::PathStoneDirt(2) => "decor_path_stnd_2",
+            Self::PathStoneDirt(3) => "decor_path_stnd_3",
+            Self::PathStoneDirt(4) => "decor_path_stnd_4",
+            Self::PathStoneDirt(5) => "decor_path_stnd_5",
+            Self::PathStoneDirt(_) => "decor_path_stnd_6",
+        }
+    }
+
+    /// True for vertical props (cacti, dead trees) that Y-sort with units; false for ground decals.
+    #[must_use]
+    pub const fn is_tall(self) -> bool {
+        matches!(self, Self::Cactus(_) | Self::DeadTree)
+    }
+}
+
+/// Static visual map decoration (never blocks pathfinding or building placement).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MapDecoration {
+    pub tile: TileCoord,
+    pub kind: DecorKind,
+}
+
 /// Isometric tile grid with Minecraft-style multi-noise biomes, ridged rivers, organic spawns,
 /// and deterministic land & naval A* pathfinding.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -69,6 +245,9 @@ pub struct IsoMap {
     /// Impassable natural rock cliff formations (authentic AoE 1 tactical ridges!).
     #[serde(default)]
     pub cliffs: Vec<TileCoord>,
+    /// Purely visual Original 1997 Gaia decorations (walkable & cleared when built over).
+    #[serde(default)]
+    pub decorations: Vec<MapDecoration>,
 }
 
 impl IsoMap {
@@ -148,6 +327,20 @@ impl IsoMap {
         if let Some(idx) = self.index(tile) {
             self.blocked[idx] = is_blocked;
         }
+    }
+
+    /// Removes any visual decorations covered by `[tile.x..tile.x+fp, tile.y..tile.y+fp]`.
+    pub fn clear_decorations_in_rect(&mut self, tile: TileCoord, footprint: u8) {
+        if self.decorations.is_empty() {
+            return;
+        }
+        let fp = i32::from(footprint.max(1));
+        self.decorations.retain(|d| {
+            !(d.tile.x >= tile.x
+                && d.tile.x < tile.x + fp
+                && d.tile.y >= tile.y
+                && d.tile.y < tile.y + fp)
+        });
     }
 
     /// Checks whether a coastal Dock (`footprint x footprint`) can be built at `tile`.

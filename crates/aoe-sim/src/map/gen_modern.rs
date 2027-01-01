@@ -329,6 +329,7 @@ impl IsoMap {
             elevation,
             spawn_candidates: Vec::new(),
             cliffs: Vec::new(),
+            decorations: Vec::new(),
         };
 
         // Compute fair, organic, well-spaced spawns using Max-Min Best-Candidate sampling!
@@ -339,6 +340,7 @@ impl IsoMap {
             map.flatten_terrace(sp, 4);
         }
         map.generate_cliffs();
+        map.generate_decorations();
         map
     }
 }

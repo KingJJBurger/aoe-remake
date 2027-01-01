@@ -67,6 +67,7 @@ var current_setup: Dictionary = {
 	"custom_techs": true,
 }
 var cached_cliffs: Array = []
+var cached_decorations: Array = []
 var cached_static_res_sig: int = -1
 var cached_static_resources: Array = []
 var _cached_static_by_id: Dictionary = {}
@@ -153,6 +154,7 @@ func reset_static_cache() -> void:
 	cached_static_resources = []
 	_cached_static_by_id.clear()
 	cached_cliffs = []
+	cached_decorations = []
 
 
 func fetch_snapshot() -> Dictionary:
@@ -175,6 +177,7 @@ func fetch_snapshot() -> Dictionary:
 					if bool(dparsed.get("full", true)):
 						cached_static_resources = dparsed.get("resources", [])
 						cached_cliffs = dparsed.get("cliffs", [])
+						cached_decorations = dparsed.get("decorations", [])
 						_cached_static_by_id.clear()
 						for sr in cached_static_resources:
 							_cached_static_by_id[int(sr["id"])] = sr
@@ -184,6 +187,8 @@ func fetch_snapshot() -> Dictionary:
 						for ur in dparsed.get("upserted", []):
 							_cached_static_by_id[int(ur["id"])] = ur
 						cached_static_resources = _cached_static_by_id.values()
+						if dparsed.has("decorations"):
+							cached_decorations = dparsed.get("decorations", [])
 					static_delta = dparsed
 			else:
 				var sraw := bridge.get_static_world_json()
@@ -191,11 +196,13 @@ func fetch_snapshot() -> Dictionary:
 				if sparsed is Dictionary:
 					cached_static_resources = sparsed.get("resources", [])
 					cached_cliffs = sparsed.get("cliffs", [])
+					cached_decorations = sparsed.get("decorations", [])
 		parsed["static_resources"] = cached_static_resources
 		parsed["static_res_sig"] = cached_static_res_sig
 		if static_delta != null:
 			parsed["static_res_delta"] = static_delta
 		parsed["cliffs"] = cached_cliffs
+		parsed["decorations"] = cached_decorations
 		perf_parse_ms = float(Time.get_ticks_usec() - t0) / 1000.0
 		latest_snapshot = parsed
 		return parsed

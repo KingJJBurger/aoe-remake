@@ -145,6 +145,9 @@ func invalidate_chunks() -> void:
 	_te_fog_tex = null
 	_static_res_by_chunk.clear()
 	_stumps_by_chunk.clear()
+	_decor_ground_by_chunk.clear()
+	_decor_tall_by_chunk.clear()
+	_last_decor_count = -1
 	_static_res_id_to_chunk.clear()
 	_dynamic_resources.clear()
 	_last_res_sig = -1
@@ -310,6 +313,22 @@ func _make_static_res_item(r: Dictionary, is_orig: bool) -> Dictionary:
 		if sprite_id == 310:
 			var stump_stems := ["resource_tree_stump", "resource_tree_stump_1", "resource_tree_stump_2", "resource_tree_stump_3"]
 			entry = theme_loader.get_named_original_sprite(stump_stems[rid % stump_stems.size()], 310)
+		elif sprite_id == 302:
+			var gold_stems := [
+				"resource_gold_mine", "resource_gold_mine_1", "resource_gold_mine_2",
+				"resource_gold_mine_3", "resource_gold_mine_4", "resource_gold_mine_5",
+				"resource_gold_mine_6",
+			]
+			var gidx := posmod(rid * 31 + tx_i * 17 + ty_i * 13, gold_stems.size())
+			entry = theme_loader.get_named_original_sprite(gold_stems[gidx], 302)
+		elif sprite_id == 303:
+			var stone_stems := [
+				"resource_stone_mine", "resource_stone_mine_1", "resource_stone_mine_2",
+				"resource_stone_mine_3", "resource_stone_mine_4", "resource_stone_mine_5",
+				"resource_stone_mine_6",
+			]
+			var sidx := posmod(rid * 31 + tx_i * 17 + ty_i * 13, stone_stems.size())
+			entry = theme_loader.get_named_original_sprite(stone_stems[sidx], 303)
 		elif sprite_id == 301:
 			var ttype := tile_type_at(tx_i, ty_i)
 			var elev := elevation_at(tx_i, ty_i)
@@ -402,6 +421,8 @@ func _sync_resource_spatial_cache() -> void:
 				var uitem := _make_static_res_item(ur, is_orig_d)
 				if not uitem.is_empty():
 					_insert_static_res_item(uitem)
+			if delta_raw.has("decorations"):
+				_rebuild_decor_spatial_cache(true)
 			_last_res_sig = sig
 			return
 		_last_res_sig = sig
@@ -428,12 +449,60 @@ func _sync_resource_spatial_cache() -> void:
 
 	_static_res_by_chunk.clear()
 	_stumps_by_chunk.clear()
+	_decor_ground_by_chunk.clear()
+	_decor_tall_by_chunk.clear()
+	_last_decor_count = -1
 	_static_res_id_to_chunk.clear()
 	var is_orig := theme_loader.is_original()
 	for r in static_arr:
 		var item := _make_static_res_item(r, is_orig)
 		if not item.is_empty():
 			_insert_static_res_item(item)
+	_rebuild_decor_spatial_cache(true)
+
+
+func _rebuild_decor_spatial_cache(force: bool = false) -> void:
+	if theme_loader == null or not theme_loader.is_original():
+		_decor_ground_by_chunk.clear()
+		_decor_tall_by_chunk.clear()
+		_last_decor_count = -1
+		return
+	var decor_arr: Array = snapshot.get("decorations", [])
+	if not force and decor_arr.size() == _last_decor_count:
+		return
+	_last_decor_count = decor_arr.size()
+	_decor_ground_by_chunk.clear()
+	_decor_tall_by_chunk.clear()
+	for d in decor_arr:
+		if not (d is Array) or d.size() < 3:
+			continue
+		var tx_i := int(d[0])
+		var ty_i := int(d[1])
+		var stem := str(d[2])
+		var is_tall := bool(d[3]) if d.size() >= 4 else false
+		var entry := theme_loader.get_named_original_sprite(stem, 0)
+		if entry.is_empty() or entry.get("texture") == null:
+			continue
+		var world_p := tile_to_iso_elevated(float(tx_i) + 0.5, float(ty_i) + 0.5)
+		var pivot: Vector2 = entry["pivot"]
+		var draw_size: Vector2 = entry["draw_size"]
+		var item := {
+			"tx": tx_i,
+			"ty": ty_i,
+			"world_p": world_p,
+			"depth": float(tx_i + ty_i) + 0.5,
+			"tex": entry["texture"],
+			"rect": Rect2(world_p - pivot, draw_size),
+		}
+		var ckey := Vector2i(tx_i / CHUNK_SIZE, ty_i / CHUNK_SIZE)
+		if is_tall:
+			var arr_t: Array = _decor_tall_by_chunk.get(ckey, [])
+			arr_t.append(item)
+			_decor_tall_by_chunk[ckey] = arr_t
+		else:
+			var arr_g: Array = _decor_ground_by_chunk.get(ckey, [])
+			arr_g.append(item)
+			_decor_ground_by_chunk[ckey] = arr_g
 
 
 # The canopy may project over a different tile. Cache one alpha mask per

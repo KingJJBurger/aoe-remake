@@ -242,7 +242,13 @@ def classify_rel(rel: str) -> str:
         return "decay"
     if rel.startswith("icons/"):
         return "icons"
-    if name.startswith("resource_") or name.startswith("map_") or name.startswith("rubble_"):
+    if (
+        name.startswith("resource_")
+        or name.startswith("map_")
+        or name.startswith("rubble_")
+        or name.startswith("decor_")
+        or name.startswith("cliff_")
+    ):
         return "resources"
     if name.startswith("hud_") or name.endswith("_bg.png"):
         return "hud"

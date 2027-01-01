@@ -214,6 +214,24 @@ func _draw_resource(r: Dictionary, tint: Color) -> void:
 		if sprite_id == 310:
 			var stump_stems := ["resource_tree_stump", "resource_tree_stump_1", "resource_tree_stump_2", "resource_tree_stump_3"]
 			entry = canvas.theme_loader.get_named_original_sprite(stump_stems[rid % stump_stems.size()], 310)
+		elif sprite_id == 302:
+			var gold_stems := [
+				"resource_gold_mine", "resource_gold_mine_1", "resource_gold_mine_2",
+				"resource_gold_mine_3", "resource_gold_mine_4", "resource_gold_mine_5",
+				"resource_gold_mine_6",
+			]
+			var tx_g := int(floor(rx))
+			var ty_g := int(floor(ry))
+			entry = canvas.theme_loader.get_named_original_sprite(gold_stems[posmod(rid * 31 + tx_g * 17 + ty_g * 13, gold_stems.size())], 302)
+		elif sprite_id == 303:
+			var stone_stems := [
+				"resource_stone_mine", "resource_stone_mine_1", "resource_stone_mine_2",
+				"resource_stone_mine_3", "resource_stone_mine_4", "resource_stone_mine_5",
+				"resource_stone_mine_6",
+			]
+			var tx_s := int(floor(rx))
+			var ty_s := int(floor(ry))
+			entry = canvas.theme_loader.get_named_original_sprite(stone_stems[posmod(rid * 31 + tx_s * 17 + ty_s * 13, stone_stems.size())], 303)
 		elif sprite_id == 301:
 			var tx_i := int(floor(rx))
 			var ty_i := int(floor(ry))
@@ -772,6 +790,17 @@ func draw_entities(min_x: int, max_x: int, min_y: int, max_y: int, vis_rect_ent:
 		canvas.perf_entities_drawn += 1
 
 	for ckey in visible_chunks:
+		if is_orig:
+			var g_decors: Array = canvas._decor_ground_by_chunk.get(ckey, [])
+			for gd in g_decors:
+				var dwp: Vector2 = gd["world_p"]
+				if not vis_rect_ent.has_point(dwp):
+					continue
+				var dfog := canvas._fog_at(int(gd["tx"]), int(gd["ty"]))
+				if dfog == 0:
+					continue
+				canvas.draw_texture_rect(gd["tex"], gd["rect"], false, Color.WHITE if dfog == 2 else dim_tint)
+				canvas.perf_entities_drawn += 1
 		var stumps: Array = canvas._stumps_by_chunk.get(ckey, [])
 		for st in stumps:
 			var wp: Vector2 = st["world_p"]
@@ -839,6 +868,22 @@ func draw_entities(min_x: int, max_x: int, min_y: int, max_y: int, vis_rect_ent:
 			else:
 				(depth_buckets[bi] as Array).append(entry_item)
 			queued_count += 1
+		if is_orig:
+			var t_decors: Array = canvas._decor_tall_by_chunk.get(ckey, [])
+			for td in t_decors:
+				var twp: Vector2 = td["world_p"]
+				if not vis_rect_ent.has_point(twp):
+					continue
+				var tfog := canvas._fog_at(int(td["tx"]), int(td["ty"]))
+				if tfog == 0:
+					continue
+				var tbi := clampi(int(float(td["depth"]) * 2.0) - min_depth_b, 0, num_buckets - 1)
+				var t_entry := {"kind": 7, "fog": tfog, "data": td}
+				if depth_buckets[tbi] == null:
+					depth_buckets[tbi] = [t_entry]
+				else:
+					(depth_buckets[tbi] as Array).append(t_entry)
+				queued_count += 1
 
 	# Dynamic resources (animated wildlife, whales, bobbing fish)
 	for r in canvas._dynamic_resources:
@@ -996,6 +1041,9 @@ func draw_entities(min_x: int, max_x: int, min_y: int, max_y: int, vis_rect_ent:
 					_draw_building(item["data"], player_colors, player_color_slots, player_civs, fog_tint)
 				6:
 					_draw_unit(item["data"], player_colors, player_color_slots)
+				7:
+					var td_item: Dictionary = item["data"]
+					canvas.draw_texture_rect(td_item["tex"], td_item["rect"], false, fog_tint)
 
 	# 3b. Soaring atmospheric Eagles / Birds gliding smoothly across explored sky!
 	if canvas.video_soaring_birds:

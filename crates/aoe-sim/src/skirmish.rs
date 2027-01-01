@@ -723,6 +723,7 @@ impl Scenario {
             elevation: self.height.clone(),
             spawn_candidates: vec![],
             cliffs: vec![],
+            decorations: vec![],
         }
     }
 
@@ -732,10 +733,11 @@ impl Scenario {
         owners: impl Iterator<Item = PlayerId>,
         apply_default_stockpiles: bool,
     ) {
+        use crate::map::{DecorKind, MapDecoration};
         use ResourceKind::{Food, Gold, Stone, Wood};
         use SpriteId::{
-            ResourceBerryBush, ResourceElephant, ResourceFish, ResourceGazelle, ResourceGoldMine,
-            ResourceLion, ResourceStoneMine, ResourceTree, ResourceWhale,
+            ResourceBerryBush, ResourceCrocodile, ResourceElephant, ResourceFish, ResourceGazelle,
+            ResourceGoldMine, ResourceLion, ResourceStoneMine, ResourceTree, ResourceWhale,
         };
         let owner_list: Vec<PlayerId> = owners.collect();
         let num_players = owner_list.len().min(self.players.len());
@@ -751,7 +753,7 @@ impl Scenario {
                     }
                     continue;
                 }
-                264..=272 => {
+                264..=273 => {
                     if world.map.is_walkable(tile) {
                         world.map.cliffs.push(tile);
                         world.map.set_blocked(tile, true);
@@ -809,12 +811,23 @@ impl Scenario {
                 59 => (Food, ResourceBerryBush, 150, false),
                 66 => (Gold, ResourceGoldMine, 400, false),
                 102 => (Stone, ResourceStoneMine, 250, false),
+                1 => (Food, ResourceCrocodile, 100, true),
                 48 => (Food, ResourceElephant, 300, true),
                 65 => (Food, ResourceGazelle, 150, true),
                 89 | 126 => (Food, ResourceLion, 100, true),
                 52 | 53 | 260 | 263 => (Food, ResourceFish, 250, false),
                 370 => (Food, ResourceWhale, 350, false),
-                _ => continue,
+                _ => {
+                    if let Some(decor) = DecorKind::from_classic_oid(kind)
+                        && world.map.is_walkable(tile)
+                    {
+                        world
+                            .map
+                            .decorations
+                            .push(MapDecoration { tile, kind: decor });
+                    }
+                    continue;
+                }
             };
             world.spawn_resource(resource, sprite, tile, amount, huntable, None);
         }

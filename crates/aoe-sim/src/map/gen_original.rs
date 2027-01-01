@@ -165,6 +165,7 @@ impl IsoMap {
             elevation,
             spawn_candidates: Vec::new(),
             cliffs: Vec::new(),
+            decorations: Vec::new(),
         };
 
         // Paint classic 2-tile sandy beach rim along every water coastline so BORDER 20000 waves look 1997-perfect!
@@ -235,6 +236,7 @@ impl IsoMap {
             map.flatten_terrace(sp, 4);
         }
         map.generate_cliffs();
+        map.generate_decorations();
         map
     }
 }

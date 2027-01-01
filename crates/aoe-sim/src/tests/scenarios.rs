@@ -220,3 +220,138 @@ fn custom_match_settings_post_iron_deathmatch_all_map_types() {
         walkable * 100 / w_inland.map.tiles.len()
     );
 }
+
+#[test]
+fn phase6_decorations_biome_spawning_overbuild_and_save_compat() {
+    use crate::map::{DecorKind, IsoMap, MapDecoration};
+
+    // 1. Classic AoE 1 Gaia Class 14 OID mapping covers all major decor categories.
+    assert_eq!(
+        DecorKind::from_classic_oid(168),
+        Some(DecorKind::GrassClump(1))
+    );
+    assert_eq!(
+        DecorKind::from_classic_oid(167),
+        Some(DecorKind::GrassClump(2))
+    );
+    assert_eq!(
+        DecorKind::from_classic_oid(177),
+        Some(DecorKind::GrassClump(10))
+    );
+    assert_eq!(
+        DecorKind::from_classic_oid(178),
+        Some(DecorKind::DesertClump(1))
+    );
+    assert_eq!(DecorKind::from_classic_oid(181), Some(DecorKind::Bones(1)));
+    assert_eq!(
+        DecorKind::from_classic_oid(106),
+        Some(DecorKind::TerrainBones)
+    );
+    assert_eq!(DecorKind::from_classic_oid(164), Some(DecorKind::Cactus(1)));
+    assert_eq!(DecorKind::from_classic_oid(169), Some(DecorKind::Cactus(4)));
+    assert_eq!(DecorKind::from_classic_oid(191), Some(DecorKind::Crack(1)));
+    assert_eq!(
+        DecorKind::from_classic_oid(186),
+        Some(DecorKind::RockDesert(1))
+    );
+    assert_eq!(
+        DecorKind::from_classic_oid(307),
+        Some(DecorKind::RockGrass(1))
+    );
+    assert_eq!(
+        DecorKind::from_classic_oid(332),
+        Some(DecorKind::RockMountain(1))
+    );
+    assert_eq!(
+        DecorKind::from_classic_oid(314),
+        Some(DecorKind::RockShore(1))
+    );
+    assert_eq!(DecorKind::from_classic_oid(343), Some(DecorKind::DeadTree));
+    assert_eq!(
+        DecorKind::from_classic_oid(340),
+        Some(DecorKind::PathStoneGrass(1))
+    );
+    assert_eq!(
+        DecorKind::from_classic_oid(29),
+        Some(DecorKind::PathDirt(1))
+    );
+    assert_eq!(
+        DecorKind::from_classic_oid(348),
+        Some(DecorKind::PathGrass(1))
+    );
+    assert_eq!(
+        DecorKind::from_classic_oid(354),
+        Some(DecorKind::PathStoneDirt(1))
+    );
+    assert_eq!(
+        DecorKind::GrassClump(1).sprite_stem(),
+        "decor_grass_clump_1"
+    );
+    assert!(DecorKind::Cactus(2).is_tall());
+    assert!(!DecorKind::Crack(1).is_tall());
+
+    // 2. Deterministic skirmish biome decorations stay outside spawns and never block walkability.
+    let init = sample_8_player_init(4242, MapSize::Small);
+    let mut w1 = SimWorld::new(&init);
+    let w2 = SimWorld::new(&init);
+    assert_eq!(w1.map.decorations, w2.map.decorations);
+    assert!(
+        !w1.map.decorations.is_empty(),
+        "Skirmish map should spawn biome decorations"
+    );
+    for d in &w1.map.decorations {
+        assert!(
+            w1.map.is_walkable(d.tile),
+            "Decoration at {:?} must stay walkable",
+            d.tile
+        );
+        let tt = w1.map.tile_at(d.tile).unwrap();
+        assert!(
+            !matches!(
+                tt,
+                crate::ids::TileTypeId::Water
+                    | crate::ids::TileTypeId::Shallows
+                    | crate::ids::TileTypeId::ForestFloor
+            ),
+            "Decoration spawned on forbidden tile type {tt:?}"
+        );
+        for sp in &w1.map.spawn_candidates {
+            let dx = d.tile.x - sp.x;
+            let dy = d.tile.y - sp.y;
+            assert!(
+                dx * dx + dy * dy >= 5 * 5,
+                "Decoration {:?} too close to spawn {:?}",
+                d.tile,
+                sp
+            );
+        }
+    }
+
+    // 3. Building placement automatically clears covered decorations and leaves outside ones intact.
+    let target = w1.map.decorations[0].tile;
+    let keep = TileCoord::new(target.x + 10, target.y + 10);
+    w1.map.decorations.push(MapDecoration {
+        tile: keep,
+        kind: DecorKind::Bush,
+    });
+    let before_len = w1.map.decorations.len();
+    w1.spawn_building(0, BuildingKind::House, target, false);
+    assert!(
+        w1.map.decorations.len() < before_len,
+        "Placing a building over a decorated tile must remove covered decorations"
+    );
+    assert!(
+        w1.map.decorations.iter().all(|d| d.tile != target),
+        "Covered tile decoration must be cleared"
+    );
+    assert!(
+        w1.map.decorations.iter().any(|d| d.tile == keep),
+        "Unrelated decoration outside building footprint must remain"
+    );
+
+    // 4. Backward-compatible save/load: legacy IsoMap JSON without `decorations` loads cleanly.
+    let mut map_val = serde_json::to_value(&w2.map).unwrap();
+    map_val.as_object_mut().unwrap().remove("decorations");
+    let legacy_map: IsoMap = serde_json::from_value(map_val).unwrap();
+    assert_eq!(legacy_map.decorations, Vec::new());
+}
