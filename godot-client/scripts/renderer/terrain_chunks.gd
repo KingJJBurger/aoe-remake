@@ -514,7 +514,7 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 			# - BORDER.DRS 20006 (b_dwtr): smooth organic Deep Water (6) <-> Coastal Water (3) edges + anim!
 			# - BORDER.DRS 20002 (b_gd):   smooth organic Sand/Beach (2) <-> Grass/Forest/Dirt edges!
 			if is_orig and not is_sloped and not orig_slope_used and not multi_shore_used:
-				if tid == 3 and not brd_deep_water.is_empty():
+				if (tid == 3 or tid == 5) and not brd_deep_water.is_empty():
 					var dw_img: Image = brd_deep_water["image"]
 					var dw_aimg: Image = brd_deep_water_anim.get("image", null) if not brd_deep_water_anim.is_empty() else null
 					var dw_edges: Array[bool] = [

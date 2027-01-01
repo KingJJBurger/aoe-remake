@@ -347,14 +347,19 @@ impl IsoMap {
     /// Allows placing on the shoreline edge (either clicking shallow water OR adjacent sand/grass)
     /// as long as there is navigable water AND walkable land inside or bordering the footprint.
     #[must_use]
-    /// Authentic AoE 1 Dock placement: Dock sits predominantly IN water (`>= 3` of 4 tiles navigable,
-    /// NEVER on grass/dirt/forest!) while hugging the shoreline (walkable coast adjacent so villagers
-    /// can build it, and open water adjacent so ships spawn cleanly in water).
+    /// Authentic AoE 1 Dock placement hugging the Beach/Sand shoreline:
+    /// - 2x2 footprint must contain only `Water`/`DeepWater`/`Shallows`/`Sand` (flat, unblocked).
+    /// - At least half (`>= 2` of 4 tiles) must be navigable water/shallows, and the footprint must
+    ///   actually sit on the sandy beach rim (`sand_in_fp >= 1`, i.e. 2 Water/Shallows + 2 Sand or
+    ///   3 Water/Shallows + 1 Sand) so the pier touches the shore rather than floating 1 tile out.
+    ///   (On custom beachless maps where Grass/Dirt touches Water directly, adjacent walkable land
+    ///   still allows shoreline placement.)
+    /// - Must have both a walkable tile adjacent (for builders) and a navigable tile adjacent
+    ///   (Water, DeepWater, or Shallows) so trained ships always launch cleanly.
     pub fn can_place_dock(&self, tile: TileCoord, footprint: u8) -> bool {
         let fp = i32::from(footprint);
-        let total = (fp * fp).max(1);
         let mut navigable_in_fp = 0_i32;
-        let mut pure_water_in_fp = 0_i32;
+        let mut sand_in_fp = 0_i32;
         for dy in 0..fp {
             for dx in 0..fp {
                 let t = TileCoord::new(tile.x + dx, tile.y + dy);
@@ -366,27 +371,25 @@ impl IsoMap {
                 }
                 let tt = self.tiles[idx];
                 match tt {
-                    TileTypeId::Water | TileTypeId::DeepWater => {
-                        navigable_in_fp += 1;
-                        pure_water_in_fp += 1;
-                    }
-                    TileTypeId::Shallows => {
+                    TileTypeId::Water | TileTypeId::DeepWater | TileTypeId::Shallows => {
                         navigable_in_fp += 1;
                     }
-                    // At most 1 coastal beach/sand corner may touch the shore; never inland grass/dirt/forest!
-                    TileTypeId::Sand => {}
+                    TileTypeId::Sand => {
+                        sand_in_fp += 1;
+                    }
                     TileTypeId::Grass | TileTypeId::Dirt | TileTypeId::ForestFloor => {
                         return false;
                     }
                 }
             }
         }
-        // Must sit deep enough in water (>= 3 of 4 tiles water/shallows for 2x2 dock)
-        if navigable_in_fp < (total - 1).max(1) {
+        // Must have at least 2 navigable tiles (2 Water/Shallows + 2 Sand or 3 + 1)
+        if navigable_in_fp < 2 {
             return false;
         }
         let mut has_shore_adjacent = false;
-        let mut has_open_water_exit = false;
+        let mut has_non_sand_land_adjacent = false;
+        let mut has_navigable_exit = false;
         for dy in -1..=fp {
             for dx in -1..=fp {
                 let inside = dx >= 0 && dx < fp && dy >= 0 && dy < fp;
@@ -398,15 +401,25 @@ impl IsoMap {
                     continue;
                 };
                 let tt = self.tiles[idx];
-                if tt.is_walkable() && !self.blocked[idx] {
-                    has_shore_adjacent = true;
+                if self.blocked[idx] {
+                    continue;
                 }
-                if tt.is_water() && !self.blocked[idx] {
-                    has_open_water_exit = true;
+                if tt.is_walkable() {
+                    has_shore_adjacent = true;
+                    if matches!(
+                        tt,
+                        TileTypeId::Grass | TileTypeId::Dirt | TileTypeId::ForestFloor
+                    ) {
+                        has_non_sand_land_adjacent = true;
+                    }
+                }
+                if tt.is_navigable() {
+                    has_navigable_exit = true;
                 }
             }
         }
-        has_shore_adjacent && (has_open_water_exit || pure_water_in_fp > 0)
+        let hugs_beach = sand_in_fp >= 1 || has_non_sand_land_adjacent;
+        hugs_beach && has_shore_adjacent && has_navigable_exit
     }
 
     /// Returns `player_count` fair, organic, max-min spaced spawn coordinates.

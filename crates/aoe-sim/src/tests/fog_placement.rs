@@ -181,13 +181,14 @@ fn dock_requires_water_footprint_and_crocodile_slower_than_villager() {
         "Dock must NOT be placeable on inland grass/dirt!"
     );
 
-    // 2. Any valid Dock placement must have >= 3 navigable tiles in its 2x2 footprint (mostly in water!)
+    // 2. Any valid Dock placement must have >= 2 navigable tiles AND hug the beach/shoreline (never floating 4/4 in open sea!)
     let mut found_dock: Option<TileCoord> = None;
     for y in 2..(i32::from(world.map.height) - 4) {
         for x in 2..(i32::from(world.map.width) - 4) {
             let cand = TileCoord::new(x, y);
             if world.map.can_place_dock(cand, 2) {
                 let mut nav = 0;
+                let mut sand = 0;
                 for dy in 0..2 {
                     for dx in 0..2 {
                         let tt = world.map.tile_at(TileCoord::new(x + dx, y + dy)).unwrap();
@@ -202,12 +203,18 @@ fn dock_requires_water_footprint_and_crocodile_slower_than_villager() {
                         );
                         if tt.is_navigable() {
                             nav += 1;
+                        } else if tt == crate::ids::TileTypeId::Sand {
+                            sand += 1;
                         }
                     }
                 }
                 assert!(
-                    nav >= 3,
-                    "Dock must have at least 3 of 4 tiles in water/shallows!"
+                    nav >= 2,
+                    "Dock must have at least 2 of 4 tiles in water/shallows!"
+                );
+                assert!(
+                    sand >= 1,
+                    "Dock on a sandy coast must sit flush on the beach rim (sand >= 1), not float out in open water!"
                 );
                 found_dock = Some(cand);
                 break;
@@ -740,4 +747,134 @@ fn dynamic_snapshot_opts_skip_static_entities_and_hash() {
     );
     assert_eq!(dyn_only.units.len(), full.units.len());
     assert_eq!(dyn_only.buildings.len(), full.buildings.len());
+}
+
+#[test]
+fn dock_blocks_ships_allows_shallows_shore_and_supports_trade_and_fishing() {
+    use crate::ids::TileTypeId;
+
+    let mut init = sample_8_player_init(202_701, MapSize::Small);
+    init.players.truncate(2);
+    let mut w = SimWorld::new(&init);
+    let width = usize::from(w.map.width);
+    let height = usize::from(w.map.height);
+
+    // Build a deterministic straight shoreline:
+    // x < 12: Grass, x in 12..=13: Sand (Beach), x in 14..=17 (y < 20): Shallows,
+    // x >= 14 (rest): Water. Clear all buildings/resources/units cleanly.
+    w.buildings.clear();
+    w.units.clear();
+    w.resources.clear();
+    w.map.blocked.fill(false);
+    w.map.elevation.fill(0);
+    for y in 0..height {
+        for x in 0..width {
+            w.map.tiles[y * width + x] = if x < 12 {
+                TileTypeId::Grass
+            } else if x <= 13 {
+                TileTypeId::Sand
+            } else if x <= 17 && y < 20 {
+                TileTypeId::Shallows
+            } else {
+                TileTypeId::Water
+            };
+        }
+    }
+    // Keep both players alive
+    w.spawn_building(0, BuildingKind::TownCenter, TileCoord::new(4, 10), true);
+    w.spawn_building(1, BuildingKind::TownCenter, TileCoord::new(4, 30), true);
+
+    // 1. Dock hugs the new Beach/Sand shoreline: 2x2 with x=13 (Sand) + x=14 (Water or Shallows) MUST succeed!
+    let shallows_dock_tile = TileCoord::new(13, 12); // 2 Sand + 2 Shallows
+    let water_dock_tile = TileCoord::new(13, 24); // 2 Sand + 2 Water
+    let floating_dock_tile = TileCoord::new(14, 24); // 4 Water, 0 Sand (floating 1 tile out!)
+    assert!(
+        w.map.can_place_dock(shallows_dock_tile, 2),
+        "Dock must be placeable on 2 Shallows + 2 Sand shoreline (like Fishing Boat bay)"
+    );
+    assert!(
+        w.map.can_place_dock(water_dock_tile, 2),
+        "Dock must be placeable on 2 Water + 2 Sand straight beach"
+    );
+    assert!(
+        !w.map.can_place_dock(floating_dock_tile, 2),
+        "Dock must NOT float 1 tile out in pure water (4/4 Water) away from sandy beach"
+    );
+
+    // 2. Spawn both Docks -> their 2x2 footprints must be blocked so ships cannot sail through them!
+    let dock_a = w.spawn_building(0, BuildingKind::Dock, shallows_dock_tile, true);
+    let dock_b = w.spawn_building(0, BuildingKind::Dock, water_dock_tile, true);
+    for dy in 0..2 {
+        for dx in 0..2 {
+            assert!(
+                !w.map.is_navigable(TileCoord::new(
+                    water_dock_tile.x + dx,
+                    water_dock_tile.y + dy
+                )),
+                "Dock footprint tile must block ship navigation"
+            );
+        }
+    }
+
+    // 3. A ship ordered from north of Dock B to south of Dock B must steer AROUND the Dock, never through it!
+    let ship_id = w.spawn_unit(0, UnitKind::WarGalley, TileCoord::new(14, 22));
+    w.apply_turn(&[TurnCommand {
+        player_id: 0,
+        command: PlayerCommand::MoveUnits {
+            unit_ids: vec![ship_id],
+            target: TileCoord::new(14, 27),
+        },
+    }]);
+    for _ in 0..60 {
+        w.apply_turn(&[]);
+        let t = w.units[&ship_id].pos.to_tile();
+        let inside_dock = t.x >= water_dock_tile.x
+            && t.x < water_dock_tile.x + 2
+            && t.y >= water_dock_tile.y
+            && t.y < water_dock_tile.y + 2;
+        assert!(
+            !inside_dock,
+            "Ship sailed through blocked Dock footprint at {t:?}!"
+        );
+    }
+    assert!(
+        w.units[&ship_id].pos.to_tile().y >= 26,
+        "Ship should successfully steer around Dock to reach south side (ended at {:?})",
+        w.units[&ship_id].pos.to_tile()
+    );
+
+    // 4. Trade Boat trading between two blocked Docks delivers gold cleanly without getting stuck!
+    w.players.get_mut(&0).unwrap().wood = 200;
+    let gold_before = w.players[&0].gold;
+    let trade_id = w.spawn_unit(0, UnitKind::TradeBoat, TileCoord::new(15, 13));
+    w.apply_turn(&[TurnCommand {
+        player_id: 0,
+        command: PlayerCommand::TradeWithDock {
+            boat_ids: vec![trade_id],
+            dock_id: dock_b,
+        },
+    }]);
+    for _ in 0..220 {
+        w.apply_turn(&[]);
+        if w.players[&0].gold > gold_before {
+            break;
+        }
+    }
+    assert!(
+        w.players[&0].gold > gold_before,
+        "TradeBoat must complete round-trip between blocked Docks {dock_a} and {dock_b} and earn gold"
+    );
+
+    // 5. Demolishing a Dock unblocks its tiles again!
+    w.apply_turn(&[TurnCommand {
+        player_id: 0,
+        command: PlayerCommand::DeleteEntities {
+            entity_ids: vec![dock_b],
+        },
+    }]);
+    assert!(
+        w.map
+            .is_navigable(TileCoord::new(water_dock_tile.x + 1, water_dock_tile.y)),
+        "Demolished Dock water tiles must become navigable again"
+    );
 }

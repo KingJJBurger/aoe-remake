@@ -120,14 +120,18 @@ impl SimWorld {
     }
 
     /// Computes a path to the closest perimeter tile of a drop-off building for land villagers,
-    /// or to the dock water approach for naval fishing boats.
+    /// or to the closest navigable pier-adjacent water tile for naval fishing boats.
     fn dropoff_path_to(
         &self,
         from: TileCoord,
         building_id: EntityId,
         is_naval: bool,
     ) -> Vec<TileCoord> {
-        if !is_naval && let Some(target) = self.building_walk_target_from(building_id, from) {
+        if is_naval {
+            if let Some(target) = self.dock_water_target_from(building_id, from) {
+                return self.map.find_path_mode(from, target, true);
+            }
+        } else if let Some(target) = self.building_walk_target_from(building_id, from) {
             return self.map.find_path_mode(from, target, false);
         }
         self.buildings.get(&building_id).map_or_else(Vec::new, |b| {
@@ -299,23 +303,25 @@ impl SimWorld {
                 } else {
                     home_dock_id
                 };
-                let Some((d_center, d_fp)) = self
+                let Some((d_tile, d_center, d_fp)) = self
                     .buildings
                     .get(&dest_id)
-                    .map(|b| (b.center(), b.footprint))
+                    .map(|b| (b.tile, b.center(), b.footprint))
                 else {
                     next_unit.order = UnitOrder::Idle;
                     next_unit.anim_state = UnitAnimState::Idle;
                     return next_unit;
                 };
-                let reach = Fixed::from_milli(i64::from(d_fp) * 800 + 1_800);
-                if next_unit.pos.distance(d_center) > reach {
+                let edge_dist = Self::building_edge_distance(next_unit.pos, d_tile, d_fp);
+                let reach = if next_unit.path.is_empty() {
+                    Fixed::from_milli(1_550)
+                } else {
+                    Fixed::from_milli(1_250)
+                };
+                if edge_dist > reach {
                     if next_unit.path.is_empty() {
-                        next_unit.path = self.map.find_path_mode(
-                            next_unit.pos.to_tile(),
-                            d_center.to_tile(),
-                            true,
-                        );
+                        next_unit.path =
+                            self.dropoff_path_to(next_unit.pos.to_tile(), dest_id, true);
                     }
                     Self::advance_along_path(&mut next_unit, unit_speed, &self.map);
                     next_unit.anim_state = UnitAnimState::Walk;
@@ -362,8 +368,7 @@ impl SimWorld {
                         going_to_target: false,
                     };
                     next_unit.path =
-                        self.map
-                            .find_path_mode(next_unit.pos.to_tile(), home_pos.to_tile(), true);
+                        self.dropoff_path_to(next_unit.pos.to_tile(), home_dock_id, true);
                 } else {
                     if carrying_gold > 0
                         && let Some(p) = self.players.get_mut(&next_unit.owner)
@@ -388,10 +393,6 @@ impl SimWorld {
                             next_cargo = 20;
                         }
                     }
-                    let target_pos = self
-                        .buildings
-                        .get(&target_dock_id)
-                        .map_or(next_unit.pos, Building::center);
                     next_unit.order = UnitOrder::TradeDock {
                         home_dock_id,
                         target_dock_id,
@@ -399,11 +400,8 @@ impl SimWorld {
                         carrying_cargo: next_cargo,
                         going_to_target: true,
                     };
-                    next_unit.path = self.map.find_path_mode(
-                        next_unit.pos.to_tile(),
-                        target_pos.to_tile(),
-                        true,
-                    );
+                    next_unit.path =
+                        self.dropoff_path_to(next_unit.pos.to_tile(), target_dock_id, true);
                 }
             }
 

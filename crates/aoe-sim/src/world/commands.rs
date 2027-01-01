@@ -258,7 +258,12 @@ impl SimWorld {
                                 loaded_cargo = 20;
                             }
                         }
-                        let path = self.map.find_path_mode(u.pos.to_tile(), dock_tile, true);
+                        let dock_approach = self
+                            .dock_water_target_from(*dock_id, u.pos.to_tile())
+                            .unwrap_or(dock_tile);
+                        let path = self
+                            .map
+                            .find_path_mode(u.pos.to_tile(), dock_approach, true);
                         if let Some(u_mut) = self.units.get_mut(&bid) {
                             u_mut.order = UnitOrder::TradeDock {
                                 home_dock_id: home_id,

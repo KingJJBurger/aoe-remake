@@ -801,7 +801,7 @@ impl SimWorld {
         let id = self.alloc_id();
         let stats = building_stats(kind);
         self.map.clear_decorations_in_rect(tile, stats.footprint);
-        if !stats.walkable && !stats.coastal {
+        if !stats.walkable {
             let fp = i32::from(stats.footprint);
             for dy in 0..fp {
                 for dx in 0..fp {
@@ -1052,7 +1052,7 @@ impl SimWorld {
 
     pub(super) fn unblock_building(&mut self, b: &Building) {
         let stats = building_stats(b.kind);
-        if !stats.walkable && !stats.coastal {
+        if !stats.walkable {
             for dy in 0..i32::from(b.footprint) {
                 for dx in 0..i32::from(b.footprint) {
                     self.map
@@ -1060,6 +1060,47 @@ impl SimWorld {
                 }
             }
         }
+    }
+
+    /// Picks the closest reachable navigable perimeter tile adjacent to a Dock (`building_id`)
+    /// relative to `from_tile` so fishing boats and trade boats dock alongside the pier without
+    /// sailing through the Dock's blocked footprint.
+    pub(super) fn dock_water_target_from(
+        &self,
+        building_id: EntityId,
+        from_tile: TileCoord,
+    ) -> Option<TileCoord> {
+        let b = self.buildings.get(&building_id)?;
+        let fp = i32::from(b.footprint.max(1));
+        let reach = Fixed::from_milli(1_450);
+        let mut cands: Vec<(i32, i32, TileCoord)> = Vec::new();
+        for dy in -1..=fp {
+            for dx in -1..=fp {
+                if dx >= 0 && dx < fp && dy >= 0 && dy < fp {
+                    continue;
+                }
+                let t = TileCoord::new(b.tile.x + dx, b.tile.y + dy);
+                if self.map.is_navigable(t) {
+                    let is_diag = i32::from((dx < 0 || dx >= fp) && (dy < 0 || dy >= fp));
+                    let d2 = (t.x - from_tile.x).pow(2) + (t.y - from_tile.y).pow(2);
+                    cands.push((d2 + is_diag * 2, is_diag, t));
+                }
+            }
+        }
+        cands.sort_by_key(|&(score, diag, t)| (score, diag, t.y, t.x));
+        for &(_, _, cand) in cands.iter().take(8) {
+            if cand == from_tile {
+                return Some(cand);
+            }
+            let p = self.map.find_path_mode(from_tile, cand, true);
+            if let Some(&end_t) = p.last()
+                && Self::building_edge_distance(FixedVec2::tile_center(end_t), b.tile, b.footprint)
+                    <= reach
+            {
+                return Some(cand);
+            }
+        }
+        cands.first().map(|&(_, _, t)| t)
     }
 
     /// Euclidean distance from `pos` to the nearest point on a building's `[tile, tile+fp]` AABB.
