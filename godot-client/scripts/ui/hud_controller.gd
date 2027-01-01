@@ -1394,10 +1394,10 @@ func _update_debug_insights(delta: float) -> void:
 	var r_cnt: int = session.latest_snapshot.get("resources", []).size() + session.latest_snapshot.get("static_resources", []).size()
 	var mgen := str(session.latest_snapshot.get("map_generator", "ModernNoise"))
 	var insights_hdr := "PERFORMANCE INSIGHTS"
-	_debug_lbl.text = "%s\nFPS: %d  (%.1f ms/Frame)\nDraw: %.2f ms | Snap: %.2f ms\nChunks: %d sichtbar / %d Cache (%d neu)\nEntities: %d gez. (U:%d B:%d R:%d)\nSim-Tick: %d | Zoom: %.2fx\nMap: %dx%d (%s)\nTheme: %s | RAM: %.1f MB" % [
+	_debug_lbl.text = "%s\nFPS: %d  (%.1f ms/Frame)\nDraw: %.2f | Fog: %.2f | Snap: %.2f | UI: %.2f ms\nChunks: %d sichtbar / %d Cache (%d neu)\nEntities: %d gez. (U:%d B:%d R:%d)\nSim-Tick: %d | Zoom: %.2fx\nMap: %dx%d (%s)\nTheme: %s | RAM: %.1f MB" % [
 		insights_hdr,
 		fps, frame_ms,
-		views.renderer.perf_draw_ms, session.perf_parse_ms,
+		views.renderer.perf_draw_ms, views.renderer.perf_fog_ms, session.perf_parse_ms, session.perf_ui_ms,
 		views.renderer.perf_chunks_drawn, views.renderer.perf_chunks_cached, views.renderer.perf_chunks_baked_last,
 		views.renderer.perf_entities_drawn, u_cnt, b_cnt, r_cnt,
 		session.last_fetched_tick, views.camera.zoom.x,

@@ -237,6 +237,7 @@ func run() -> void:
 
 	await check_training(int(tc.id))
 	check_navigation(worker)
+	await check_phase4_performance(worker)
 	if game._is_touch_ui:
 		await check_touch_phase3(worker, view)
 	game.queue_free()
@@ -245,10 +246,65 @@ func run() -> void:
 	quit(1 if failed else 0)
 
 
-func check_touch_phase3(_old_worker: Dictionary, view: Transform2D) -> void:
+func check_phase4_performance(worker: Dictionary) -> void:
+	var r = game.renderer
+	# 1. Mixed fog chunk uses GPU ArrayMesh (no 2.8 MB RGBA8 CPU texture baking!)
+	r._fog_chunks.clear()
+	var mixed_found := false
+	for cy in range(mini(4, (r.map_height + 15) / 16)):
+		for cx in range(mini(4, (r.map_width + 15) / 16)):
+			var fchunk: Dictionary = r.fog_pass._get_or_update_fog_chunk(cx, cy)
+			if str(fchunk.get("mode", "")) == "mesh":
+				check(fchunk.get("mesh", null) is ArrayMesh, "Mixed fog chunk builds valid GPU ArrayMesh")
+				mixed_found = true
+				break
+		if mixed_found:
+			break
+	check(mixed_found, "At least one mixed fog chunk rendered via GPU ArrayMesh")
+
+	# 2. Client-side interpolation blends unit positions cleanly at alpha=0.5
+	var uid := int(worker.id)
+	var saved_prev: Dictionary = r._interp_prev_units
+	var saved_cur: Dictionary = r._interp_cur_units
+	var saved_alpha: float = r._interp_alpha
+	r._interp_prev_units = {uid: Vector2(10.0, 10.0)}
+	r._interp_cur_units = {uid: Vector2(12.0, 10.0)}
+	r._interp_alpha = 0.5
+	var mid: Vector2 = r.interp_unit_pos(uid, Vector2(12.0, 10.0))
+	check(mid.distance_to(Vector2(11.0, 10.0)) < 0.01, "Unit interpolation returns smooth midpoint (%s)" % mid)
+	# Teleport guard (> 4 tiles jumps immediately without smearing)
+	r._interp_cur_units = {uid: Vector2(30.0, 30.0)}
+	var tele: Vector2 = r.interp_unit_pos(uid, Vector2(30.0, 30.0))
+	check(tele.distance_to(Vector2(30.0, 30.0)) < 0.01, "Interpolation skips large teleports (%s)" % tele)
+	r._interp_prev_units = saved_prev
+	r._interp_cur_units = saved_cur
+	r._interp_alpha = saved_alpha
+
+	# 3. Villager resource change updates ActionGrid affordability in-place (no button churn!)
+	game._fetch_snapshot()
+	r.selected_building_id = -1
+	r.selected_unit_ids.clear()
+	r.selected_unit_ids.append(uid)
+	game._rebuild_action_panel(true)
+	await process_frame
+	var first_btn_before: Node = game.action_grid.get_child(0)
+	var snap_ref: Dictionary = game._latest_snapshot
+	if snap_ref.has("players") and not snap_ref.players.is_empty():
+		snap_ref.players[0]["wood"] = int(snap_ref.players[0].get("wood", 0)) + 10
+		game._rebuild_action_panel(false)
+		check(game.action_grid.get_child(0) == first_btn_before and not first_btn_before.is_queued_for_deletion(),
+			"Villager resource dropoff updates ActionGrid in-place without recreating buttons")
+
+
+func check_touch_phase3(_old_worker: Dictionary, _old_view: Transform2D) -> void:
 	var r = game.renderer
 	var fresh_snap: Dictionary = game._fetch_snapshot()
 	var worker: Dictionary = fresh_snap.units[0]
+	game._center_camera_on_player_base()
+	game.camera.reset_smoothing()
+	game.camera.force_update_scroll()
+	await process_frame
+	var view: Transform2D = root.get_canvas_transform()
 	# 1. Square PC-style icon-only tiles in BottomBar ActionGrid on touch
 	var tiles: Array = game.action_grid.get_children().filter(func(n): return n is Button and not n.is_queued_for_deletion())
 	check(not tiles.is_empty(), "Touch ActionGrid has buttons")

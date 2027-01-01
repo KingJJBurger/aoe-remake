@@ -75,13 +75,29 @@ var video_show_shadows: bool = true
 
 # Live performance telemetry exposed to Debug/Insights overlay
 var perf_draw_ms: float = 0.0
+var perf_fog_ms: float = 0.0
 var perf_chunks_drawn: int = 0
 var perf_chunks_cached: int = 0
 var perf_chunks_baked_last: int = 0
 var perf_entities_drawn: int = 0
 
 var _anim_time: float = 0.0
+var _sim_anim_time_ms: float = 0.0
+var sim_paused: bool = false
 var _previous_tick := -1
+
+# Client-side smooth render interpolation between discrete simulation turns
+var _interp_prev_units: Dictionary = {}
+var _interp_cur_units: Dictionary = {}
+var _interp_prev_wildlife: Dictionary = {}
+var _interp_cur_wildlife: Dictionary = {}
+var _interp_prev_artifacts: Dictionary = {}
+var _interp_cur_artifacts: Dictionary = {}
+var _interp_prev_projs: Dictionary = {}
+var _interp_cur_projs: Dictionary = {}
+var _interp_turn_start_us: int = 0
+var _interp_turn_dt_s: float = 0.067
+var _interp_alpha: float = 1.0
 
 # Fish-Whale (EMPIRES.DAT). 34 frames at 90 ms, 15 s replay delay.
 # Group 192 triggers on frame 3. Use game time, including pause and replay.
@@ -102,23 +118,26 @@ var _command_markers: Array[Dictionary] = []
 var _target_flashes: Array[Dictionary] = []
 var _explosions: Array[Dictionary] = []
 var _terrain_chunks: Dictionary = {}  # Vector2i -> {tex, origin, last_used}
-var _fog_chunks: Dictionary = {}      # Vector2i -> {hash, mode, img, tex, origin, poly}
+var _fog_chunks: Dictionary = {}      # Vector2i -> {hash, mode, mesh, edges, poly}
 var _fog_shroud_img: Image = null
 var _fog_explored_img: Image = null
+var _te_shroud_tex: ImageTexture = null
+var _te_fog_tex: ImageTexture = null
 var _frame_counter: int = 0
 var _orig_shader_mat: ShaderMaterial = null
 var _palette_lut_tex: ImageTexture = null
 var _static_res_by_chunk: Dictionary = {}   # Vector2i -> Array[Dictionary] (pre-resolved static trees/gold/stone/berries)
 var _stumps_by_chunk: Dictionary = {}       # Vector2i -> Array[Dictionary] (pre-resolved tree stumps)
+var _static_res_id_to_chunk: Dictionary = {} # int -> Vector2i (O(1) incremental removal/update)
 var _dynamic_resources: Array[Dictionary] = []  # huntables, whales, bobbing fish
 var _last_res_sig: int = -1
 var _static_res_dirty: bool = true
 var _selected_unit_set: Dictionary = {}     # int -> true (O(1) lookup per unit in _draw)
 var _far_zoom_lod: bool = false             # true when camera.zoom.x < 0.45 (skips sub-pixel micro-decorations)
 var _unit_anim_state_prev: Dictionary = {}  # uid -> last anim state string (for clean action-start frame 0)
-var _unit_anim_start_tick: Dictionary = {}  # uid -> sim tick when unit entered current action state
+var _unit_anim_start_ms: Dictionary = {}    # uid -> _sim_anim_time_ms when unit entered current action state
 var _unit_walk_phase_ms: Dictionary = {}    # uid -> accumulated speed-scaled walk animation ms
-var _unit_walk_last_tick: Dictionary = {}   # uid -> last sim tick processed for walk phase
+var _unit_walk_last_ms: Dictionary = {}     # uid -> last _sim_anim_time_ms processed for walk phase
 
 
 static func _encode_pcol_modulate(p_slot: int, tint: Color, is_orig: bool) -> Color:

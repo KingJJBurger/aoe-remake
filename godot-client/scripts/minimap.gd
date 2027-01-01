@@ -32,8 +32,10 @@ var _last_res_count: int = -1
 var _base_dirty: bool = true
 var _dia_px_x: PackedInt32Array = PackedInt32Array()
 var _dia_px_y: PackedInt32Array = PackedInt32Array()
+var _dia_byte_off: PackedInt32Array = PackedInt32Array()
 var _dia_tile_idx: PackedInt32Array = PackedInt32Array()
-var _tile_base_colors: PackedColorArray = PackedColorArray()
+var _tile_base_rgb: PackedByteArray = PackedByteArray()
+var _base_bytes: PackedByteArray = PackedByteArray()
 var _pings: Array[Dictionary] = []
 var _ping_time: float = 0.0
 
@@ -99,20 +101,27 @@ func set_map(w: int, h: int, tiles: PackedByteArray, elevation: PackedByteArray 
 func _precompute_diamond_lut() -> void:
 	_dia_px_x = PackedInt32Array()
 	_dia_px_y = PackedInt32Array()
+	_dia_byte_off = PackedInt32Array()
 	_dia_tile_idx = PackedInt32Array()
-	_tile_base_colors = PackedColorArray()
+	_tile_base_rgb = PackedByteArray()
+	_base_bytes = PackedByteArray()
+	_base_bytes.resize(DIA_W * DIA_H * 4)
+	_base_bytes.fill(0)
 	if map_width <= 0 or map_height <= 0 or map_tiles.size() < map_width * map_height:
 		return
 	var total := map_width * map_height
 	var elev_ok := map_elevation.size() == total
-	_tile_base_colors.resize(total)
+	_tile_base_rgb.resize(total * 3)
 	for i in range(total):
 		var col := _tile_color(map_tiles[i])
 		if elev_ok:
 			var elev := map_elevation[i]
 			if elev > 0:
 				col = col.lightened(float(elev) * 0.08)
-		_tile_base_colors[i] = col
+		var b3 := i * 3
+		_tile_base_rgb[b3] = col.r8
+		_tile_base_rgb[b3 + 1] = col.g8
+		_tile_base_rgb[b3 + 2] = col.b8
 	var half_w := float(DIA_W) * 0.5
 	var half_h := float(DIA_H) * 0.5
 	var mw_f := float(map_width)
@@ -120,6 +129,7 @@ func _precompute_diamond_lut() -> void:
 	for py in range(DIA_H):
 		var v := (float(py) + 0.5 - half_h) / half_h
 		var abs_v := absf(v)
+		var row_off := py * DIA_W
 		for px in range(DIA_W):
 			var u := (float(px) + 0.5 - half_w) / half_w
 			if absf(u) + abs_v > 1.0:
@@ -130,6 +140,7 @@ func _precompute_diamond_lut() -> void:
 			var ty := clampi(int(ny * mh_f), 0, map_height - 1)
 			_dia_px_x.append(px)
 			_dia_px_y.append(py)
+			_dia_byte_off.append((row_off + px) * 4)
 			_dia_tile_idx.append(ty * map_width + tx)
 
 
@@ -168,25 +179,52 @@ func _compute_fog_hash() -> int:
 	return h
 
 
+static func _put_rgba_if_opaque(buf: PackedByteArray, px: int, py: int, r8: int, g8: int, b8: int) -> void:
+	var off := (py * DIA_W + px) * 4
+	if buf[off + 3] > 128:
+		buf[off] = r8
+		buf[off + 1] = g8
+		buf[off + 2] = b8
+		buf[off + 3] = 255
+
+
 func _rebuild_terrain_base(fog_ok: bool, res_arr: Array) -> void:
-	if _terrain_base_img == null:
-		_terrain_base_img = Image.create(DIA_W, DIA_H, false, Image.FORMAT_RGBA8)
-	_terrain_base_img.fill(Color(0, 0, 0, 0))
-	var shroud_col := Color(0.03, 0.03, 0.04, 1.0)
+	if _base_bytes.size() != DIA_W * DIA_H * 4:
+		_base_bytes.resize(DIA_W * DIA_H * 4)
+	_base_bytes.fill(0)
 	var lut_n := _dia_tile_idx.size()
-	var colors_ok := _tile_base_colors.size() == map_width * map_height
+	var rgb_ok := _tile_base_rgb.size() == map_width * map_height * 3
 	for k in range(lut_n):
-		var px := _dia_px_x[k]
-		var py := _dia_px_y[k]
+		var boff := _dia_byte_off[k]
 		var idx := _dia_tile_idx[k]
 		var fog := fog_grid[idx] if fog_ok else 2
 		if fog == 0:
-			_terrain_base_img.set_pixel(px, py, shroud_col)
+			_base_bytes[boff] = 8
+			_base_bytes[boff + 1] = 8
+			_base_bytes[boff + 2] = 10
+			_base_bytes[boff + 3] = 255
 			continue
-		var col := _tile_base_colors[idx] if colors_ok else _tile_color(map_tiles[idx])
+		var r8: int
+		var g8: int
+		var b8: int
+		if rgb_ok:
+			var i3 := idx * 3
+			r8 = _tile_base_rgb[i3]
+			g8 = _tile_base_rgb[i3 + 1]
+			b8 = _tile_base_rgb[i3 + 2]
+		else:
+			var c := _tile_color(map_tiles[idx])
+			r8 = c.r8
+			g8 = c.g8
+			b8 = c.b8
 		if fog == 1:
-			col = Color(col.r * 0.48, col.g * 0.48, col.b * 0.48, 1.0)
-		_terrain_base_img.set_pixel(px, py, col)
+			r8 = (r8 * 122) >> 8
+			g8 = (g8 * 122) >> 8
+			b8 = (b8 * 122) >> 8
+		_base_bytes[boff] = r8
+		_base_bytes[boff + 1] = g8
+		_base_bytes[boff + 2] = b8
+		_base_bytes[boff + 3] = 255
 
 	for r in res_arr:
 		var t: Dictionary = r["tile"]
@@ -197,8 +235,13 @@ func _rebuild_terrain_base(fog_ok: bool, res_arr: Array) -> void:
 				continue
 		var pt := _tile_to_dia_px(float(tx) + 0.5, float(ty) + 0.5)
 		var rk := str(r["kind"])
-		var rcol := Color(0.98, 0.84, 0.16) if rk == "Gold" else (Color(0.75, 0.75, 0.78) if rk == "Stone" else Color(0.14, 0.44, 0.14))
-		_terrain_base_img.set_pixel(pt.x, pt.y, rcol)
+		var boff := (pt.y * DIA_W + pt.x) * 4
+		if rk == "Gold":
+			_base_bytes[boff] = 250; _base_bytes[boff + 1] = 214; _base_bytes[boff + 2] = 41; _base_bytes[boff + 3] = 255
+		elif rk == "Stone":
+			_base_bytes[boff] = 191; _base_bytes[boff + 1] = 191; _base_bytes[boff + 2] = 199; _base_bytes[boff + 3] = 255
+		else:
+			_base_bytes[boff] = 36; _base_bytes[boff + 1] = 112; _base_bytes[boff + 2] = 36; _base_bytes[boff + 3] = 255
 
 
 func _rebuild_texture() -> void:
@@ -216,8 +259,8 @@ func _rebuild_texture() -> void:
 			_base_dirty = false
 			_rebuild_terrain_base(fog_ok, res_arr)
 
-	# Ultra-fast C++ blit of cached terrain+fog+resources base, then overlay dynamic buildings/units!
-	_img.copy_from(_terrain_base_img)
+	# Ultra-fast byte buffer copy + direct writes (zero GDScript Image.set_pixel/get_pixel calls!)
+	var dyn_bytes := _base_bytes.duplicate()
 
 	var pcols: Dictionary = {}
 	for p in snapshot.get("players", []):
@@ -228,22 +271,24 @@ func _rebuild_texture() -> void:
 		var t: Dictionary = b["tile"]
 		var fp := float(b.get("footprint", 2))
 		var c: Color = pcols.get(int(b["owner"]), Color.WHITE)
+		var r8 := c.r8; var g8 := c.g8; var b8 := c.b8
 		var pt := _tile_to_dia_px(float(t["x"]) + fp * 0.5, float(t["y"]) + fp * 0.5)
 		for oy in range(-1, 2):
+			var by := clampi(pt.y + oy, 0, DIA_H - 1)
 			for ox in range(-1, 2):
 				var bx := clampi(pt.x + ox, 0, DIA_W - 1)
-				var by := clampi(pt.y + oy, 0, DIA_H - 1)
-				if _img.get_pixel(bx, by).a > 0.5:
-					_img.set_pixel(bx, by, c)
+				_put_rgba_if_opaque(dyn_bytes, bx, by, r8, g8, b8)
 
 	for u in snapshot.get("units", []):
 		var ux := float(u["pos_x_milli"]) / 1000.0
 		var uy := float(u["pos_y_milli"]) / 1000.0
 		var c: Color = pcols.get(int(u["owner"]), Color.WHITE).lightened(0.25)
+		var r8 := c.r8; var g8 := c.g8; var b8 := c.b8
 		var pt := _tile_to_dia_px(ux, uy)
-		_img.set_pixel(pt.x, pt.y, c)
-		if pt.x + 1 < DIA_W and _img.get_pixel(pt.x + 1, pt.y).a > 0.5:
-			_img.set_pixel(pt.x + 1, pt.y, c)
+		var off := (pt.y * DIA_W + pt.x) * 4
+		dyn_bytes[off] = r8; dyn_bytes[off + 1] = g8; dyn_bytes[off + 2] = b8; dyn_bytes[off + 3] = 255
+		if pt.x + 1 < DIA_W:
+			_put_rgba_if_opaque(dyn_bytes, pt.x + 1, pt.y, r8, g8, b8)
 
 	for a in snapshot.get("artifacts", []):
 		var ax := float(a.get("pos_x_milli", int(a["tile"]["x"]) * 1000 + 500)) / 1000.0
@@ -252,12 +297,12 @@ func _rebuild_texture() -> void:
 		var acol := Color(1.0, 0.90, 0.18)
 		if a.get("owner") != null:
 			acol = pcols.get(int(a["owner"]), acol).lightened(0.30)
+		var r8 := acol.r8; var g8 := acol.g8; var b8 := acol.b8
 		for oy in range(-1, 2):
+			var by := clampi(pt.y + oy, 0, DIA_H - 1)
 			for ox in range(-1, 2):
 				var bx := clampi(pt.x + ox, 0, DIA_W - 1)
-				var by := clampi(pt.y + oy, 0, DIA_H - 1)
-				if _img.get_pixel(bx, by).a > 0.5:
-					_img.set_pixel(bx, by, acol)
+				_put_rgba_if_opaque(dyn_bytes, bx, by, r8, g8, b8)
 
 	for rn in snapshot.get("ruins", []):
 		var rx := float(rn["tile"]["x"]) + 0.5
@@ -266,13 +311,14 @@ func _rebuild_texture() -> void:
 		var rcol := Color(0.84, 0.80, 0.72)
 		if rn.get("owner") != null:
 			rcol = pcols.get(int(rn["owner"]), rcol).lightened(0.22)
+		var r8 := rcol.r8; var g8 := rcol.g8; var b8 := rcol.b8
 		for oy in range(-1, 2):
+			var by := clampi(pt.y + oy, 0, DIA_H - 1)
 			for ox in range(-1, 2):
 				var bx := clampi(pt.x + ox, 0, DIA_W - 1)
-				var by := clampi(pt.y + oy, 0, DIA_H - 1)
-				if _img.get_pixel(bx, by).a > 0.5:
-					_img.set_pixel(bx, by, rcol)
+				_put_rgba_if_opaque(dyn_bytes, bx, by, r8, g8, b8)
 
+	_img.set_data(DIA_W, DIA_H, false, Image.FORMAT_RGBA8, dyn_bytes)
 	_tex.update(_img)
 
 

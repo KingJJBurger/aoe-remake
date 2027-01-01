@@ -141,8 +141,11 @@ func invalidate_chunks() -> void:
 	_resource_masks.clear()
 	_terrain_chunks.clear()
 	_fog_chunks.clear()
+	_te_shroud_tex = null
+	_te_fog_tex = null
 	_static_res_by_chunk.clear()
 	_stumps_by_chunk.clear()
+	_static_res_id_to_chunk.clear()
 	_dynamic_resources.clear()
 	_last_res_sig = -1
 	_static_res_dirty = true
@@ -151,7 +154,20 @@ func invalidate_chunks() -> void:
 
 
 func _process(delta: float) -> void:
-	_anim_time += delta
+	if not sim_paused:
+		_anim_time += delta
+		var cur_tick := int(snapshot.get("tick", 0))
+		if _interp_turn_start_us > 0:
+			var elapsed_us := Time.get_ticks_usec() - _interp_turn_start_us
+			_interp_alpha = clampf(float(elapsed_us) / maxf(_interp_turn_dt_s * 1_000_000.0, 1000.0), 0.0, 1.0)
+			# Smooth continuous simulation animation clock (bounded to avoid drifting ahead on stalls)
+			var ticks_per_sec := 2.0 / maxf(_interp_turn_dt_s, 0.020)
+			var max_ms := float(cur_tick) * 50.0 + 120.0
+			var min_ms := float(cur_tick) * 50.0
+			_sim_anim_time_ms = clampf(_sim_anim_time_ms + delta * ticks_per_sec * 50.0, min_ms, max_ms)
+		else:
+			_interp_alpha = 1.0
+			_sim_anim_time_ms = float(cur_tick) * 50.0
 	if not _command_markers.is_empty():
 		var kept: Array[Dictionary] = []
 		for m in _command_markers:
@@ -176,6 +192,31 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+func _interp_entity_pos(prev_map: Dictionary, cur_map: Dictionary, entity_id: int, fallback: Vector2) -> Vector2:
+	if _interp_alpha < 0.999 and prev_map.has(entity_id) and cur_map.has(entity_id):
+		var p0: Vector2 = prev_map[entity_id]
+		var p1: Vector2 = cur_map[entity_id]
+		if p0.distance_squared_to(p1) <= 16.0:
+			return p0.lerp(p1, _interp_alpha)
+	return fallback
+
+
+func interp_unit_pos(uid: int, fallback: Vector2) -> Vector2:
+	return _interp_entity_pos(_interp_prev_units, _interp_cur_units, uid, fallback)
+
+
+func interp_wildlife_pos(rid: int, fallback: Vector2) -> Vector2:
+	return _interp_entity_pos(_interp_prev_wildlife, _interp_cur_wildlife, rid, fallback)
+
+
+func interp_artifact_pos(aid: int, fallback: Vector2) -> Vector2:
+	return _interp_entity_pos(_interp_prev_artifacts, _interp_cur_artifacts, aid, fallback)
+
+
+func interp_proj_pos(pid: int, fallback: Vector2) -> Vector2:
+	return _interp_entity_pos(_interp_prev_projs, _interp_cur_projs, pid, fallback)
+
+
 func set_map_data(w: int, h: int, tiles: PackedByteArray, elevation: PackedByteArray = PackedByteArray()) -> void:
 	map_width = w
 	map_height = h
@@ -183,17 +224,155 @@ func set_map_data(w: int, h: int, tiles: PackedByteArray, elevation: PackedByteA
 	map_elevation = elevation
 	fog_grid = PackedByteArray()
 	snapshot = {}
+	_interp_prev_units.clear()
+	_interp_cur_units.clear()
+	_interp_prev_wildlife.clear()
+	_interp_cur_wildlife.clear()
+	_interp_prev_artifacts.clear()
+	_interp_cur_artifacts.clear()
+	_interp_prev_projs.clear()
+	_interp_cur_projs.clear()
+	_interp_turn_start_us = 0
+	_interp_alpha = 1.0
+	_sim_anim_time_ms = 0.0
+	_unit_anim_state_prev.clear()
+	_unit_anim_start_ms.clear()
+	_unit_walk_phase_ms.clear()
+	_unit_walk_last_ms.clear()
 	invalidate_chunks()
 
 
 func update_state(new_snapshot: Dictionary, new_fog: PackedByteArray) -> void:
-	_previous_tick = int(snapshot.get("tick", -1))
+	var old_tick := int(snapshot.get("tick", -1))
+	var new_tick := int(new_snapshot.get("tick", -1))
+	_previous_tick = old_tick
 	snapshot = new_snapshot
 	if new_fog.size() == map_width * map_height:
 		fog_grid = new_fog
 	else:
 		fog_grid = PackedByteArray()
+	if new_tick != old_tick:
+		var now_us := Time.get_ticks_usec()
+		if _interp_turn_start_us > 0 and new_tick > old_tick and (new_tick - old_tick) <= 8:
+			var measured_dt := float(now_us - _interp_turn_start_us) / 1_000_000.0
+			if measured_dt >= 0.015 and measured_dt <= 0.35:
+				_interp_turn_dt_s = lerpf(_interp_turn_dt_s, measured_dt, 0.35)
+		_interp_turn_start_us = now_us
+		_interp_alpha = 0.0 if old_tick >= 0 and new_tick > old_tick and (new_tick - old_tick) <= 8 else 1.0
+		var tick_ms := float(maxi(new_tick, 0)) * 50.0
+		if old_tick < 0 or new_tick < old_tick or absf(_sim_anim_time_ms - tick_ms) > 250.0:
+			_sim_anim_time_ms = tick_ms
+
+		_interp_prev_units = _interp_cur_units
+		_interp_cur_units = {}
+		for u in new_snapshot.get("units", []):
+			_interp_cur_units[int(u["id"])] = Vector2(float(u["pos_x_milli"]) / 1000.0, float(u["pos_y_milli"]) / 1000.0)
+
+		_interp_prev_wildlife = _interp_cur_wildlife
+		_interp_cur_wildlife = {}
+		for r in new_snapshot.get("resources", []):
+			if bool(r.get("is_huntable", false)):
+				_interp_cur_wildlife[int(r["id"])] = Vector2(
+					float(r.get("pos_x_milli", int(r["tile"]["x"]) * 1000 + 500)) / 1000.0,
+					float(r.get("pos_y_milli", int(r["tile"]["y"]) * 1000 + 500)) / 1000.0
+				)
+
+		_interp_prev_artifacts = _interp_cur_artifacts
+		_interp_cur_artifacts = {}
+		for a in new_snapshot.get("artifacts", []):
+			_interp_cur_artifacts[int(a["id"])] = Vector2(
+				float(a.get("pos_x_milli", int(a["tile"]["x"]) * 1000 + 500)) / 1000.0,
+				float(a.get("pos_y_milli", int(a["tile"]["y"]) * 1000 + 500)) / 1000.0
+			)
+
+		_interp_prev_projs = _interp_cur_projs
+		_interp_cur_projs = {}
+		for pr in new_snapshot.get("projectiles", []):
+			_interp_cur_projs[int(pr["id"])] = Vector2(float(pr["pos_x_milli"]) / 1000.0, float(pr["pos_y_milli"]) / 1000.0)
 	_sync_resource_spatial_cache()
+
+
+func _make_static_res_item(r: Dictionary, is_orig: bool) -> Dictionary:
+	if bool(r.get("is_huntable", false)):
+		return {}
+	var rspr := str(r.get("sprite", ""))
+	if rspr == "ResourceFarmPlot" or rspr == "ResourceWhale" or rspr == "ResourceFish":
+		return {}
+	var sprite_id := _sprite_enum_to_id(rspr)
+	var rx: float = float(r.get("pos_x_milli", int(r["tile"]["x"]) * 1000 + 500)) / 1000.0
+	var ry: float = float(r.get("pos_y_milli", int(r["tile"]["y"]) * 1000 + 500)) / 1000.0
+	var tx_i := int(floor(rx))
+	var ty_i := int(floor(ry))
+	var world_p := tile_to_iso_elevated(rx, ry)
+	var rid := int(r["id"])
+	var entry: Dictionary = {}
+	if is_orig:
+		if sprite_id == 310:
+			var stump_stems := ["resource_tree_stump", "resource_tree_stump_1", "resource_tree_stump_2", "resource_tree_stump_3"]
+			entry = theme_loader.get_named_original_sprite(stump_stems[rid % stump_stems.size()], 310)
+		elif sprite_id == 301:
+			var ttype := tile_type_at(tx_i, ty_i)
+			var elev := elevation_at(tx_i, ty_i)
+			var tree_stem := "resource_tree"
+			if ttype == 2:
+				var palms := ["resource_tree_palm1", "resource_tree_palm2", "resource_tree_palm3", "resource_tree_palm4"]
+				tree_stem = palms[rid % palms.size()]
+			elif elev >= 2:
+				var pines := ["resource_tree_pine1", "resource_tree_pine2", "resource_tree_pine3", "resource_tree_pine4"]
+				tree_stem = pines[rid % pines.size()]
+			else:
+				var oaks := ["resource_tree_oak1", "resource_tree_oak2", "resource_tree_oak3", "resource_tree_oak4", "resource_tree_oak5"]
+				tree_stem = oaks[rid % oaks.size()]
+			entry = theme_loader.get_named_original_sprite(tree_stem, 301)
+	if entry.is_empty():
+		entry = theme_loader.get_sprite_texture(bridge, sprite_id, [180, 180, 180])
+	if entry.is_empty():
+		return {}
+	var pivot: Vector2 = entry["pivot"]
+	var draw_size: Vector2 = entry["draw_size"]
+	return {
+		"id": rid,
+		"tx": tx_i,
+		"ty": ty_i,
+		"kind": str(r.get("kind", "")),
+		"sprite": rspr,
+		"remaining": int(r.get("remaining", 0)),
+		"world_p": world_p,
+		"depth": rx + ry,
+		"tex": entry["texture"],
+		"rect": Rect2(world_p - pivot, draw_size),
+		"shadow_r": draw_size.x * 0.28,
+		"sprite_id": sprite_id,
+	}
+
+
+func _remove_static_res_id(rid: int) -> void:
+	if not _static_res_id_to_chunk.has(rid):
+		return
+	var ckey: Vector2i = _static_res_id_to_chunk[rid]
+	_static_res_id_to_chunk.erase(rid)
+	for bucket_map in [_static_res_by_chunk, _stumps_by_chunk]:
+		if not bucket_map.has(ckey):
+			continue
+		var arr: Array = bucket_map[ckey]
+		for i in range(arr.size() - 1, -1, -1):
+			if int(arr[i]["id"]) == rid:
+				arr.remove_at(i)
+				break
+
+
+func _insert_static_res_item(item: Dictionary) -> void:
+	var rid: int = int(item["id"])
+	var ckey := Vector2i(int(item["tx"]) / CHUNK_SIZE, int(item["ty"]) / CHUNK_SIZE)
+	_static_res_id_to_chunk[rid] = ckey
+	if int(item["sprite_id"]) == 310:
+		var arr_s: Array = _stumps_by_chunk.get(ckey, [])
+		arr_s.append(item)
+		_stumps_by_chunk[ckey] = arr_s
+	else:
+		var arr_r: Array = _static_res_by_chunk.get(ckey, [])
+		arr_r.append(item)
+		_static_res_by_chunk[ckey] = arr_r
 
 
 func _sync_resource_spatial_cache() -> void:
@@ -210,6 +389,20 @@ func _sync_resource_spatial_cache() -> void:
 			_dynamic_resources.append(r)
 		var sig: int = int(snapshot.get("static_res_sig", static_arr.size()))
 		if not _static_res_dirty and sig == _last_res_sig:
+			return
+		var delta_raw = snapshot.get("static_res_delta", null)
+		if not _static_res_dirty and delta_raw is Dictionary and not bool(delta_raw.get("full", true)) and not _static_res_id_to_chunk.is_empty():
+			# Fast O(changed) incremental patch: avoids rebuilding 3,000+ resources when a single tree falls!
+			var is_orig_d := theme_loader.is_original()
+			for rem_id in delta_raw.get("removed", []):
+				_remove_static_res_id(int(rem_id))
+			for ur in delta_raw.get("upserted", []):
+				var ur_id := int(ur["id"])
+				_remove_static_res_id(ur_id)
+				var uitem := _make_static_res_item(ur, is_orig_d)
+				if not uitem.is_empty():
+					_insert_static_res_item(uitem)
+			_last_res_sig = sig
 			return
 		_last_res_sig = sig
 		_static_res_dirty = false
@@ -235,68 +428,12 @@ func _sync_resource_spatial_cache() -> void:
 
 	_static_res_by_chunk.clear()
 	_stumps_by_chunk.clear()
+	_static_res_id_to_chunk.clear()
 	var is_orig := theme_loader.is_original()
 	for r in static_arr:
-		if bool(r.get("is_huntable", false)):
-			continue
-		var rspr := str(r.get("sprite", ""))
-		if rspr == "ResourceFarmPlot" or rspr == "ResourceWhale" or rspr == "ResourceFish":
-			continue
-		var sprite_id := _sprite_enum_to_id(rspr)
-		var rx: float = float(r.get("pos_x_milli", int(r["tile"]["x"]) * 1000 + 500)) / 1000.0
-		var ry: float = float(r.get("pos_y_milli", int(r["tile"]["y"]) * 1000 + 500)) / 1000.0
-		var tx_i := int(floor(rx))
-		var ty_i := int(floor(ry))
-		var world_p := tile_to_iso_elevated(rx, ry)
-		var rid := int(r["id"])
-		var entry: Dictionary = {}
-		if is_orig:
-			if sprite_id == 310:
-				var stump_stems := ["resource_tree_stump", "resource_tree_stump_1", "resource_tree_stump_2", "resource_tree_stump_3"]
-				entry = theme_loader.get_named_original_sprite(stump_stems[rid % stump_stems.size()], 310)
-			elif sprite_id == 301:
-				var ttype := tile_type_at(tx_i, ty_i)
-				var elev := elevation_at(tx_i, ty_i)
-				var tree_stem := "resource_tree"
-				if ttype == 2:
-					var palms := ["resource_tree_palm1", "resource_tree_palm2", "resource_tree_palm3", "resource_tree_palm4"]
-					tree_stem = palms[rid % palms.size()]
-				elif elev >= 2:
-					var pines := ["resource_tree_pine1", "resource_tree_pine2", "resource_tree_pine3", "resource_tree_pine4"]
-					tree_stem = pines[rid % pines.size()]
-				else:
-					var oaks := ["resource_tree_oak1", "resource_tree_oak2", "resource_tree_oak3", "resource_tree_oak4", "resource_tree_oak5"]
-					tree_stem = oaks[rid % oaks.size()]
-				entry = theme_loader.get_named_original_sprite(tree_stem, 301)
-		if entry.is_empty():
-			entry = theme_loader.get_sprite_texture(bridge, sprite_id, [180, 180, 180])
-		if entry.is_empty():
-			continue
-		var pivot: Vector2 = entry["pivot"]
-		var draw_size: Vector2 = entry["draw_size"]
-		var item := {
-			"id": rid,
-			"tx": tx_i,
-			"ty": ty_i,
-			"kind": str(r.get("kind", "")),
-			"sprite": rspr,
-			"remaining": int(r.get("remaining", 0)),
-			"world_p": world_p,
-			"depth": rx + ry,
-			"tex": entry["texture"],
-			"rect": Rect2(world_p - pivot, draw_size),
-			"shadow_r": draw_size.x * 0.28,
-			"sprite_id": sprite_id,
-		}
-		var ckey := Vector2i(tx_i / CHUNK_SIZE, ty_i / CHUNK_SIZE)
-		if sprite_id == 310:
-			var arr_s: Array = _stumps_by_chunk.get(ckey, [])
-			arr_s.append(item)
-			_stumps_by_chunk[ckey] = arr_s
-		else:
-			var arr_r: Array = _static_res_by_chunk.get(ckey, [])
-			arr_r.append(item)
-			_static_res_by_chunk[ckey] = arr_r
+		var item := _make_static_res_item(r, is_orig)
+		if not item.is_empty():
+			_insert_static_res_item(item)
 
 
 # The canopy may project over a different tile. Cache one alpha mask per

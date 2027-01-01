@@ -715,3 +715,29 @@ fn unfinished_building_does_not_reveal_fog_until_complete_and_render_unit_has_st
     let any_u = snap.units.first().expect("at least one unit in snapshot");
     assert!(any_u.max_hp > 0 && any_u.reload_ms > 0 && any_u.speed_milli > 0);
 }
+
+#[test]
+fn dynamic_snapshot_opts_skip_static_entities_and_hash() {
+    let mut init = sample_8_player_init(1997, MapSize::Small);
+    init.players.truncate(2);
+    let w = SimWorld::new(&init);
+
+    let full = w.render_snapshot_for(Some(0));
+    let dyn_only = w.render_snapshot_for_opts(Some(0), false, false);
+
+    assert_ne!(full.state_hash, [0u8; 32]);
+    assert_eq!(dyn_only.state_hash, [0u8; 32]);
+    assert_eq!(dyn_only.cliffs, Vec::new());
+    assert!(
+        dyn_only.resources.iter().all(|r| r.is_huntable
+            || matches!(
+                r.sprite,
+                crate::ids::SpriteId::ResourceWhale
+                    | crate::ids::SpriteId::ResourceFish
+                    | crate::ids::SpriteId::ResourceFarmPlot
+            )),
+        "Dynamic snapshot must exclude static trees/mines/berries"
+    );
+    assert_eq!(dyn_only.units.len(), full.units.len());
+    assert_eq!(dyn_only.buildings.len(), full.buildings.len());
+}

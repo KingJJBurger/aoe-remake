@@ -9,14 +9,14 @@ func _init(renderer: RendererStateScript) -> void:
 	canvas = renderer
 
 
-# Original clips run on the simulation clock, including pauses and replay speed.
+# Original clips run on the continuous simulation clock (smooth 60 FPS, freezes cleanly on pause!).
 func _clip_frame(sheet: Dictionary, state: int, uid: int, fallback_fps: float, speed_ratio: float = 1.0, anim_key: String = "") -> int:
-	var cur_tick := int(canvas.snapshot.get("tick", 0))
+	var sim_ms := canvas._sim_anim_time_ms
 	if not anim_key.is_empty():
 		var prev_anim := str(canvas._unit_anim_state_prev.get(uid, ""))
 		if prev_anim != anim_key:
 			canvas._unit_anim_state_prev[uid] = anim_key
-			canvas._unit_anim_start_tick[uid] = cur_tick
+			canvas._unit_anim_start_ms[uid] = sim_ms
 	if sheet["state_frames"].is_empty():
 		var eff_fps := fallback_fps * (speed_ratio if state == 1 else 1.0)
 		return int(floor(canvas._anim_time * eff_fps + float(uid) * 0.73)) % int(sheet["cols"])
@@ -30,21 +30,22 @@ func _clip_frame(sheet: Dictionary, state: int, uid: int, fallback_fps: float, s
 		var spm_arr: Array = sheet.get("speed_mult", [])
 		var spm := float(spm_arr[1]) if spm_arr.size() > 1 else 1.0
 		var ratio := clampf(speed_ratio, 0.45, 2.40) if spm > 0.05 else 1.0
-		var prev_t := int(canvas._unit_walk_last_tick.get(uid, -1))
+		var prev_ms := float(canvas._unit_walk_last_ms.get(uid, -1.0))
 		var acc_ms := float(canvas._unit_walk_phase_ms.get(uid, float((uid * 137) % cycle_ms)))
-		if prev_t >= 0 and cur_tick > prev_t and cur_tick - prev_t <= 40:
-			acc_ms = fmod(acc_ms + float((cur_tick - prev_t) * 50) * ratio, float(cycle_ms))
-		elif prev_t < 0 or cur_tick < prev_t:
-			acc_ms = fmod(float(cur_tick * 50) * ratio + float(uid * 137), float(cycle_ms))
-		canvas._unit_walk_last_tick[uid] = cur_tick
+		var dt_ms := sim_ms - prev_ms
+		if prev_ms >= 0.0 and dt_ms >= 0.0 and dt_ms <= 2000.0:
+			acc_ms = fmod(acc_ms + dt_ms * ratio, float(cycle_ms))
+		elif prev_ms < 0.0 or dt_ms < 0.0:
+			acc_ms = fmod(sim_ms * ratio + float(uid * 137), float(cycle_ms))
+		canvas._unit_walk_last_ms[uid] = sim_ms
 		canvas._unit_walk_phase_ms[uid] = acc_ms
 		elapsed = int(acc_ms)
 	elif state == 2 and not anim_key.is_empty():
 		# Start Gather / Build / Heal / Convert cleanly on frame 0 when entering the action state!
-		var start_t := int(canvas._unit_anim_start_tick.get(uid, cur_tick))
-		elapsed = maxi(0, cur_tick - start_t) * 50
+		var start_ms := float(canvas._unit_anim_start_ms.get(uid, sim_ms))
+		elapsed = maxi(0, int(sim_ms - start_ms))
 	else:
-		elapsed = cur_tick * 50 + uid * 137
+		elapsed = int(sim_ms) + uid * 137
 	var phase := elapsed % cycle_ms
 	return int(phase / duration) if phase < count * duration else 0
 
@@ -126,12 +127,16 @@ func _draw_corpse(c: Dictionary, player_colors: Dictionary, player_color_slots: 
 
 
 func _draw_resource(r: Dictionary, tint: Color) -> void:
+	var rid := int(r["id"])
+	var is_huntable: bool = bool(r.get("is_huntable", false))
 	var rx: float = float(r.get("pos_x_milli", int(r["tile"]["x"]) * 1000 + 500)) / 1000.0
 	var ry: float = float(r.get("pos_y_milli", int(r["tile"]["y"]) * 1000 + 500)) / 1000.0
+	if is_huntable:
+		var rp: Vector2 = canvas.interp_wildlife_pos(rid, Vector2(rx, ry))
+		rx = rp.x
+		ry = rp.y
 	var world_p := canvas.tile_to_iso_elevated(rx, ry)
-	var rid := int(r["id"])
 	var sprite_id := canvas._sprite_enum_to_id(str(r["sprite"]))
-	var is_huntable: bool = bool(r.get("is_huntable", false))
 	var alive: bool = bool(r.get("alive", false))
 	var hp: int = int(r.get("hp", 0))
 	var max_hp: int = int(r.get("max_hp", 0))
@@ -231,7 +236,7 @@ func _draw_resource(r: Dictionary, tint: Color) -> void:
 		return
 	var pivot: Vector2 = entry["pivot"]
 	var draw_size: Vector2 = entry["draw_size"]
-	if sprite_id != 306 and sprite_id != 310 and not canvas.theme_loader.is_original():
+	if sprite_id != 306 and sprite_id != 310 and not canvas.theme_loader.is_original() and canvas.video_show_shadows:
 		canvas.draw_set_transform(world_p + Vector2(0, 2), 0.0, Vector2(1.0, 0.5))
 		canvas.draw_circle(Vector2.ZERO, draw_size.x * 0.28, Color(0, 0, 0, 0.24 * tint.r))
 		canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -287,7 +292,8 @@ func _draw_artifact(a: Dictionary, player_colors: Dictionary, player_color_slots
 	var aid: int = int(a["id"])
 	var ax: float = float(a.get("pos_x_milli", int(a["tile"]["x"]) * 1000 + 500)) / 1000.0
 	var ay: float = float(a.get("pos_y_milli", int(a["tile"]["y"]) * 1000 + 500)) / 1000.0
-	var world_p := canvas.tile_to_iso_elevated(ax, ay)
+	var ap: Vector2 = canvas.interp_artifact_pos(aid, Vector2(ax, ay))
+	var world_p := canvas.tile_to_iso_elevated(ap.x, ap.y)
 	var is_orig := canvas.theme_loader.is_original()
 	var owner_val = a.get("owner", null)
 	var is_owned := owner_val != null
@@ -556,7 +562,8 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary, player_color_slots: Di
 	var owner_id: int = int(u["owner"])
 	var ux: float = float(u["pos_x_milli"]) / 1000.0
 	var uy: float = float(u["pos_y_milli"]) / 1000.0
-	var world_p := canvas.tile_to_iso_elevated(ux, uy)
+	var up: Vector2 = canvas.interp_unit_pos(uid, Vector2(ux, uy))
+	var world_p := canvas.tile_to_iso_elevated(up.x, up.y)
 
 	var col_arr: Array = player_colors.get(owner_id, [200, 200, 200])
 	var p_slot: int = int(player_color_slots.get(owner_id, owner_id % 8))
@@ -579,7 +586,7 @@ func _draw_unit(u: Dictionary, player_colors: Dictionary, player_color_slots: Di
 		if is_ship and not canvas._far_zoom_lod:
 			var wake := ring_r + 3.0 + sin(canvas._anim_time * 4.0 + float(uid)) * 2.5
 			canvas.draw_arc(Vector2.ZERO, wake, 0.0, TAU, 20, Color(0.85, 0.95, 1.0, 0.45), 1.8)
-		elif not is_orig and not canvas._far_zoom_lod:
+		elif not is_orig and not canvas._far_zoom_lod and canvas.video_show_shadows:
 			canvas.draw_circle(Vector2.ZERO, ring_r, Color(0, 0, 0, 0.34))
 		if not is_orig and not canvas._far_zoom_lod:
 			canvas.draw_arc(Vector2.ZERO, ring_r, 0.0, TAU, 18, Color(team_col.r, team_col.g, team_col.b, 0.78), 2.2)
@@ -837,6 +844,10 @@ func draw_entities(min_x: int, max_x: int, min_y: int, max_y: int, vis_rect_ent:
 	for r in canvas._dynamic_resources:
 		var rx: float = float(r.get("pos_x_milli", int(r["tile"]["x"]) * 1000 + 500)) / 1000.0
 		var ry: float = float(r.get("pos_y_milli", int(r["tile"]["y"]) * 1000 + 500)) / 1000.0
+		if bool(r.get("is_huntable", false)):
+			var ip_r: Vector2 = canvas.interp_wildlife_pos(int(r["id"]), Vector2(rx, ry))
+			rx = ip_r.x
+			ry = ip_r.y
 		if rx < min_x - 2 or rx > max_x + 2 or ry < min_y - 2 or ry > max_y + 2:
 			continue
 		if not vis_rect_ent.has_point(canvas.tile_to_iso(rx, ry)):
@@ -873,6 +884,9 @@ func draw_entities(min_x: int, max_x: int, min_y: int, max_y: int, vis_rect_ent:
 	for a in canvas.snapshot.get("artifacts", []):
 		var ax: float = float(a.get("pos_x_milli", int(a["tile"]["x"]) * 1000 + 500)) / 1000.0
 		var ay: float = float(a.get("pos_y_milli", int(a["tile"]["y"]) * 1000 + 500)) / 1000.0
+		var ip_a: Vector2 = canvas.interp_artifact_pos(int(a["id"]), Vector2(ax, ay))
+		ax = ip_a.x
+		ay = ip_a.y
 		if ax < min_x - 2 or ax > max_x + 2 or ay < min_y - 2 or ay > max_y + 2:
 			continue
 		if not vis_rect_ent.has_point(canvas.tile_to_iso(ax, ay)):
@@ -929,8 +943,11 @@ func draw_entities(min_x: int, max_x: int, min_y: int, max_y: int, vis_rect_ent:
 		queued_count += 1
 
 	for u in canvas.snapshot.get("units", []):
-		var ux: float = float(u["pos_x_milli"]) / 1000.0
-		var uy: float = float(u["pos_y_milli"]) / 1000.0
+		var uid_q: int = int(u["id"])
+		var raw_u := Vector2(float(u["pos_x_milli"]) / 1000.0, float(u["pos_y_milli"]) / 1000.0)
+		var ip_u: Vector2 = canvas.interp_unit_pos(uid_q, raw_u)
+		var ux: float = ip_u.x
+		var uy: float = ip_u.y
 		if ux < min_x - 2 or ux > max_x + 2 or uy < min_y - 2 or uy > max_y + 2:
 			continue
 		if not vis_rect_ent.has_point(canvas.tile_to_iso(ux, uy)):
@@ -962,7 +979,7 @@ func draw_entities(min_x: int, max_x: int, min_y: int, max_y: int, vis_rect_ent:
 						canvas.draw_arc(Vector2.ZERO, 22.0, 0.0, TAU, 20, Color(0.0, 0.0, 0.0, 0.72), 4.0)
 						canvas.draw_arc(Vector2.ZERO, 22.0, 0.0, TAU, 20, sr_hl, 2.4)
 						canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-					if not is_orig and not canvas._far_zoom_lod:
+					if not is_orig and not canvas._far_zoom_lod and canvas.video_show_shadows:
 						canvas.draw_set_transform(sr_wp + Vector2(0, 2), 0.0, Vector2(1.0, 0.5))
 						canvas.draw_circle(Vector2.ZERO, float(sr["shadow_r"]), Color(0, 0, 0, 0.24 * fog_tint.r))
 						canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

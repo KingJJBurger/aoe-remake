@@ -766,6 +766,7 @@ func _process(delta: float) -> void:
 				if not snap.is_empty():
 					renderer.update_state(snap, fog)
 					views.minimap.update_minimap(snap, fog, delta)
+					var t_ui0 := Time.get_ticks_usec()
 					hud._update_hud(snap)
 					feedback.play(snap, ui.preferences.colorblind_mode)
 					if ui.dialogs.tech_panel.visible and Time.get_ticks_msec() >= tech_tree._tech_refresh_at:
@@ -777,6 +778,7 @@ func _process(delta: float) -> void:
 							tech_tree._tech_context = tech_context
 							tech_tree._refresh_tech_tree_panel()
 					action_panel._rebuild_action_panel(false)
+					session.perf_ui_ms = float(Time.get_ticks_usec() - t_ui0) / 1000.0
 					var match_over := session.is_match_ended()
 					if match_over and not ui.dialogs.summary_shown_for_match and not bridge.is_replay_active():
 						ui.dialogs.summary_shown_for_match = true
@@ -793,6 +795,7 @@ func _process(delta: float) -> void:
 						results._sync_postgame_ui()
 			elif not _latest_snapshot.is_empty():
 				views.minimap.update_minimap(_latest_snapshot, renderer.fog_grid, delta)
+			renderer.sim_paused = _paused or (bridge.is_replay_active() and ui.dialogs.replay_paused)
 			controls._update_build_ghost_hover()
 			tooltips._update_hover_tooltip()
 			controls._update_dynamic_cursor()

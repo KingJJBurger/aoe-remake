@@ -69,6 +69,8 @@ var current_setup: Dictionary = {
 var cached_cliffs: Array = []
 var cached_static_res_sig: int = -1
 var cached_static_resources: Array = []
+var _cached_static_by_id: Dictionary = {}
+var perf_ui_ms: float = 0.0
 
 
 func local_player_dict() -> Dictionary:
@@ -149,6 +151,7 @@ func reset_static_cache() -> void:
 	last_attack_alert_ms = 0
 	cached_static_res_sig = -1
 	cached_static_resources = []
+	_cached_static_by_id.clear()
 	cached_cliffs = []
 
 
@@ -161,15 +164,37 @@ func fetch_snapshot() -> Dictionary:
 	var parsed = JSON.parse_string(raw)
 	if parsed is Dictionary:
 		var ssig: int = bridge.get_static_world_signature()
+		var static_delta: Variant = null
 		if ssig != cached_static_res_sig:
+			var need_full := (cached_static_res_sig < 0)
 			cached_static_res_sig = ssig
-			var sraw := bridge.get_static_world_json()
-			var sparsed = JSON.parse_string(sraw) if not sraw.is_empty() else {}
-			if sparsed is Dictionary:
-				cached_static_resources = sparsed.get("resources", [])
-				cached_cliffs = sparsed.get("cliffs", [])
+			if bridge.has_method("get_static_world_delta_json"):
+				var draw := bridge.get_static_world_delta_json(need_full)
+				var dparsed = JSON.parse_string(draw) if not draw.is_empty() else {}
+				if dparsed is Dictionary:
+					if bool(dparsed.get("full", true)):
+						cached_static_resources = dparsed.get("resources", [])
+						cached_cliffs = dparsed.get("cliffs", [])
+						_cached_static_by_id.clear()
+						for sr in cached_static_resources:
+							_cached_static_by_id[int(sr["id"])] = sr
+					else:
+						for rem_id in dparsed.get("removed", []):
+							_cached_static_by_id.erase(int(rem_id))
+						for ur in dparsed.get("upserted", []):
+							_cached_static_by_id[int(ur["id"])] = ur
+						cached_static_resources = _cached_static_by_id.values()
+					static_delta = dparsed
+			else:
+				var sraw := bridge.get_static_world_json()
+				var sparsed = JSON.parse_string(sraw) if not sraw.is_empty() else {}
+				if sparsed is Dictionary:
+					cached_static_resources = sparsed.get("resources", [])
+					cached_cliffs = sparsed.get("cliffs", [])
 		parsed["static_resources"] = cached_static_resources
 		parsed["static_res_sig"] = cached_static_res_sig
+		if static_delta != null:
+			parsed["static_res_delta"] = static_delta
 		parsed["cliffs"] = cached_cliffs
 		perf_parse_ms = float(Time.get_ticks_usec() - t0) / 1000.0
 		latest_snapshot = parsed

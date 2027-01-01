@@ -68,6 +68,7 @@ pub struct AoeGameBridge {
     replay_cursor: usize,
     zip_state: std::sync::Arc<std::sync::Mutex<ZipExtractState>>,
     zip_cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    last_static_res: std::collections::BTreeMap<u32, SpriteId>,
 }
 
 #[godot_api]
@@ -94,6 +95,7 @@ impl INode for AoeGameBridge {
             replay_cursor: 0,
             zip_state: std::sync::Arc::new(std::sync::Mutex::new(ZipExtractState::idle())),
             zip_cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            last_static_res: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -616,6 +618,11 @@ impl AoeGameBridge {
     #[func]
     fn get_static_world_json(&self) -> GString {
         self.get_static_world_json_impl()
+    }
+
+    #[func]
+    fn get_static_world_delta_json(&mut self, force_full: bool) -> GString {
+        self.get_static_world_delta_json_impl(force_full)
     }
 
     #[func]

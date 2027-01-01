@@ -135,8 +135,10 @@ func draw_effects(min_x: int, max_x: int, min_y: int, max_y: int, is_orig: bool,
 	var shadow_bolt_fx := canvas.theme_loader.get_fx_strip("proj_shadow_bolt") if is_orig else {}
 	var shadow_boulder_fx := canvas.theme_loader.get_fx_strip("proj_shadow_boulder") if is_orig else {}
 	for proj in canvas.snapshot.get("projectiles", []):
-		var px := float(proj["pos_x_milli"]) / 1000.0
-		var py := float(proj["pos_y_milli"]) / 1000.0
+		var raw_p := Vector2(float(proj["pos_x_milli"]) / 1000.0, float(proj["pos_y_milli"]) / 1000.0)
+		var ip_p: Vector2 = canvas.interp_proj_pos(int(proj["id"]), raw_p)
+		var px: float = ip_p.x
+		var py: float = ip_p.y
 		if px < min_x - 3 or px > max_x + 3 or py < min_y - 3 or py > max_y + 3:
 			continue
 		var tx_p := float(proj["target_x_milli"]) / 1000.0
@@ -166,32 +168,33 @@ func draw_effects(min_x: int, max_x: int, min_y: int, max_y: int, is_orig: bool,
 		var anim_f3 := int(floor(canvas._anim_time * 16.0 + px * 2.0 + py * 3.0)) % 3
 
 		# Authentic 1997 ground shadows (SLP 709 s_abolt, 710 s_arrow, 711 s_cbolt) projected onto terrain at base_p
-		var ground_dir := (t_pos_ground - s_pos).normalized()
-		if ground_dir.length() < 0.01:
-			ground_dir = Vector2.RIGHT
-		match pkind:
-			"Boulder":
-				if not shadow_boulder_fx.is_empty():
-					var sbcnt := int(shadow_boulder_fx["count"])
-					var sbidx := int(floor(canvas._anim_time * 18.0 + px * 3.0)) % maxi(sbcnt, 1)
-					canvas._draw_fx_frame(shadow_boulder_fx, sbidx, base_p, Color.WHITE)
-				else:
-					canvas.draw_set_transform(base_p, 0.0, Vector2(1.0, 0.5))
-					canvas.draw_circle(Vector2.ZERO, 6.0, Color(0.0, 0.0, 0.0, 0.28))
-					canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-			"Bolt":
-				if not shadow_bolt_fx.is_empty():
-					var sbidx := int(round(fposmod(atan2(ground_dir.y, ground_dir.x), TAU) / TAU * 8.0)) % 8
-					sbidx = clampi(sbidx, 0, maxi(int(shadow_bolt_fx["count"]) - 1, 0))
-					canvas._draw_fx_frame(shadow_bolt_fx, sbidx, base_p, Color.WHITE)
-			"Arrow", "Spear":
-				if not shadow_arrow_fx.is_empty():
-					var sa_flip := -1.0 if ground_dir.x > 0.0 else 1.0
-					var sa_t := acos(clampf(ground_dir.y, -1.0, 1.0)) / PI
-					var saidx := clampi(int(round(sa_t * float(int(shadow_arrow_fx["count"]) - 1))), 0, maxi(int(shadow_arrow_fx["count"]) - 1, 0))
-					canvas.draw_set_transform(base_p, 0.0, Vector2(sa_flip, 1.0))
-					canvas._draw_fx_frame(shadow_arrow_fx, saidx, Vector2.ZERO, Color.WHITE)
-					canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		if canvas.video_show_shadows:
+			var ground_dir := (t_pos_ground - s_pos).normalized()
+			if ground_dir.length() < 0.01:
+				ground_dir = Vector2.RIGHT
+			match pkind:
+				"Boulder":
+					if not shadow_boulder_fx.is_empty():
+						var sbcnt := int(shadow_boulder_fx["count"])
+						var sbidx := int(floor(canvas._anim_time * 18.0 + px * 3.0)) % maxi(sbcnt, 1)
+						canvas._draw_fx_frame(shadow_boulder_fx, sbidx, base_p, Color.WHITE)
+					else:
+						canvas.draw_set_transform(base_p, 0.0, Vector2(1.0, 0.5))
+						canvas.draw_circle(Vector2.ZERO, 6.0, Color(0.0, 0.0, 0.0, 0.28))
+						canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				"Bolt":
+					if not shadow_bolt_fx.is_empty():
+						var sbidx := int(round(fposmod(atan2(ground_dir.y, ground_dir.x), TAU) / TAU * 8.0)) % 8
+						sbidx = clampi(sbidx, 0, maxi(int(shadow_bolt_fx["count"]) - 1, 0))
+						canvas._draw_fx_frame(shadow_bolt_fx, sbidx, base_p, Color.WHITE)
+				"Arrow", "Spear":
+					if not shadow_arrow_fx.is_empty():
+						var sa_flip := -1.0 if ground_dir.x > 0.0 else 1.0
+						var sa_t := acos(clampf(ground_dir.y, -1.0, 1.0)) / PI
+						var saidx := clampi(int(round(sa_t * float(int(shadow_arrow_fx["count"]) - 1))), 0, maxi(int(shadow_arrow_fx["count"]) - 1, 0))
+						canvas.draw_set_transform(base_p, 0.0, Vector2(sa_flip, 1.0))
+						canvas._draw_fx_frame(shadow_arrow_fx, saidx, Vector2.ZERO, Color.WHITE)
+						canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 		match pkind:
 			"Laser":

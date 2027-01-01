@@ -38,6 +38,7 @@ var _settings_vsync_btn: Button
 var _settings_fps_opt: OptionButton
 var _settings_water_anim_btn: Button
 var _settings_birds_btn: Button
+var _settings_shadows_btn: Button
 var _settings_fast_slopes_btn: Button
 var _keybind_buttons: Dictionary = {}
 var _resign_confirm_is_mp: bool = false
@@ -184,6 +185,13 @@ func _build_settings_panel() -> void:
 		_save_encrypted_settings()
 	)
 	gfx_v.add_child(_settings_birds_btn)
+
+	_settings_shadows_btn = UiThemeManagerScript.create_toggle_button("Einheiten- & Projektil-Schatten", views.renderer.video_show_shadows if views.renderer != null else true, func(on: bool) -> void:
+		if views.renderer != null:
+			views.renderer.video_show_shadows = on
+		_save_encrypted_settings()
+	)
+	gfx_v.add_child(_settings_shadows_btn)
 
 	_settings_fast_slopes_btn = UiThemeManagerScript.create_toggle_button(
 		"Schnelles Hügel-/Nebel-Rendering (Performance-Modus)",
@@ -864,6 +872,8 @@ func _load_encrypted_settings() -> void:
 			views.renderer.video_water_anim = bool(parsed["video_water_anim"])
 		if parsed.has("video_soaring_birds"):
 			views.renderer.video_soaring_birds = bool(parsed["video_soaring_birds"])
+		if parsed.has("video_show_shadows"):
+			views.renderer.video_show_shadows = bool(parsed["video_show_shadows"])
 		if parsed.has("video_fast_slopes"):
 			views.renderer.video_fast_slopes = bool(parsed["video_fast_slopes"])
 		if parsed.has("video_chunk_budget"):
@@ -900,6 +910,7 @@ func _save_encrypted_settings() -> void:
 		"video_max_fps": _video_max_fps,
 		"video_water_anim": views.renderer.video_water_anim if views.renderer != null else true,
 		"video_soaring_birds": views.renderer.video_soaring_birds if views.renderer != null else true,
+		"video_show_shadows": views.renderer.video_show_shadows if views.renderer != null else true,
 		"video_fast_slopes": views.renderer.video_fast_slopes if views.renderer != null else false,
 		"video_chunk_budget": views.renderer.video_chunk_budget if views.renderer != null else 2,
 		"keybindings": ui.preferences.keybindings,
@@ -942,6 +953,8 @@ func _apply_video_settings() -> void:
 			UiThemeManagerScript.set_toggle_state(_settings_water_anim_btn, views.renderer.video_water_anim)
 		if _settings_birds_btn != null:
 			UiThemeManagerScript.set_toggle_state(_settings_birds_btn, views.renderer.video_soaring_birds)
+		if _settings_shadows_btn != null:
+			UiThemeManagerScript.set_toggle_state(_settings_shadows_btn, views.renderer.video_show_shadows)
 		if _settings_fast_slopes_btn != null:
 			UiThemeManagerScript.set_toggle_state(_settings_fast_slopes_btn, views.renderer.video_fast_slopes)
 		if ui.preferences.settings_chunk_budget_slider != null:

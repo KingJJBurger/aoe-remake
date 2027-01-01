@@ -190,7 +190,7 @@ func _bake_terrain_chunk(cx: int, cy: int) -> Dictionary:
 			var hS := 0.0 if is_water else canvas.corner_elev(tx + 1, ty + 1)
 			var hW := 0.0 if is_water else canvas.corner_elev(tx, ty + 1)
 			var has_slope := absf(hN - hE) > 0.01 or absf(hN - hS) > 0.01 or absf(hN - hW) > 0.01
-			var is_sloped := has_slope and (is_orig or not canvas.video_fast_slopes)
+			var is_sloped := has_slope and not canvas.video_fast_slopes
 
 			var center_x := (tx - ty) * int(canvas.HALF_W) - origin.x
 			var base_y := (tx + ty) * int(canvas.HALF_H) - origin.y
@@ -530,6 +530,7 @@ func draw_terrain(min_x: int, max_x: int, min_y: int, max_y: int, vis_rect: Rect
 
 	# Pass 0: Draw fully unexplored ("solid") shroud polygons first so an elevated unexplored chunk
 	# can never overdraw explored terrain in northern neighbor chunks.
+	var fog_t0 := Time.get_ticks_usec()
 	var terrain_draw_queue: Array = []
 	for ckey in visible_chunks:
 		var fog_entry: Dictionary = canvas.fog_pass._get_or_update_fog_chunk(ckey.x, ckey.y)
@@ -538,8 +539,9 @@ func draw_terrain(min_x: int, max_x: int, min_y: int, max_y: int, vis_rect: Rect
 			canvas.perf_chunks_drawn += 1
 		else:
 			terrain_draw_queue.append([ckey, fog_entry])
+	var fog_us := Time.get_ticks_usec() - fog_t0
 
-	# Pass 1: Draw explored/mixed terrain chunks and per-tile fog overlays back-to-front.
+	# Pass 1: Draw explored/mixed terrain chunks and GPU-mesh fog overlays back-to-front.
 	for item in terrain_draw_queue:
 		var ckey: Vector2i = item[0]
 		var fog_entry: Dictionary = item[1]
@@ -560,8 +562,25 @@ func draw_terrain(min_x: int, max_x: int, min_y: int, max_y: int, vis_rect: Rect
 			canvas.draw_texture(tchunk["water_anim_tex"], tchunk["origin"], Color(1.0, 2.0, 1.0, 1.0))
 		canvas.perf_chunks_drawn += 1
 
-		if fog_entry["mode"] == "tex":
+		var fmode := str(fog_entry["mode"])
+		if fmode == "mesh":
+			var ft_draw := Time.get_ticks_usec()
+			var fmesh: ArrayMesh = fog_entry.get("mesh", null)
+			if fmesh != null:
+				canvas.draw_mesh(fmesh, null)
+			if not canvas._far_zoom_lod:
+				var edges: Array = fog_entry.get("edges", [])
+				if not edges.is_empty():
+					var te_f: ImageTexture = canvas._te_fog_tex
+					var te_s: ImageTexture = canvas._te_shroud_tex
+					for ed in edges:
+						var tex_e: ImageTexture = te_s if bool(ed[0]) else te_f
+						if tex_e != null:
+							canvas.draw_texture_rect_region(tex_e, ed[1], ed[2])
+			fog_us += Time.get_ticks_usec() - ft_draw
+		elif fmode == "tex":
 			canvas.draw_texture(fog_entry["tex"], fog_entry["origin"])
+	canvas.perf_fog_ms = float(fog_us) / 1000.0
 
 	canvas.perf_chunks_cached = canvas._terrain_chunks.size()
 

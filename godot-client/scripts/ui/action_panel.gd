@@ -19,7 +19,54 @@ func _init(p_ui: UiContext, p_session: GameSession, p_views: SceneViews) -> void
 
 
 var _last_action_context: String = ""
+var _last_villager_res_sig: String = ""
 var _build_page: int = 0
+
+
+func _apply_villager_build_affordability(btn: Button, affordable: bool) -> void:
+	var orig_hud: bool = views.theme_loader.is_sandstone_hud()
+	for sub in btn.get_children():
+		if sub is Label and sub.has_meta("_tile_badge"):
+			sub.queue_free()
+	if not affordable:
+		var u_bg := UiThemeManagerScript.unaffordable_bg(orig_hud, ui.preferences.colorblind_mode)
+		var u_bd := UiThemeManagerScript.unaffordable_border(orig_hud, ui.preferences.colorblind_mode)
+		var u_exp := UiThemeManagerScript.HOVER_EXPAND_PX if orig_hud else 0.0
+		btn.add_theme_stylebox_override("normal", UiThemeManagerScript.make_flat(u_bg, u_bd, 3, 4, 4, 4, 0.0))
+		btn.add_theme_stylebox_override("hover", UiThemeManagerScript.make_flat(u_bg if orig_hud else u_bg.lightened(0.08), u_bd, 3, 4, 4, 4, u_exp))
+		btn.add_theme_stylebox_override("pressed", UiThemeManagerScript.make_flat(u_bg.darkened(0.10), u_bd, 3, 4, 4, 4, 0.0))
+		btn.add_theme_stylebox_override("focus", UiThemeManagerScript.make_flat(u_bg, u_bd, 3, 4, 4, 4, 0.0))
+		btn.add_theme_color_override("font_color", Color(0.06, 0.14, 0.32) if (ui.preferences.colorblind_mode and orig_hud) else (Color(0.42, 0.06, 0.02) if orig_hud else Color(0.92, 0.96, 1.0)))
+		_add_tile_corner_badge(btn, "!", UiThemeManagerScript.unaffordable_badge(ui.preferences.colorblind_mode))
+	else:
+		_apply_hud_action_button_palette(btn)
+
+
+func _refresh_villager_affordability_in_place(me: Dictionary) -> void:
+	var p_food := int(me.get("food", 0))
+	var p_wood := int(me.get("wood", 0))
+	var p_stone := int(me.get("stone", 0))
+	var p_gold := int(me.get("gold", 0))
+	for ch in views.action_grid.get_children():
+		if not (ch is Button) or ch.is_queued_for_deletion():
+			continue
+		var btn := ch as Button
+		if not btn.has_meta("_b_cost") or bool(btn.get_meta("_b_locked", false)):
+			continue
+		var cost: Dictionary = btn.get_meta("_b_cost")
+		var now_aff := (
+			p_food >= int(cost.get("food", 0))
+			and p_wood >= int(cost.get("wood", 0))
+			and p_stone >= int(cost.get("stone", 0))
+			and p_gold >= int(cost.get("gold", 0))
+		)
+		if now_aff == bool(btn.get_meta("_b_affordable", true)):
+			continue
+		btn.set_meta("_b_affordable", now_aff)
+		btn.set_meta("_b_can_build", now_aff)
+		var base_tip := str(btn.get_meta("_b_base_tip", ""))
+		btn.set_meta("hud_tip", base_tip if now_aff else ("%s\nZu wenig Rohstoffe" % base_tip))
+		_apply_villager_build_affordability(btn, now_aff)
 
 
 func _rebuild_action_panel(force: bool) -> void:
@@ -38,7 +85,7 @@ func _rebuild_action_panel(force: bool) -> void:
 			for b in session.latest_snapshot.get("buildings", []):
 				if int(b.owner) == session.bridge.get_local_player_id() and int(b.build_percent) == 100:
 					completed += 1
-			ctx = "villager:%s:%d:%s:%s:%d:%d:%d:%d:%d" % [str(views.renderer.selected_unit_ids), _build_page, str(me.get("age", "")), str(me.get("civ", "")), completed, my_techs.size(), int(me.get("wood", 0)), int(me.get("stone", 0)), int(me.get("gold", 0))]
+			ctx = "villager:%s:%d:%s:%s:%d:%d" % [str(views.renderer.selected_unit_ids), _build_page, str(me.get("age", "")), str(me.get("civ", "")), completed, my_techs.size()]
 		elif not ui.selection.selected_unit_ids_of("Priest").is_empty():
 			ctx = "priest:%s:%s" % [str(views.renderer.selected_unit_ids), my_techs.has("Martyrdom")]
 		elif not ui.selection.selected_unit_ids_of("TransportShip").is_empty():
@@ -64,8 +111,14 @@ func _rebuild_action_panel(force: bool) -> void:
 				break
 
 	if not force and ctx == _last_action_context:
+		if ctx.begins_with("villager:"):
+			var res_sig := "%d:%d:%d:%d" % [int(me.get("food", 0)), int(me.get("wood", 0)), int(me.get("stone", 0)), int(me.get("gold", 0))]
+			if res_sig != _last_villager_res_sig:
+				_last_villager_res_sig = res_sig
+				_refresh_villager_affordability_in_place(me)
 		return
 	_last_action_context = ctx
+	_last_villager_res_sig = "%d:%d:%d:%d" % [int(me.get("food", 0)), int(me.get("wood", 0)), int(me.get("stone", 0)), int(me.get("gold", 0))]
 
 	for child in views.action_grid.get_children():
 		child.queue_free()
@@ -125,6 +178,11 @@ func _rebuild_action_panel(force: bool) -> void:
 				disp_lbl = base_lbl
 				disp_tip = "%s\nZu wenig Rohstoffe: %s" % [disp_tip, reason]
 			btn.text = disp_lbl
+			btn.set_meta("_b_locked", locked_age or locked_prereq)
+			btn.set_meta("_b_cost", real_cost)
+			btn.set_meta("_b_affordable", affordable)
+			btn.set_meta("_b_can_build", can_build)
+			btn.set_meta("_b_base_tip", "%s\n%s\n%s" % [base_lbl.split("\n")[0], ui.production.cost_text(real_cost), base_tip])
 			_style_hud_action_button(btn, str(binfo.get("icon", "")), disp_tip)
 			var orig_hud = views.theme_loader.is_sandstone_hud()
 			if locked_age or locked_prereq:
@@ -140,28 +198,19 @@ func _rebuild_action_panel(force: bool) -> void:
 					btn.modulate = Color(0.82, 0.80, 0.76, 0.90)
 				_add_tile_corner_badge(btn, "✕", Color(0.95, 0.88, 0.72))
 			elif not affordable:
-				var u_bg := UiThemeManagerScript.unaffordable_bg(orig_hud, ui.preferences.colorblind_mode)
-				var u_bd := UiThemeManagerScript.unaffordable_border(orig_hud, ui.preferences.colorblind_mode)
-				var u_exp := UiThemeManagerScript.HOVER_EXPAND_PX if orig_hud else 0.0
-				btn.add_theme_stylebox_override("normal", UiThemeManagerScript.make_flat(u_bg, u_bd, 3, 4, 4, 4, 0.0))
-				btn.add_theme_stylebox_override("hover", UiThemeManagerScript.make_flat(u_bg if orig_hud else u_bg.lightened(0.08), u_bd, 3, 4, 4, 4, u_exp))
-				btn.add_theme_stylebox_override("pressed", UiThemeManagerScript.make_flat(u_bg.darkened(0.10), u_bd, 3, 4, 4, 4, 0.0))
-				btn.add_theme_stylebox_override("focus", UiThemeManagerScript.make_flat(u_bg, u_bd, 3, 4, 4, 4, 0.0))
-				btn.add_theme_color_override("font_color", Color(0.06, 0.14, 0.32) if (ui.preferences.colorblind_mode and orig_hud) else (Color(0.42, 0.06, 0.02) if orig_hud else Color(0.92, 0.96, 1.0)))
-				_add_tile_corner_badge(btn, "!", UiThemeManagerScript.unaffordable_badge(ui.preferences.colorblind_mode))
+				_apply_villager_build_affordability(btn, false)
 			if session.is_touch_ui:
 				btn.mouse_filter = Control.MOUSE_FILTER_PASS
 				_bind_action_help(btn, disp_tip)
-			var click_can := can_build
 			btn.pressed.connect(func() -> void:
 				if btn.get_meta("help_shown", false):
 					return
-				if click_can:
+				if bool(btn.get_meta("_b_can_build", false)):
 					views.audio_mgr.play_sfx("UiClick")
 					ui.events.begin_build_ghost_requested.emit(idx, fp)
 				else:
 					views.audio_mgr.play_sfx("UiError")
-					ui.events.toast_requested.emit(disp_tip)
+					ui.events.toast_requested.emit(str(btn.get_meta("hud_tip", disp_tip)))
 			)
 			views.action_grid.add_child(btn)
 		if session.is_touch_ui:
@@ -349,6 +398,10 @@ func _style_hud_action_button(btn: Button, icon_key: String, tip: String) -> voi
 		btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
 		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	btn.add_theme_font_size_override("font_size", int(round((11.0 if session.is_touch_ui else 12.0) * ui.layout.effective_hud_zoom())))
+	_apply_hud_action_button_palette(btn)
+
+
+func _apply_hud_action_button_palette(btn: Button) -> void:
 	if views.theme_loader.is_sandstone_hud():
 		# 1997 button design: identical brightness on hover, uniform +3px outward expansion on all 4 sides!
 		var st_n := UiThemeManagerScript.make_flat(Color(0.90, 0.82, 0.65, 0.99), Color(0.36, 0.24, 0.10, 1.0), 2, 4, 4, 4, 0.0)

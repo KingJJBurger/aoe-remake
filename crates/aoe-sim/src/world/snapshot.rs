@@ -360,6 +360,16 @@ impl SimWorld {
 
     #[must_use]
     pub fn render_snapshot_for(&self, viewer: Option<PlayerId>) -> RenderSnapshot {
+        self.render_snapshot_for_opts(viewer, true, true)
+    }
+
+    #[must_use]
+    pub fn render_snapshot_for_opts(
+        &self,
+        viewer: Option<PlayerId>,
+        include_static: bool,
+        include_hash: bool,
+    ) -> RenderSnapshot {
         let viewer_team = viewer.and_then(|pid| self.players.get(&pid).map(|p| p.team));
 
         let players = self
@@ -616,6 +626,17 @@ impl SimWorld {
             .resources
             .values()
             .filter(|r| {
+                if !include_static
+                    && !r.is_huntable
+                    && !matches!(
+                        r.sprite,
+                        SpriteId::ResourceWhale
+                            | SpriteId::ResourceFish
+                            | SpriteId::ResourceFarmPlot
+                    )
+                {
+                    return false;
+                }
                 let Some(vt) = viewer_team else {
                     return true;
                 };
@@ -802,13 +823,18 @@ impl SimWorld {
             None
         };
 
-        let cliffs = self
-            .map
-            .cliffs
-            .iter()
-            .copied()
-            .filter(|t| viewer_team.is_none_or(|vt| self.fog.visibility_at(vt, *t) >= FOG_EXPLORED))
-            .collect();
+        let cliffs = if include_static {
+            self.map
+                .cliffs
+                .iter()
+                .copied()
+                .filter(|t| {
+                    viewer_team.is_none_or(|vt| self.fog.visibility_at(vt, *t) >= FOG_EXPLORED)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
 
         let flares = self
             .flares
@@ -851,7 +877,11 @@ impl SimWorld {
             ror_techs: self.ror_techs,
             custom_techs: self.custom_techs,
             speed_cheat_mult: self.speed_cheat_mult,
-            state_hash: self.state_hash(),
+            state_hash: if include_hash {
+                self.state_hash()
+            } else {
+                [0u8; 32]
+            },
             finished: self.finished,
             winner_team: self.winner_team,
             wonder_countdown_team,
